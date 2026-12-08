@@ -68,8 +68,14 @@ function newClient(): Client {
   return new Client({ name: 'bookshelf-client', version: '1.0.0' })
 }
 
-export async function connectOverHttp(mcpUrl: string): Promise<Connection> {
-  const transport = new StreamableHTTPClientTransport(new URL(mcpUrl))
+/** Connects to `mcpUrl`, sending `headers`, such as a bearer token, on every request. */
+export async function connectOverHttp(
+  mcpUrl: string,
+  { headers }: { headers?: Record<string, string> } = {}
+): Promise<Connection> {
+  const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
+    requestInit: { headers }
+  })
   const replies = recordReplies(transport)
   const client = newClient()
   await client.connect(transport)

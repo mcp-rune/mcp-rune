@@ -31,14 +31,21 @@ export interface ServedOAuthHttpServer {
 
 export async function serveOAuthHttpServer({
   pathPrefix = '',
-  extensions
-}: { pathPrefix?: string; extensions?: HttpExtensionMap } = {}): Promise<ServedOAuthHttpServer> {
+  extensions,
+  toolRegistry = () => new ToolRegistry({ models: {}, toolClasses: {} })
+}: {
+  pathPrefix?: string
+  extensions?: HttpExtensionMap
+  /** The tools every session serves, given the authorization server behind it; none by default. */
+  toolRegistry?: (authServer: AuthorizationServerStub) => ToolRegistry
+} = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
   })
   const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
   const baseUrl = `${origin}${pathPrefix}`
   const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+  const tools = toolRegistry(authServer)
 
   const httpServer = new HttpServer({
     port: 0,
@@ -60,7 +67,7 @@ export async function serveOAuthHttpServer({
           sessionId,
           transport,
           getAccessToken,
-          toolRegistry: new ToolRegistry({ models: {}, toolClasses: {} })
+          toolRegistry: tools
         })
     },
     extensions

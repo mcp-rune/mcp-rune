@@ -8,7 +8,8 @@
  * calls a tool with arguments, receives a failing tool's error as a result,
  * lists and gets a prompt and reads an app's UI resource; over HTTP, a
  * terminated session is refused, and over stdio the server exits on its own
- * once its host closes its input.
+ * once its host closes its input. In OAuth mode, concurrent sessions opened
+ * with different tokens each reach the backend with their own caller's token.
  *
  * Error replies are pinned as the framework sends them today. Two differ from
  * revision 2025-11-25, which answers an unknown tool and an unknown prompt
@@ -25,14 +26,27 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 
-import { HttpServer } from '#src/mcp/http-server.js'
+import type { ZodTypeAny } from 'zod'
 
+import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
+import { HttpServer } from '#src/mcp/http-server.js'
+import { BaseTool } from '#src/mcp/tools/base-tool.js'
+import { type ApiClientFactory, ToolRegistry } from '#src/mcp/tools/tool-registry.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import { textResult } from '#src/mcp/tools/tool-result.js'
+
+import type { AuthorizationServerStub } from '../../__fixtures__/authorization-server-stub.js'
 import {
   createBookshelfServer,
   SERVER_NAME,
   SHOW_BOOK_HTML,
   SHOW_BOOK_RESOURCE
 } from '../../__fixtures__/bookshelf-server.js'
+import {
+  bearer,
+  type ServedOAuthHttpServer,
+  serveOAuthHttpServer
+} from '../../__fixtures__/oauth-http-server.js'
 import {
   type Connection,
   connectOverHttp,
@@ -228,4 +242,72 @@ describe('the stdio server when its host disconnects', () => {
 
     await expect(connection.endInput!(3000)).resolves.toBe(true)
   }, 20000)
+})
+
+class WhoAmITool extends BaseTool {
+  override get name(): string {
+    return 'who_am_i'
+  }
+  override get baseDescription(): string {
+    return 'Name the reader the access token belongs to'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return {}
+  }
+  override async execute(): Promise<ToolResult> {
+    const reader = await this.requireDataLayer().find('reader', 'me')
+    return textResult(String(reader.sub))
+  }
+}
+
+/** A backend that answers `find` with the introspection of the token its client carries. */
+function introspectingToolRegistry(authServer: AuthorizationServerStub): ToolRegistry {
+  const createApiClient = ((token: string) => ({ token })) as unknown as ApiClientFactory
+  return new ToolRegistry({
+    models: {},
+    toolClasses: { who_am_i: WhoAmITool },
+    createApiClient,
+    dataLayer: ({ apiClient }) =>
+      ({
+        find: async () => {
+          const reply = await fetch(`${authServer.url}/oauth/introspect`, {
+            method: 'POST',
+            body: new URLSearchParams({ token: (apiClient as unknown as { token: string }).token })
+          })
+          return reply.json()
+        }
+      }) as unknown as DataLayer
+  })
+}
+
+describe('concurrent sessions in OAuth mode', () => {
+  let served: ServedOAuthHttpServer | null = null
+  const connections: Connection[] = []
+
+  afterEach(async () => {
+    await Promise.all(connections.splice(0).map((connection) => connection.close()))
+    await served?.close()
+    served = null
+  })
+
+  it("each session's tool calls reach the backend with its own caller's token", async () => {
+    served = await serveOAuthHttpServer({ toolRegistry: introspectingToolRegistry })
+    const { authServer } = served
+    const open = async (sub: string) => {
+      const connection = await connectOverHttp(`${served!.baseUrl}/mcp`, {
+        headers: bearer(authServer.issueToken('books:read', { sub }))
+      })
+      connections.push(connection)
+      return connection.client
+    }
+    const ada = await open('ada')
+    const grace = await open('grace')
+    const whoAmI = async (client: typeof ada) =>
+      (await client.callTool({ name: 'who_am_i', arguments: {} })).content
+
+    const replies = await Promise.all([whoAmI(ada), whoAmI(grace), whoAmI(ada), whoAmI(grace)])
+
+    const reader = (sub: string) => [{ type: 'text', text: sub }]
+    expect(replies).toEqual([reader('ada'), reader('grace'), reader('ada'), reader('grace')])
+  })
 })
