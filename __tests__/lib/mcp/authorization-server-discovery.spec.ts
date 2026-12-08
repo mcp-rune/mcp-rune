@@ -144,7 +144,7 @@ describe('authorization server discovery on the HTTP transport', () => {
     )
   })
 
-  it('authorization_servers names an issuer whose OpenID Connect discovery verifies, as the server discovers it', async () => {
+  it('authorization_servers names an issuer whose metadata a client can fetch and verify', async () => {
     const { baseUrl, authServer } = await serve()
     const { authorization_servers } = await discoverProtectedResource(baseUrl)
 
