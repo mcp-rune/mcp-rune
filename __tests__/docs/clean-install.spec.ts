@@ -200,3 +200,64 @@ console.log(JSON.stringify({ traced, tracked }))`
     })
   })
 })
+
+/**
+ * The packed package installed into a project that already holds the latest
+ * release of each optional peer, for its own use.
+ *
+ * Contract: npm checks an optional peer whenever the project already has the
+ * package, so a peer range that excludes the package's latest release makes
+ * the framework uninstallable there even with the feature unused; this fails
+ * with ERESOLVE as soon as a peer publishes a major the range does not accept.
+ * `@opentelemetry/sdk-node` is held below 0.300, the bound the tracing
+ * exporter's peers impose, which the README states as a constraint.
+ */
+describe('the packed package installed into a project holding the latest optional peers', () => {
+  let dir: string
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mcp-rune-latest-peers-'))
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'latest-peers', private: true, type: 'module' })
+    )
+    execFileSync(
+      'npm',
+      [
+        'install',
+        '--no-audit',
+        '--no-fund',
+        'pg@latest',
+        '@sentry/node@latest',
+        '@langfuse/otel@latest',
+        '@langfuse/tracing@latest',
+        '@opentelemetry/sdk-node@<0.300'
+      ],
+      { cwd: dir, stdio: 'inherit' }
+    )
+  })
+
+  it('a project already on the latest release of each optional peer installs the framework', () => {
+    const install = spawnSync(
+      'npm',
+      ['install', '--no-audit', '--no-fund', '--omit=optional', frameworkTarball()],
+      { cwd: dir, encoding: 'utf8' }
+    )
+    expect(install.stderr).not.toContain('ERESOLVE')
+    expect(install.status).toBe(0)
+
+    const run = runNode(
+      dir,
+      `import { errorTracking, tracing } from '@mcp-rune/mcp-rune/runtime'
+const traced = await tracing.initTracing({ publicKey: 'pk-lf-test', secretKey: 'sk-lf-test' })
+const tracked = await errorTracking.initErrorTracking({ dsn: 'https://key@o0.ingest.sentry.io/0' })
+await tracing.closeTracing()
+await errorTracking.closeErrorTracking(100)
+console.log(JSON.stringify({ traced, tracked }))`
+    )
+    expect(JSON.parse(run.stdout.trim().split('\n').at(-1)!)).toEqual({
+      traced: true,
+      tracked: true
+    })
+  })
+})

@@ -53,6 +53,8 @@ That installs no database driver and no tracing or error-tracking SDK. Add the o
 | Tracing (Langfuse keys) | `npm install @langfuse/otel @langfuse/tracing "@opentelemetry/sdk-node@<0.300"` |
 | Local embeddings and reranking | `npm install @huggingface/transformers` (installed by default as an optional dependency) |
 
+These are optional peers, so npm checks them whenever your project already holds one, whether or not your server configures it. A project that uses `@opentelemetry/sdk-node` 0.300 or later for its own purposes cannot install mcp-rune alongside it: the OpenTelemetry exporter that `@langfuse/otel` peers on accepts only versions below 0.300. Until Langfuse lifts that bound, keep your project on `@opentelemetry/sdk-node@<0.300`, or stay on mcp-rune 0.107.1, which depends on its own copy.
+
 New here? Start with the **[Quickstart](https://mcp-rune.dev/docs/quickstart)** — a real MCP server running in under ten minutes, no database or backend required.
 
 Want to poke at a running example first? Scaffold the **[bookshelf example](https://github.com/mcp-rune/examples/tree/main/bookshelf)** with one command — a 30-line model, a complete server:

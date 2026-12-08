@@ -9,7 +9,8 @@
  * ADR 0005.
  *
  * `@sentry/node` is an optional peer, loaded only by `initErrorTracking`
- * with a DSN: a deployer who tracks errors installs `@sentry/node` `^10.0.0`.
+ * with a DSN: a deployer who tracks errors installs `@sentry/node`
+ * `^10.0.0 || ^11.0.0`.
  *
  * @example
  * import { initErrorTracking, captureToolError } from '#src/runtime/error-tracking.js'

@@ -196,7 +196,7 @@
     "@langfuse/otel": "^6.0.0",
     "@langfuse/tracing": "^6.0.0",
     "@opentelemetry/sdk-node": ">=0.220.0 <0.300.0",
-    "@sentry/node": "^10.0.0",
+    "@sentry/node": "^10.0.0 || ^11.0.0",
     "pg": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -222,7 +222,7 @@
     "@langfuse/tracing": "^6.2.0",
     "@modelcontextprotocol/conformance": "0.1.16",
     "@opentelemetry/sdk-node": "^0.220.0",
-    "@sentry/node": "^10.36.0",
+    "@sentry/node": "^11.24.0",
     "@testing-library/dom": "^10.4.2",
     "@types/cors": "^2.8.18",
     "@types/express": "^5.0.0",
