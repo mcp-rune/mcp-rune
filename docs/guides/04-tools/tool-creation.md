@@ -161,6 +161,8 @@ There is no category enum. Each tool class declares what it needs through four s
 | `requiresDomainRegistry` | `false` | When `true`, the tool is skipped at registration unless a `domainRegistry` was passed to the registry. |
 | `requiresPromptRegistry` | `false` | When `true`, the tool is skipped at registration unless a `promptRegistry` was passed to the registry. |
 
+One more static, `requiredScopes` (default `[]`), names the OAuth scopes a token must hold to call the tool, such as `['tasks:write']`. `HttpServer` enforces it in OAuth mode when its `scopes` option names the tool's registry; see [Scopes](../07-auth-and-transport/oauth2-discovery.md#scopes).
+
 The bundled tools ship in families. Each family base class overrides the flags declaratively and sets `static defaultAnnotations` to match the family's read-only / destructive character:
 
 | Family base | Flags overridden | Ships as |

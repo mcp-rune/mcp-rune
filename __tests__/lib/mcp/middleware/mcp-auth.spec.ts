@@ -109,7 +109,7 @@ describe('lib/mcp/middleware/mcp-auth', () => {
 
       await middleware(mockReq, mockRes, mockNext)
 
-      expect(mockSendUnauthorized).toHaveBeenCalledWith(mockReq, mockRes, 'https://example.com')
+      expect(mockSendUnauthorized).toHaveBeenCalledWith(mockReq, mockRes, 'https://example.com', [])
       expect(logger.info).toHaveBeenCalledWith(
         'No Bearer token in request',
         expect.objectContaining({ service: 'svc', requestId: 'rid' })

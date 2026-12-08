@@ -8,10 +8,16 @@
  * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router)
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
+ * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
+ * prompts and apps in the registries it names declare `requiredScopes`, and
+ * a token lacking an operation's scopes is refused with 403
+ * `insufficient_scope` (see `src/mcp/scope-enforcement.ts` and ADR 0019).
+ *
  * Implements:
  * - MCP Streamable HTTP transport (spec 2025-06-18)
  * - RFC9728: OAuth 2.0 Protected Resource Metadata (OAuth mode only)
  * - RFC8707: Resource Indicators for OAuth 2.0 (OAuth mode only)
+ * - RFC6750 §3.1: `insufficient_scope` (OAuth mode with `scopes` only)
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -41,6 +47,7 @@ import { createRequestLoggerMiddleware } from './middleware/request-logger.js'
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js'
 import { createStatusRouter } from './middleware/status-router.js'
 import type { PromptRegistry } from './prompts/prompt-registry.js'
+import type { ScopeEnforcement } from './scope-enforcement.js'
 import { SessionManager } from './session-manager.js'
 
 interface McpConfig {
@@ -72,6 +79,15 @@ interface HttpServerConfig {
    * See `docs/guides/extensions.md`.
    */
   extensions?: HttpExtensionMap
+  /**
+   * Scope enforcement on `/mcp`, OAuth mode only. Name the registries whose
+   * tools, prompts and apps declare `requiredScopes`, and the implications
+   * the authorization server's scopes follow:
+   * `{ toolRegistry, promptRegistry, appRegistry, implications: { 'tasks:write': ['tasks:read'] } }`.
+   * Omitted, every valid token may call every operation. See
+   * `src/mcp/scope-enforcement.ts`.
+   */
+  scopes?: ScopeEnforcement
 }
 
 /** Extended request with requestId from request-id middleware. */
@@ -91,6 +107,7 @@ export class HttpServer {
   private _isDevelopment: boolean
   private _corsOrigins: string | undefined
   private _extensions: HttpExtensionMap
+  private _scopes: ScopeEnforcement | undefined
   app: Express
   private httpServer: ReturnType<Express['listen']> | null
 
@@ -103,13 +120,19 @@ export class HttpServer {
     mcp,
     isProduction,
     corsOrigins,
-    extensions
+    extensions,
+    scopes
   }: HttpServerConfig) {
     if (!oauth && !accessToken) {
       throw new Error('HttpServer requires either oauth (OAuth mode) or accessToken (token mode)')
     }
     if (oauth && accessToken) {
       throw new Error('HttpServer cannot use both oauth and accessToken — choose one mode')
+    }
+    if (scopes && !oauth) {
+      throw new Error(
+        'HttpServer scope enforcement requires oauth: token mode has no per-request token to judge'
+      )
     }
 
     this.port = port
@@ -142,6 +165,7 @@ export class HttpServer {
     this._isDevelopment = !this._isProduction
     this._corsOrigins = corsOrigins
     this._extensions = extensions ?? {}
+    this._scopes = scopes
 
     // Express app
     this.app = express()
@@ -237,7 +261,8 @@ export class HttpServer {
       oauth: this.oauth,
       accessToken: this.accessToken,
       baseUrl: this.baseUrl,
-      serviceName: this.mcp.name
+      serviceName: this.mcp.name,
+      scopes: this._scopes
     })
     const mcpHandler = createMcpRequestHandler({
       sessionManager: this.sessions,

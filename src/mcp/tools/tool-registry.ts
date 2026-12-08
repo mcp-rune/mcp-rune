@@ -101,6 +101,7 @@ const SENTINEL_MODEL_SERVICE: ModelService = (() => {
  * - `requiresVectorStorage` — skip registration when vector storage is unavailable.
  * - `requiresDomainRegistry` — skip registration when no `domainRegistry` was passed.
  * - `requiresPromptRegistry` — skip registration when no `promptRegistry` was passed.
+ * - `requiredScopes` — OAuth scopes `HttpServer` requires of a token calling the tool.
  *
  * All are declared on `BaseTool` with safe defaults; family bases
  * (`BaseFormStrategyTool`, `BaseAnalysisTool`, `BaseOperationsTool`,
@@ -113,6 +114,7 @@ export interface ToolClass {
   readonly requiresAnalysisStorage: boolean
   readonly requiresDomainRegistry: boolean
   readonly requiresPromptRegistry: boolean
+  readonly requiredScopes: readonly string[]
 }
 
 /** Map of tool names to tool class constructors */
@@ -518,6 +520,15 @@ export class ToolRegistry {
    */
   get models(): ModelsRegistry {
     return this._models
+  }
+
+  /**
+   * The OAuth scopes the named tool declares (`static requiredScopes`), or
+   * none for a tool this registry does not hold. Read by `HttpServer`'s
+   * scope enforcement.
+   */
+  getRequiredScopes(toolName: string): readonly string[] {
+    return this._toolClasses[toolName]?.requiredScopes ?? []
   }
 
   private _getEnabledTools(): Set<string> {

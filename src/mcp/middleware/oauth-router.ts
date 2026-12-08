@@ -36,6 +36,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { Router } from 'express'
 
 import { oauthAxios as axios } from '#src/oauth2/oauth-axios.js'
+import { parseScope, resourceScopes } from '#src/oauth2/scopes.js'
 import type { OAuthService } from '#src/oauth2/service.js'
 import * as logger from '#src/runtime/logger.js'
 
@@ -77,23 +78,58 @@ export function buildResourceMetadataUrl(resourceUrl: string): string {
   return `${origin}/.well-known/oauth-protected-resource${path}`
 }
 
+function resourceMetadataUrlFor(req: Request, baseUrl: string): string {
+  const isMcpEndpoint = req.path.endsWith('/mcp')
+  return buildResourceMetadataUrl(isMcpEndpoint ? `${baseUrl}/mcp` : baseUrl)
+}
+
+function scopeParam(scopes: readonly string[]): string {
+  return scopes.length > 0 ? `, scope="${scopes.join(' ')}"` : ''
+}
+
 /**
  * Send HTTP 401 Unauthorized response with WWW-Authenticate header
  *
- * Per RFC 9728 and MCP spec 2025-06-18, the WWW-Authenticate header includes
- * a resource_metadata parameter pointing to the protected resource metadata endpoint.
+ * Per RFC 9728 and the MCP authorization spec, the WWW-Authenticate header
+ * carries `resource_metadata`, pointing to the protected resource metadata
+ * endpoint, and `scope` (RFC 6750 §3), the scopes to request for the operation.
  */
-export function sendUnauthorized(req: Request, res: Response, baseUrl: string): void {
-  // Determine the resource URL based on which endpoint was accessed
-  const isMcpEndpoint = req.path.endsWith('/mcp')
-  const resourceUrl = isMcpEndpoint ? `${baseUrl}/mcp` : baseUrl
-  const resourceMetadataUrl = buildResourceMetadataUrl(resourceUrl)
-
-  res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"`)
+export function sendUnauthorized(
+  req: Request,
+  res: Response,
+  baseUrl: string,
+  scopes: readonly string[] = []
+): void {
+  res.setHeader(
+    'WWW-Authenticate',
+    `Bearer resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"${scopeParam(scopes)}`
+  )
   res.status(401).json({
     error: 'unauthorized',
     error_description:
       'Authentication required. See WWW-Authenticate header for authorization server details.'
+  })
+}
+
+/**
+ * Send HTTP 403 Forbidden for a valid token that lacks the operation's scopes
+ * (RFC 6750 §3.1 `insufficient_scope`). `scopes` is every scope the operation
+ * requires, so a client can request them all in one step-up authorization.
+ */
+export function sendInsufficientScope(
+  req: Request,
+  res: Response,
+  baseUrl: string,
+  scopes: readonly string[]
+): void {
+  res.setHeader(
+    'WWW-Authenticate',
+    `Bearer error="insufficient_scope"${scopeParam(scopes)}, ` +
+      `resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"`
+  )
+  res.status(403).json({
+    error: 'insufficient_scope',
+    error_description: `This operation requires the scopes: ${scopes.join(' ')}.`
   })
 }
 
@@ -164,18 +200,14 @@ export function createOAuthRouter({
    */
   if (serveProtectedResourceMetadata) {
     // RFC 9728 §2: `scopes_supported` is the list of scope values used in
-    // authorization requests to access THIS resource. It is the
-    // resource-scoped counterpart of RFC 8414's AS-wide
-    // `scopes_supported`. Clients SHOULD consult PRM when authorizing
-    // against a specific resource and request only the scopes listed
-    // here — otherwise they fall back to the AS-wide catalog, which may
-    // legitimately include scopes that don't apply to this resource
-    // (e.g. an AS that supports `trusted`, `admin`, or OIDC scopes for
-    // other clients/resources). Leaving the field absent here forces
-    // that fallback and produces spurious `invalid_scope` errors. We
-    // derive the list from the server-supplied `oauth.scopes`, which is
-    // the authoritative source for what scopes this resource accepts.
-    const scopesSupported = oauth.scopes.split(/\s+/).filter(Boolean)
+    // authorization requests to access THIS resource. A client that has no
+    // `scope` from a challenge requests this list, so it holds the minimal
+    // set basic use needs — `oauth.scopes`, never `offline_access` — and an
+    // operation needing more is reached by step-up after a 403. Leaving the
+    // field absent makes clients fall back to the AS-wide catalog, which
+    // may hold scopes that do not apply to this resource and produce
+    // spurious `invalid_scope` errors. See ADR 0019.
+    const scopesSupported = resourceScopes(parseScope(oauth.scopes))
 
     const protectedResourceHandler = (_req: Request, res: Response): void => {
       logger.info('Protected resource metadata requested', {

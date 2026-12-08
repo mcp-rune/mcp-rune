@@ -160,6 +160,14 @@ export class BaseTool {
   static requiresPromptRegistry: boolean = false
 
   /**
+   * OAuth scopes a token must hold to call this tool, e.g. `['tasks:write']`.
+   * Enforced by `HttpServer` when its `scopes` option is given this tool's
+   * registry (see `src/mcp/scope-enforcement.ts`). Default: none, so any valid
+   * token may call the tool.
+   */
+  static requiredScopes: readonly string[] = []
+
+  /**
    * MCP tool annotation defaults for this tool family. Subclasses override
    * to reflect the family's read-only / destructive character. The instance
    * `annotations` getter reads this static field; tools that need

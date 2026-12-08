@@ -1,0 +1,365 @@
+/**
+ * Scope enforcement on the HTTP transport
+ *
+ * A tool, prompt or app declares the OAuth scopes it requires. In OAuth mode
+ * `HttpServer` judges every request on `/mcp` against them: a token lacking
+ * one is refused with 403 and `WWW-Authenticate: Bearer error="insufficient_scope"`
+ * naming every scope the operation needs, an unauthenticated request is
+ * challenged with them, and a broader scope satisfies the narrower ones it
+ * implies. Protected Resource Metadata and every challenge leave out
+ * `offline_access`. Without this, any valid token could call any tool.
+ *
+ * These tests run a real `HttpServer` and an in-process authorization server
+ * stub on HTTP listeners, with the MCP SDK client where a session is needed.
+ */
+
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+
+import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import { HttpServer } from '#src/mcp/http-server.js'
+import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
+import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
+import { createServer } from '#src/mcp/server-factory.js'
+import { BaseTool } from '#src/mcp/tools/base-tool.js'
+import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import { textResult } from '#src/mcp/tools/tool-result.js'
+import { OAuthService } from '#src/oauth2/service.js'
+
+import {
+  type AuthorizationServerStub,
+  startAuthorizationServerStub
+} from '../../__fixtures__/authorization-server-stub.js'
+
+function taskTool(name: string, requiredScopes: readonly string[]): typeof BaseTool {
+  return class extends BaseTool {
+    static override requiresAuth = false
+    static override requiredScopes = requiredScopes
+    override get name(): string {
+      return name
+    }
+    override get baseDescription(): string {
+      return `The ${name} tool`
+    }
+    override get inputSchema(): Record<string, never> {
+      return {}
+    }
+    override async execute(): Promise<ToolResult> {
+      return textResult(`${name} done`)
+    }
+  }
+}
+
+class TaskPrompt extends BasePrompt {
+  static override requiredScopes = ['tasks:write']
+}
+
+const toolRegistry = new ToolRegistry({
+  models: {},
+  toolClasses: {
+    add_task: taskTool('add_task', ['tasks:write']),
+    list_tasks: taskTool('list_tasks', ['tasks:read']),
+    archive_project: taskTool('archive_project', ['projects:write', 'tasks:write']),
+    list_tags: taskTool('list_tags', [])
+  }
+})
+
+const promptRegistry = new BasePromptRegistry()
+promptRegistry.register('task_prompt', TaskPrompt, { description: 'Create a task' })
+
+const appRegistry = new AppRegistry([
+  {
+    toolName: 'show_book_app',
+    name: 'Show book',
+    description: 'Shows a book',
+    requiredScopes: ['books:read']
+  }
+])
+
+interface Served {
+  baseUrl: string
+  authServer: AuthorizationServerStub
+}
+
+let served: Served | null = null
+let mcpListener: http.Server | null = null
+
+async function serve({
+  oauthScopes = 'tasks:read',
+  implications
+}: {
+  oauthScopes?: string
+  implications?: ScopeEnforcement['implications']
+} = {}): Promise<Served> {
+  mcpListener = await new Promise<http.Server>((resolve) => {
+    const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const baseUrl = `http://127.0.0.1:${(mcpListener.address() as AddressInfo).port}`
+  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+
+  const httpServer = new HttpServer({
+    port: 0,
+    baseUrl,
+    oauth: new OAuthService({
+      authServerUrl: authServer.url,
+      clientId: 'bookshelf-server',
+      clientSecret: 'secret',
+      redirectUri: `${baseUrl}/oauth/callback`,
+      scopes: oauthScopes
+    }),
+    mcp: {
+      name: 'tasks',
+      createServer: ({ sessionId, transport, getAccessToken }) =>
+        createServer({
+          name: 'tasks',
+          version: '1.0.0',
+          sessionId,
+          transport,
+          getAccessToken,
+          toolRegistry,
+          promptRegistry
+        })
+    },
+    scopes: { toolRegistry, promptRegistry, appRegistry, implications }
+  })
+  mcpListener.on('request', httpServer.app)
+
+  served = { baseUrl, authServer }
+  return served
+}
+
+afterEach(async () => {
+  mcpListener?.closeAllConnections()
+  await new Promise<void>((resolve) =>
+    mcpListener ? mcpListener.close(() => resolve()) : resolve()
+  )
+  await served?.authServer.close()
+  mcpListener = null
+  served = null
+})
+
+function postRpc(
+  baseUrl: string,
+  method: string,
+  params: Record<string, unknown>,
+  token?: string
+): Promise<Response> {
+  return fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...(token && { authorization: `Bearer ${token}` })
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  })
+}
+
+const initializeParams = {
+  protocolVersion: '2025-06-18',
+  capabilities: {},
+  clientInfo: { name: 'bookshelf-client', version: '1.0.0' }
+}
+
+async function connectWithToken(baseUrl: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'bookshelf-client', version: '1.0.0' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+      requestInit: { headers: { authorization: `Bearer ${token}` } }
+    })
+  )
+  return client
+}
+
+function resourceMetadataUrl(baseUrl: string): string {
+  return `${baseUrl}/.well-known/oauth-protected-resource/mcp`
+}
+
+describe('scope enforcement on the HTTP transport', () => {
+  it("a token lacking a tool's scope is refused with 403 insufficient_scope naming every required scope", async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const reply = await postRpc(
+      baseUrl,
+      'tools/call',
+      { name: 'archive_project', arguments: {} },
+      authServer.issueToken('tasks:write')
+    )
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="projects:write tasks:write", ` +
+        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
+    )
+  })
+
+  it('a token holding a broader scope that implies the required one is accepted', async () => {
+    const { baseUrl, authServer } = await serve({
+      implications: { 'tasks:write': ['tasks:read'] }
+    })
+    const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:write'))
+
+    const result = await client.callTool({ name: 'list_tasks', arguments: {} })
+
+    expect(result.content).toEqual([{ type: 'text', text: 'list_tasks done' }])
+    await client.close()
+  })
+
+  it('an unauthenticated request is challenged with the scopes the operation needs', async () => {
+    const { baseUrl } = await serve()
+
+    const reply = await postRpc(baseUrl, 'tools/call', { name: 'add_task', arguments: {} })
+
+    expect(reply.status).toBe(401)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer resource_metadata="${resourceMetadataUrl(baseUrl)}", scope="tasks:write"`
+    )
+  })
+
+  it('an unauthenticated request for an operation that declares no scope is challenged with the basic scopes', async () => {
+    const { baseUrl } = await serve({ oauthScopes: 'tasks:read' })
+
+    const reply = await postRpc(baseUrl, 'initialize', initializeParams)
+
+    expect(reply.status).toBe(401)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer resource_metadata="${resourceMetadataUrl(baseUrl)}", scope="tasks:read"`
+    )
+  })
+
+  it('a tool that declares no scope is callable by any valid token', async () => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken(''))
+
+    const result = await client.callTool({ name: 'list_tags', arguments: {} })
+
+    expect(result.content).toEqual([{ type: 'text', text: 'list_tags done' }])
+    await client.close()
+  })
+
+  it("a prompt's declared scope guards prompts/get", async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const reply = await postRpc(
+      baseUrl,
+      'prompts/get',
+      { name: 'task_prompt' },
+      authServer.issueToken('tasks:read')
+    )
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toContain('scope="tasks:write"')
+  })
+
+  it("an app's declared scope guards a call of its tool", async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const reply = await postRpc(
+      baseUrl,
+      'tools/call',
+      { name: 'show_book_app', arguments: {} },
+      authServer.issueToken('tasks:read')
+    )
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toContain('scope="books:read"')
+  })
+
+  it('offline_access never appears in scopes_supported or in a challenge', async () => {
+    const { baseUrl } = await serve({ oauthScopes: 'tasks:read offline_access' })
+
+    const metadata = await fetch(resourceMetadataUrl(baseUrl)).then((r) => r.json())
+    const challenge = await postRpc(baseUrl, 'initialize', initializeParams)
+
+    expect(metadata.scopes_supported).toEqual(['tasks:read'])
+    expect(challenge.headers.get('www-authenticate')).toBe(
+      `Bearer resource_metadata="${resourceMetadataUrl(baseUrl)}", scope="tasks:read"`
+    )
+  })
+
+  it('scope enforcement without OAuth is refused at construction', () => {
+    expect(
+      () =>
+        new HttpServer({
+          port: 0,
+          accessToken: 'static-token',
+          mcp: { name: 'tasks', createServer: vi.fn() },
+          scopes: { toolRegistry }
+        })
+    ).toThrow(/requires oauth/)
+  })
+
+  describe('end to end', () => {
+    class SteppingUpClient implements OAuthClientProvider {
+      private _tokens: OAuthTokens
+      private _codeVerifier = ''
+      authorizationCode: string | null = null
+
+      constructor(accessToken: string) {
+        this._tokens = { access_token: accessToken, token_type: 'Bearer' }
+      }
+
+      get redirectUrl(): string {
+        return 'http://127.0.0.1:1/callback'
+      }
+      get clientMetadata() {
+        return {
+          client_name: 'bookshelf-client',
+          redirect_uris: [this.redirectUrl],
+          token_endpoint_auth_method: 'none'
+        }
+      }
+      clientInformation() {
+        return { client_id: 'bookshelf-client' }
+      }
+      tokens(): OAuthTokens {
+        return this._tokens
+      }
+      saveTokens(tokens: OAuthTokens): void {
+        this._tokens = tokens
+      }
+      saveCodeVerifier(codeVerifier: string): void {
+        this._codeVerifier = codeVerifier
+      }
+      codeVerifier(): string {
+        return this._codeVerifier
+      }
+      async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
+        let location = authorizationUrl.toString()
+        while (!location.startsWith(this.redirectUrl)) {
+          const reply = await fetch(location, { redirect: 'manual' })
+          location = reply.headers.get('location')!
+        }
+        this.authorizationCode = new URL(location).searchParams.get('code')
+      }
+    }
+
+    it('a client that steps up after a 403 challenge completes the call', async () => {
+      const { baseUrl, authServer } = await serve()
+      const provider = new SteppingUpClient(authServer.issueToken('tasks:read'))
+      const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+        authProvider: provider
+      })
+      const client = new Client({ name: 'bookshelf-client', version: '1.0.0' })
+      await client.connect(transport)
+
+      await expect(client.callTool({ name: 'add_task', arguments: {} })).rejects.toThrow(
+        UnauthorizedError
+      )
+      await transport.finishAuth(provider.authorizationCode!)
+      const result = await client.callTool({ name: 'add_task', arguments: {} })
+
+      expect(provider.tokens().scope).toBe('tasks:write')
+      expect(result.content).toEqual([{ type: 'text', text: 'add_task done' }])
+      await client.close()
+    })
+  })
+})

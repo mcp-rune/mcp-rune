@@ -56,6 +56,13 @@ export class BasePrompt {
   /** Field definitions with validation and extraction hints. */
   static fieldDefinitions: Record<string, PromptFieldDefinition> = {}
 
+  /**
+   * OAuth scopes a token must hold to get this prompt, e.g. `['books:read']`.
+   * Enforced by `HttpServer` when its `scopes` option is given this prompt's
+   * registry (see `src/mcp/scope-enforcement.ts`). Default: none.
+   */
+  static requiredScopes: readonly string[] = []
+
   /** Get default values for all fields. */
   static getDefaults(): Record<string, unknown> {
     const defaults: Record<string, unknown> = {}
