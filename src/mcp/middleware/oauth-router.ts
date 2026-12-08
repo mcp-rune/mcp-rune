@@ -107,13 +107,27 @@ export function sendUnauthorized(
 }
 
 /**
- * Send HTTP 503 while the authorization server cannot be discovered, with
- * `Retry-After` set to when the next discovery attempt is allowed.
+ * Error middleware answering an `AuthorizationServerUnavailableError` from
+ * any route with HTTP 503 `temporarily_unavailable` and `Retry-After` set to
+ * when the next discovery attempt is allowed. It is the one place that
+ * answers the error: a route that needs the authorization server lets it
+ * propagate here.
  */
-export function sendAuthorizationServerUnavailable(
+export function authorizationServerUnavailableHandler(
+  err: unknown,
+  req: Request,
   res: Response,
-  err: AuthorizationServerUnavailableError
+  next: NextFunction
 ): void {
+  if (!(err instanceof AuthorizationServerUnavailableError)) {
+    next(err)
+    return
+  }
+  logger.warn('Authorization server not discovered', {
+    method: req.method,
+    path: req.path,
+    error: err.message
+  })
   res.setHeader('Retry-After', String(err.retryAfterSeconds))
   res.status(503).json({
     error: 'temporarily_unavailable',
@@ -223,21 +237,7 @@ export function createOAuthRouter({
       logger.info('Protected resource metadata requested', {
         service: mcpName
       })
-      let issuer: string
-      try {
-        issuer = (await oauth.getConfig()).serverMetadata().issuer
-      } catch (err) {
-        if (!(err instanceof AuthorizationServerUnavailableError)) throw err
-        logger.error(
-          'Protected resource metadata unavailable: authorization server not discovered',
-          {
-            service: mcpName,
-            error: err.message
-          }
-        )
-        sendAuthorizationServerUnavailable(res, err)
-        return
-      }
+      const issuer = (await oauth.getConfig()).serverMetadata().issuer
       res.json({
         resource: canonicalResourceUri,
         authorization_servers: [issuer],
@@ -424,6 +424,7 @@ export function createOAuthRouter({
 
         res.json(tokenResponse)
       } catch (err) {
+        if (err instanceof AuthorizationServerUnavailableError) throw err
         const error = err as Error & { code?: string }
         logger.error('M2M token request failed', {
           service: mcpName,

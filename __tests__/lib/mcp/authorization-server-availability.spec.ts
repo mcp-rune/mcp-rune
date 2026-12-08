@@ -220,24 +220,41 @@ describe('authorization server discovery while the authorization server is unava
     expect(upstream.fetches).toBe(2)
   })
 
-  it('an authenticated /mcp request answers 503 temporarily_unavailable while the authorization server cannot be discovered', async () => {
+  it('every route that needs the authorization server answers 503 temporarily_unavailable with Retry-After while it cannot be discovered', async () => {
     const { baseUrl } = await serve()
+    const routes: Record<string, () => Promise<Response>> = {
+      'GET /.well-known/oauth-protected-resource/mcp': () => protectedResourceMetadata(baseUrl),
+      'POST /mcp': () =>
+        fetch(`${baseUrl}/mcp`, {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer some-token',
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream'
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+        }),
+      'POST /mcp/m2m/token': () => fetch(`${baseUrl}/mcp/m2m/token`, { method: 'POST' })
+    }
 
-    const reply = await fetch(`${baseUrl}/mcp`, {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer some-token',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream'
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
-    })
+    const answers: Record<string, unknown> = {}
+    for (const [route, request] of Object.entries(routes)) {
+      const reply = await request()
+      answers[route] = {
+        status: reply.status,
+        retryAfter: Number(reply.headers.get('retry-after')) > 0,
+        body: await reply.json()
+      }
+    }
 
-    expect(reply.status).toBe(503)
-    expect(Number(reply.headers.get('retry-after'))).toBeGreaterThan(0)
-    expect(await reply.json()).toEqual({
-      error: 'temporarily_unavailable',
-      error_description: 'The authorization server could not be discovered.'
-    })
+    const unavailable = {
+      status: 503,
+      retryAfter: true,
+      body: {
+        error: 'temporarily_unavailable',
+        error_description: 'The authorization server could not be discovered.'
+      }
+    }
+    expect(answers).toEqual(Object.fromEntries(Object.keys(routes).map((r) => [r, unavailable])))
   })
 })
