@@ -8,9 +8,12 @@
  * reads the views' sources instead, so a tool called on a path no test clicks
  * is still checked.
  *
- * A test marked `it.fails` states a rule the views break today, reproduced
- * with nothing faked; the fix turns it green, and `it.fails` then fails until
- * the marker is removed.
+ * A test whose last assertion runs inside `failsToday` states a rule the views
+ * break today, reproduced with nothing faked. Everything before it is a
+ * precondition that holds today, such as the view rendering its heading, and
+ * every bundle is checked built and fresh before any test runs, so a harness
+ * error fails the run instead of passing as the expected failure. The fix
+ * makes `failsToday` fail until its assertion is moved out of it.
  */
 
 import fs from 'node:fs'
@@ -36,7 +39,7 @@ import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
-import { type MountedView, openApp } from './view-harness.js'
+import { assertEveryBundleBuilt, type MountedView, openApp } from './view-harness.js'
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
@@ -57,6 +60,25 @@ const BOOKS: StubFixtures = {
 }
 
 configureLogging({ level: 'error' })
+
+beforeAll(assertEveryBundleBuilt)
+
+const EXPECTED_FAILURES = ['AssertionError', 'TestingLibraryElementError']
+
+/**
+ * Run the assertion of a rule the views break today. Only an assertion or
+ * query failing inside it is the expected failure; any other error is
+ * rethrown, and an assertion that passes fails the test.
+ */
+async function failsToday(assertion: () => Promise<unknown>): Promise<void> {
+  try {
+    await assertion()
+  } catch (error) {
+    if (error instanceof Error && EXPECTED_FAILURES.includes(error.name)) return
+    throw error
+  }
+  throw new Error('This rule holds now: move its assertion out of failsToday.')
+}
 
 const unusedApiClient = () => ({}) as ApiClient
 
@@ -178,7 +200,8 @@ describe('saving an edit', () => {
       model: 'book',
       record_id: recordId
     })
-    const input = await screen.findByLabelText(/Title/)
+    expect(await screen.findByRole('heading', { name: 'Edit Book' })).toBeTruthy()
+    const input = screen.getByLabelText(/Title/)
     await waitFor(() => expect((input as HTMLInputElement).value).not.toBe(''), {
       container: view.document.body
     })
@@ -188,36 +211,37 @@ describe('saving an edit', () => {
     return { view, screen }
   }
 
-  it.fails('submitting the edit form updates the record it was opened for', async () => {
+  it('submitting the edit form updates the record it was opened for', async () => {
     const server = await startServer()
     const { view } = await editTitle(server, '1', 'Dune Messiah')
 
-    await waitFor(
-      async () =>
-        expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
-      { container: view.document.body }
+    await failsToday(() =>
+      waitFor(
+        async () =>
+          expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
+        { container: view.document.body }
+      )
     )
   })
 
-  it.fails('a record edited in the form shows its new values in the list', async () => {
+  it('a record edited in the form shows its new values in the list', async () => {
     const server = await startServer()
     await editTitle(server, '1', 'Dune Messiah')
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
-    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
   })
 })
 
 describe('data access for the default apps', () => {
-  it.fails(
-    'a server configured with models and a data layer shows records in the list view',
-    async () => {
-      const server = await startServer({ appDataAccess: 'minimal' })
-      const { screen } = await open(server, 'find_model_app', { model: 'book' })
+  it('a server configured with models and a data layer shows records in the list view', async () => {
+    const server = await startServer({ appDataAccess: 'minimal' })
+    const { screen } = await open(server, 'find_model_app', { model: 'book' })
+    expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
-      expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()
-    }
-  )
+    await failsToday(() => screen.findByRole('cell', { name: 'Dune' }))
+  })
 })
 
 describe('tool visibility', () => {
@@ -285,25 +309,26 @@ describe('tool visibility', () => {
     return client
   }
 
-  it.fails('every tool a bundled view calls is visible to views', async () => {
+  it('every tool a bundled view calls is visible to views', async () => {
     const visibility = await visibilityOf(await startServerWithEveryTool())
     const literals = viewSourceLiterals()
     const called = [...visibility.keys()].filter((name) => literals.has(name)).sort()
 
     expect(called).not.toEqual([])
     const hiddenFromViews = called.filter((name) => !visibility.get(name)!.includes('app'))
-    expect(hiddenFromViews).toEqual([])
+    await failsToday(async () => expect(hiddenFromViews).toEqual([]))
   })
 })
 
 describe('refresh', () => {
-  it.fails('refreshing a list shows a record created since it was opened', async () => {
+  it('refreshing a list shows a record created since it was opened', async () => {
     const server = await startServer()
     await server.client.callTool({
       name: 'add_to_selection',
       arguments: { model: 'book', ids: ['1'] }
     })
     const { view, screen } = await open(server, 'view_selection_app', {})
+    expect(await screen.findByRole('heading', { name: 'Current selections' })).toBeTruthy()
     const openBook = await screen.findByRole('button', { name: 'Open' })
 
     await server.client.callTool({
@@ -317,34 +342,41 @@ describe('refresh', () => {
     fireEvent.click(openBook)
     await view.waitForToolCall('view_selection_app')
 
-    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
   })
 })
 
 describe('error and empty states', () => {
-  it.fails("a tool error replaces the loading state with the error's message", async () => {
+  it("a tool error replaces the loading state with the error's message", async () => {
     const server = await startServer()
     const args = { model: 'magazine' }
     const failed = await server.client.callTool({ name: 'find_model_app', arguments: args })
     const message = (failed.content as Array<{ text: string }>)[0].text
     expect(failed.isError).toBe(true)
     const { screen } = await open(server, 'find_model_app', args)
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
 
-    expect(await screen.findByText(message)).toBeTruthy()
-    expect(screen.queryByText('Loading…')).toBeNull()
+    await failsToday(async () => {
+      expect(await screen.findByText(message)).toBeTruthy()
+      expect(screen.queryByText('Loading…')).toBeNull()
+    })
   })
 
-  it.fails('an empty result shows the empty state', async () => {
+  it('an empty result shows the empty state', async () => {
     const server = await startServer({ fixtures: { book: {} } })
-    const emptyStates: Array<[string, Record<string, unknown>, string]> = [
-      ['find_model_app', { model: 'book' }, 'No records match the current filters'],
-      ['multi_pick_model_app', { model: 'book' }, 'No records available'],
-      ['pick_model_app', { model: 'book', query: 'dune' }, 'No results found']
+    const emptyStates: Array<[string, Record<string, unknown>, string, string]> = [
+      ['find_model_app', { model: 'book' }, 'Books', 'No records match the current filters'],
+      ['multi_pick_model_app', { model: 'book' }, 'Select Books', 'No records available']
     ]
-
-    for (const [toolName, args, emptyState] of emptyStates) {
+    for (const [toolName, args, heading, emptyState] of emptyStates) {
       const { screen } = await open(server, toolName, args)
+      expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
       expect(await screen.findByText(emptyState)).toBeTruthy()
     }
+
+    const { screen } = await open(server, 'pick_model_app', { model: 'book', query: 'dune' })
+    expect(await screen.findByRole('heading', { name: 'Search Books' })).toBeTruthy()
+
+    await failsToday(() => screen.findByText('No results found'))
   })
 })

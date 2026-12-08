@@ -106,6 +106,20 @@ export function assertBundleBuilt(appName: string): void {
   }
 }
 
+/** Every app under `src/mcp/apps` that ships a view, by the bundle name it builds to. */
+function appsWithViews(): string[] {
+  return fs
+    .readdirSync(APPS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => fs.existsSync(path.join(APPS_DIR, name, 'ui', 'index.html')))
+}
+
+/** `assertBundleBuilt` for every view, for a suite to run before any of its tests. */
+export function assertEveryBundleBuilt(): void {
+  for (const appName of appsWithViews()) assertBundleBuilt(appName)
+}
+
 /**
  * Host-side transport over the host window. The view posts to `window.parent`
  * (the host window) and listens for messages whose source is its parent, which
