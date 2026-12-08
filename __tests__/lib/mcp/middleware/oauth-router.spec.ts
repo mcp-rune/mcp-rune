@@ -200,6 +200,9 @@ describe('lib/mcp/middleware/oauth-router', () => {
         // directly so they must set it themselves. See the
         // `requires oauth.resourceUri` describe block below.
         resourceUri: 'https://mcp.example.com/mcp',
+        getConfig: vi.fn().mockResolvedValue({
+          serverMetadata: () => ({ issuer: 'https://identity.example.com' })
+        }),
         getClientCredentialsToken: vi.fn()
       }
 
@@ -238,11 +241,11 @@ describe('lib/mcp/middleware/oauth-router', () => {
     })
 
     describe('GET /.well-known/oauth-protected-resource', () => {
-      it('should return resource metadata', () => {
+      it('should return resource metadata', async () => {
         const handler = findRouteHandler(router, 'get', '/.well-known/oauth-protected-resource')
         mockReq = {}
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith({
           resource: 'https://mcp.example.com/mcp',
@@ -255,11 +258,11 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // resource with a non-root path. The server must serve it so that strict
       // clients following the `resource_metadata` parameter in WWW-Authenticate
       // do not 404. See `docs/oauth2-discovery-flow.md`.
-      it('should also serve the RFC 9728 §3.1 path-inserted form at /.well-known/oauth-protected-resource/mcp', () => {
+      it('should also serve the RFC 9728 §3.1 path-inserted form at /.well-known/oauth-protected-resource/mcp', async () => {
         const handler = findRouteHandler(router, 'get', '/.well-known/oauth-protected-resource/mcp')
         mockReq = {}
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith({
           resource: 'https://mcp.example.com/mcp',
@@ -272,7 +275,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // Without it, clients fall back to the AS-wide scopes_supported and may
       // request scopes this resource doesn't accept — the original cause of
       // the `invalid_scope` reports against engineer-mcp.
-      it('should expose oauth.scopes as scopes_supported, splitting on whitespace', () => {
+      it('should expose oauth.scopes as scopes_supported, splitting on whitespace', async () => {
         const multiScopeRouter = createOAuthRouter({
           oauth: { ...mockOauth, scopes: 'read write' },
           mcpName: 'test-mcp'
@@ -283,7 +286,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
           '/.well-known/oauth-protected-resource'
         )
 
-        handler({}, mockRes)
+        await handler({}, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith(
           expect.objectContaining({ scopes_supported: ['read', 'write'] })

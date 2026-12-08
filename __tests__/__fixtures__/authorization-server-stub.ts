@@ -14,13 +14,21 @@ import express from 'express'
 
 export interface AuthorizationServerStub {
   url: string
+  /** The `issuer` its metadata carries. */
+  issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
   issueToken(scope?: string): string
   close(): Promise<void>
 }
 
+export interface AuthorizationServerStubOptions {
+  /** The `issuer` its metadata carries, built from the listener's URL; the URL itself by default. */
+  issuer?: (url: string) => string
+}
+
 export async function startAuthorizationServerStub(
-  resource: string
+  resource: string,
+  { issuer = (url) => url }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<string, { scope?: string }>()
   const codes = new Map<string, { scope: string }>()
@@ -40,7 +48,7 @@ export async function startAuthorizationServerStub(
   }
 
   const metadata = {
-    issuer: url,
+    issuer: issuer(url),
     authorization_endpoint: `${url}/oauth/authorize`,
     token_endpoint: `${url}/oauth/token`,
     introspection_endpoint: `${url}/oauth/introspect`,
@@ -97,6 +105,7 @@ export async function startAuthorizationServerStub(
 
   return {
     url,
+    issuer: metadata.issuer,
     issueToken,
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }

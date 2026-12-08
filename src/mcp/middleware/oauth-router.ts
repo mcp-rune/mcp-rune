@@ -2,10 +2,11 @@
  * OAuth Router
  *
  * Express router for the OAuth routes of an MCP server acting as an OAuth 2.0
- * resource server. Its Protected Resource Metadata names the upstream
- * authorization server (`oauth.authServerUrl`) as the issuer in
- * `authorization_servers`; clients fetch its metadata from it directly, and
- * this router serves no authorization server metadata of its own. See `docs/guides/07-auth-and-transport/oauth2-discovery.md` and
+ * resource server. Its Protected Resource Metadata names, in
+ * `authorization_servers`, the issuer the upstream authorization server
+ * declares when discovered at `oauth.authServerUrl`; clients fetch its
+ * metadata from it directly, and this router serves no authorization server
+ * metadata of its own. See `docs/guides/07-auth-and-transport/oauth2-discovery.md` and
  * ADR 0019.
  *
  * Routes:
@@ -198,16 +199,39 @@ export function createOAuthRouter({
     // spurious `invalid_scope` errors. See ADR 0019.
     const scopesSupported = resourceScopes(parseScope(oauth.scopes))
 
-    const protectedResourceHandler = (_req: Request, res: Response): void => {
+    // RFC 8414 §3.3: a client compares the metadata's `issuer` with the
+    // identifier it was given character for character, so only the issuer
+    // as the authorization server declares it may be named. Until discovery
+    // succeeds there is no such issuer, and the route answers 503 rather
+    // than guess one.
+    const protectedResourceHandler = asyncHandler(async (_req: Request, res: Response) => {
       logger.info('Protected resource metadata requested', {
         service: mcpName
       })
+      let issuer: string
+      try {
+        issuer = (await oauth.getConfig()).serverMetadata().issuer
+      } catch (err) {
+        logger.error(
+          'Protected resource metadata unavailable: authorization server not discovered',
+          {
+            service: mcpName,
+            error: (err as Error).message
+          }
+        )
+        res.setHeader('Retry-After', '30')
+        res.status(503).json({
+          error: 'temporarily_unavailable',
+          error_description: 'The authorization server could not be discovered.'
+        })
+        return
+      }
       res.json({
         resource: canonicalResourceUri,
-        authorization_servers: [oauth.authServerUrl],
+        authorization_servers: [issuer],
         scopes_supported: scopesSupported
       })
-    }
+    })
     router.get('/.well-known/oauth-protected-resource', protectedResourceHandler)
     router.get('/.well-known/oauth-protected-resource/mcp', protectedResourceHandler)
   }

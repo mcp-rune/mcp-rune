@@ -28,6 +28,7 @@ import { OAuthService } from '#src/oauth2/service.js'
 
 import {
   type AuthorizationServerStub,
+  type AuthorizationServerStubOptions,
   startAuthorizationServerStub
 } from '../../__fixtures__/authorization-server-stub.js'
 
@@ -39,18 +40,26 @@ interface Served {
 let served: Served | null = null
 let mcpListener: http.Server | null = null
 
-async function serve(): Promise<Served> {
+interface ServeOptions extends AuthorizationServerStubOptions {
+  /** `oauth.authServerUrl`, built from the stub's URL; the URL itself by default. */
+  authServerUrl?: (url: string) => string
+}
+
+async function serve({
+  authServerUrl = (url) => url,
+  ...stub
+}: ServeOptions = {}): Promise<Served> {
   mcpListener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
   })
   const baseUrl = `http://127.0.0.1:${(mcpListener.address() as AddressInfo).port}`
-  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`, stub)
 
   const httpServer = new HttpServer({
     port: 0,
     baseUrl,
     oauth: new OAuthService({
-      authServerUrl: authServer.url,
+      authServerUrl: authServerUrl(authServer.url),
       clientId: 'bookshelf-server',
       clientSecret: 'secret',
       redirectUri: `${baseUrl}/oauth/callback`,
@@ -68,8 +77,7 @@ async function serve(): Promise<Served> {
   return served
 }
 
-afterEach(async () => {
-  vi.restoreAllMocks()
+async function closeServed(): Promise<void> {
   mcpListener?.closeAllConnections()
   await new Promise<void>((resolve) =>
     mcpListener ? mcpListener.close(() => resolve()) : resolve()
@@ -77,6 +85,11 @@ afterEach(async () => {
   await served?.authServer.close()
   mcpListener = null
   served = null
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await closeServed()
 })
 
 /** Follow the 401 challenge on `/mcp` to the Protected Resource Metadata, as a client does. */
@@ -149,6 +162,38 @@ describe('authorization server discovery on the HTTP transport', () => {
     expect(metadata.authorization_endpoint).toBe(`${authServer.url}/oauth/authorize`)
     expect(metadata.token_endpoint).toBe(`${authServer.url}/oauth/token`)
     expect(metadata.code_challenge_methods_supported).toContain('S256')
+  })
+
+  it('authorization_servers names the issuer the authorization server declares, not authServerUrl as configured', async () => {
+    const withSlash = await serve({ issuer: (url) => `${url}/` })
+    const declaredWithSlash = await discoverProtectedResource(withSlash.baseUrl)
+    expect(declaredWithSlash.authorization_servers).toEqual([`${withSlash.authServer.url}/`])
+
+    await closeServed()
+    const withoutSlash = await serve({ authServerUrl: (url) => `${url}/` })
+    const declaredWithoutSlash = await discoverProtectedResource(withoutSlash.baseUrl)
+    expect(declaredWithoutSlash.authorization_servers).toEqual([withoutSlash.authServer.url])
+  })
+
+  it('Protected Resource Metadata answers 503 naming no authorization server while the issuer cannot be discovered', async () => {
+    const { baseUrl, authServer } = await serve()
+    await authServer.close()
+
+    const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+    expect(reply.status).toBe(503)
+    expect(reply.headers.get('retry-after')).toEqual(expect.any(String))
+    expect(await reply.json()).not.toHaveProperty('authorization_servers')
+  })
+
+  it('an issuer once discovered is still advertised while the authorization server is down', async () => {
+    const { baseUrl, authServer } = await serve()
+    await discoverProtectedResource(baseUrl)
+    await authServer.close()
+
+    const { authorization_servers } = await discoverProtectedResource(baseUrl)
+
+    expect(authorization_servers).toEqual([authServer.issuer])
   })
 
   it('a registration request through the proxy succeeds and is logged as deprecated', async () => {
