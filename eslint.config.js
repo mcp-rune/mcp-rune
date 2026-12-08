@@ -35,8 +35,9 @@ const ANALYSIS_LAYER_GUARD = {
 }
 // DataLayer adapter internals. Conventions (`BaseConvention`, `defaultConvention`)
 // are deliberately NOT restricted — they are shared wire-format vocabulary, not
-// adapters. Applied to pure projection code (apps/tools/prompts), not the
-// data-layer's own api-extensions, which ARE seam implementations.
+// adapters. Applied to apps, tools and prompts, not to the data-layer's
+// api-extensions: those sit in the projection layer too, but compose the
+// concrete adapters they extend.
 const DATA_LAYER_ADAPTER_GUARD = {
   group: ['**/data-layer/model-service/*', '**/api-extensions/search/search-service*'],
   message:

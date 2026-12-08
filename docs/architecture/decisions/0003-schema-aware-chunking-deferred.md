@@ -6,7 +6,7 @@
 
 ## Context
 
-Ingestion embeds one vector per record, over text truncated at 512 characters (`buildEmbeddingText`, `src/mcp/analysis-layer/edge-extraction.ts`). Records whose long-text fields materially exceed that window lose content from their embedding, which is the classic motivation for chunked, hierarchical retrieval in RAG stacks. A de-facto two-level hierarchy already exists — raw records → per-page summary memories → stored findings, all semantically recallable — which covers part of what hierarchical retrieval buys.
+Ingestion embeds one vector per record, over text truncated at 512 characters (`buildEmbeddingText`, `src/runtime/embedding-text.ts`). Records whose long-text fields materially exceed that window lose content from their embedding, which is the classic motivation for chunked, hierarchical retrieval in RAG stacks. A de-facto two-level hierarchy already exists — raw records → per-page summary memories → stored findings, all semantically recallable — which covers part of what hierarchical retrieval buys.
 
 ## Decision
 

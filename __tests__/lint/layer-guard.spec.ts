@@ -70,7 +70,7 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/model-layer/validators.js', 'src/mcp/model-layer/model-layer.ts'],
     // The tool registry is the composition root that constructs the default adapter.
     ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/tools/tool-registry.ts'],
-    // The search extension IS the seam implementation — not projection code.
+    // An api-extension composes the concrete adapters it extends.
     [
       '#src/mcp/data-layer/model-service/model-service.js',
       'src/mcp/data-layer/api-extensions/custom-actions/guard-fixture.ts'
