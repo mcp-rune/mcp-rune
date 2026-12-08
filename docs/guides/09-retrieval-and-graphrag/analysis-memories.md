@@ -298,7 +298,7 @@ const toolRegistry = new ToolRegistry({
 
 ### 5. Embeddings
 
-Embeddings run **locally** via `@huggingface/transformers` using `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions, quantised, lazy-loaded on first use). No API keys, no outbound network calls. The first `analysis_store` or semantic `analysis_query` in a fresh process pays a one-time model warm-up cost.
+Embeddings run **locally** via `@huggingface/transformers` using `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions, full precision, lazy-loaded on first use). No API keys, no outbound network calls. The first `analysis_store` or semantic `analysis_query` in a fresh process pays a one-time model warm-up cost.
 
 ---
 
@@ -655,7 +655,7 @@ analysis_clear({ analysis_id: "library-audit-2026-05" })
 
 **Field name rejected with "Invalid field name".** Stratification, range conditions, and proximity all validate the field against `^[a-zA-Z_][a-zA-Z0-9_]*$` to keep them safe to interpolate into SQL. Dotted or hyphenated paths aren't supported — flatten the data at ingest time via `fields` or model associations.
 
-**First semantic query is slow.** `@huggingface/transformers` lazy-loads and quantises the `all-MiniLM-L6-v2` weights on first call (~1–2 s). Subsequent calls are fast.
+**First semantic query is slow.** `@huggingface/transformers` lazy-loads the full-precision `all-MiniLM-L6-v2` weights on first call (~1–2 s). Subsequent calls are fast.
 
 ---
 
