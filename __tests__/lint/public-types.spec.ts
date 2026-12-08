@@ -29,12 +29,6 @@ import ts from 'typescript'
 
 const PROTOCOL_SCOPE = '@modelcontextprotocol/'
 const SEAM_DECLARATION = path.join('dist', 'mcp', 'protocol', 'index.d.ts')
-// ADR 0020 lets the two transport classes through the seam, for the HTTP and
-// stdio servers to construct.
-const SDK_EXPORTS_OF_THE_SEAM = [
-  '@modelcontextprotocol/sdk/server/stdio.js',
-  '@modelcontextprotocol/sdk/server/streamableHttp.js'
-]
 
 interface PackageJson {
   exports: Record<string, { types: string }>
@@ -119,7 +113,7 @@ describe('lint/public-types', () => {
     ).toEqual([])
   })
 
-  it("the protocol seam's declarations name no SDK package beyond what ADR 0020 lets through", () => {
+  it("the protocol seam's declarations name no SDK package", () => {
     expect(existsSync(SEAM_DECLARATION), 'run `npm run build` first').toBe(true)
     const source = sourceOf(SEAM_DECLARATION)
     expect(
@@ -127,11 +121,8 @@ describe('lint/public-types', () => {
       'the seam declaration is older than its source: run `npm run build`'
     ).toBe(true)
 
-    const sdkSpecifiers = specifiersIn(SEAM_DECLARATION).filter((specifier) =>
-      specifier.startsWith(PROTOCOL_SCOPE)
-    )
     expect(
-      sdkSpecifiers.filter((specifier) => !SDK_EXPORTS_OF_THE_SEAM.includes(specifier))
+      specifiersIn(SEAM_DECLARATION).filter((specifier) => specifier.startsWith(PROTOCOL_SCOPE))
     ).toEqual([])
   })
 })

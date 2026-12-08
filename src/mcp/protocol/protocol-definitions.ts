@@ -171,6 +171,14 @@ export interface HttpSessionTransport extends ProtocolTransport {
   handleRequest(req: IncomingMessage, res: ServerResponse, parsedBody?: unknown): Promise<void>
 }
 
+/** How `createHttpSessionTransport` opens a Streamable HTTP session. */
+export interface HttpSessionTransportOptions {
+  /** Returns the id of the session the client's initialization opens. */
+  sessionIdGenerator: () => string
+  /** Called with that id once the session is open. */
+  onsessioninitialized?: (sessionId: string) => void | Promise<void>
+}
+
 /**
  * A server built by `createServer`, holding the registries' tools, prompts
  * and apps, ready to be connected to one client's transport. `HttpServer`

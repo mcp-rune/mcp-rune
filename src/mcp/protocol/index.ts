@@ -13,8 +13,9 @@
  *
  * What may pass through: the framework-owned types of
  * `./protocol-definitions.ts`, which public modules import from that file and
- * never from here, and the transports, which only the HTTP and stdio servers
- * construct. No SDK type is re-exported, so none can reach a public
+ * never from here. The transports are built by factories that take and return
+ * those types, so no module outside this one names an SDK class or its
+ * options. No SDK type is re-exported, so none can reach a public
  * declaration; the compile-time checks at the foot of this file prove each
  * framework type fits the SDK type it stands for. The lint rule in `eslint.config.js` and the guard test
  * `only the protocol seam imports the MCP SDK packages` keep the SDK out of
@@ -36,7 +37,11 @@ import {
   RESOURCE_MIME_TYPE
 } from '@modelcontextprotocol/ext-apps/server'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import {
+  StreamableHTTPServerTransport,
+  type StreamableHTTPServerTransportOptions
+} from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
 import type {
@@ -57,16 +62,15 @@ import type {
   CompletionResult,
   ConnectedClient,
   HttpSessionTransport,
+  HttpSessionTransportOptions,
   McpServerHandle,
   PromptContent,
   PromptListing,
+  ProtocolTransport,
   ToolAnnotations,
   ToolNotification,
   ToolResult
 } from './protocol-definitions.js'
-
-export { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-export { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 
 /** The MIME type of an MCP App's `ui://` resource. */
 export const APP_RESOURCE_MIME_TYPE: string = RESOURCE_MIME_TYPE
@@ -111,6 +115,18 @@ export function createProtocolServer(info: { name: string; version: string }): M
   const server = new McpServer(info)
   builtServers.add(server)
   return server
+}
+
+/** Build the transport of a server that speaks over the process's stdin and stdout. */
+export function createStdioTransport(): ProtocolTransport {
+  return new StdioServerTransport()
+}
+
+/** Build the transport of one Streamable HTTP session. */
+export function createHttpSessionTransport(
+  options: HttpSessionTransportOptions
+): HttpSessionTransport {
+  return new StreamableHTTPServerTransport(options)
 }
 
 /**
@@ -250,3 +266,8 @@ type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotatio
 type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
 type _SdkServerFitsTheHandle = Fits<McpServer, McpServerHandle>
 type _SdkHttpTransportFitsTheFramework = Fits<StreamableHTTPServerTransport, HttpSessionTransport>
+type _HttpSessionTransportOptionsFitTheSdk = Fits<
+  HttpSessionTransportOptions,
+  StreamableHTTPServerTransportOptions
+>
+type _SdkStdioTransportFitsTheFramework = Fits<StdioServerTransport, ProtocolTransport>
