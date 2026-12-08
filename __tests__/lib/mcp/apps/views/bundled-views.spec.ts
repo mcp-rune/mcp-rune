@@ -322,7 +322,7 @@ describe('refresh', () => {
 })
 
 describe('error and empty states', () => {
-  it.fails('a tool error replaces the loading state with the error’s message', async () => {
+  it.fails("a tool error replaces the loading state with the error's message", async () => {
     const server = await startServer()
     const args = { model: 'magazine' }
     const failed = await server.client.callTool({ name: 'find_model_app', arguments: args })
