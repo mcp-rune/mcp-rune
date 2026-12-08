@@ -40,6 +40,7 @@ import * as logger from '#src/runtime/logger.js'
 
 import type { FormSubmitMode } from '../../extensions/tool-flow.js'
 import type { SelectionStore } from './selection-store.js'
+import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
 export interface AppDefinition {
   resourceUri?: string
@@ -172,10 +173,9 @@ export class AppRegistry {
   private _kindRenderHints: Record<string, KindRenderHint> = {}
   private _formSubmitMode: FormSubmitMode = 'direct'
 
-  constructor(
-    apps: AppDefinition[] = [],
-    { models, headerIcon, themeOverrides, kinds }: RegistryOptions = {}
-  ) {
+  constructor(apps: AppDefinition[] = [], options: RegistryOptions = {}) {
+    refuseToolRegistryOptions('AppRegistry', options)
+    const { models, headerIcon, themeOverrides, kinds } = options
     this._models = models ?? {}
     this._headerIcon = headerIcon
     this._themeOverrides = themeOverrides
@@ -277,10 +277,9 @@ export class AppRegistry {
    * Apps with `needsAuth: true` receive `{ dataLayer, analysisLayer }` in
    * their handleToolCall context, from `createDataLayer`.
    */
-  registerTools(
-    mcpServer: McpServer,
-    { createDataLayer, selectionStore, extraContext }: RegisterToolsOptions = {}
-  ): void {
+  registerTools(mcpServer: McpServer, options: RegisterToolsOptions = {}): void {
+    refuseToolRegistryOptions('AppRegistry.registerTools', options)
+    const { createDataLayer, selectionStore, extraContext } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
 

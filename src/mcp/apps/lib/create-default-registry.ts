@@ -32,6 +32,7 @@ import { createModelFormApp } from './create-model-form-app.js'
 import type { AppDefinition, KindExtension, ThemeOverrides } from './registry.js'
 import { AppRegistry } from './registry.js'
 import { synthesizeDefaultFormClass } from './synthesize-form-class.js'
+import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
 export type DefaultAppName =
   | 'pick-model-app'
@@ -96,6 +97,7 @@ export interface DefaultAppRegistryOptions {
  *   })
  */
 export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRegistry {
+  refuseToolRegistryOptions('createDefaultAppRegistry', opts, ['searchGroups'])
   const {
     modelClasses,
     formClasses,
