@@ -1,9 +1,10 @@
 /**
  * PostgreSQL Client
  *
- * Thin query wrapper over an injected pg.Pool.
- * Provides the same `query(sql, params)` interface as the former mysql-client.js,
- * so consumers (e.g. oauth2-ref) can swap with a single import change.
+ * Thin `query(sql, params)` wrapper over an injected pg.Pool.
+ *
+ * `pg` is an optional peer: a deployer who uses a database installs `pg`
+ * `^8.0.0` and passes its pool to `setPool`.
  *
  * The pool is set at startup via `setPool()` — no process.env reads here.
  */

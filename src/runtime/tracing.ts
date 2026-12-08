@@ -9,8 +9,9 @@
  * OpenTelemetry/Langfuse major-version churn underneath. See ADR 0005.
  *
  * The tracing packages are optional peers, loaded only by `initTracing` with
- * both keys: a deployer who traces installs `@langfuse/otel`,
- * `@langfuse/tracing` and `@opentelemetry/sdk-node`.
+ * both keys: a deployer who traces installs `@langfuse/otel` `^6.0.0`,
+ * `@langfuse/tracing` `^6.0.0` and `@opentelemetry/sdk-node`
+ * `>=0.220.0 <0.300.0`.
  *
  * @example
  * import { initTracing, traceToolCall } from '#src/runtime/tracing.js'

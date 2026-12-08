@@ -6,6 +6,9 @@
  * The pool and per-table retention windows are bound at construction; the
  * returned object is opaque to the facade — it just calls methods.
  *
+ * `pg` is an optional peer: a deployer who stores vectors installs `pg`
+ * `^8.0.0` and passes its pool to `createPgvectorAdapter`.
+ *
  * The integrator owns the pool's lifecycle: this factory never creates pools,
  * never reads env vars, never calls `pool.end()`. DDL is managed separately
  * by `scripts/db-migrate.js`.
