@@ -104,15 +104,31 @@ export type AppResourceContents = {
   contents: Array<{ uri: string; mimeType: string; text: string }>
 }
 
+const builtServers = new WeakSet<McpServerHandle>()
+
 /** Build a server with no tools, prompts or resources registered yet. */
 export function createProtocolServer(info: { name: string; version: string }): McpServerHandle {
-  return new McpServer(info)
+  const server = new McpServer(info)
+  builtServers.add(server)
+  return server
 }
 
 /**
- * The SDK server behind a handle. Every handle the framework holds was built
- * by `createProtocolServer`, or is an SDK server a deployer passed in.
+ * Throw, naming `caller`, unless `server` was built by `createProtocolServer`
+ * (which `createServer` calls) or is an SDK `McpServer` a deployer built. A
+ * handle written by hand has `connect` and `close` but nothing to register on.
  */
+export function assertServerHandle(server: McpServerHandle, caller: string): void {
+  if (builtServers.has(server)) return
+  if (typeof (server as Partial<McpServer>).registerTool === 'function') return
+  throw new Error(
+    `${caller}: the server was not built by mcp-rune. Pass the server createServer returns, ` +
+      'or an McpServer from @modelcontextprotocol/sdk/server/mcp.js; ' +
+      'an object written to the McpServerHandle interface cannot hold registrations.'
+  )
+}
+
+/** The SDK server behind a handle `assertServerHandle` accepts. */
 function sdkServer(server: McpServerHandle): McpServer {
   return server as McpServer
 }

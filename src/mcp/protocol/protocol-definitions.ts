@@ -176,6 +176,10 @@ export interface HttpSessionTransport extends ProtocolTransport {
  * and apps, ready to be connected to one client's transport. `HttpServer`
  * and `StdioServer` connect it themselves; connecting it directly is for a
  * transport they do not serve, such as an in-memory pair in a test.
+ *
+ * The registries register only on a handle `createServer` returned, or on an
+ * SDK `McpServer` a deployer built; they refuse an object written to this
+ * interface by hand.
  */
 export interface McpServerHandle {
   connect(transport: ProtocolTransport): Promise<void>

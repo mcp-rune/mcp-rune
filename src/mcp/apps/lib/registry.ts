@@ -29,6 +29,7 @@ import { registerKind } from '#src/mcp/models/kinds/index.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import {
   APP_RESOURCE_MIME_TYPE,
+  assertServerHandle,
   registerAppResource,
   registerAppTool
 } from '#src/mcp/protocol/index.js'
@@ -277,6 +278,7 @@ export class AppRegistry {
    */
   registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
+    assertServerHandle(mcpServer, 'AppRegistry.registerTools')
     const { createDataLayer, selectionStore, extraContext } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
@@ -340,6 +342,7 @@ export class AppRegistry {
    * This auto-manages the resources capability on the underlying server.
    */
   registerResources(mcpServer: McpServerHandle): void {
+    assertServerHandle(mcpServer, 'AppRegistry.registerResources')
     const registered = new Set<string>()
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue

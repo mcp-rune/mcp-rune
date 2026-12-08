@@ -59,7 +59,7 @@ import {
 } from '#src/mcp/model-layer/model-layer.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import type { FormSummaryRenderer } from '#src/mcp/prompts/form-strategies/form-strategy-definitions.js'
-import { registerTool } from '#src/mcp/protocol/index.js'
+import { assertServerHandle, registerTool } from '#src/mcp/protocol/index.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 import * as tracing from '#src/runtime/tracing.js'
@@ -448,6 +448,7 @@ export class ToolRegistry {
       logContext?: Record<string, unknown>
     }
   ): void {
+    assertServerHandle(mcpServer, 'ToolRegistry.registerTools')
     const { getAccessToken, logContext = {} } = options
     const enabledTools = this._getEnabledTools()
 
