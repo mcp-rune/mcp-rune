@@ -762,7 +762,7 @@ export async function initModelFormApp() {
       const attributes = { ...hiddenValues, ...fields }
       const toolArgs = { model: modelName, attributes }
       if (isUpdate && recordId) {
-        toolArgs.id = recordId
+        toolArgs.record_id = String(recordId)
       }
       const result = await app.callServerTool({ name: toolName, arguments: toolArgs })
 

@@ -215,12 +215,10 @@ describe('saving an edit', () => {
     const server = await startServer()
     const { view } = await editTitle(server, '1', 'Dune Messiah')
 
-    await failsToday(() =>
-      waitFor(
-        async () =>
-          expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
-        { container: view.document.body }
-      )
+    await waitFor(
+      async () =>
+        expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
+      { container: view.document.body }
     )
   })
 
@@ -230,7 +228,7 @@ describe('saving an edit', () => {
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
     expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
-    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
+    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
   })
 })
 
