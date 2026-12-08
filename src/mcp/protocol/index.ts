@@ -26,7 +26,10 @@
  * changes this file: its imports, and the body of each function. What it
  * exports keeps its signature, so the rest of the framework compiles
  * unchanged; where the SDK's types stop matching the framework's, the
- * compiler fails here.
+ * compiler fails here. Two exports are shaped by the initialize handshake
+ * and the session of revision 2025-11-25, `onClientInitialized` and
+ * `createHttpSessionTransport`: a revision without either leaves them
+ * compiling and silent, so their callers are redesigned with it.
  *
  * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
  */
