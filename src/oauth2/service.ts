@@ -9,11 +9,17 @@ import * as logger from '#src/runtime/logger.js'
 
 import * as tokenStore from './token-store.js'
 
-/** How long discovery of the authorization server may take before it counts as failed. */
+/** How long a caller waits for discovery of the authorization server before it counts as failed. */
 export const DISCOVERY_TIMEOUT_MS = 5_000
 
 /** How long a failed discovery is remembered before a caller triggers the next one. */
 export const DISCOVERY_RETRY_AFTER_MS = 30_000
+
+/**
+ * How long one discovery request runs before the discovery library cancels
+ * it. An answer within it is kept even when its callers stopped waiting.
+ */
+const DISCOVERY_REQUEST_TIMEOUT_S = DISCOVERY_RETRY_AFTER_MS / 1000
 
 interface IntrospectionCacheEntry {
   result: client.IntrospectionResponse
@@ -189,11 +195,12 @@ export class OAuthService {
    * Get or create the OpenID Connect client configuration
    * Uses discovery to automatically fetch server metadata
    *
-   * Concurrent callers share one discovery. A discovery that fails or takes
-   * longer than `DISCOVERY_TIMEOUT_MS` is remembered for
+   * Concurrent callers share one discovery. A discovery that fails, or that
+   * a caller waits for longer than `DISCOVERY_TIMEOUT_MS`, is remembered for
    * `DISCOVERY_RETRY_AFTER_MS`, during which every caller gets an
    * `AuthorizationServerUnavailableError` without reaching the authorization
-   * server.
+   * server. A discovery that answers after its callers stopped waiting is
+   * kept for the next caller.
    */
   async getConfig(): Promise<client.Configuration> {
     if (this.config) {
@@ -205,7 +212,29 @@ export class OAuthService {
     this._discovery ??= this._discover().finally(() => {
       this._discovery = null
     })
-    return this._discovery
+    return this._awaitDiscovery(this._discovery)
+  }
+
+  private async _awaitDiscovery(
+    discovery: Promise<client.Configuration>
+  ): Promise<client.Configuration> {
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        this._discoveryRetryAt = Date.now() + DISCOVERY_RETRY_AFTER_MS
+        reject(
+          new AuthorizationServerUnavailableError(
+            DISCOVERY_RETRY_AFTER_MS,
+            new Error(`discovery did not answer within ${DISCOVERY_TIMEOUT_MS} ms`)
+          )
+        )
+      }, DISCOVERY_TIMEOUT_MS)
+    })
+    try {
+      return await Promise.race([discovery, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   private async _discover(): Promise<client.Configuration> {
@@ -215,25 +244,14 @@ export class OAuthService {
       allowInsecure: this._isInsecure
     })
 
-    let timer: NodeJS.Timeout | undefined
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`discovery timed out after ${DISCOVERY_TIMEOUT_MS} ms`)),
-        DISCOVERY_TIMEOUT_MS
-      )
-    })
-
     try {
-      this.config = await Promise.race([
-        client.discovery(
-          new URL(this.authServerUrl),
-          this.clientId,
-          this.clientSecret,
-          undefined, // Use default client authentication method
-          { execute: this._getExecuteOptions() }
-        ),
-        timeout
-      ])
+      this.config = await client.discovery(
+        new URL(this.authServerUrl),
+        this.clientId,
+        this.clientSecret,
+        undefined, // Use default client authentication method
+        { execute: this._getExecuteOptions(), timeout: DISCOVERY_REQUEST_TIMEOUT_S }
+      )
       this._discoveryRetryAt = null
 
       logger.info('OpenID Connect configuration discovered', {
@@ -249,8 +267,6 @@ export class OAuthService {
         error: (err as Error).message
       })
       throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
-    } finally {
-      clearTimeout(timer)
     }
   }
 

@@ -4,10 +4,12 @@
  * Every Protected Resource Metadata request and every authenticated `/mcp`
  * request needs the discovered authorization server. While it cannot be
  * discovered, concurrent callers share one discovery, a failure is
- * remembered for the period `Retry-After` reports, and a hanging server
- * fails discovery after a short timeout. Without this, each request made its
- * own upstream fetch and a hanging upstream held every request open for the
- * HTTP client's 30-second default.
+ * remembered for the period `Retry-After` reports, and a caller waits for a
+ * hanging server only a short timeout. The discovery itself runs on: an
+ * answer that arrives after the timeout is kept, and a request never
+ * answered is cancelled. Without this, each request made its own upstream
+ * fetch, a hanging upstream held every request open for the HTTP client's
+ * 30-second default, and a slow but healthy server was never discovered.
  *
  * These tests run a real `HttpServer` in front of an authorization server on
  * an HTTP listener whose availability the test controls.
@@ -19,15 +21,24 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 
 import { HttpServer } from '#src/mcp/http-server.js'
 import { createServer } from '#src/mcp/server-factory.js'
-import { DISCOVERY_TIMEOUT_MS, OAuthService } from '#src/oauth2/service.js'
+import {
+  DISCOVERY_RETRY_AFTER_MS,
+  DISCOVERY_TIMEOUT_MS,
+  OAuthService
+} from '#src/oauth2/service.js'
 
-type Availability = 'down' | 'hanging' | 'up'
+type Availability = 'down' | 'hanging' | 'slow' | 'up'
+
+/** How much later than the discovery timeout a `slow` authorization server answers. */
+const SLOW_BY_MS = 1_000
 
 interface Upstream {
   url: string
   availability: Availability
   /** Discovery requests received. */
   fetches: number
+  /** Discovery requests whose connection is still open. */
+  open: number
   /** Resolves on the next discovery request received. */
   nextFetch(): Promise<void>
 }
@@ -48,25 +59,36 @@ async function startUpstream(): Promise<Upstream> {
     url: '',
     availability: 'down',
     fetches: 0,
+    open: 0,
     nextFetch: () => new Promise<void>((resolve) => (onFetch = resolve))
   }
   upstream.url = await listen((req, res) => {
     upstream.fetches++
+    upstream.open++
+    res.on('close', () => upstream.open--)
     onFetch()
-    if (upstream.availability === 'hanging') return
-    if (upstream.availability === 'down') {
-      res.writeHead(502).end('bad gateway')
-      return
+    const answer = () =>
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          issuer: upstream.url,
+          authorization_endpoint: `${upstream.url}/oauth/authorize`,
+          token_endpoint: `${upstream.url}/oauth/token`,
+          introspection_endpoint: `${upstream.url}/oauth/introspect`,
+          response_types_supported: ['code']
+        })
+      )
+    switch (upstream.availability) {
+      case 'hanging':
+        return
+      case 'down':
+        res.writeHead(502).end('bad gateway')
+        return
+      case 'slow':
+        setTimeout(answer, DISCOVERY_TIMEOUT_MS + SLOW_BY_MS)
+        return
+      case 'up':
+        answer()
     }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(
-      JSON.stringify({
-        issuer: upstream.url,
-        authorization_endpoint: `${upstream.url}/oauth/authorize`,
-        token_endpoint: `${upstream.url}/oauth/token`,
-        introspection_endpoint: `${upstream.url}/oauth/introspect`,
-        response_types_supported: ['code']
-      })
-    )
   })
   return upstream
 }
@@ -103,6 +125,7 @@ const protectedResourceMetadata = (baseUrl: string): Promise<Response> =>
 
 afterEach(async () => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   for (const server of listeners.splice(0)) {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -136,6 +159,45 @@ describe('authorization server discovery while the authorization server is unava
     expect(await settledBy(100)).toBe('pending')
     await vi.advanceTimersByTimeAsync(1)
     expect(await settledBy(2000)).toBe(503)
+  })
+
+  it('a discovery that answers after the timeout is kept and used by the next request', async () => {
+    const { baseUrl, upstream } = await serve()
+    upstream.availability = 'slow'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const fetched = upstream.nextFetch()
+    const timedOut = protectedResourceMetadata(baseUrl)
+    await fetched
+    await vi.advanceTimersByTimeAsync(DISCOVERY_TIMEOUT_MS)
+    expect((await timedOut).status).toBe(503)
+    await vi.advanceTimersByTimeAsync(SLOW_BY_MS)
+
+    await expect
+      .poll(async () => (await protectedResourceMetadata(baseUrl)).status, { timeout: 2000 })
+      .toBe(200)
+    expect(upstream.fetches).toBe(1)
+  })
+
+  it('a discovery request the authorization server never answers is cancelled, not left open', async () => {
+    const { baseUrl, upstream } = await serve()
+    upstream.availability = 'hanging'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms)
+      return controller.signal
+    })
+
+    const fetched = upstream.nextFetch()
+    const reply = protectedResourceMetadata(baseUrl)
+    await fetched
+    await vi.advanceTimersByTimeAsync(DISCOVERY_TIMEOUT_MS)
+    expect((await reply).status).toBe(503)
+    expect(upstream.open).toBe(1)
+    await vi.advanceTimersByTimeAsync(DISCOVERY_RETRY_AFTER_MS)
+
+    await expect.poll(() => upstream.open, { timeout: 2000 }).toBe(0)
   })
 
   it('a recovered authorization server is discovered again once the Retry-After period has passed', async () => {
