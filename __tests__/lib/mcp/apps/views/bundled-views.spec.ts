@@ -4,25 +4,35 @@
  * Each test opens an app tool the way a host does (see `view-harness.ts`):
  * the view is the built bundle the server serves, its tool calls reach a
  * `createServer` instance over an in-memory MCP transport, and records live in
- * an in-memory data layer the test can read back.
+ * an in-memory data layer the test can read back. The tool-visibility guard
+ * reads the views' sources instead, so a tool called on a path no test clicks
+ * is still checked.
  *
  * A test marked `it.fails` states a rule the views break today, reproduced
  * with nothing faked; the fix turns it green, and `it.fails` then fails until
  * the marker is removed.
  */
 
+import fs from 'node:fs'
+import path from 'node:path'
+
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { ApiClient } from '#src/core/api-client.js'
+import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
+import { createWorkflowPanelApp } from '#src/mcp/apps/workflow-panel-app/index.js'
 import type { ModelRequestOptions, PaginationParams } from '#src/mcp/data-layer/data-layer.js'
 import type { StubFixtures } from '#src/mcp/data-layer/stub.js'
 import { InMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
+import { InMemoryDomainAdapter } from '#src/mcp/domain/adapters/index.js'
+import { DomainRegistry } from '#src/mcp/domain/registry.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { DATA_TOOL_CLASSES } from '#src/mcp/tools/data/index.js'
+import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
@@ -211,27 +221,77 @@ describe('data access for the default apps', () => {
 })
 
 describe('tool visibility', () => {
+  const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
+  const QUOTED_LITERAL = /'([^'\n]*)'|"([^"\n]*)"/g
+
+  /** Every quoted string in the views' sources: each app's `ui/` folder and the shared code they bundle. */
+  function viewSourceLiterals(): Set<string> {
+    const roots = fs
+      .readdirSync(APPS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(APPS_DIR, entry.name, entry.name === 'shared' ? '' : 'ui'))
+      .filter((root) => fs.existsSync(root))
+    const literals = new Set<string>()
+    for (const root of roots) {
+      for (const entry of fs.readdirSync(root, { withFileTypes: true, recursive: true })) {
+        if (!entry.isFile() || !/\.(js|ts|html)$/.test(entry.name)) continue
+        const source = fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8')
+        for (const [, single, double] of source.matchAll(QUOTED_LITERAL)) {
+          literals.add(single ?? double)
+        }
+      }
+    }
+    return literals
+  }
+
+  /**
+   * A server registering every tool a bundled view can call: the data and
+   * domain tools, the default apps, the workflow panel and the form-data
+   * tools of the center-of-control extension.
+   */
+  async function startServerWithEveryTool(): Promise<Client> {
+    const store = new Backend({ models: MODELS, fixtures: structuredClone(BOOKS) })
+    const dataLayer = () => store
+    const toolRegistry = new ToolRegistry({
+      toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
+      models: MODELS,
+      serverContext: { name: 'Bookshelf' },
+      dataLayer,
+      createApiClient: unusedApiClient,
+      domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
+    })
+    const appRegistry = createDefaultAppRegistry({
+      modelClasses: MODELS,
+      namespace: 'bookshelf',
+      dataLayer
+    })
+    for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
+      appRegistry.registerApp(app)
+    }
+    const server = createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      sessionId: 'view-harness',
+      transport: 'in-memory',
+      toolRegistry,
+      appRegistry,
+      toolFlowExtensions: { centerOfControl: centerOfControlExtension },
+      getAccessToken: async () => 'token'
+    })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    const client = new Client({ name: 'view-harness', version: '1.0.0' })
+    await client.connect(clientTransport)
+    return client
+  }
+
   it.fails('every tool a bundled view calls is visible to views', async () => {
-    const server = await startServer()
-    const called = new Set<string>()
+    const visibility = await visibilityOf(await startServerWithEveryTool())
+    const literals = viewSourceLiterals()
+    const called = [...visibility.keys()].filter((name) => literals.has(name)).sort()
 
-    const find = await open(server, 'find_model_app', { model: 'book' })
-    const dune = (await find.screen.findByRole('cell', { name: 'Dune' })).closest('tr')!
-    fireEvent.click(within(dune as HTMLElement).getByRole('checkbox'))
-    fireEvent.click(find.screen.getByRole('button', { name: /Replace/ }))
-    await find.view.waitForToolCall('select_find_records')
-    for (const call of find.view.toolCalls) called.add(call.name)
-
-    const selection = await open(server, 'view_selection_app', { model: 'book' })
-    await selection.screen.findByRole('cell', { name: 'Dune' })
-    fireEvent.click(selection.screen.getByTitle('Remove from selection'))
-    await selection.view.waitForToolCall('view_selection_app')
-    fireEvent.click(selection.screen.getByRole('button', { name: 'Clear selection' }))
-    await selection.view.waitForToolCall('view_selection_app')
-    for (const call of selection.view.toolCalls) called.add(call.name)
-
-    const visibility = await visibilityOf(server.client)
-    const hiddenFromViews = [...called].filter((name) => !visibility.get(name)?.includes('app'))
+    expect(called).not.toEqual([])
+    const hiddenFromViews = called.filter((name) => !visibility.get(name)!.includes('app'))
     expect(hiddenFromViews).toEqual([])
   })
 })
