@@ -7,8 +7,8 @@
  *   - 'filter'  (filter-mode): filter chips + "Materialize as IDs" button.
  *
  * Selection-management actions (remove, clear, materialize) call the
- * model-visible shared tools registered alongside this app, then
- * re-invoke view_selection_app to refresh.
+ * shared selection tools registered alongside this app, which are visible
+ * to views, then re-invoke view_selection_app to refresh.
  */
 
 import { App } from '@modelcontextprotocol/ext-apps'

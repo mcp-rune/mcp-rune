@@ -314,7 +314,7 @@ describe('tool visibility', () => {
 
     expect(called).not.toEqual([])
     const hiddenFromViews = called.filter((name) => !visibility.get(name)!.includes('app'))
-    await failsToday(async () => expect(hiddenFromViews).toEqual([]))
+    expect(hiddenFromViews).toEqual([])
   })
 })
 
