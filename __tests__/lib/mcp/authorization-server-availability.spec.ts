@@ -21,6 +21,7 @@ import { setTimeout as realDelay } from 'node:timers/promises'
 
 import { HttpServer } from '#src/mcp/http-server.js'
 import { createServer } from '#src/mcp/server-factory.js'
+import * as oauth2 from '#src/oauth2.js'
 import {
   DISCOVERY_RETRY_AFTER_MS,
   DISCOVERY_TIMEOUT_MS,
@@ -256,5 +257,20 @@ describe('authorization server discovery while the authorization server is unava
       }
     }
     expect(answers).toEqual(Object.fromEntries(Object.keys(routes).map((r) => [r, unavailable])))
+  })
+
+  it('the error OAuthService throws while the authorization server cannot be discovered is exported from the oauth2 subpath', async () => {
+    const upstream = await startUpstream()
+    const oauth = new oauth2.OAuthService({
+      authServerUrl: upstream.url,
+      clientId: 'bookshelf-server',
+      clientSecret: 'secret',
+      redirectUri: 'http://127.0.0.1/oauth/callback',
+      scopes: 'books:read'
+    })
+
+    await expect(oauth.getConfig()).rejects.toBeInstanceOf(
+      oauth2.AuthorizationServerUnavailableError
+    )
   })
 })
