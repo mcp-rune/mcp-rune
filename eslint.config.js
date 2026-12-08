@@ -185,6 +185,37 @@ function layerGuard(layerName) {
   }))
 }
 
+// Projection code reaches model config, analysis and the backend only through
+// the injected `modelLayer` / `analysisLayer` factories and the `DataLayer`
+// seam. The data-layer's api-extensions compose the concrete adapters, so
+// they carry every guard but the adapter guard. Boot-time validators run
+// before any layer factory is constructed, and the tool registry is the
+// composition root that constructs the default `ModelService` adapter: both
+// are exempt from the abstraction guards, not from the protocol seam guard or
+// the layer guard.
+const ABSTRACTION_SCOPES = [
+  {
+    folders: ['src/mcp/apps', 'src/mcp/tools', 'src/mcp/prompts'],
+    guards: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD, DATA_LAYER_ADAPTER_GUARD]
+  },
+  {
+    folders: ['src/mcp/data-layer/api-extensions'],
+    guards: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD]
+  }
+]
+const ABSTRACTION_EXEMPT = [
+  'src/mcp/apps/lib/app-form-validator.ts',
+  'src/mcp/prompts/prompt-validator.ts',
+  'src/mcp/tools/tool-registry.ts'
+]
+function abstractionGuards(file) {
+  if (ABSTRACTION_EXEMPT.includes(file) || !file.endsWith('.ts')) return []
+  const scope = ABSTRACTION_SCOPES.find((candidate) =>
+    candidate.folders.some((folder) => file.startsWith(`${folder}/`))
+  )
+  return scope?.guards ?? []
+}
+
 const SOURCE_EXTENSIONS = ['ts', 'js', 'mjs']
 function layerBlock(entry) {
   const files = isFile(entry.path)
@@ -197,7 +228,13 @@ function layerBlock(entry) {
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [PROTOCOL_SEAM_GUARD, ...layerGuard(entry.layer)] }
+        {
+          patterns: [
+            ...(isFile(entry.path) ? abstractionGuards(entry.path) : []),
+            PROTOCOL_SEAM_GUARD,
+            ...layerGuard(entry.layer)
+          ]
+        }
       ]
     }
   }
@@ -278,59 +315,23 @@ export default [
   // The blocks below that set `no-restricted-imports` for narrower scopes list
   // both again.
   ...FOLDER_LAYER_BLOCKS,
-  // Projection-layer abstraction guard — pure projection code (apps, tools,
-  // prompts). Reaches model config, analysis, and the backend only through the
-  // injected `modelLayer` / `analysisLayer` factories and the `DataLayer` seam.
-  // Each eslint config sets `no-restricted-imports` wholesale (options replace,
-  // they don't merge across matching blocks), so both scopes list every group
-  // they need; the data-layer adapter guard applies here but NOT to the
-  // api-extensions seam implementations below.
-  {
-    files: ['src/mcp/apps/**/*.ts', 'src/mcp/tools/**/*.ts', 'src/mcp/prompts/**/*.ts'],
+  // Projection-layer abstraction guards, one block per scope of
+  // ABSTRACTION_SCOPES.
+  ...ABSTRACTION_SCOPES.map((scope) => ({
+    files: scope.folders.map((folder) => `${folder}/**/*.ts`),
     rules: {
       'no-restricted-imports': [
         'error',
-        {
-          patterns: [
-            MODEL_LAYER_GUARD,
-            ANALYSIS_LAYER_GUARD,
-            DATA_LAYER_ADAPTER_GUARD,
-            PROTOCOL_SEAM_GUARD,
-            ...PROJECTION_LAYER_GUARD
-          ]
-        }
+        { patterns: [...scope.guards, PROTOCOL_SEAM_GUARD, ...PROJECTION_LAYER_GUARD] }
       ]
     }
-  },
-  // The data-layer's own api-extensions ARE seam implementations — they may
-  // compose the concrete adapters, so they get the model-layer / analysis-layer
-  // guards but not the adapter guard.
-  {
-    files: ['src/mcp/data-layer/api-extensions/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            MODEL_LAYER_GUARD,
-            ANALYSIS_LAYER_GUARD,
-            PROTOCOL_SEAM_GUARD,
-            ...PROJECTION_LAYER_GUARD
-          ]
-        }
-      ]
-    }
-  },
+  })),
   // Boot-time validators run before any layer factory is constructed, and the
   // tool registry is the composition root that constructs the default
   // `ModelService` adapter — both are exempt from the abstraction guards, not
   // from the protocol seam guard or the layer guard.
   {
-    files: [
-      'src/mcp/apps/lib/app-form-validator.ts',
-      'src/mcp/prompts/prompt-validator.ts',
-      'src/mcp/tools/tool-registry.ts'
-    ],
+    files: ABSTRACTION_EXEMPT,
     rules: {
       'no-restricted-imports': [
         'error',
@@ -339,7 +340,8 @@ export default [
     }
   },
   // A file the layer table places apart from its folder, after the folder
-  // blocks above that would otherwise set its rule.
+  // blocks above that would otherwise set its rule; it keeps the abstraction
+  // guards of its folder.
   ...FILE_LAYER_BLOCKS,
   // The protocol seams import the MCP packages; the layer guard still holds.
   ...PROTOCOL_SEAMS.map((file) => ({

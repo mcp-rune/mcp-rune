@@ -1,4 +1,8 @@
+import path from 'node:path'
+
 import { ESLint } from 'eslint'
+
+import { LAYERS } from '../../eslint.config.js'
 
 /**
  * Regression test for the ModelLayer/AnalysisLayer abstraction guard in
@@ -78,5 +82,40 @@ describe('lint/layer-guard', () => {
   it.each(allowed)('allows %s at %s', async (specifier, filePath) => {
     const hits = await guardHits(`import { x } from '${specifier}'\nexport const y = x`, filePath)
     expect(hits).toEqual([])
+  })
+
+  // ESLint's flat config replaces a rule's options when a later block sets the
+  // same rule, so a per-file block that sets only the layer guard drops the
+  // abstraction guards its folder's block set.
+  describe('a file the layer table places apart from its folder', () => {
+    const tableFiles = (LAYERS as Array<{ paths: Array<string | { path: string }> }>)
+      .flatMap((layer) => layer.paths)
+      .map((entry) => (typeof entry === 'string' ? entry : entry.path))
+      .filter((entry) => /\.[cm]?[jt]s$/.test(entry))
+    const abstractionSpecimens = [
+      '#src/mcp/model-layer/validators.js',
+      '#src/mcp/analysis-layer/edge-extraction.js',
+      '#src/mcp/data-layer/model-service/model-service.js'
+    ]
+    const abstractionHits = async (specifier: string, filePath: string) =>
+      (await guardHits(`import { x } from '${specifier}'\nexport const y = x`, filePath)).filter(
+        (message) => !message.includes('LAYERS')
+      )
+
+    it('keeps every abstraction guard its folder carries', async () => {
+      const checked: string[] = []
+      for (const file of tableFiles) {
+        const sibling = path.posix.join(path.posix.dirname(file), 'guard-fixture.ts')
+        for (const specifier of abstractionSpecimens) {
+          const expected = await abstractionHits(specifier, sibling)
+          if (expected.length === 0) continue
+          checked.push(`${file} ${specifier}`)
+          expect(await abstractionHits(specifier, file), `${specifier} in ${file}`).toEqual(
+            expect.arrayContaining(expected)
+          )
+        }
+      }
+      expect(checked.length).toBeGreaterThan(0)
+    })
   })
 })
