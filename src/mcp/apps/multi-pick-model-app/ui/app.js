@@ -6,7 +6,7 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 import { humanize } from '../../shared/helpers.js'
-import { initApp, showStatus } from '../../shared/app-init.js'
+import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -20,27 +20,21 @@ const selectedIds = new Map() // id → { display, ...fields }
 const app = new App({ name: 'Multi-Pick Records', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  try {
-    const textContent = result?.content?.find((c) => c.type === 'text')
-    if (!textContent) return
-    const data = JSON.parse(textContent.text)
-
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
-      return
-    }
-
-    if (data.model && data.records !== undefined) {
-      modelName = data.model
-      allRecords = data.records || []
-
-      renderHeader()
-      renderResults()
-      document.getElementById('filter-input').focus()
-    }
-  } catch {
-    /* ignore parse errors */
+  const { data, error } = readToolResult(result)
+  if (error || !data.model || data.records === undefined) {
+    showLoadError(statusBar, error || 'The tool returned no records to pick from', {
+      title: document.getElementById('title'),
+      container: document.getElementById('results-container')
+    })
+    return
   }
+
+  modelName = data.model
+  allRecords = data.records || []
+
+  renderHeader()
+  renderResults()
+  document.getElementById('filter-input').focus()
 }
 
 await app.connect()

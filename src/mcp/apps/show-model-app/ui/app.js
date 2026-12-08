@@ -7,7 +7,7 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 import { pluralize } from '../../shared/helpers.js'
-import { initApp, showStatus } from '../../shared/app-init.js'
+import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
 
@@ -16,22 +16,16 @@ import '../../shared/kind-renderers.runtime.js'
 const app = new App({ name: 'Show Record', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  try {
-    const textContent = result?.content?.find((c) => c.type === 'text')
-    if (!textContent) return
-    const data = JSON.parse(textContent.text)
-
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
-      return
-    }
-
-    if (data.schema && data.records) {
-      renderRecords(data.schema, data.records, data.cappedMessage)
-    }
-  } catch {
-    /* ignore parse errors */
+  const { data, error } = readToolResult(result)
+  if (error || !data.schema || !data.records) {
+    showLoadError(statusBar, error || 'The tool returned no records to show', {
+      title: document.getElementById('detail-title'),
+      container: document.getElementById('detail-container')
+    })
+    return
   }
+
+  renderRecords(data.schema, data.records, data.cappedMessage)
 }
 
 await app.connect()

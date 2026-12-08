@@ -32,12 +32,61 @@ export function initApp(app, { rootEl = document.body } = {}) {
   applyHostContext(hostContext, rootEl)
 }
 
+/**
+ * Show a message in the status bar. An error is announced as an alert; any
+ * other message as a polite status.
+ */
 export function showStatus(statusBar, message, type = 'info') {
+  statusBar.setAttribute('role', type === 'error' ? 'alert' : 'status')
   statusBar.textContent = message
   statusBar.className = 'mr-statusbar ' + type
 }
 
 export function clearStatus(statusBar) {
+  statusBar.removeAttribute('role')
   statusBar.className = 'mr-statusbar'
   statusBar.textContent = ''
+}
+
+/**
+ * Replace a view's loading state with the error that stopped it from loading:
+ * the heading falls back to the document title, the placeholder is removed,
+ * and the message is announced in the status bar.
+ */
+export function showLoadError(statusBar, message, { title, container }) {
+  if (title) title.textContent = document.title
+  container.replaceChildren()
+  showStatus(statusBar, message, 'error')
+}
+
+/**
+ * Read the JSON payload of a tool result. Returns `{ data }`, or `{ error }`
+ * with the message to show when the call failed (`isError`), carried no text,
+ * did not parse, or answered with an `error` field.
+ */
+export function readToolResult(result) {
+  const text = result?.content?.find((c) => c.type === 'text')?.text
+  if (result?.isError) return { error: errorMessageOf(text) || 'The tool call failed' }
+  if (!text) return { error: 'The tool returned no data' }
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return { error: 'The tool returned a result this view cannot read' }
+  }
+  if (data?.error) return { error: errorMessageOf(JSON.stringify(data)) }
+  return { data }
+}
+
+function errorMessageOf(text) {
+  if (!text) return null
+  try {
+    const parsed = JSON.parse(text)
+    const error = parsed?.error ?? parsed
+    if (typeof error === 'string') return error
+    if (typeof error?.message === 'string') return error.message
+  } catch {
+    /* plain-text error */
+  }
+  return text
 }

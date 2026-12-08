@@ -39,7 +39,13 @@ import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
-import { assertEveryBundleBuilt, type MountedView, openApp } from './view-harness.js'
+import {
+  assertEveryBundleBuilt,
+  bundleHtml,
+  type MountedView,
+  mountView,
+  openApp
+} from './view-harness.js'
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
@@ -125,8 +131,13 @@ interface Server {
  */
 async function startServer({
   fixtures = BOOKS,
-  appDataAccess = 'wired'
-}: { fixtures?: StubFixtures; appDataAccess?: 'wired' | 'minimal' } = {}): Promise<Server> {
+  appDataAccess = 'wired',
+  workflowPanel = false
+}: {
+  fixtures?: StubFixtures
+  appDataAccess?: 'wired' | 'minimal'
+  workflowPanel?: boolean
+} = {}): Promise<Server> {
   const store = new Backend({ models: MODELS, fixtures: structuredClone(fixtures) })
   const dataLayer = () => store
   const toolRegistry = new ToolRegistry({
@@ -145,6 +156,11 @@ async function startServer({
       createApiClient: unusedApiClient
     })
   })
+  if (workflowPanel) {
+    for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
+      appRegistry.registerApp(app)
+    }
+  }
   const server = createServer({
     name: 'bookshelf',
     version: '1.0.0',
@@ -362,36 +378,76 @@ describe('refresh', () => {
 })
 
 describe('error and empty states', () => {
+  async function failedCall(server: Server, toolName: string, args: Record<string, unknown>) {
+    const failed = await server.client.callTool({ name: toolName, arguments: args })
+    expect(failed.isError).toBe(true)
+    return (failed.content as Array<{ text: string }>)[0].text
+  }
+
   it("a tool error replaces the loading state with the error's message", async () => {
     const server = await startServer()
     const args = { model: 'magazine' }
-    const failed = await server.client.callTool({ name: 'find_model_app', arguments: args })
-    const message = (failed.content as Array<{ text: string }>)[0].text
-    expect(failed.isError).toBe(true)
+    const message = await failedCall(server, 'find_model_app', args)
     const { screen } = await open(server, 'find_model_app', args)
-    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
 
-    await failsToday(async () => {
-      expect(await screen.findByText(message)).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    expect(screen.getByRole('heading', { level: 1, name: 'Find Records' })).toBeTruthy()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  const FAILING_OPENS: Array<[string, Record<string, unknown>]> = [
+    ['pick_model_app', { model: 'magazine' }],
+    ['multi_pick_model_app', { model: 'magazine' }],
+    ['show_model_app', { model: 'magazine', record_id: '1' }],
+    ['view_selection_app', { model: 'magazine' }],
+    ['edit_model_app', { model: 'magazine', record_id: '1' }]
+  ]
+
+  it.each(FAILING_OPENS)(
+    "a tool error opening %s shows the error's message instead of the loading state",
+    async (toolName, args) => {
+      const server = await startServer()
+      const message = await failedCall(server, toolName, args)
+      const { screen } = await open(server, toolName, args)
+
+      expect((await screen.findByRole('alert')).textContent).toBe(message)
       expect(screen.queryByText('Loading…')).toBeNull()
-    })
+    }
+  )
+
+  it("a workflow panel whose data call fails shows the error's message", async () => {
+    const message = 'Workflows are unavailable'
+    const view = await mountView(bundleHtml('workflow-panel-app'), async () => ({
+      content: [{ type: 'text', text: message }],
+      isError: true
+    }))
+    views.push(view)
+    const screen = within(view.document.body)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    expect(screen.queryByText('Loading workflows…')).toBeNull()
   })
 
   it('an empty result shows the empty state', async () => {
     const server = await startServer({ fixtures: { book: {} } })
     const emptyStates: Array<[string, Record<string, unknown>, string, string]> = [
       ['find_model_app', { model: 'book' }, 'Books', 'No records match the current filters'],
-      ['multi_pick_model_app', { model: 'book' }, 'Select Books', 'No records available']
+      ['multi_pick_model_app', { model: 'book' }, 'Select Books', 'No records available'],
+      ['pick_model_app', { model: 'book', query: 'dune' }, 'Search Books', 'No results found'],
+      ['view_selection_app', {}, 'Current selections', 'No active selections.']
     ]
     for (const [toolName, args, heading, emptyState] of emptyStates) {
       const { screen } = await open(server, toolName, args)
       expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
       expect(await screen.findByText(emptyState)).toBeTruthy()
     }
+  })
 
-    const { screen } = await open(server, 'pick_model_app', { model: 'book', query: 'dune' })
-    expect(await screen.findByRole('heading', { name: 'Search Books' })).toBeTruthy()
+  it('a workflow panel with no workflows shows the empty state', async () => {
+    const server = await startServer({ workflowPanel: true })
+    const { screen } = await open(server, 'workflow_panel_app', {})
 
-    await failsToday(() => screen.findByText('No results found'))
+    expect(await screen.findByText('No workflows available')).toBeTruthy()
+    expect(screen.queryByText('Loading workflows…')).toBeNull()
   })
 })

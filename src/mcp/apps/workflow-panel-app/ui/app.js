@@ -7,7 +7,13 @@
  */
 
 import { App } from '@modelcontextprotocol/ext-apps'
-import { initApp, showStatus, clearStatus } from '../../shared/app-init.js'
+import {
+  initApp,
+  showStatus,
+  clearStatus,
+  showLoadError,
+  readToolResult
+} from '../../shared/app-init.js'
 
 // ─── Category configuration ─────────────────────────────────────────────────
 // Workflows are bucketed by the first matching category. Ordering here is the
@@ -42,13 +48,14 @@ try {
     name: 'workflow_panel_app_data',
     arguments: {}
   })
-  const textContent = response?.content?.find((c) => c.type === 'text')
-  if (textContent) {
-    const data = JSON.parse(textContent.text)
-    if (data.workflows) renderWorkflows(data.workflows)
+  const { data, error } = readToolResult(response)
+  if (error || !data.workflows) {
+    showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
+  } else {
+    renderWorkflows(data.workflows)
   }
 } catch (err) {
-  panel.innerHTML = `<div class="mr-empty">Failed to load workflows: ${err.message}</div>`
+  showLoadError(statusBar, 'Failed to load workflows: ' + err.message, { container: panel })
 }
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
@@ -91,6 +98,11 @@ function truncate(text, maxLength = 160) {
 function renderWorkflows(workflows) {
   panel.innerHTML = ''
   countEl.innerHTML = `<span class="dash">—</span>${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
+
+  if (workflows.length === 0) {
+    panel.innerHTML = '<div class="mr-empty">No workflows available</div>'
+    return
+  }
 
   const groups = categorizeWorkflows(workflows)
 

@@ -115,6 +115,12 @@ function appsWithViews(): string[] {
     .filter((name) => fs.existsSync(path.join(APPS_DIR, name, 'ui', 'index.html')))
 }
 
+/** A built view's HTML, for mounting it against a scripted `callTool` instead of a server. */
+export function bundleHtml(appName: string): string {
+  assertBundleBuilt(appName)
+  return fs.readFileSync(path.join(BUNDLE_DIR, `${appName}.html`), 'utf8')
+}
+
 /** `assertBundleBuilt` for every view, for a suite to run before any of its tests. */
 export function assertEveryBundleBuilt(): void {
   for (const appName of appsWithViews()) assertBundleBuilt(appName)

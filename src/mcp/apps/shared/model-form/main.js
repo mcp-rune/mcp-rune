@@ -9,7 +9,7 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 
-import { initApp, showStatus, clearStatus } from '../app-init.js'
+import { initApp, showStatus, clearStatus, showLoadError, readToolResult } from '../app-init.js'
 import { getKindRenderer } from '../kind-renderers.js'
 import '../kind-renderers.runtime.js'
 import { humanize } from '../helpers.js'
@@ -41,30 +41,31 @@ export async function initModelFormApp() {
   }
 
   app.ontoolresult = (result) => {
-    try {
-      const textContent = result?.content?.find((c) => c.type === 'text')
-      if (!textContent) return
-      const data = JSON.parse(textContent.text)
+    const { data, error } = readToolResult(result)
+    if (error) {
+      showLoadError(statusBar, error, {
+        title: document.getElementById('form-title'),
+        container: document.getElementById('model-form')
+      })
+      return
+    }
 
-      if (data.schema) {
-        formSchema = data.schema
-        modelName = data.schema.model
-        formMode = data.mode || 'create'
-        submitMode = data.submitMode || 'direct'
-        recordId = data.recordId || null
-        hiddenValues = data.hiddenValues || {}
-        parentContext = data.parentContext || null
-        renderForm(data.schema)
-        if (data.defaults) {
-          prefillForm(data.defaults)
-        }
-        updateSubmitGate()
-      } else {
-        prefillForm(data.defaults || data)
-        updateSubmitGate()
+    if (data.schema) {
+      formSchema = data.schema
+      modelName = data.schema.model
+      formMode = data.mode || 'create'
+      submitMode = data.submitMode || 'direct'
+      recordId = data.recordId || null
+      hiddenValues = data.hiddenValues || {}
+      parentContext = data.parentContext || null
+      renderForm(data.schema)
+      if (data.defaults) {
+        prefillForm(data.defaults)
       }
-    } catch {
-      /* ignore parse errors */
+      updateSubmitGate()
+    } else {
+      prefillForm(data.defaults || data)
+      updateSubmitGate()
     }
   }
 
@@ -739,10 +740,15 @@ export async function initModelFormApp() {
       // built-in centerOfControlExtension.
       showStatus(statusBar, 'Saving form data…', 'info')
       try {
-        await app.callServerTool({
+        const result = await app.callServerTool({
           name: 'collect_form_data',
           arguments: { model: modelName, fields, mode: formMode }
         })
+        const { error } = readToolResult(result)
+        if (error) {
+          showStatus(statusBar, error, 'error')
+          return
+        }
         const summary = `${label} form data collected — ready for review`
         showStatus(statusBar, summary, 'success')
         app.sendLog({ level: 'info', data: { type: 'completed', summary } })

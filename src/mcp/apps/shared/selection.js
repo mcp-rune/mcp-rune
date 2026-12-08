@@ -9,7 +9,7 @@
  */
 
 import { humanize, pluralize } from './helpers.js'
-import { showStatus } from './app-init.js'
+import { showStatus, readToolResult } from './app-init.js'
 
 // ─── Core ────────────────────────────────────────────────────────────────────
 
@@ -28,9 +28,9 @@ import { showStatus } from './app-init.js'
 export async function storeSelection(app, statusBar, selectToolName, args) {
   try {
     const result = await app.callServerTool({ name: selectToolName, arguments: args })
-    if (result?.isError) {
-      const errText = result.content?.find((c) => c.type === 'text')?.text || 'Unknown error'
-      showStatus(statusBar, errText, 'error')
+    const { error } = readToolResult(result)
+    if (error) {
+      showStatus(statusBar, error, 'error')
       return
     }
   } catch (err) {
