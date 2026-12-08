@@ -93,21 +93,26 @@ interface Server {
 
 async function startServer({
   fixtures = BOOKS,
-  workflowPanel = false
+  workflowPanel = false,
+  models = MODELS,
+  wrapDataLayer
 }: {
   fixtures?: StubFixtures
   workflowPanel?: boolean
+  models?: Record<string, typeof BaseModel>
+  wrapDataLayer?: (dataLayer: DataLayer) => DataLayer
 } = {}): Promise<Server> {
   const dataLayer = createInMemoryDataLayer({ fixtures: structuredClone(fixtures) })
-  const store = dataLayer({ models: MODELS })
+  const inMemory = dataLayer({ models })
+  const store = wrapDataLayer ? wrapDataLayer(inMemory) : inMemory
   const toolRegistry = new ToolRegistry({
     toolClasses: DATA_TOOL_CLASSES,
-    models: MODELS,
+    models,
     serverContext: { name: 'Bookshelf' },
-    dataLayer,
+    dataLayer: wrapDataLayer ? () => store : dataLayer,
     createApiClient: unusedApiClient
   })
-  const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
+  const appRegistry = createDefaultAppRegistry({ modelClasses: models, namespace: 'bookshelf' })
   if (workflowPanel) {
     for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
       appRegistry.registerApp(app)
@@ -392,6 +397,60 @@ describe('data access for the default apps', () => {
       expect(await findDune(screen)).toBeTruthy()
     }
   )
+})
+
+describe('showing a record with an association', () => {
+  class Author extends BaseModel {
+    static override api = { endpoint: 'authors' }
+    static override attributes = { name: { type: 'string', label: 'Name', required: true } }
+  }
+  class AuthoredBook extends BaseModel {
+    static override api = { endpoint: 'books' }
+    static override associations = { belongsTo: { author: { target_model: 'author' } } }
+    static override attributes = {
+      title: { type: 'string', label: 'Title', required: true },
+      author_id: { type: 'string', label: 'Author' }
+    }
+  }
+  const AUTHORED: StubFixtures = {
+    book: { '1': { id: '1', title: 'Dune', author_id: '7' } },
+    author: { '7': { id: '7', name: 'Frank Herbert' } }
+  }
+
+  /** A data layer that hands every caller the same live object for a record, as a cache may. */
+  function sharingRecords(inner: DataLayer): DataLayer {
+    const live = new Map<string, Promise<Record<string, unknown>>>()
+    const shared = (url: string) => {
+      if (!live.has(url))
+        live.set(
+          url,
+          inner.dispatch('GET', url).then((r) => r.data as never)
+        )
+      return live.get(url)!
+    }
+    return Object.assign(Object.create(inner) as DataLayer, {
+      find: (model: string, id: string) => shared(`${model}s/${id}`),
+      dispatch: async (method: string, url: string) => ({ data: await shared(url) })
+    })
+  }
+
+  it("show displays the associated record's label and leaves the stored key alone", async () => {
+    const server = await startServer({
+      fixtures: AUTHORED,
+      models: { book: AuthoredBook, author: Author },
+      wrapDataLayer: sharingRecords
+    })
+    const { screen } = await open(server, 'show_model_app', { model: 'book', ids: ['1'] })
+
+    expect(await screen.findByText('Frank Herbert')).toBeTruthy()
+    const found = await server.client.callTool({
+      name: 'find_records',
+      arguments: { model: 'book', record_id: '1' }
+    })
+    expect(JSON.parse((found as CallToolResult).content[0]!.text as string)).toMatchObject({
+      author_id: '7'
+    })
+  })
 })
 
 describe('tool visibility', () => {
