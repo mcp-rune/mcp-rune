@@ -195,6 +195,63 @@ describe('lib/core/data-layer-stub', () => {
       })
       expect(await factory({ models }).find('book', 'a')).toMatchObject({ title: 'A2' })
     })
+
+    it('reads back exactly what was written, by id, by id list and in a list', async () => {
+      const layer = createInMemoryDataLayer({
+        fixtures: { book: { a: { id: 'a', title: 'A', tags: ['x'] } } }
+      })({ models: makeModels() })
+
+      const created = await layer.create('book', { title: 'B', tags: ['y'] })
+      const updated = await layer.update('book', 'a', { title: 'A2' })
+
+      expect(created).toEqual({ id: 1, title: 'B', tags: ['y'] })
+      expect(updated).toEqual({ id: 'a', title: 'A2', tags: ['x'] })
+      expect(await layer.find('book', '1')).toEqual(created)
+      expect(await layer.find('book', 'a')).toEqual(updated)
+      const byIds = await layer.listNormalized('book', { id: ['a', '1'] })
+      expect(byIds.records).toEqual([updated, created])
+      expect((await layer.list('book')).records).toEqual([updated, created])
+    })
+
+    it('a caller mutating a record it read changes neither the store nor the fixtures', async () => {
+      const fixtures = { book: { a: { id: 'a', title: 'A', tags: ['x'] } } }
+      const store = createInMemoryDataLayer({ fixtures })({ models: makeModels() })
+      const layer = store as InMemoryDataLayer
+
+      const reads: Record<string, unknown>[] = [
+        await store.find('book', 'a'),
+        (await store.dispatch('GET', 'books/a')).data as Record<string, unknown>,
+        ...((await store.list('book')).records as Record<string, unknown>[]),
+        ...(await store.listNormalized('book', { id: ['a'] })).records,
+        ...(await store.searchNormalized('book', 'A')).records,
+        ...(await store.lookupNormalized('book', 'A')).records,
+        ...((await store.dispatch('GET', 'books')).data as Record<string, unknown>[]),
+        ...layer.recordsFor('book'),
+        await store.update('book', 'a', {}),
+        await store.create('book', { title: 'B', tags: ['y'] })
+      ]
+      for (const record of reads) {
+        record.title = 'mutated'
+        ;(record.tags as string[]).push('mutated')
+      }
+
+      expect(await store.find('book', 'a')).toEqual({ id: 'a', title: 'A', tags: ['x'] })
+      expect(await store.find('book', '1')).toEqual({ id: 1, title: 'B', tags: ['y'] })
+      expect(fixtures.book.a).toEqual({ id: 'a', title: 'A', tags: ['x'] })
+    })
+
+    it('a caller mutating an object after writing it does not change what is read back', async () => {
+      const store = createInMemoryDataLayer({})({ models: makeModels() })
+      const created = { title: 'B', tags: ['y'] }
+      const changes = { title: 'B2', tags: ['z'] }
+
+      await store.create('book', created)
+      created.tags.push('mutated')
+      await store.update('book', '1', changes)
+      changes.tags.push('mutated')
+
+      expect(await store.find('book', '1')).toEqual({ id: 1, title: 'B2', tags: ['z'] })
+    })
   })
 
   describe('loadFixturesFromJson', () => {

@@ -64,7 +64,8 @@ export interface InMemoryDataLayerOptions {
   models: ModelsRegistry
   /**
    * Pre-seeded data. The outer key is the model name; the inner key is
-   * the record id. The values are returned as-is from `find`/`list`.
+   * the record id. The store keeps its own copy, so the deployer's object
+   * never changes.
    */
   fixtures?: StubFixtures
   /** ID generator. Defaults to a counter per model that skips the ids already stored. */
@@ -100,7 +101,7 @@ export class InMemoryDataLayer implements DataLayer {
     for (const [model, recordsByID] of Object.entries(fixtures)) {
       const bucket = new Map<string, StubRecord>()
       for (const [id, record] of Object.entries(recordsByID)) {
-        bucket.set(String(id), record)
+        bucket.set(String(id), structuredClone(record))
       }
       this._store.set(model, bucket)
     }
@@ -125,9 +126,9 @@ export class InMemoryDataLayer implements DataLayer {
     this._assertRequired(model, modelConfig, attributes)
 
     const id = (attributes.id as string | number | undefined) ?? this._idGenerator(model)
-    const record: StubRecord = { id, ...attributes }
+    const record: StubRecord = structuredClone({ id, ...attributes })
     this._bucket(model).set(String(id), record)
-    return record
+    return structuredClone(record)
   }
 
   async find(
@@ -140,7 +141,7 @@ export class InMemoryDataLayer implements DataLayer {
     if (!record) {
       throw new RecordNotFoundError({ model, recordId })
     }
-    return record
+    return structuredClone(record)
   }
 
   async list(
@@ -161,7 +162,7 @@ export class InMemoryDataLayer implements DataLayer {
     const page = pagination?.page ?? 1
     const perPage = pagination?.perPage ?? 20
     const start = (page - 1) * perPage
-    const paged = records.slice(start, start + perPage)
+    const paged = structuredClone(records.slice(start, start + perPage))
     return {
       records: paged,
       pagination: {
@@ -246,9 +247,9 @@ export class InMemoryDataLayer implements DataLayer {
     if (!existing) {
       throw new RecordNotFoundError({ model, recordId })
     }
-    const merged = { ...existing, ...attributes, id: existing.id }
+    const merged = structuredClone({ ...existing, ...attributes, id: existing.id })
     bucket.set(recordId, merged)
-    return merged
+    return structuredClone(merged)
   }
 
   async delete(
@@ -341,9 +342,9 @@ export class InMemoryDataLayer implements DataLayer {
 
   // --- Test helpers ---
 
-  /** Direct access to a model's bucket for fixture inspection in tests. */
+  /** A copy of a model's stored records, for fixture inspection in tests. */
   recordsFor(model: string): StubRecord[] {
-    return Array.from(this._bucket(model).values())
+    return structuredClone(Array.from(this._bucket(model).values()))
   }
 
   /** Reset all fixtures and the id counter. */
