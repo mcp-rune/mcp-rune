@@ -30,6 +30,7 @@ import type {
   ToolFlowExtensionContext,
   ToolFlowExtensionMap
 } from '../../../src/mcp/extensions/tool-flow.js'
+import { createProtocolServer } from '../../../src/mcp/protocol/index.js'
 
 function makeFormApp() {
   return {
@@ -165,7 +166,9 @@ describe('AppRegistry.registerTools — extension context wiring', () => {
     const registry = new AppRegistry([app])
     registry.setFormSubmitMode('collect')
 
-    registry.registerTools({} as never, { extraContext: { greeting: 'hi' } })
+    registry.registerTools(createProtocolServer({ name: 'test', version: '0.0.0' }), {
+      extraContext: { greeting: 'hi' }
+    })
 
     const handler = mockRegisterAppTool.mock.calls[0][3]
     await handler({}, {})
@@ -193,7 +196,7 @@ describe('AppRegistry.registerTools — extension context wiring', () => {
     }
     const registry = new AppRegistry([app])
 
-    registry.registerTools({} as never)
+    registry.registerTools(createProtocolServer({ name: 'test', version: '0.0.0' }))
 
     const handler = mockRegisterAppTool.mock.calls[0][3]
     await handler({}, {})

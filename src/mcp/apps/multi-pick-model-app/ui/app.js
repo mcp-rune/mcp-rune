@@ -4,7 +4,7 @@
  * All records loaded upfront, instant client-side text filter, checkable list.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import { humanize } from '../../shared/helpers.js'
 import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'

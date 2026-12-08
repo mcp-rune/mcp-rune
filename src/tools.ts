@@ -59,7 +59,23 @@ export type {
   ToolRegistryConfig
 } from './mcp/tools/tool-registry.js'
 export { ToolRegistry } from './mcp/tools/tool-registry.js'
-export type { ToolAnnotations } from './mcp/tools/tool-result.js'
-export type { ToolResult } from './mcp/tools/tool-result.js'
+export type {
+  AudioContent,
+  BlobResourceContents,
+  ContentAnnotations,
+  EmbeddedResource,
+  Icon,
+  ImageContent,
+  LoggingLevel,
+  LoggingMessageNotification,
+  ProgressNotification,
+  ResourceLink,
+  TextContent,
+  TextResourceContents,
+  ToolAnnotations,
+  ToolContent,
+  ToolNotification,
+  ToolResult
+} from './mcp/tools/tool-result.js'
 export { textError, textResult } from './mcp/tools/tool-result.js'
 export { validateToolInputSchema } from './mcp/tools/validators.js'

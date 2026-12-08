@@ -7,7 +7,7 @@
  * `initModelFormApp()` with no per-app variant logic.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../apps-client.js'
 
 import { initApp, showStatus, clearStatus, showLoadError, readToolResult } from '../app-init.js'
 import { getKindRenderer } from '../kind-renderers.js'

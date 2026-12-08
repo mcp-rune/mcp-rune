@@ -39,6 +39,19 @@ const DATA_LAYER_ADAPTER_GUARD = {
     'Reach the backend through the DataLayer seam (this.dataLayer / context.dataLayer), not the concrete ModelService / EndpointResolver / SearchService adapter. Conventions are the exception — import them from api-conventions.'
 }
 
+// The MCP SDK and the MCP Apps packages are imported only by the protocol
+// seams: `src/mcp/protocol/index.ts` for the server, and
+// `src/mcp/apps/shared/apps-client.js` for the view bundles. The pattern names
+// the whole `@modelcontextprotocol/` scope, so a package of another SDK line
+// is caught too. Dynamic imports are outside this rule; the guard test
+// `only the protocol seam imports the MCP SDK packages` covers them.
+const PROTOCOL_SEAM_GUARD = {
+  group: ['@modelcontextprotocol/*'],
+  message:
+    'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.js in a view), never directly.'
+}
+const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.js']
+
 export default [
   js.configs.recommended,
   {
@@ -103,6 +116,14 @@ export default [
       '@typescript-eslint/no-explicit-any': 'off'
     }
   },
+  // Protocol seam guard, for every source file. The blocks below that set
+  // `no-restricted-imports` for narrower scopes list it again.
+  {
+    files: ['src/**/*.ts', 'src/**/*.js', 'src/**/*.mjs'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [PROTOCOL_SEAM_GUARD] }]
+    }
+  },
   // Projection-layer abstraction guard — pure projection code (apps, tools,
   // prompts). Reaches model config, analysis, and the backend only through the
   // injected `modelLayer` / `analysisLayer` factories and the `DataLayer` seam.
@@ -115,7 +136,14 @@ export default [
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD, DATA_LAYER_ADAPTER_GUARD] }
+        {
+          patterns: [
+            MODEL_LAYER_GUARD,
+            ANALYSIS_LAYER_GUARD,
+            DATA_LAYER_ADAPTER_GUARD,
+            PROTOCOL_SEAM_GUARD
+          ]
+        }
       ]
     }
   },
@@ -125,12 +153,16 @@ export default [
   {
     files: ['src/mcp/data-layer/api-extensions/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD] }]
+      'no-restricted-imports': [
+        'error',
+        { patterns: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD, PROTOCOL_SEAM_GUARD] }
+      ]
     }
   },
   // Boot-time validators run before any layer factory is constructed, and the
   // tool registry is the composition root that constructs the default
-  // `ModelService` adapter — both are exempt from the abstraction guards.
+  // `ModelService` adapter — both are exempt from the abstraction guards, not
+  // from the protocol seam guard.
   {
     files: [
       'src/mcp/apps/lib/app-form-validator.ts',
@@ -138,7 +170,22 @@ export default [
       'src/mcp/tools/tool-registry.ts'
     ],
     rules: {
+      'no-restricted-imports': ['error', { patterns: [PROTOCOL_SEAM_GUARD] }]
+    }
+  },
+  {
+    files: PROTOCOL_SEAMS,
+    rules: {
       'no-restricted-imports': 'off'
+    }
+  },
+  // A seam export left to inference has the SDK's inferred shape written into
+  // its declaration, with no import of the SDK left for the public-types guard
+  // to find.
+  {
+    files: ['src/mcp/protocol/**/*.ts'],
+    rules: {
+      '@typescript-eslint/explicit-module-boundary-types': 'error'
     }
   },
   // Browser UI files (MCP Apps)

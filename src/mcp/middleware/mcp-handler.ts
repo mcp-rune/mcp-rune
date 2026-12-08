@@ -26,10 +26,13 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Request, RequestHandler, Response } from 'express'
 
+import { createHttpSessionTransport } from '#src/mcp/protocol/index.js'
+import type {
+  HttpSessionTransport,
+  McpServerHandle
+} from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { SessionEntry, SessionManager } from '../session-manager.js'
@@ -47,7 +50,7 @@ export interface McpHandlerConfig {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
-  }) => McpServer
+  }) => McpServerHandle
 }
 
 export function createMcpRequestHandler(config: McpHandlerConfig): RequestHandler {
@@ -138,7 +141,7 @@ async function handlePost(
   }
 
   const currentRequestId = authReq.requestId
-  const transport = new StreamableHTTPServerTransport({
+  const transport: HttpSessionTransport = createHttpSessionTransport({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: async (newSessionId: string) => {
       const sessionEntry: SessionEntry = {

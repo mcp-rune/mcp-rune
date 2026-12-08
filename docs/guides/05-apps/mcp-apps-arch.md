@@ -1020,8 +1020,8 @@ That's it — the seven generic apps ship prebuilt in the npm package, so all of
 
 | Package | Purpose |
 | --- | --- |
-| `@modelcontextprotocol/ext-apps` | MCP Apps protocol (App class, registerAppTool/registerAppResource) |
-| `@modelcontextprotocol/sdk` | Core MCP protocol (McpServer, types) |
+| `@modelcontextprotocol/ext-apps` | MCP Apps protocol: the `App` class in the views, imported through `src/mcp/apps/shared/apps-client.js`; the app tool and resource registration on the server, through `src/mcp/protocol/index.ts` |
+| `@modelcontextprotocol/sdk` | Core MCP protocol (the server, its transports, the wire types), imported only through `src/mcp/protocol/index.ts` |
 | `vite` | Build tool for single-file HTML (framework build only) |
 | `vite-plugin-singlefile` | Inlines CSS/JS into single HTML (framework build only) |
 | `zod` | Input schema validation |

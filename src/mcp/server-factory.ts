@@ -4,21 +4,17 @@
  * Creates configured McpServer instances with standard handler registration.
  * Used by both stdio and HTTP transports to ensure consistent behavior.
  *
- * Uses the high-level McpServer class from @modelcontextprotocol/sdk which:
- * - Auto-manages capabilities based on registered tools/prompts/resources
- * - Validates tool inputs via Zod schemas
- * - Provides registerTool/prompt/resource API
+ * The server is built and its handlers registered through the protocol seam
+ * (`src/mcp/protocol/index.ts`), whose typed functions pair each handler with
+ * the request it answers: tools validate their inputs against their Zod
+ * schemas, and the prompt and completion handlers are set below the SDK's
+ * high-level API, after declaring their capabilities.
  *
- * Custom handlers (completions) are registered on the
- * underlying server via mcpServer.server.
- *
- * MCP Apps (tools + resources) are registered via @modelcontextprotocol/ext-apps
- * helpers which use the high-level McpServer API for native capability management.
+ * MCP Apps (tools + resources) are registered by the `AppRegistry` through
+ * the same seam.
  * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
  * data layer configured on the `ToolRegistry` serves tools and apps alike.
  */
-
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
 import type { AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { SelectionStore } from '#src/mcp/apps/lib/selection-store.js'
@@ -29,6 +25,15 @@ import type {
   ToolFlowExtensionMap
 } from '#src/mcp/extensions/tool-flow.js'
 import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import {
+  createProtocolServer,
+  declarePromptCapabilities,
+  onClientInitialized,
+  setCompletionHandler,
+  setGetPromptHandler,
+  setListPromptsHandler
+} from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
 import type { Issue, ModelClassLike } from '#src/mcp/schema/types.js'
@@ -37,19 +42,6 @@ import type { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { setMcpClientContext } from '#src/runtime/error-tracking.js'
 import * as logger from '#src/runtime/logger.js'
 import { setSessionContext } from '#src/runtime/tracing.js'
-
-// Dynamic import for request schemas needed for custom handlers
-let CompleteRequestSchema: unknown = null
-let ListPromptsRequestSchema: unknown = null
-let GetPromptRequestSchema: unknown = null
-try {
-  const types = await import('@modelcontextprotocol/sdk/types.js')
-  CompleteRequestSchema = types.CompleteRequestSchema
-  ListPromptsRequestSchema = types.ListPromptsRequestSchema
-  GetPromptRequestSchema = types.GetPromptRequestSchema
-} catch {
-  logger.warn('Some request schemas not available in SDK', { service: 'mcp-server' })
-}
 
 interface CreateServerConfig {
   name: string
@@ -108,8 +100,8 @@ export function createServer({
   toolFlowExtensions,
   getAccessToken,
   validate = 'throw'
-}: CreateServerConfig): McpServer {
-  const mcpServer = new McpServer({ name, version })
+}: CreateServerConfig): McpServerHandle {
+  const mcpServer = createProtocolServer({ name, version })
   const logContext: Record<string, unknown> = { service: name }
 
   if (validate !== 'off') {
@@ -162,7 +154,7 @@ export function createServer({
   })
 
   // ============================================================================
-  // MCP APPS (tools + resources via @modelcontextprotocol/ext-apps)
+  // MCP APPS (tools + resources)
   // ============================================================================
 
   if (appRegistry) {
@@ -179,17 +171,10 @@ export function createServer({
   // PROMPT HANDLERS (on underlying server -- needs custom list augmentation)
   // ============================================================================
 
-  if (promptRegistry && ListPromptsRequestSchema && GetPromptRequestSchema) {
-    // McpServer auto-manages capabilities based on its high-level API (.prompt(), .tool(), etc.)
-    // Since we register prompt/completion handlers on the underlying server directly,
-    // we must explicitly declare these capabilities before setting handlers.
-    mcpServer.server.registerCapabilities({
-      prompts: {},
-      completions: {}
-    })
+  if (promptRegistry) {
+    declarePromptCapabilities(mcpServer)
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK schema typing requires `any` cast for dynamic handler registration
-    ;(mcpServer.server.setRequestHandler as any)(ListPromptsRequestSchema, async () => {
+    setListPromptsHandler(mcpServer, async () => {
       const prompts = promptRegistry.getDefinitions()
       logger.info('ListPromptsRequestSchema handler invoked', {
         ...logContext,
@@ -200,88 +185,71 @@ export function createServer({
       return { prompts }
     })
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK schema typing requires `any` cast for dynamic handler registration
-    ;(mcpServer.server.setRequestHandler as any)(
-      GetPromptRequestSchema,
-      async (request: { params: { name: string; arguments?: Record<string, unknown> } }) => {
-        const { name: promptName, arguments: args } = request.params
-        logger.info('GetPromptRequestSchema handler invoked', {
-          ...logContext,
-          service: 'mcp-prompts',
-          handler: 'GetPromptRequestSchema',
-          prompt: promptName
-        })
-        return promptRegistry.getPrompt(promptName, args)
-      }
-    )
+    setGetPromptHandler(mcpServer, async ({ name: promptName, arguments: args }) => {
+      logger.info('GetPromptRequestSchema handler invoked', {
+        ...logContext,
+        service: 'mcp-prompts',
+        handler: 'GetPromptRequestSchema',
+        prompt: promptName
+      })
+      return promptRegistry.getPrompt(promptName, args)
+    })
   }
 
   // ============================================================================
   // COMPLETION HANDLERS (on underlying server -- custom logic)
   // ============================================================================
 
-  if (CompleteRequestSchema && promptRegistry) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK schema typing requires `any` cast for dynamic handler registration
-    ;(mcpServer.server.setRequestHandler as any)(
-      CompleteRequestSchema,
-      async (request: {
-        params: {
-          ref?: { type?: string; name?: string }
-          argument?: { name?: string; value?: string }
-        }
-      }) => {
-        const { ref, argument } = request.params
+  if (promptRegistry) {
+    setCompletionHandler(mcpServer, async ({ ref, argument }) => {
+      logger.info('CompleteRequestSchema handler invoked', {
+        ...logContext,
+        service: 'mcp-prompts',
+        handler: 'CompleteRequestSchema',
+        refType: ref?.type,
+        refName: ref?.name,
+        argumentName: argument?.name
+      })
 
-        logger.info('CompleteRequestSchema handler invoked', {
-          ...logContext,
-          service: 'mcp-prompts',
-          handler: 'CompleteRequestSchema',
-          refType: ref?.type,
-          refName: ref?.name,
-          argumentName: argument?.name
-        })
-
-        // Only handle prompt references
-        if (ref?.type !== 'ref/prompt') {
-          return { completion: { values: [], hasMore: false } }
-        }
-
-        const promptClass = promptRegistry.getPromptClass(ref.name!)
-        if (!promptClass) {
-          return { completion: { values: [], hasMore: false } }
-        }
-
-        const fieldName = argument?.name
-        const fieldDef = fieldName ? promptClass.fieldDefinitions?.[fieldName] : undefined
-
-        if (!fieldDef?.completion?.enabled) {
-          return { completion: { values: [], hasMore: false } }
-        }
-
-        // Handle enum-based completion
-        if (fieldDef.enumValues && Array.isArray(fieldDef.enumValues)) {
-          const query = (argument?.value || '').toLowerCase()
-          const filtered = fieldDef.enumValues.filter((v) => v.toLowerCase().includes(query))
-          return {
-            completion: { values: filtered, total: filtered.length, hasMore: false }
-          }
-        }
-
+      // Only handle prompt references
+      if (ref?.type !== 'ref/prompt') {
         return { completion: { values: [], hasMore: false } }
       }
-    )
+
+      const promptClass = promptRegistry.getPromptClass(ref.name!)
+      if (!promptClass) {
+        return { completion: { values: [], hasMore: false } }
+      }
+
+      const fieldName = argument?.name
+      const fieldDef = fieldName ? promptClass.fieldDefinitions?.[fieldName] : undefined
+
+      if (!fieldDef?.completion?.enabled) {
+        return { completion: { values: [], hasMore: false } }
+      }
+
+      // Handle enum-based completion
+      if (fieldDef.enumValues && Array.isArray(fieldDef.enumValues)) {
+        const query = (argument?.value || '').toLowerCase()
+        const filtered = fieldDef.enumValues.filter((v) => v.toLowerCase().includes(query))
+        return {
+          completion: { values: filtered, total: filtered.length, hasMore: false }
+        }
+      }
+
+      return { completion: { values: [], hasMore: false } }
+    })
   }
 
   // ============================================================================
   // CLIENT IDENTIFICATION (after MCP handshake completes)
   // ============================================================================
 
-  mcpServer.server.oninitialized = () => {
-    const clientVersion = mcpServer.server.getClientVersion()
-    const clientCapabilities = mcpServer.server.getClientCapabilities()
+  onClientInitialized(mcpServer, (client) => {
+    const clientCapabilities = client.capabilities
 
-    const clientName = clientVersion?.name ?? 'unknown'
-    const clientVer = clientVersion?.version ?? 'unknown'
+    const clientName = client.name ?? 'unknown'
+    const clientVer = client.version ?? 'unknown'
 
     // Enrich logContext — all tool handlers that spread logContext automatically pick these up
     logContext.clientName = clientName
@@ -306,7 +274,7 @@ export function createServer({
       sessionId,
       metadata: { transport, clientName, clientVersion: clientVer }
     })
-  }
+  })
 
   return mcpServer
 }

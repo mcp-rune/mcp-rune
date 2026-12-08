@@ -18,6 +18,9 @@ vi.mock('@modelcontextprotocol/ext-apps/server', () => ({
 vi.mock('#src/runtime/logger.js', () => mockLogger)
 
 import { AppRegistry } from '../../../../src/mcp/apps/lib/registry.js'
+import { createProtocolServer } from '../../../../src/mcp/protocol/index.js'
+
+const server = createProtocolServer({ name: 'test', version: '0.0.0' })
 
 function makeApp(overrides = {}) {
   return {
@@ -43,7 +46,7 @@ describe('AppRegistry logging', () => {
     it('logs info on tool call entry', async () => {
       const app = makeApp()
       const registry = new AppRegistry([app])
-      registry.registerTools({})
+      registry.registerTools(server)
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       await handler({})
@@ -60,7 +63,7 @@ describe('AppRegistry logging', () => {
         throw new Error('Token expired')
       })
       const registry = new AppRegistry([app])
-      registry.registerTools({}, { createDataLayer })
+      registry.registerTools(server, { createDataLayer })
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       const result = await handler({})
@@ -86,7 +89,7 @@ describe('AppRegistry logging', () => {
         })
       })
       const registry = new AppRegistry([app])
-      registry.registerTools({})
+      registry.registerTools(server)
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       const result = await handler({})
@@ -105,7 +108,7 @@ describe('AppRegistry logging', () => {
     it('does not log error on successful call', async () => {
       const app = makeApp()
       const registry = new AppRegistry([app])
-      registry.registerTools({})
+      registry.registerTools(server)
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       await handler({})
@@ -121,7 +124,7 @@ describe('AppRegistry logging', () => {
         throw err
       })
       const registry = new AppRegistry([app])
-      registry.registerTools({}, { createDataLayer })
+      registry.registerTools(server, { createDataLayer })
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       await handler({})
@@ -143,7 +146,7 @@ describe('AppRegistry logging', () => {
         })
       })
       const registry = new AppRegistry([app])
-      registry.registerResources({})
+      registry.registerResources(server)
 
       const readCallback = mockRegisterAppResource.mock.calls[0][4]
 
@@ -163,7 +166,7 @@ describe('AppRegistry logging', () => {
     it('does not log error when getHtml succeeds', () => {
       const app = makeApp()
       const registry = new AppRegistry([app])
-      registry.registerResources({})
+      registry.registerResources(server)
 
       const readCallback = mockRegisterAppResource.mock.calls[0][4]
       readCallback()

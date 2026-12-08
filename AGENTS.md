@@ -65,6 +65,10 @@ The layers sit at the same depth under `src/mcp/`, separated from the **declarat
 
 When introducing a new seam, first ask: does this involve projecting _local_ definitions (→ layer + sibling folder), or providing a swappable storage backend (→ adapter + `adapters/` subfolder inside the existing module)?
 
+## The protocol seam
+
+Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.js` imports the Apps client the view bundles use; every other file in `src` imports one of them (ADR 0020). When code needs something from the SDK the Node seam does not offer, add a typed function to `src/mcp/protocol/index.ts`, written in framework types, rather than importing the package; the Node seam never re-exports from the SDK, and a value it passes on, such as a constant, is its own export with a declared type. The browser-side seam is the one place that re-exports, and only the Apps client names the views use. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK, and every type declared there is exported by name from a public subpath; a type only the seam's own functions take is declared in the seam. Every export of the seam declares its parameter and return types, so the compiler never writes an SDK shape it inferred into a declaration. The `no-restricted-imports` rule in `eslint.config.js` and the tests in `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts` enforce this.
+
 ## Seams must be self-documenting
 
 When you add a deployer-facing capability to a public seam (a new `DataLayerFactoryContext` option, a `ToolRegistry`/`AppRegistry` config field, an analogous knob on a future layer), the customization path must be visible _from the seam file itself_, end-to-end. A field added only to an internal config interface, or only to an adapter constructor, is not "exposed" — a reader walking `src/mcp/data-layer/data-layer.ts` (or the equivalent seam file) must be able to see how a deployer would set it without chasing references into private files.

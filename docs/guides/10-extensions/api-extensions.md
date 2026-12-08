@@ -170,7 +170,7 @@ What the context deliberately does **not** expose:
 
 - Raw access to `ToolRegistry` internals. Extensions get narrowed collectors (`registerTool`, `registerModelServiceMixin`, `registerSummaryStrategy`); they cannot mutate `_toolClasses` directly or reach into the gate list.
 - Other extensions' contributions. There is no "extension registry" you can iterate at runtime.
-- The `McpServer` instance. Tool registration happens later, via `registerTools(mcpServer, ...)`.
+- The server. Tool registration happens later, via `registerTools(mcpServer, ...)`.
 
 This narrowing is deliberate. Extensions can break their own tools, but they cannot break the host.
 

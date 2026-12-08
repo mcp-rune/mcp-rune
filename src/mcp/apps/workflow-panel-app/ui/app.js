@@ -6,7 +6,7 @@
  * execute the workflow.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import {
   initApp,
   showStatus,

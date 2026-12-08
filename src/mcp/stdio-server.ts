@@ -17,9 +17,8 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-
+import { createStdioTransport } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 
 interface McpConfig {
@@ -28,7 +27,7 @@ interface McpConfig {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
-  }) => McpServer
+  }) => McpServerHandle
 }
 
 interface StdioServerConfig {
@@ -40,7 +39,7 @@ export class StdioServer {
   private accessToken: string
   private mcp: McpConfig
   private sessionId: string
-  private server: McpServer | null
+  private server: McpServerHandle | null
 
   constructor({ accessToken, mcp }: StdioServerConfig) {
     if (!accessToken) {
@@ -78,7 +77,7 @@ export class StdioServer {
       getAccessToken: this.getAccessToken.bind(this)
     })
 
-    const transport = new StdioServerTransport()
+    const transport = createStdioTransport()
     await this.server.connect(transport)
 
     logger.info(`${this.mcp.name} (stdio) running`, { service: this.mcp.name })

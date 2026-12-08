@@ -11,7 +11,7 @@
  * to views, then re-invoke view_selection_app to refresh.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import { humanize } from '../../shared/helpers.js'
 import {
   initApp,
