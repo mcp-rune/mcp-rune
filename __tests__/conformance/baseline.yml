@@ -1,0 +1,35 @@
+# Server scenarios of the MCP conformance suite (revision 2025-11-25) that
+# the framework fails today, each with the reason. `run.mjs` fails on a
+# scenario failing outside this list and on an entry here that now passes,
+# so an entry is removed in the change that makes its scenario pass.
+server:
+  # The server declares no `logging` capability and answers `logging/setLevel`
+  # with -32601 Method not found.
+  - logging-set-level
+  # The scenario sets the log level first (-32601), and a tool has no way to
+  # send `notifications/message` to the client.
+  - tools-call-with-logging
+  # A tool has no way to send a request to the client, so it cannot ask for
+  # sampling (`sampling/createMessage`).
+  - tools-call-sampling
+  # A tool has no way to send a request to the client, so it cannot ask for
+  # elicitation (`elicitation/create`); the next two scenarios likewise.
+  - tools-call-elicitation
+  - elicitation-sep1034-defaults
+  - elicitation-sep1330-enums
+  # The framework registers no resources but an app's `ui://` view, so a
+  # server without apps answers `resources/*` with -32601 Method not found,
+  # and no `test://` resource, template or subscription can be declared.
+  - resources-list
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - resources-subscribe
+  - resources-unsubscribe
+  # `prompts/get` arguments never reach a prompt: the registry builds a
+  # `BasePrompt` without them, so no prompt can substitute or embed them.
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  # A `BasePrompt`'s content is a string, a single text message, so a prompt
+  # cannot carry an image.
+  - prompts-get-with-image
