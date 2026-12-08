@@ -115,12 +115,31 @@ describe('lib/mcp/middleware/origin-check', () => {
     expect(reply.status).toBe(403)
   })
 
-  it('in development with no allow-list, any Origin is served', async () => {
+  it('in development with no allow-list, a foreign Origin is refused', async () => {
     const port = await serve({ isProduction: false })
 
-    const reply = await get(port, '/health', { Origin: 'https://anything.example' })
+    const reply = await get(port, '/health', { Origin: 'https://evil.example' })
 
-    expect(reply.status).toBe(200)
+    expect(reply.status).toBe(403)
+  })
+
+  it.each(['http://localhost:6274', 'http://127.0.0.1:5173', 'http://[::1]:8080'])(
+    'in development with no allow-list, the loopback Origin %s is served',
+    async (origin) => {
+      const port = await serve({ isProduction: false })
+
+      const reply = await get(port, '/health', { Origin: origin })
+
+      expect(reply.status).toBe(200)
+    }
+  )
+
+  it('in production with no allow-list, a loopback Origin is refused', async () => {
+    const port = await serve({ isProduction: true, baseUrl: 'https://mcp.example.com' })
+
+    const reply = await get(port, '/health', { Origin: 'http://localhost:6274' })
+
+    expect(reply.status).toBe(403)
   })
 
   it('in production with no allow-list, a foreign Origin is refused', async () => {

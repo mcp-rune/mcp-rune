@@ -7,8 +7,9 @@
  * A request with no `Origin` comes from a non-browser client and is served.
  *
  * Allowed: the `corsOrigins` allow-list and the server's own origin. With no
- * allow-list, development allows every origin, as CORS does, and production
- * allows only its own.
+ * allow-list, development also allows loopback origins (localhost, 127.0.0.1,
+ * [::1], any port), so local browser tools work without exposing the server to
+ * rebinding pages; production allows only its own.
  */
 
 import type { NextFunction, Request, Response } from 'express'
@@ -21,6 +22,17 @@ export interface OriginCheckOptions {
   baseUrl: string
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(origin)
+    return (protocol === 'http:' || protocol === 'https:') && LOOPBACK_HOSTS.has(hostname)
+  } catch {
+    return false
+  }
+}
+
 export function parseAllowedOrigins(corsOrigins: string | undefined): string[] | undefined {
   return corsOrigins ? corsOrigins.split(',').map((o) => o.trim()) : undefined
 }
@@ -31,12 +43,12 @@ export function createOriginCheckMiddleware({
   baseUrl
 }: OriginCheckOptions): (req: Request, res: Response, next: NextFunction) => void {
   const listed = parseAllowedOrigins(corsOrigins)
-  const allowsAny = !listed && !isProduction
+  const allowsLoopback = !listed && !isProduction
   const allowed = new Set([...(listed ?? []), new URL(baseUrl).origin])
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const origin = req.headers.origin
-    if (!origin || allowsAny || allowed.has(origin)) {
+    if (!origin || allowed.has(origin) || (allowsLoopback && isLoopbackOrigin(origin))) {
       next()
       return
     }

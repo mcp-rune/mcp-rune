@@ -52,7 +52,7 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 
 `HttpServer` validates the `Origin` header of every request before any route runs, as the MCP Streamable HTTP transport requires, so a page on another site cannot reach the server through DNS rebinding. A request whose `Origin` is not allowed gets `403 Forbidden` with a JSON-RPC error body; a request with no `Origin`, which is what non-browser MCP clients send, is always served.
 
-The allow-list is the `corsOrigins` option, a comma-separated list of origins that also drives the CORS headers. The server's own origin, taken from `baseUrl`, is always allowed. With `corsOrigins` unset, development allows every origin, and production (`isProduction: true`) refuses every origin but its own, so a browser-based client in production needs its origin listed.
+The allow-list is the `corsOrigins` option, a comma-separated list of origins that also drives the CORS headers. The server's own origin, taken from `baseUrl`, is always allowed. With `corsOrigins` unset, development also allows loopback origins (`localhost`, `127.0.0.1` and `[::1]` on any port), so local browser tools such as the MCP Inspector work, and production (`isProduction: true`) refuses every origin but its own, so a browser-based client in production needs its origin listed.
 
 ## Observability
 
