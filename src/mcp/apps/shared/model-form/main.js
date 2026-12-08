@@ -29,7 +29,7 @@ export async function initModelFormApp() {
   let recordId = null // populated in update mode
   let hiddenValues = {} // server-side prefill not rendered as fields
   let parentContext = null // { parentModel, parentId, label } when nested
-  let openedWith = null // field values an edit opened with
+  let baseline = null // the stored record an edit diffs against, as field values
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -68,7 +68,7 @@ export async function initModelFormApp() {
       prefillForm(data.defaults || data)
       updateSubmitGate()
     }
-    openedWith = formMode === 'update' ? readFields() : null
+    baseline = formMode === 'update' ? readFields() : null
   }
 
   await app.connect()
@@ -581,7 +581,7 @@ export async function initModelFormApp() {
 
   /**
    * The fields to submit. A create sends the fields the user filled; an edit
-   * sends every field whose value differs from what the form opened with, a
+   * sends every field whose value differs from the stored record, a
    * cleared one as `null`, which the update tool passes through to the
    * backend to clear the attribute.
    * @returns {Object} Form data
@@ -590,8 +590,8 @@ export async function initModelFormApp() {
     const values = readFields()
     const data = {}
     for (const [name, val] of Object.entries(values)) {
-      const changed = openedWith && JSON.stringify(val) !== JSON.stringify(openedWith[name] ?? null)
-      if (openedWith ? changed : !isEmpty(val)) data[name] = val
+      const changed = baseline && JSON.stringify(val) !== JSON.stringify(baseline[name] ?? null)
+      if (baseline ? changed : !isEmpty(val)) data[name] = val
     }
     return data
   }
@@ -811,6 +811,8 @@ export async function initModelFormApp() {
         return
       }
 
+      // update_model's result carries no record, only its id.
+      if (isUpdate) baseline = { ...baseline, ...fields }
       const summary = isUpdate ? `${label} updated` : `${label} created`
       showStatus(statusBar, summary, 'success')
       app.sendLog({ level: 'info', data: { type: 'completed', summary } })

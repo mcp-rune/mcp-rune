@@ -328,6 +328,22 @@ describe('saving an edit', () => {
     expect((await server.store.find('book', '2')).available).toBe(true)
   })
 
+  it('a second save stores a value changed back to what the form opened with', async () => {
+    const server = await startServer()
+    const opened = await openEdit(server, '1')
+    const title = opened.screen.getByRole('textbox', { name: /Title/ })
+    const available = opened.screen.getByRole('checkbox', { name: /Available/ })
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    fireEvent.click(available)
+    await save(opened)
+    fireEvent.input(title, { target: { value: 'Dune' } })
+    fireEvent.click(available)
+    await save(opened)
+
+    expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune', available: true })
+  })
+
   it('a record edited in the form shows its new values in the list', async () => {
     const server = await startServer()
     await editTitle(server, '1', 'Dune Messiah')
