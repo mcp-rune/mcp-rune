@@ -245,7 +245,7 @@ npm run build:apps:new-model-app
 npm run build:apps:edit-model-app
 ```
 
-(`npm run build:apps` rebuilds every app bundle.)
+(`npm run build:all-apps` rebuilds every app bundle; `npm run build:apps` builds one, named by `BUILD_TARGET`.)
 
 ## Related Guides
 

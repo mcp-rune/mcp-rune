@@ -1,4 +1,4 @@
-> **Customization:** per-model via `static api.convention`, server-wide via `defaultConvention:` on `ToolRegistry` or `AppRegistry`. Ships `jsonApiConvention` (also exported as `defaultConvention`). Write a custom one for HAL, flat envelopes, or proprietary wrappers.
+> **Customization:** per-model via `static api.convention`, server-wide via `defaultConvention:` on `ToolRegistry`, whose data layer the apps share. Ships `jsonApiConvention` (also exported as `defaultConvention`). Write a custom one for HAL, flat envelopes, or proprietary wrappers.
 
 # API convention
 
@@ -525,7 +525,7 @@ Different models in the same server can use different conventions. The framework
 
 ## Wiring Globally
 
-If every model in your server uses the same custom convention, pass it once as `defaultConvention:` — the option exists on both `ToolRegistry` and `AppRegistry`. It is forwarded into the `DataLayer` factory, where the default `ModelService` adapter applies it to any model that does not declare `api.convention`:
+If every model in your server uses the same custom convention, pass it once as `defaultConvention:` on `ToolRegistry`; the apps use the same data layer, so they need no copy. It is forwarded into the `DataLayer` factory, where the default `ModelService` adapter applies it to any model that does not declare `api.convention`:
 
 ```ts file=src/server.ts
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'

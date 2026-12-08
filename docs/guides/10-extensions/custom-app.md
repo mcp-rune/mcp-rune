@@ -1,4 +1,4 @@
-> **Customization:** register your `AppDefinition` via `apps:` on `AppRegistry`. Your app receives `context.dataLayer` (the projection-layer seam). For the wiring/sandbox internals, see [Apps architecture](../05-apps/mcp-apps-arch.md).
+> **Customization:** register your `AppDefinition` with `registerApp` on the registry `createDefaultAppRegistry` returns, or in the array passed to `new AppRegistry(apps)`. Your app receives `context.dataLayer` (the projection-layer seam), the one the server's `ToolRegistry` builds. For the wiring/sandbox internals, see [Apps architecture](../05-apps/mcp-apps-arch.md).
 
 # Writing a Custom MCP App
 
@@ -13,7 +13,7 @@ You write a **custom app** when the seven don't fit. Examples:
 - A specialized picker for a domain object (e.g. a calendar for a `booking` model).
 - A printable artifact (invoice, certificate) the user can trigger from the chat.
 
-This guide covers the `AppDefinition` shape, the three categories of app, the deployer-facing single-file path, and the advanced Vite-bundled path that reuses the kind taxonomy.
+This guide covers the `AppDefinition` shape, the three categories of app, the self-contained page every app serves, how to build it with Vite, and how it reuses the kind taxonomy.
 
 For the protocol-level deep dive — how iframe communication works, message ordering, the `@modelcontextprotocol/ext-apps` SDK — see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md). For the user-facing introduction, see [MCP Apps Guide](../05-apps/mcp-apps.md).
 
@@ -147,11 +147,14 @@ The server file (`show-model-app/index.ts`):
 // A faithful sketch of the shipped show-model-app's handler. The data the
 // iframe renders travels as JSON in `content[0].text`; `_meta` carries only
 // a short summary string (`appResponseMeta` takes a string, not an object).
-export function createShowModelApp(opts: { models: ModelsRegistry }): AppDefinition {
+export function createShowModelApp(opts: {
+  modelClasses: Record<string, AppModelClass>
+  namespace: string
+}): AppDefinition {
   return {
     name: 'Show Record',
     description: 'Read-only detail cards for viewing one or more records',
-    resourceUri: 'ui://bookshelf/show-model-app',
+    resourceUri: `ui://${opts.namespace}/show-model-app`,
     toolName: 'show_model_app',
     toolDescription: 'Open the show-model-app viewer with the given IDs.',
     toolInputSchema: { model: z.enum(modelNames), ids: z.array(z.string()).optional() },
@@ -160,7 +163,7 @@ export function createShowModelApp(opts: { models: ModelsRegistry }): AppDefinit
     needsAuth: true,
     async handleToolCall(args, context) {
       const records = await fetchRecords(context.dataLayer, args.model, args.ids)
-      const schema = generateDetailSchema(opts.models[args.model])
+      const schema = generateDetailSchema(opts.modelClasses[args.model])
       return {
         // The iframe consumes this JSON payload via the host message.
         content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
@@ -177,7 +180,7 @@ export function createShowModelApp(opts) {
   return {
     name: 'Show Record',
     description: 'Read-only detail cards for viewing one or more records',
-    resourceUri: 'ui://bookshelf/show-model-app',
+    resourceUri: `ui://${opts.namespace}/show-model-app`,
     toolName: 'show_model_app',
     toolDescription: 'Open the show-model-app viewer with the given IDs.',
     toolInputSchema: { model: z.enum(modelNames), ids: z.array(z.string()).optional() },
@@ -186,7 +189,7 @@ export function createShowModelApp(opts) {
     needsAuth: true,
     async handleToolCall(args, context) {
       const records = await fetchRecords(context.dataLayer, args.model, args.ids)
-      const schema = generateDetailSchema(opts.models[args.model])
+      const schema = generateDetailSchema(opts.modelClasses[args.model])
       return {
         content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
         _meta: appResponseMeta(formatAppSummary(records))
@@ -204,12 +207,16 @@ The iframe (`show-model-app/ui/app.js`) parses the records out of the host messa
 
 ## Single-File Custom App
 
-For most deployer-written apps, you don't need Vite. Ship a single inline HTML string:
+An app's page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's resource declares those origins, and `AppRegistry` declares none. A page that imports the Apps SDK from a CDN therefore never connects to its host: the SDK, your code and your styles all go inline. You write the page as ordinary modules and let a bundler inline them, as the [next section](#vite-bundled-custom-app) shows.
+
+The server side is the `AppDefinition`. `getHtml` returns the built page:
 
 ```ts file=src/apps/create-booking-calendar-app.ts
 // your-server/apps/booking-calendar.ts
 import { z } from 'zod'
 import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+
+import { loadHtml } from './load-html.js'
 
 export function createBookingCalendarApp(): AppDefinition {
   return {
@@ -221,10 +228,10 @@ export function createBookingCalendarApp(): AppDefinition {
     toolInputSchema: { month: z.string().regex(/^\d{4}-\d{2}$/) },
     annotations: { readOnlyHint: true },
     needsAuth: true,
-    getHtml: () => HTML,
+    getHtml: loadHtml,
     async handleToolCall(args, context) {
       const month = (args as { month: string }).month
-      const records = await context.dataLayer.list('booking', { month })
+      const { records } = await context.dataLayer.listNormalized('booking', { month })
       return {
         content: [{ type: 'text', text: `Loaded ${records.length} bookings for ${month}` }],
         _meta: { 'mcp-rune/payload': { records, month } }
@@ -232,29 +239,12 @@ export function createBookingCalendarApp(): AppDefinition {
     }
   }
 }
-
-const HTML = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Bookings</title>
-<style>body { font-family: system-ui; padding: 1rem; }</style></head>
-<body>
-  <h1>Bookings</h1>
-  <div id="grid"></div>
-  <script type="module">
-    import { App } from 'https://esm.sh/@modelcontextprotocol/ext-apps@1.7.1'
-    const app = new App({ name: 'Bookings', version: '1.0.0' })
-    app.ontoolresult = (result) => {
-      const payload = result._meta?.['mcp-rune/payload']
-      document.getElementById('grid').textContent =
-        'Month: ' + payload.month + ' — ' + payload.records.length + ' bookings'
-    }
-    await app.connect()
-  </script>
-</body></html>`
 ```
 
 ```js file=src/apps/create-booking-calendar-app.js
-// your-server/apps/booking-calendar.ts
+// your-server/apps/booking-calendar.js
 import { z } from 'zod'
+import { loadHtml } from './load-html.js'
 export function createBookingCalendarApp() {
   return {
     name: 'booking_calendar',
@@ -265,10 +255,10 @@ export function createBookingCalendarApp() {
     toolInputSchema: { month: z.string().regex(/^\d{4}-\d{2}$/) },
     annotations: { readOnlyHint: true },
     needsAuth: true,
-    getHtml: () => HTML,
+    getHtml: loadHtml,
     async handleToolCall(args, context) {
       const month = args.month
-      const records = await context.dataLayer.list('booking', { month })
+      const { records } = await context.dataLayer.listNormalized('booking', { month })
       return {
         content: [{ type: 'text', text: `Loaded ${records.length} bookings for ${month}` }],
         _meta: { 'mcp-rune/payload': { records, month } }
@@ -276,38 +266,51 @@ export function createBookingCalendarApp() {
     }
   }
 }
-const HTML = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Bookings</title>
-<style>body { font-family: system-ui; padding: 1rem; }</style></head>
-<body>
-  <h1>Bookings</h1>
-  <div id="grid"></div>
-  <script type="module">
-    import { App } from 'https://esm.sh/@modelcontextprotocol/ext-apps@1.7.1'
-    const app = new App({ name: 'Bookings', version: '1.0.0' })
-    app.ontoolresult = (result) => {
-      const payload = result._meta?.['mcp-rune/payload']
-      document.getElementById('grid').textContent =
-        'Month: ' + payload.month + ' — ' + payload.records.length + ' bookings'
-    }
-    await app.connect()
-  </script>
-</body></html>`
 ```
 
-No build step. The string is the iframe HTML; mcp-rune injects theming + formatters via `injectIntoHead` before serving it. Good enough for read-only views, dashboards, and printable artifacts.
+`context.dataLayer` is the `DataLayer` the server's `ToolRegistry` builds for each call, handed to every app that declares `needsAuth: true`; the app registry needs no data-access configuration of its own.
 
-The shape stays the same whether you author the HTML by hand or generate it. The `_meta` envelope is your communication channel from server to iframe — anything you put in `'mcp-rune/payload'` (or your own key) reaches the iframe via the `ontoolresult` handler on the `App` instance (`result._meta`).
+The page imports the SDK as a package, which the bundler inlines:
+
+```js file=src/apps/booking-calendar-ui/app.js
+// your-server/apps/booking-calendar-ui/app.js
+import { App } from '@modelcontextprotocol/ext-apps'
+
+const app = new App({ name: 'Bookings', version: '1.0.0' })
+app.ontoolresult = (result) => {
+  const payload = result._meta?.['mcp-rune/payload']
+  document.getElementById('grid').textContent =
+    'Month: ' + payload.month + ' — ' + payload.records.length + ' bookings'
+}
+await app.connect()
+```
+
+```ts file=src/apps/booking-calendar-ui/app.ts
+// your-server/apps/booking-calendar-ui/app.ts
+import { App } from '@modelcontextprotocol/ext-apps'
+
+const app = new App({ name: 'Bookings', version: '1.0.0' })
+app.ontoolresult = (result) => {
+  const payload = result._meta?.['mcp-rune/payload'] as { month: string; records: unknown[] }
+  document.getElementById('grid')!.textContent =
+    'Month: ' + payload.month + ' — ' + payload.records.length + ' bookings'
+}
+await app.connect()
+```
+
+Before serving the page, `AppRegistry.injectIntoHead` adds the deployment's theme overrides (`themeOverrides`, `headerIcon`) as a `<style>` block and its kind render hints (`kinds`) as a `<script>` block. Good enough for read-only views, dashboards, and printable artifacts.
+
+The `_meta` envelope is your communication channel from server to iframe — anything you put in `'mcp-rune/payload'` (or your own key) reaches the iframe via the `ontoolresult` handler on the `App` instance (`result._meta`).
 
 ## Vite-Bundled Custom App
 
 For end-to-end references, mcp-rune's own `src/mcp/apps/*/ui/app.js` files and the upstream [`basic-server-vanillajs`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-server-vanillajs) example both follow the pattern below.
 
-If your app is interactive enough to want JS modules, CSS imports, and bundled dependencies, follow the framework pattern:
+Build the page into one file the way the framework builds its own:
 
 1. Create `your-server/apps/booking-calendar-ui/`:
-   - `index.html` — page skeleton.
-   - `app.js` — UI logic, imports from `@mcp-rune/mcp-rune/apps`.
+   - `index.html` — page skeleton, loading `app.js` as a module.
+   - `app.js` — UI logic, importing `App` from `@modelcontextprotocol/ext-apps` and, to reuse the kind taxonomy, the renderers from `@mcp-rune/mcp-rune/apps/kind-renderers`.
    - `styles.css` — your styles.
 2. Add a `vite.config.js` mirroring `src/mcp/apps/vite.config.js`. Use `viteSingleFile()` so the output is one self-contained `.html`.
 3. Build into `your-server/apps/dist/booking-calendar.html`.
@@ -319,7 +322,7 @@ import path from 'node:path'
 
 const HTML_PATH = path.resolve(import.meta.dirname, 'dist/booking-calendar.html')
 let _cached: string | null = null
-function loadHtml() {
+export function loadHtml(): string {
   if (!_cached) _cached = fs.readFileSync(HTML_PATH, 'utf-8')
   return _cached
 }
@@ -330,17 +333,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 const HTML_PATH = path.resolve(import.meta.dirname, 'dist/booking-calendar.html')
 let _cached = null
-function loadHtml() {
+export function loadHtml() {
   if (!_cached) _cached = fs.readFileSync(HTML_PATH, 'utf-8')
   return _cached
 }
 ```
 
-Use this when your app:
-
-- Imports the framework's `helpers`, `renderCellValue`, or `getKindRenderer` (so it inherits theming, kind rendering, and overrides).
-- Needs more than ~200 lines of UI code.
-- Wants to share components across multiple custom apps in your deployment.
+If you start from one of the framework's `index.html` files, note the one thing its bundle does not inline: a stylesheet link to the Geist fonts on Google Fonts. A host applying the Apps default policy blocks that request, and the framework's views fall back to the next font in their stack.
 
 ## Reusing the Kind Taxonomy
 
@@ -396,7 +395,7 @@ That single `renderCellValue` call picks up:
 
 - Built-in kinds with their `format()` renderers.
 - Any deployer-registered overrides via `AppRegistry({ kinds })` (theming, locale, badges).
-- The `--color-accent` etc. CSS variables from `themeOverrides`.
+- The `--acc` etc. CSS variables from `themeOverrides`, which `injectIntoHead` writes into the page.
 
 No re-implementation. If you later add a new kind to your server, your custom app renders it without code changes.
 
@@ -404,7 +403,7 @@ For form-style inputs, use `getKindRenderer(kind, format).toInput / .fromInput /
 
 ## Wiring Into the Registry
 
-If you use `createDefaultAppRegistry`, pass extra apps in the `apps` array:
+If you use `createDefaultAppRegistry`, register extra apps on the registry it returns:
 
 ```ts file=src/registries/app-registry.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
@@ -412,9 +411,8 @@ import { createBookingCalendarApp } from './apps/booking-calendar.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
-  namespace: 'bookings',
-  apps: [createBookingCalendarApp()] // alongside the seven framework apps
-})
+  namespace: 'bookshelf'
+}).registerApp(createBookingCalendarApp()) // alongside the seven framework apps
 ```
 
 ```js file=src/registries/app-registry.js
@@ -422,9 +420,8 @@ import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createBookingCalendarApp } from './apps/booking-calendar.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
-  namespace: 'bookings',
-  apps: [createBookingCalendarApp()] // alongside the seven framework apps
-})
+  namespace: 'bookshelf'
+}).registerApp(createBookingCalendarApp()) // alongside the seven framework apps
 ```
 
 If you're hand-wiring `AppRegistry`:
@@ -438,7 +435,7 @@ const registry = new AppRegistry(
     // …
   ],
   {
-    /* registry options */
+    /* registry options: models, headerIcon, themeOverrides, kinds */
   }
 )
 
@@ -454,7 +451,7 @@ const registry = new AppRegistry(
     // …
   ],
   {
-    /* registry options */
+    /* registry options: models, headerIcon, themeOverrides, kinds */
   }
 )
 // Or register after construction:
@@ -476,7 +473,9 @@ describe('booking-calendar app', () => {
     const app = createBookingCalendarApp()
     const result = await app.handleToolCall!(
       { month: '2026-05' },
-      { dataLayer: { list: async () => [{ id: '1', date: '2026-05-12' }] } }
+      {
+        dataLayer: { listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] }) }
+      }
     )
     expect(result._meta?.['mcp-rune/payload']).toMatchObject({
       month: '2026-05',
@@ -494,7 +493,9 @@ describe('booking-calendar app', () => {
     const app = createBookingCalendarApp()
     const result = await app.handleToolCall(
       { month: '2026-05' },
-      { dataLayer: { list: async () => [{ id: '1', date: '2026-05-12' }] } }
+      {
+        dataLayer: { listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] }) }
+      }
     )
     expect(result._meta?.['mcp-rune/payload']).toMatchObject({
       month: '2026-05',

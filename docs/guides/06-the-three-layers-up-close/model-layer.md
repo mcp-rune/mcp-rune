@@ -1,4 +1,4 @@
-> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry` / `AppRegistry`. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer('book')` does inside your own tools, prompts, and apps.
+> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry`, which also serves the apps. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer('book')` does inside your own tools, prompts, and apps.
 
 # Model layer
 

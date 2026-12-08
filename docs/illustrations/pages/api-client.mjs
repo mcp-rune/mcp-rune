@@ -84,7 +84,7 @@ function buildLifecycleFigure() {
     stroke: colors.panelStroke
   })
   body += rect(120, 296, 3, 72, { radius: 1.5, fill: colors.accent })
-  body += text(142, 324, 'createApiClient(token, { apiUrl })', {
+  body += text(142, 324, 'createApiClient(token)', {
     size: 12.5,
     fill: colors.accentSoft
   })

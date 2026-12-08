@@ -148,7 +148,7 @@ The **only** thing fetched from the backend is association option values (the us
 ```json
 {
   "model": "book",
-  "title": "Create Book",
+  "title": "Create Books",
   "fieldsets": [
     {
       "key": "book_identity",
@@ -182,8 +182,8 @@ The **only** thing fetched from the backend is association option values (the us
       "label": "Location",
       "association": { "endpoint": "locations", "labelField": "name" },
       "options": [
-        { "value": 1, "label": "Office Shelf" },
-        { "value": 3, "label": "Bedroom" }
+        { "value": "1", "label": "Office Shelf" },
+        { "value": "3", "label": "Bedroom" }
       ]
     },
     {
@@ -191,7 +191,7 @@ The **only** thing fetched from the backend is association option values (the us
       "type": "multiselect",
       "label": "Tags",
       "association": { "endpoint": "tags", "labelField": "name" },
-      "options": [{ "value": 1, "label": "Ruby", "color": "#cc342d" }]
+      "options": [{ "value": "1", "label": "Ruby", "color": "#cc342d" }]
     },
     {
       "name": "formats",
@@ -376,11 +376,11 @@ Both bundles wrap the same `src/mcp/apps/shared/model-form/main.js` client modul
 
 Registry that manages app registrations. Key methods:
 
-- `registerTools(mcpServer, { getAccessToken, selectionStore, formDataStore, extraContext })` — Registers tool handlers with per-session context
+- `registerTools(mcpServer, { createDataLayer, selectionStore, extraContext })` — Registers tool handlers with per-session context (a tool-flow extension's values, such as the form data store, arrive through `extraContext`)
 - `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time)
 - `registerApp(app)` — Adds one more `AppDefinition` after construction (e.g. a custom app)
 
-Data access is gated: an app with `needsAuth: true` only receives `context.dataLayer` when `getAccessToken`, `apiUrl`, **and** `createApiClient` are all configured. When the gate passes, the registry builds an authenticated API client from the session's access token, wraps it in the configured `DataLayer` factory plus the search-enabled seam, and hands the result to `handleToolCall` — apps never see the raw API client.
+Data access comes from the server: `createServer` passes `createDataLayer: () => toolRegistry.createDataLayer(getAccessToken)`, and every call of an app with `needsAuth: true` gets its result as `context.dataLayer`. The `ToolRegistry` builds it as it does for its tools — an API client from the session's access token through its `createApiClient`, its `dataLayer` factory (or the default adapter with its `ApiExtension` mixins), wrapped in the search-enabled seam — so apps and tools share one data layer and apps never see the raw API client. With no token, or no `createApiClient` on the `ToolRegistry`, the app call fails with that error. The app registry has no data-access option of its own.
 
 ### Client-side App — `src/mcp/apps/shared/model-form/main.js`
 
@@ -859,9 +859,8 @@ All column selection logic lives in `src/mcp/apps/lib/list-schema.ts`:
 | `getAvailableColumnNames(ModelClass)` | Returns column name array for tool description inventory |
 | `applyColumnSelection(schema, columns, ModelClass)` | Filters schema columns to requested subset with fallback |
 | `generateListSchema(ModelClass)` | Generates full schema with all inferred columns |
-| `inferColumns(ModelClass)` | Determines which attributes become table columns |
 
-`inferColumns` automatically excludes: `id`, fields with `prompt_visible: false`, long text fields (except `description`), and file uploads (`format: 'base64'`).
+Column inference (internal to `list-schema.ts`) excludes: `id`, fields with `prompt_visible: false` unless they are `derived`, long text fields (except `description`), and file uploads (`format: 'base64'`).
 
 ## Selection Store & Selection Tools
 
