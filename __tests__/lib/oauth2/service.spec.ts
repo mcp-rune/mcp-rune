@@ -41,6 +41,7 @@ vi.mock('../../../src/oauth2/token-store.js', () => ({
 import * as client from 'openid-client'
 
 import { OAuthService } from '../../../src/oauth2/service.js'
+import { tokenDigest } from '../../../src/oauth2/token-identity.js'
 import * as tokenStore from '../../../src/oauth2/token-store.js'
 
 const defaultOptions = {
@@ -376,11 +377,11 @@ describe('lib/oauth2/service', () => {
 
       // Populate cache with the token
       oauth._cacheIntrospection('token-to-revoke', { active: true, sub: 'user-1' })
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(true)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(true)
 
       await oauth.revokeToken('token-to-revoke')
 
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(false)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(false)
     })
 
     it('does not affect other cached tokens on revocation', async () => {
@@ -392,8 +393,8 @@ describe('lib/oauth2/service', () => {
 
       await oauth.revokeToken('token-to-revoke')
 
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(false)
-      expect(oauth._introspectionCache.has('other-token')).toBe(true)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(false)
+      expect(oauth._introspectionCache.has(tokenDigest('other-token'))).toBe(true)
     })
   })
 
@@ -419,6 +420,17 @@ describe('lib/oauth2/service', () => {
 
       expect(client.tokenIntrospection).toHaveBeenCalledOnce()
       expect(result).toEqual({ active: true })
+    })
+
+    // Guards a property, not a behaviour: a raw token kept as a map key is a
+    // credential sitting in memory dumps and heap snapshots.
+    it('the introspection cache is keyed on a digest of the token, never the token', async () => {
+      client.discovery.mockResolvedValue({})
+      client.tokenIntrospection.mockResolvedValue({ active: true, sub: 'reader' })
+
+      await oauth.introspectToken('bookshelf-token')
+
+      expect([...oauth._introspectionCache.keys()]).toEqual([tokenDigest('bookshelf-token')])
     })
 
     it('returns inactive on introspection error', async () => {

@@ -20,7 +20,20 @@ vi.mock('../../../../src/mcp/middleware/oauth-router.js', () => ({
 
 import * as logger from '#src/runtime/logger.js'
 
-import { createMcpAuthMiddleware } from '../../../../src/mcp/middleware/mcp-auth.js'
+import {
+  createMcpAuthenticationMiddleware,
+  createMcpAuthMiddleware
+} from '../../../../src/mcp/middleware/mcp-auth.js'
+
+/** Authentication then the auth answer, as `HttpServer` runs them around the rate limiter. */
+function createPipeline(options) {
+  const authenticate = createMcpAuthenticationMiddleware(options)
+  const authorize = createMcpAuthMiddleware(options)
+  return async (req, res, next) => {
+    await authenticate(req, res, () => {})
+    await authorize(req, res, next)
+  }
+}
 
 describe('lib/mcp/middleware/mcp-auth', () => {
   let mockReq
@@ -119,7 +132,7 @@ describe('lib/mcp/middleware/mcp-auth', () => {
 
     it('returns 401 via sendUnauthorized when introspection reports inactive', async () => {
       const introspect = vi.fn().mockResolvedValue({ active: false })
-      const middleware = createMcpAuthMiddleware({
+      const middleware = createPipeline({
         oauth: { introspectToken: introspect },
         accessToken: null,
         baseUrl: 'https://example.com',
@@ -139,8 +152,8 @@ describe('lib/mcp/middleware/mcp-auth', () => {
     })
 
     it('attaches the bearer token to req.requestAccessToken and calls next() on success', async () => {
-      const introspect = vi.fn().mockResolvedValue({ active: true })
-      const middleware = createMcpAuthMiddleware({
+      const introspect = vi.fn().mockResolvedValue({ active: true, sub: 'reader' })
+      const middleware = createPipeline({
         oauth: { introspectToken: introspect },
         accessToken: null,
         baseUrl: 'https://example.com',
@@ -151,6 +164,7 @@ describe('lib/mcp/middleware/mcp-auth', () => {
       await middleware(mockReq, mockRes, mockNext)
 
       expect(mockReq.requestAccessToken).toBe('good-token')
+      expect(mockReq.principal).toBe('sub:reader')
       expect(mockNext).toHaveBeenCalledTimes(1)
       expect(mockRes.status).not.toHaveBeenCalled()
     })

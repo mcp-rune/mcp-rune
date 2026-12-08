@@ -2,9 +2,10 @@
  * SessionManager — owns the in-memory map of MCP sessions.
  *
  * Each session pairs a Streamable HTTP transport with the McpServer that was
- * connected to it. The access token is mutable so that OAuth-mode token
- * refreshes are picked up by the next tool invocation without tearing the
- * session down.
+ * connected to it, and the principal that opened it: a session answers
+ * only that principal (`mcp-handler.ts`). The access token is mutable so
+ * that OAuth-mode token refreshes are picked up by the next tool invocation
+ * without tearing the session down.
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -16,6 +17,8 @@ export interface SessionEntry {
   transport: StreamableHTTPServerTransport
   server: McpServer | null
   accessToken: string | null | undefined
+  /** The principal that opened the session; absent in token mode. */
+  principal: string | undefined
 }
 
 export class SessionManager {

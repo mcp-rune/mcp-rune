@@ -2,8 +2,9 @@
  * An in-process OAuth authorization server on a real HTTP listener, for
  * integration tests of the resource server. It serves discovery metadata, an
  * authorization endpoint that approves at once, a token endpoint, RFC 7591
- * registration and RFC 7662 introspection; every token it issues is bound to
- * `resource`.
+ * registration and RFC 7662 introspection. A token it issues is bound to
+ * `resource`, issued by its `issuer` and to the subject `reader`, unless the
+ * claims it is minted with say otherwise.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -12,12 +13,20 @@ import type { AddressInfo } from 'node:net'
 
 import express from 'express'
 
+/** What introspection reports for a minted token, in place of the defaults. */
+export interface TokenClaims {
+  sub?: string
+  aud?: string
+  /** `null` leaves `iss` out of the introspection response. */
+  iss?: string | null
+}
+
 export interface AuthorizationServerStub {
   url: string
   /** The `issuer` its metadata carries. */
   issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
-  issueToken(scope?: string): string
+  issueToken(scope?: string, claims?: TokenClaims): string
   close(): Promise<void>
 }
 
@@ -30,7 +39,7 @@ export async function startAuthorizationServerStub(
   resource: string,
   { issuer = (url) => url }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
-  const tokens = new Map<string, { scope?: string }>()
+  const tokens = new Map<string, { scope?: string; claims: Required<TokenClaims> }>()
   const codes = new Map<string, { scope: string }>()
   const app = express()
   app.use(express.urlencoded({ extended: true }))
@@ -40,12 +49,6 @@ export async function startAuthorizationServerStub(
     const server = http.createServer(app).listen(0, '127.0.0.1', () => resolve(server))
   })
   const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
-
-  const issueToken = (scope?: string): string => {
-    const token = randomUUID()
-    tokens.set(token, { scope })
-    return token
-  }
 
   const metadata = {
     issuer: issuer(url),
@@ -58,6 +61,20 @@ export async function startAuthorizationServerStub(
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
   }
+
+  const issueToken = (scope?: string, claims: TokenClaims = {}): string => {
+    const token = randomUUID()
+    tokens.set(token, {
+      scope,
+      claims: {
+        sub: claims.sub ?? 'reader',
+        aud: claims.aud ?? resource,
+        iss: claims.iss === undefined ? metadata.issuer : claims.iss
+      }
+    })
+    return token
+  }
+
   app.get('/.well-known/oauth-authorization-server', (_req, res) => {
     res.json(metadata)
   })
@@ -96,11 +113,18 @@ export async function startAuthorizationServerStub(
 
   app.post('/oauth/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
-    res.json(
-      token
-        ? { active: true, ...(token.scope !== undefined && { scope: token.scope }), aud: resource }
-        : { active: false }
-    )
+    if (!token) {
+      res.json({ active: false })
+      return
+    }
+    const { sub, aud, iss } = token.claims
+    res.json({
+      active: true,
+      ...(token.scope !== undefined && { scope: token.scope }),
+      sub,
+      aud,
+      ...(iss !== null && { iss })
+    })
   })
 
   return {

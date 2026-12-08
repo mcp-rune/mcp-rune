@@ -279,9 +279,9 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
           typeof l.handle === 'function' &&
           l.handle.stack?.some((s) => s.handle === sentinel)
       )
-      // The /mcp route is registered via `app.all`, which creates a layer
-      // whose `.route.path` is `/mcp`. Find it.
-      const mcpRouteIdx = layers.findIndex((l) => l.route?.path === '/mcp')
+      // The /mcp transport is the last route registered via `app.all` on
+      // the MCP paths; authentication is registered on them earlier.
+      const mcpRouteIdx = layers.findLastIndex((l) => [l.route?.path].flat().includes('/mcp'))
 
       expect(extLayerIdx).toBeGreaterThan(-1)
       expect(mcpRouteIdx).toBeGreaterThan(-1)
