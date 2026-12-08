@@ -38,7 +38,9 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 
 **Protected Resource Metadata names the upstream issuer, and the server serves no authorization server metadata of its own.**
 
-- `authorization_servers` is `[oauth.authServerUrl]`. That value is already the issuer: `OAuthService` discovers the authorization server from it with `openid-client`, which rejects metadata whose `issuer` differs, so the resource server and its clients validate against one identifier.
+- `authorization_servers` holds the `issuer` of the metadata `OAuthService` discovers at `oauth.authServerUrl`, exactly as the authorization server declares it. `openid-client` rejects metadata whose `issuer` differs from `oauth.authServerUrl` after URL normalisation, which tolerates a trailing slash; a client compares the strings character for character (RFC 8414 §3.3), so the advertised value is the declared one, never the configured one.
+- Until that discovery first succeeds, the Protected Resource Metadata route answers `503` with `Retry-After` and names no authorization server, rather than guess an issuer. Once discovered, the issuer is cached and still served while the authorization server is down.
+- **The authorization server must serve OpenID Connect Discovery at `{issuer}/.well-known/openid-configuration`.** `OAuthService` discovers it there only (`openid-client`'s `oidc` algorithm). Against an authorization server that serves only RFC 8414 metadata at `/.well-known/oauth-authorization-server`, discovery fails, so Protected Resource Metadata answers `503` and no client gets past it, although a client alone would have found the metadata. This requirement lifts once `OAuthService` falls back to RFC 8414 metadata, a fork deliberately left open below.
 - `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` are not served. Whatever authorization server metadata a client reaches while discovering this server carries an `issuer` equal to the identifier it built the URL from; an integration test discovers it as a client does, from the 401 challenge, and judges every document it reaches, the MCP server's own origin included.
 - A client authorizes, exchanges its code and registers at the issuer's own endpoints, sending `resource` and PKCE itself, as the specification requires of every client.
 - `GET /oauth/authorize` and `POST /oauth/token` stay, binding `resource` for a client configured with them by hand; no metadata advertises them.
@@ -57,6 +59,8 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 **Keep a proxy that is a consistent issuer** (serve the metadata at the MCP origin with `issuer` rewritten to that origin) — rejected. The upstream authorization server still puts its own identifier in the `iss` of every authorization response (RFC 9207) and in every token, so a client that records the proxy as the issuer rejects the response, and the server would claim to be an authorization server it is not. Making it consistent means the proxy re-issuing responses as its own, that is, becoming an authorization server, which the specification does not ask of a resource server.
 
 **Redirect the MCP origin's well-known URLs to the upstream metadata** — rejected. The document reached carries the upstream issuer, not the identifier the client built the URL from, so a validating client rejects it all the same.
+
+**Fall back to RFC 8414 metadata when OpenID Connect Discovery fails** — deliberately left open. It reopens when a deployer needs an authorization server that serves only RFC 8414 metadata. Done right, `OAuthService` tries the `oidc` algorithm, then `oauth2` (the well-known suffix inserted before the issuer's path, RFC 8414 §3.1), validates the `issuer` in either, caches whichever succeeded, and the guide drops the requirement.
 
 **Remove the registration proxy now** — rejected. The specification keeps Dynamic Client Registration until at least 2027-07-28, and a client configured with the route would break with nothing gained before then.
 
@@ -86,5 +90,5 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - `resources/list` and `resources/templates/list`, like the other catalogues, are not guarded.
 - Revisit when the SDK's server transport can carry an HTTP status from inside a handler, which would let judgement move next to the operation without losing the `403`.
 - A client that discovered the authorization server through the MCP server's origin, or registered through it, now discovers the upstream issuer and must hold a `client_id` there; the specification already requires a client to re-register when `authorization_servers` changes. A breaking change, flagged in the CHANGELOG.
-- `oauth.authServerUrl` is advertised to clients, so it must be the issuer at a URL they can reach, not an address internal to the deployment.
+- The issuer discovered at `oauth.authServerUrl` is advertised to clients, so `oauth.authServerUrl` must be the issuer at a URL they can reach, not an address internal to the deployment, and the authorization server must serve OpenID Connect Discovery there.
 - A deployment behind a path prefix serves Protected Resource Metadata from its reverse proxy, and names the upstream issuer in it.

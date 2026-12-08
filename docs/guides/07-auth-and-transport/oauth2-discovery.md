@@ -6,7 +6,7 @@ This document describes the OAuth 2.0 flow implemented by servers built on mcp-r
 
 Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAuth enabled acts as an **OAuth 2.0 Resource Server**. It:
 
-- Exposes RFC 9728 Protected Resource Metadata, whose `authorization_servers` names the upstream authorization server's issuer (`oauth.authServerUrl`).
+- Exposes RFC 9728 Protected Resource Metadata, whose `authorization_servers` names the upstream authorization server's issuer, as declared in the metadata discovered at `oauth.authServerUrl`.
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server.
 - Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
 
@@ -14,7 +14,9 @@ It does not present itself as the authorization server. A client fetches the aut
 
 The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server.
 
-`oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients: it is what Protected Resource Metadata advertises, and `OAuthService` already discovers the authorization server from it and rejects metadata whose `issuer` differs. The design and the alternative weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+`oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients. `OAuthService` discovers the authorization server from it and rejects metadata whose `issuer` differs; Protected Resource Metadata then advertises that `issuer` exactly as the authorization server declares it, since a client compares it character for character (RFC 8414 §3.3). Until the first discovery succeeds, the Protected Resource Metadata route answers `503` with `Retry-After` rather than name an issuer it has not verified; once discovered, the issuer is cached and still served while the authorization server is down.
+
+**The authorization server must serve OpenID Connect Discovery at `{issuer}/.well-known/openid-configuration`.** `OAuthService` discovers it there only. An authorization server that serves only RFC 8414 metadata at `/.well-known/oauth-authorization-server` is not supported: discovery fails, and Protected Resource Metadata answers `503`. The requirement lifts once the server falls back to RFC 8414 metadata, a fork [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) leaves open; the design and the alternatives weighed are there too.
 
 ## RFC Map
 
@@ -138,7 +140,7 @@ location = /.well-known/oauth-protected-resource/my-mcp-server/mcp {
 }
 ```
 
-`authorization_servers` holds the same value as `oauth.authServerUrl`: the authorization server's issuer, never the MCP server's origin.
+`authorization_servers` holds the authorization server's issuer exactly as its metadata declares it, never the MCP server's origin.
 
 For the root-mount case (`pathPrefix` empty / unset), nothing changes: mcp-rune serves both PRM forms itself.
 

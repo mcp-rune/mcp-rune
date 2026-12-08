@@ -144,7 +144,7 @@ describe('authorization server discovery on the HTTP transport', () => {
     )
   })
 
-  it('authorization_servers names an issuer whose metadata a client can fetch and verify', async () => {
+  it('authorization_servers names an issuer whose OpenID Connect discovery verifies, as the server discovers it', async () => {
     const { baseUrl, authServer } = await serve()
     const { authorization_servers } = await discoverProtectedResource(baseUrl)
 
@@ -153,7 +153,7 @@ describe('authorization server discovery on the HTTP transport', () => {
       'bookshelf-client',
       undefined,
       client.None(),
-      { algorithm: 'oauth2', execute: [client.allowInsecureRequests] }
+      { execute: [client.allowInsecureRequests] }
     )
     const metadata = config.serverMetadata()
 
