@@ -21,6 +21,7 @@ import path from 'node:path'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { ApiClient } from '#src/core/api-client.js'
@@ -440,6 +441,46 @@ describe('error and empty states', () => {
       const { screen } = await open(server, toolName, args)
       expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
       expect(await screen.findByText(emptyState)).toBeTruthy()
+    }
+  })
+
+  /** Every view that renders the result of the tool that opened it, with what it shows once loaded. */
+  const RESULT_VIEWS: Array<[string, string, Record<string, unknown>, string]> = [
+    ['find-model-app', 'find_model_app', { model: 'book' }, 'Books'],
+    ['pick-model-app', 'pick_model_app', { model: 'book' }, 'Search Books'],
+    ['multi-pick-model-app', 'multi_pick_model_app', { model: 'book' }, 'Select Books'],
+    ['show-model-app', 'show_model_app', { model: 'book', ids: ['1'] }, 'Book Detail'],
+    ['view-selection-app', 'view_selection_app', {}, 'Current selections'],
+    ['edit-model-app', 'edit_model_app', { model: 'book', record_id: '1' }, 'Edit Book'],
+    ['new-model-app', 'new_model_app', { model: 'book', mode: 'form' }, 'Create Books']
+  ]
+
+  async function mountWithInput(server: Server, appName: string, args: Record<string, unknown>) {
+    const view = await mountView(
+      bundleHtml(appName),
+      (call) => server.client.callTool(call) as Promise<CallToolResult>
+    )
+    views.push(view)
+    await view.sendToolInput(args)
+    return { view, screen: within(view.document.body) }
+  }
+
+  it('a successful result clears the error an earlier result showed', async () => {
+    const server = await startServer()
+    for (const [appName, toolName, args, heading] of RESULT_VIEWS) {
+      const { view, screen } = await mountWithInput(server, appName, args)
+      await view.sendToolResult({
+        isError: true,
+        content: [{ type: 'text', text: 'Backend down' }]
+      })
+      expect((await screen.findByRole('alert')).textContent).toBe('Backend down')
+
+      await view.sendToolResult(
+        (await server.client.callTool({ name: toolName, arguments: args })) as CallToolResult
+      )
+
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
+      expect(screen.queryByRole('alert'), appName).toBeNull()
     }
   })
 

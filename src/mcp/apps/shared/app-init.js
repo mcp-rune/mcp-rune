@@ -62,9 +62,16 @@ export function showLoadError(statusBar, message, { title, container }) {
 /**
  * Read the JSON payload of a tool result. Returns `{ data }`, or `{ error }`
  * with the message to show when the call failed (`isError`), carried no text,
- * did not parse, or answered with an `error` field.
+ * did not parse, or answered with an `error` field. A readable result clears
+ * an error the status bar still shows from an earlier one.
  */
-export function readToolResult(result) {
+export function readToolResult(result, statusBar) {
+  const { data, error } = parseToolResult(result)
+  if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
+  return { data, error }
+}
+
+function parseToolResult(result) {
   const text = result?.content?.find((c) => c.type === 'text')?.text
   if (result?.isError) return { error: errorMessageOf(text) || 'The tool call failed' }
   if (!text) return { error: 'The tool returned no data' }

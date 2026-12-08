@@ -37,7 +37,7 @@ let currentPagination = null
 const app = new App({ name: 'Find Records', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const { data, error } = readToolResult(result)
+  const { data, error } = readToolResult(result, statusBar)
   if (error || !data.schema) {
     showLoadError(statusBar, error || 'The tool returned no list to show', {
       title: document.getElementById('list-title'),
@@ -211,7 +211,7 @@ async function fetchPage(page, overrides = {}) {
       arguments: args
     })
 
-    const { data, error } = readToolResult(result)
+    const { data, error } = readToolResult(result, statusBar)
     if (error) {
       showStatus(statusBar, error, 'error')
       return

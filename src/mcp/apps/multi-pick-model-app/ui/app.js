@@ -20,7 +20,7 @@ const selectedIds = new Map() // id → { display, ...fields }
 const app = new App({ name: 'Multi-Pick Records', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const { data, error } = readToolResult(result)
+  const { data, error } = readToolResult(result, statusBar)
   if (error || !data.model || data.records === undefined) {
     showLoadError(statusBar, error || 'The tool returned no records to pick from', {
       title: document.getElementById('title'),

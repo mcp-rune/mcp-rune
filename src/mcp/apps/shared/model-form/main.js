@@ -41,7 +41,7 @@ export async function initModelFormApp() {
   }
 
   app.ontoolresult = (result) => {
-    const { data, error } = readToolResult(result)
+    const { data, error } = readToolResult(result, statusBar)
     if (error) {
       showLoadError(statusBar, error, {
         title: document.getElementById('form-title'),
@@ -744,7 +744,7 @@ export async function initModelFormApp() {
           name: 'collect_form_data',
           arguments: { model: modelName, fields, mode: formMode }
         })
-        const { error } = readToolResult(result)
+        const { error } = readToolResult(result, statusBar)
         if (error) {
           showStatus(statusBar, error, 'error')
           return

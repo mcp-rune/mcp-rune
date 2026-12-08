@@ -35,7 +35,7 @@ let currentTotal = 0
 const app = new App({ name: 'View Selection', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const { data, error } = readToolResult(result)
+  const { data, error } = readToolResult(result, statusBar)
   if (error) {
     showLoadError(statusBar, error, {
       title: document.getElementById('view-title'),
@@ -215,7 +215,7 @@ function renderTable(schema, records) {
 async function callShared(name, args) {
   try {
     const result = await app.callServerTool({ name, arguments: args })
-    const { data, error } = readToolResult(result)
+    const { data, error } = readToolResult(result, statusBar)
     if (error) {
       showStatus(statusBar, error, 'error')
       return null

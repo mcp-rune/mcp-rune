@@ -28,7 +28,7 @@ import { showStatus, readToolResult } from './app-init.js'
 export async function storeSelection(app, statusBar, selectToolName, args) {
   try {
     const result = await app.callServerTool({ name: selectToolName, arguments: args })
-    const { error } = readToolResult(result)
+    const { error } = readToolResult(result, statusBar)
     if (error) {
       showStatus(statusBar, error, 'error')
       return

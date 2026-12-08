@@ -48,7 +48,7 @@ try {
     name: 'workflow_panel_app_data',
     arguments: {}
   })
-  const { data, error } = readToolResult(response)
+  const { data, error } = readToolResult(response, statusBar)
   if (error || !data.workflows) {
     showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
   } else {

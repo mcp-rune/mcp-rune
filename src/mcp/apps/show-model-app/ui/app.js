@@ -16,7 +16,7 @@ import '../../shared/kind-renderers.runtime.js'
 const app = new App({ name: 'Show Record', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const { data, error } = readToolResult(result)
+  const { data, error } = readToolResult(result, statusBar)
   if (error || !data.schema || !data.records) {
     showLoadError(statusBar, error || 'The tool returned no records to show', {
       title: document.getElementById('detail-title'),

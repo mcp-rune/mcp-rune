@@ -37,7 +37,7 @@ let currentContext = null // tracks model or group to detect context changes
 const app = new App({ name: 'Pick Record', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const { data, error } = readToolResult(result)
+  const { data, error } = readToolResult(result, statusBar)
   if (error) {
     failLoading(error)
     return
@@ -289,7 +289,7 @@ async function doSearch(query) {
     // Ignore stale responses
     if (thisRequest !== requestCounter) return
 
-    const { data, error } = readToolResult(result)
+    const { data, error } = readToolResult(result, statusBar)
     if (error) {
       showStatus(statusBar, error, 'error')
       return
