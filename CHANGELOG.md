@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **Tools, prompts and apps declare the OAuth scopes they require** (#413, ADR 0019): `static requiredScopes` on `BaseTool` and `BasePrompt`, `requiredScopes` on `AppDefinition`, each defaulting to none. `HttpServer` takes a `scopes` option naming the registries that hold them and an `implications` map, followed transitively, by which a broader scope satisfies narrower ones. `ScopeEnforcement` and `ScopeImplications` are exported from `@mcp-rune/mcp-rune/server`.
+- **The bundled views run in tests against a scripted MCP Apps host** (#416, epic #405). `__tests__/lib/mcp/apps/views/view-harness.ts` opens an app tool the way a host does: it reads the tool's `ui://` resource from a real `createServer` instance, mounts the built bundle in a happy-dom iframe, plays the host side of the Apps protocol with the Apps package's own `AppBridge`, forwards the view's tool calls to the server and records them. Tests read what the view rendered by role, label and text. Until now no view had a test; the specs mocked the Apps package. The harness fails with the command to run when a bundle is missing or older than its sources.
+- **Seven tests marked as expected failures reproduce the open findings of epic #405** — the edit form's update, data access under the minimal configuration, tool visibility, refresh, the error state and the picker's empty state — each named for the rule it states, so the fix turns it green.
 
 ### Changed
 

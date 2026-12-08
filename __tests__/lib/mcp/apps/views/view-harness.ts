@@ -1,0 +1,246 @@
+/**
+ * A scripted MCP Apps host for the bundled views.
+ *
+ * Covers: a built view bundle (`src/mcp/apps/dist/<app>.html`, the file the
+ * server serves as the app's `ui://` resource) loaded in a happy-dom iframe,
+ * with the host side of the MCP Apps protocol played by the Apps package's own
+ * `AppBridge`: the `ui/initialize` handshake, tool input, tool result, and the
+ * `tools/call` requests the view makes back.
+ *
+ * Contract: `openApp` behaves like a host rendering an app tool — it finds the
+ * tool's `_meta.ui.resourceUri` in `tools/list`, reads that resource from the
+ * server, mounts it, sends the tool input, calls the tool and sends its result.
+ * Every tool the view calls is recorded in `toolCalls` and forwarded to the
+ * server unchanged; the host does not enforce tool visibility, so a test can
+ * assert on what the view asked for. Rendered output is read from the view's
+ * document by role, label and text.
+ *
+ * Without it, the views had no test: the specs mocked the Apps package, so a
+ * view that never rendered — a bundle that fails to parse, a handler that
+ * ignores its result — passed every check.
+ *
+ * The bundle's inline module is evaluated as a classic script wrapped in an
+ * async function, because happy-dom's module compiler cannot parse the
+ * minified bundle. `import.meta` is the only module-only syntax the bundle
+ * uses, and it is bound to an object carrying the document URL.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { CallToolResult, JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import { waitFor } from '@testing-library/dom'
+import { type Event as HappyDOMEvent, Window } from 'happy-dom'
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../..')
+const APPS_DIR = path.join(REPO_ROOT, 'src/mcp/apps')
+const BUNDLE_DIR = path.join(APPS_DIR, 'dist')
+const MODULE_SCRIPT = /<script type="module"[^>]*>([\s\S]*?)<\/script>/
+const INITIALIZE_TIMEOUT_MS = 3000
+
+export interface ToolCall {
+  name: string
+  arguments: Record<string, unknown>
+}
+
+export type CallTool = (call: ToolCall) => Promise<CallToolResult>
+
+export interface MountedView {
+  /** The view's document; query it by role, label and text. */
+  document: Document
+  /** Every `tools/call` the view made, in order. */
+  toolCalls: ToolCall[]
+  sendToolInput(args: Record<string, unknown>): Promise<void>
+  sendToolResult(result: CallToolResult): Promise<void>
+  /** Resolves with the view's next call to `name`, or rejects after the `waitFor` timeout. */
+  waitForToolCall(name: string): Promise<ToolCall>
+  /** What the view wrote to its console, for diagnosing a view that did not render. */
+  consoleOutput(): string
+  close(): Promise<void>
+}
+
+/** A tool result whose single text block is `data` as JSON, the shape every app tool returns. */
+export function jsonResult(data: unknown): CallToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(data) }] }
+}
+
+/** The bundle name a `ui://<namespace>/<app>` resource serves. */
+function appNameOf(resourceUri: string): string {
+  return resourceUri.split('/').pop()!
+}
+
+function newestSourceMtime(dir: string): number {
+  let newest = 0
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) continue
+    newest = Math.max(newest, fs.statSync(path.join(entry.parentPath, entry.name)).mtimeMs)
+  }
+  return newest
+}
+
+/**
+ * Fail with the command to run when a view's bundle is missing or older than
+ * the sources it is built from, so a test never runs against a stale view.
+ */
+export function assertBundleBuilt(appName: string): void {
+  const bundle = path.join(BUNDLE_DIR, `${appName}.html`)
+  const rebuild = 'Run `npm run build:all-apps` (or `npm run build:full`) before the view tests.'
+  if (!fs.existsSync(bundle)) {
+    throw new Error(`View bundle not built: ${path.relative(REPO_ROOT, bundle)}. ${rebuild}`)
+  }
+  const sources = Math.max(
+    newestSourceMtime(path.join(APPS_DIR, appName, 'ui')),
+    newestSourceMtime(path.join(APPS_DIR, 'shared'))
+  )
+  if (fs.statSync(bundle).mtimeMs < sources) {
+    throw new Error(
+      `View bundle is older than its sources: ${path.relative(REPO_ROOT, bundle)}. ${rebuild}`
+    )
+  }
+}
+
+/**
+ * Host-side transport over the host window. The view posts to `window.parent`
+ * (the host window) and listens for messages whose source is its parent, which
+ * happy-dom sets on every message posted to the iframe window. happy-dom sets
+ * the source of a message posted to the top window to that window itself, so
+ * the Apps package's `PostMessageTransport` source check cannot be used here;
+ * the only sender to the host window is the view.
+ */
+function hostTransport(host: Window, view: Window): Transport {
+  const listener = (event: HappyDOMEvent) =>
+    transport.onmessage?.((event as unknown as { data: JSONRPCMessage }).data)
+  const transport: Transport = {
+    async start() {
+      host.addEventListener('message', listener)
+    },
+    async send(message: JSONRPCMessage) {
+      view.postMessage(message, '*')
+    },
+    async close() {
+      host.removeEventListener('message', listener)
+      transport.onclose?.()
+    }
+  }
+  return transport
+}
+
+/** Mount a view's HTML in an iframe and complete the Apps handshake with it. */
+export async function mountView(html: string, callTool: CallTool): Promise<MountedView> {
+  const moduleScript = html.match(MODULE_SCRIPT)
+  if (!moduleScript) throw new Error('View HTML carries no inline module script')
+
+  const host = new Window({
+    url: 'https://host.test/',
+    settings: {
+      enableJavaScriptEvaluation: true,
+      suppressInsecureJavaScriptEnvironmentWarning: true,
+      handleDisabledFileLoadingAsSuccess: true,
+      enableIframePageLoading: true
+    }
+  })
+  const iframe = host.document.createElement('iframe')
+  iframe.srcdoc = html.replace(moduleScript[0], '')
+  host.document.body.appendChild(iframe)
+  await host.happyDOM.waitUntilComplete()
+  const view = iframe.contentWindow as unknown as Window
+
+  const toolCalls: ToolCall[] = []
+  const bridge = new AppBridge(null, { name: 'view-harness', version: '1.0.0' }, {})
+  bridge.oncalltool = async (params) => {
+    const call = { name: params.name, arguments: params.arguments ?? {} }
+    toolCalls.push(call)
+    return callTool(call)
+  }
+  const initialized = new Promise<void>((resolve) => {
+    bridge.oninitialized = () => resolve()
+  })
+  const transport = hostTransport(host, view)
+  await bridge.connect(transport)
+
+  const script = view.document.createElement('script')
+  script.textContent =
+    `var __harnessImportMeta = { url: document.baseURI };\n` +
+    `(async () => {\n${moduleScript[1].replaceAll('import.meta', '__harnessImportMeta')}\n})()` +
+    `.catch((error) => console.error(error));`
+  view.document.head.appendChild(script)
+
+  const consoleOutput = () => host.happyDOM.virtualConsolePrinter.readAsString()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `The view did not complete the ui/initialize handshake within ` +
+              `${INITIALIZE_TIMEOUT_MS} ms. Its console:\n${consoleOutput()}`
+          )
+        ),
+      INITIALIZE_TIMEOUT_MS
+    )
+  })
+  try {
+    await Promise.race([initialized, timedOut])
+  } catch (error) {
+    await host.happyDOM.close()
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+
+  return {
+    document: view.document as unknown as Document,
+    toolCalls,
+    async sendToolInput(args) {
+      await bridge.sendToolInput({ arguments: args })
+    },
+    async sendToolResult(result) {
+      await bridge.sendToolResult(result)
+    },
+    async waitForToolCall(name) {
+      const seen = toolCalls.length
+      return waitFor(
+        () => {
+          const call = toolCalls.slice(seen).find((c) => c.name === name)
+          if (!call) throw new Error(`The view did not call ${name}`)
+          return call
+        },
+        { container: view.document.body as unknown as HTMLElement }
+      )
+    },
+    consoleOutput,
+    async close() {
+      await transport.close()
+      await host.happyDOM.close()
+    }
+  }
+}
+
+/**
+ * Render an app tool the way a host does: read the tool's UI resource from
+ * the server, mount it, send the tool input, call the tool and send its
+ * result. The view's own tool calls go to the same server.
+ */
+export async function openApp(
+  client: Client,
+  toolName: string,
+  args: Record<string, unknown>
+): Promise<MountedView> {
+  const { tools } = await client.listTools()
+  const tool = tools.find((t) => t.name === toolName)
+  const resourceUri = (tool?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri
+  if (!resourceUri) throw new Error(`${toolName} is not an app tool on this server`)
+  assertBundleBuilt(appNameOf(resourceUri))
+
+  const { contents } = await client.readResource({ uri: resourceUri })
+  const html = (contents[0] as { text: string }).text
+  const view = await mountView(html, (call) => client.callTool(call) as Promise<CallToolResult>)
+  await view.sendToolInput(args)
+  await view.sendToolResult(
+    (await client.callTool({ name: toolName, arguments: args })) as CallToolResult
+  )
+  return view
+}
