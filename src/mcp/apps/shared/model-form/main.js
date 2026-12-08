@@ -60,7 +60,10 @@ export async function initModelFormApp() {
       hiddenValues = data.hiddenValues || {}
       parentContext = data.parentContext || null
       renderForm(data.schema)
-      if (data.defaults) {
+      if (formMode === 'update') {
+        const unset = Object.fromEntries(data.schema.fields.map((f) => [f.name, null]))
+        prefillForm({ ...unset, ...data.defaults })
+      } else if (data.defaults) {
         prefillForm(data.defaults)
       }
       updateSubmitGate()
@@ -78,6 +81,7 @@ export async function initModelFormApp() {
 
   /** Field types that render with inline option labels and need stacked layout */
   const STACKED_TYPES = new Set(['checkbox_group', 'multiselect', 'checkbox'])
+  const GROUP_TYPES = new Set(['checkbox_group', 'multiselect'])
 
   /**
    * Tiny CSS attribute-selector escape. Field names are model attribute
@@ -663,7 +667,8 @@ export async function initModelFormApp() {
   // ─── Form Prefill ────────────────────────────────────────────────────────
 
   /**
-   * Prefill form fields from a values object
+   * Prefill form fields from a values object. On an edit an empty value
+   * empties its control, so a stored null never shows the model's default.
    * @param {Object} values - Key-value pairs to set
    */
   function prefillForm(values) {
@@ -672,17 +677,17 @@ export async function initModelFormApp() {
     const fieldByName = new Map((formSchema?.fields ?? []).map((f) => [f.name, f]))
 
     for (const [key, val] of Object.entries(values)) {
-      if (val === null || val === undefined || val === '') continue
+      const empty = val === null || val === undefined || val === ''
+      if (empty && formMode !== 'update') continue
+      const field = fieldByName.get(key)
 
       // Handle checkbox groups and multiselects
-      if (Array.isArray(val)) {
+      if (Array.isArray(val) || (empty && GROUP_TYPES.has(field?.type))) {
         for (const cb of form.querySelectorAll(`input[name="${key}"]`)) {
-          cb.checked = val.includes(cb.value) || val.includes(Number(cb.value))
+          cb.checked = !empty && (val.includes(cb.value) || val.includes(Number(cb.value)))
         }
         continue
       }
-
-      const field = fieldByName.get(key)
 
       // Handle regular inputs and selects, routing API value through the
       // bidirectional kind descriptor so kinds like `datetime` / `date` / `time`
@@ -692,6 +697,10 @@ export async function initModelFormApp() {
 
       if (input.type === 'checkbox') {
         input.checked = val === true || val === 'true'
+      } else if (empty) {
+        input.value = ''
+        const search = input.parentElement?.querySelector('.mr-srselect__input')
+        if (search) search.value = ''
       } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))

@@ -54,7 +54,12 @@ class Book extends BaseModel {
   static override attributes = {
     title: { type: 'string', label: 'Title', required: true },
     author: { type: 'string', label: 'Author' },
-    status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] },
+    status: {
+      type: 'enum',
+      label: 'Status',
+      enumValues: ['unread', 'reading', 'completed'],
+      default: 'unread'
+    },
     rating: { type: 'integer', label: 'Rating' },
     notes: { type: 'text', label: 'Notes' },
     available: { type: 'boolean', label: 'Available' }
@@ -344,6 +349,19 @@ describe('saving an edit', () => {
     expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune', available: true })
   })
 
+  it("an edit shows a field stored empty as empty, not as the model's default", async () => {
+    const server = await startServer({
+      fixtures: { book: { '3': { id: '3', title: 'Edge', status: null } } }
+    })
+    const opened = await openEdit(server, '3')
+    const status = opened.screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement
+
+    expect(status.value).toBe('')
+    fireEvent.change(status, { target: { value: 'unread' } })
+    await save(opened)
+    expect((await server.store.find('book', '3')).status).toBe('unread')
+  })
+
   it('a record edited in the form shows its new values in the list', async () => {
     const server = await startServer()
     await editTitle(server, '1', 'Dune Messiah')
@@ -355,10 +373,13 @@ describe('saving an edit', () => {
 })
 
 describe('saving a new record', () => {
-  it('a create stores only the fields the user filled', async () => {
+  it("a create stores the fields the user filled and the model's defaults it showed", async () => {
     const server = await startServer({ fixtures: { book: {} } })
     const { view, screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
     expect(await screen.findByRole('heading', { name: 'Create Books' })).toBeTruthy()
+    expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
+      'unread'
+    )
 
     fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
       target: { value: 'Neuromancer' }
@@ -369,7 +390,7 @@ describe('saving a new record', () => {
     await waitFor(
       async () => {
         const { records } = (await server.store.list('book')) as { records: unknown[] }
-        expect(records).toEqual([{ id: expect.anything(), title: 'Neuromancer' }])
+        expect(records).toEqual([{ id: expect.anything(), title: 'Neuromancer', status: 'unread' }])
       },
       { container: view.document.body }
     )
