@@ -8,8 +8,9 @@
  *   answers. In OAuth mode it introspects the Bearer token and, when the
  *   token is active, attaches the result and its principal (`principalOf`
  *   in `src/oauth2/token-identity.ts`) to the request. While the
- *   authorization server cannot be discovered, it keeps introspection's
- *   `AuthorizationServerUnavailableError` for the next step. In token mode
+ *   authorization server cannot be discovered or cannot answer the
+ *   introspection, it keeps the `AuthorizationServerUnavailableError` for
+ *   the next step. In token mode
  *   there is nobody to resolve.
  * - `createMcpAuthMiddleware` answers what authentication found.
  *   - **OAuth mode**: a request without an active token is refused with a

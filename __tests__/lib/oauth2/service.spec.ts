@@ -40,7 +40,7 @@ vi.mock('../../../src/oauth2/token-store.js', () => ({
 
 import * as client from 'openid-client'
 
-import { OAuthService } from '../../../src/oauth2/service.js'
+import { AuthorizationServerUnavailableError, OAuthService } from '../../../src/oauth2/service.js'
 import { tokenDigest } from '../../../src/oauth2/token-identity.js'
 import * as tokenStore from '../../../src/oauth2/token-store.js'
 
@@ -433,13 +433,14 @@ describe('lib/oauth2/service', () => {
       expect([...oauth._introspectionCache.keys()]).toEqual([tokenDigest('bookshelf-token')])
     })
 
-    it('returns inactive on introspection error', async () => {
+    it('an introspection that fails without an HTTP status is the authorization server being unavailable', async () => {
       client.discovery.mockResolvedValue({})
-      client.tokenIntrospection.mockRejectedValue(new Error('Network error'))
+      client.tokenIntrospection.mockRejectedValue(new TypeError('fetch failed'))
 
-      const result = await oauth.introspectToken('bad-token')
-
-      expect(result).toEqual({ active: false })
+      await expect(oauth.introspectToken('bad-token')).rejects.toBeInstanceOf(
+        AuthorizationServerUnavailableError
+      )
+      expect(oauth._introspectionCache.size).toBe(0)
     })
   })
 

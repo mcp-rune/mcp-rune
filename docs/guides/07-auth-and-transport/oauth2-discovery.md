@@ -175,6 +175,8 @@ RFC 7662 makes `iss` optional, and many authorization servers leave it out. A re
 
 A refused token is answered like a missing one, with the 401 of the [Unauthorized Response Contract](#unauthorized-response-contract); the mismatch is logged and sent to error tracking as an `AudienceMismatchError` or `IssuerMismatchError`.
 
+An introspection the authorization server cannot answer, by a network failure, a timeout or a `5xx`, says nothing about the token: the request is answered `503` `temporarily_unavailable` with `Retry-After`, as while the authorization server cannot be discovered, and the client keeps its token. The failure is not cached, so the next request introspects again. An introspection the authorization server refuses with a `4xx` is an inactive token, answered `401`.
+
 Introspection results are cached for 60 seconds, a refusal included, so a client sending the same token several times a second costs one introspection. The cache is keyed on a SHA-256 digest of the token, never the token itself, and revoking a token through `OAuthService.revokeToken` drops its entry.
 
 ## Rate limiting and sessions

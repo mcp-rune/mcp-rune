@@ -109,18 +109,25 @@ export class IssuerMismatchError extends Error {
 }
 
 /**
- * Thrown while the authorization server cannot be discovered, carrying how
- * long until the next discovery attempt.
+ * Thrown while the authorization server cannot be discovered, or cannot
+ * answer an introspection, carrying how long a caller should wait before
+ * retrying.
  */
 export class AuthorizationServerUnavailableError extends Error {
   readonly retryAfterSeconds: number
 
   constructor(retryAfterMs: number, cause?: unknown) {
     const detail = cause instanceof Error ? `: ${cause.message}` : ''
-    super(`The authorization server could not be discovered${detail}`, { cause })
+    super(`The authorization server is unavailable${detail}`, { cause })
     this.name = 'AuthorizationServerUnavailableError'
     this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
   }
+}
+
+function httpStatusOf(err: unknown): number | undefined {
+  const { status, cause } = err as { status?: unknown; cause?: unknown }
+  if (typeof status === 'number') return status
+  return cause instanceof Response ? cause.status : undefined
 }
 
 /**
@@ -627,6 +634,12 @@ export class OAuthService {
    * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
    * result without `iss` is judged by its audience alone (ADR 0019).
    *
+   * An introspection the authorization server refuses with a 4xx is
+   * inactive. One it cannot answer, by a network failure, a timeout or any
+   * other status, throws `AuthorizationServerUnavailableError` with
+   * `DISCOVERY_RETRY_AFTER_MS`; the failure is neither cached nor
+   * remembered, so the next request introspects again.
+   *
    * Performance: Results are cached for 60 seconds to avoid repeated HTTP calls.
    * Most MCP clients send multiple requests per second with the same token.
    * The cache is keyed on the token's digest, never the token.
@@ -709,11 +722,15 @@ export class OAuthService {
 
       return result
     } catch (err) {
-      logger.error('Token introspection failed', {
+      const status = httpStatusOf(err)
+      if (status === undefined || status < 400 || status >= 500) {
+        throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
+      }
+      logger.error('Token introspection refused', {
         service: 'oauth2',
+        status,
         error: (err as Error).message
       })
-      // If introspection fails, treat as inactive
       return { active: false } as client.IntrospectionResponse
     }
   }
