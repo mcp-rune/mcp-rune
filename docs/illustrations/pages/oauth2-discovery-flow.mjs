@@ -19,7 +19,8 @@ function buildFlowFigure() {
     'with a WWW-Authenticate header (RFC 9728). It fetches the ' +
     'protected-resource metadata from the MCP server, which names the ' +
     'auth server as issuer, then fetches the authorization-server ' +
-    'metadata from the auth server itself (RFC 8414) and checks that its ' +
+    'metadata from the auth server itself, at the well-known URL with the ' +
+    'suffix inserted before the issuer path (RFC 8414), and checks that its ' +
     'issuer equals the URL it was discovered from. The client uses a ' +
     'pre-registered client_id or a Client ID Metadata Document URL, ' +
     'authorizes with PKCE and the resource parameter (RFC 6749/8707), ' +
@@ -197,7 +198,7 @@ function buildFlowFigure() {
   const spanX = (clientX + authX) / 2
 
   body += `<text x="${spanX}" y="286" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
-  body += `GET authorization-server metadata from the issuer <tspan fill="${colors.inkDim}">· 8414</tspan></text>`
+  body += `GET {origin}/.well-known/oauth-authorization-server{path} <tspan fill="${colors.inkDim}">· 8414 §3.1</tspan></text>`
   body += clientToAuth(294)
 
   body += text(spanX, 312, '{ issuer, endpoints } · issuer equals the URL it was discovered from', {

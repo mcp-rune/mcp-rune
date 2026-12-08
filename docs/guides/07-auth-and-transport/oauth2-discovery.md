@@ -54,7 +54,7 @@ Client                                    MCP Server                         Aut
   |    authorization_servers: [issuer] }     |                                  |
   | <--------------------------------------- |                                  |
   |                                          |                                  |
-  |  GET {issuer}/.well-known/oauth-authorization-server         (RFC 8414)     |
+  |  GET {origin}/.well-known/oauth-authorization-server{path}  (RFC 8414 §3.1) |
   | --------------------------------------------------------------------------> |
   |  { issuer, authorization_endpoint, token_endpoint, ... }                    |
   |  issuer == the identifier the URL was built from    <-- checked by client   |
@@ -76,6 +76,8 @@ Client                                    MCP Server                         Aut
   | ---------------------------------------> | --- introspect (cached) -------> |
   |  Session created, MCP tools served       | <------------------------------- |
 ```
+
+The client builds the authorization server's metadata URL from the issuer by RFC 8414 §3.1 path insertion: the well-known suffix goes between the issuer's origin and its path, never after the path. For the issuer `https://auth.example.com/realms/acme`, that is `https://auth.example.com/.well-known/oauth-authorization-server/realms/acme`; for an issuer with no path, `https://auth.example.com/.well-known/oauth-authorization-server`. A client that finds nothing there tries OpenID Connect Discovery next, in the forms the MCP authorization specification lists, among them `{issuer}/.well-known/openid-configuration`, the one document `OAuthService` itself reads.
 
 ## RFC 9728 §3.1 Path-Insertion and the "Why Two Routes?" Quirk
 
