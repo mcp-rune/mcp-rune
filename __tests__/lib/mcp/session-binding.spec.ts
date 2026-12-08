@@ -140,4 +140,19 @@ describe('stateful sessions on the HTTP transport', () => {
     expect(reply.status).toBe(200)
     expect(await reply.text()).toContain('"result":{}')
   })
+
+  it('a token whose introspection carries no subject is identified by its client', async () => {
+    served = await serveOAuthHttpServer({ pathPrefix: '/bookshelf' })
+    const { authServer } = served
+    const clientToken = (client_id: string) =>
+      authServer.issueToken('books:read', { sub: null, client_id })
+    const sessionId = await openSession(`${served.baseUrl}/mcp`, clientToken('shared-client'))
+    const ping: [string, string][] = [['POST', `${served.baseUrl}/mcp`]]
+
+    const sameClient = await statusesFor(ping, sessionId, clientToken('shared-client'))
+    const otherClient = await statusesFor(ping, sessionId, clientToken('other-client'))
+
+    expect(sameClient).toEqual(allAnswered(ping, 200))
+    expect(otherClient).toEqual(allAnswered(ping, 404))
+  })
 })

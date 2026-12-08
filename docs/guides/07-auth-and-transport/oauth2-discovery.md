@@ -193,6 +193,8 @@ What this accepts:
 
 The stateful Streamable HTTP transport keeps a session per client. A session answers only the principal that opened it: a request naming a session another principal opened is answered `404 Not Found`, on `POST`, `GET` and `DELETE` alike, as is a request naming a session that does not exist or has ended. The 404 says nothing about whether the session exists, and the transport specification asks a client that gets one to open a new session. A request on its own session with a new token for the same principal, after a refresh, is served, and the session uses the new token from then on. A `GET` or `DELETE` without an `Mcp-Session-Id` header is answered `400`.
 
+**Binding a session and limiting per user require `sub` in the introspection response.** RFC 7662 makes `sub` optional. When the authorization server leaves it out, the client named by `client_id` is the principal: every user of a shared client is then one principal, so any of them can use or terminate another's session, and all of them spend one rate count. The fallback is there for a caller without a user, a client-credentials token that names only its client, which keeps its session and its count across token renewal. If your authorization server omits `sub` from user tokens, configure it to return `sub`.
+
 ## Scopes
 
 A tool, prompt or app declares the OAuth scopes a token must hold to use it, next to its definition:
