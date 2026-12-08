@@ -24,7 +24,7 @@
 
 import type * as logger from '#src/runtime/logger.js'
 
-import type { AppDefinition } from '../apps/lib/registry.js'
+import type { AppDefinition, FormSubmitMode } from '../apps/lib/registry.js'
 
 /**
  * Capabilities a tool-flow extension can require from the host. Validated at
@@ -35,9 +35,6 @@ import type { AppDefinition } from '../apps/lib/registry.js'
  *   register app tools or flip the form submit mode need this.
  */
 export type ToolFlowExtensionCapability = 'apps'
-
-/** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
-export type FormSubmitMode = 'direct' | 'collect'
 
 /**
  * Typed handle for a value threaded into the app-tool context bag. Define

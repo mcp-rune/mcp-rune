@@ -30,11 +30,10 @@
  */
 
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
+import type { FieldDefinition } from '#src/mcp/data-layer/api-conventions/field-definition.js'
 import { getKind } from '#src/mcp/models/kinds/index.js'
 import type { AssociationConfig, AttributeDefinition } from '#src/mcp/models/model-definitions.js'
 import type { FieldGroup, PromptFieldDefinition } from '#src/mcp/prompts/prompt-definitions.js'
-
-import type { FieldDefinition } from './field-definition.js'
 
 // ---------------------------------------------------------------------------
 // Types

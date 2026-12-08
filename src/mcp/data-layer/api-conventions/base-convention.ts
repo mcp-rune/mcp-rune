@@ -14,12 +14,13 @@
  */
 
 import type { NormalizedListResponse } from '#src/mcp/data-layer/types.js'
-import type { FieldDefinition } from '#src/mcp/model-layer/field-definition.js'
 import type {
   AssociationConfig,
   BelongsToAssociation,
   HasManyAssociation
-} from '#src/mcp/models/model-definitions.js'
+} from '#src/mcp/models/association-definitions.js'
+
+import type { FieldDefinition } from './field-definition.js'
 export type { NormalizedListResponse, PaginationInfo } from '#src/mcp/data-layer/types.js'
 
 /** HTTP error response shape passed to convention error parsing */

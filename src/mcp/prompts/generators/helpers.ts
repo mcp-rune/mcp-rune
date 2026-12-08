@@ -5,7 +5,7 @@
  * Each takes explicit data as input and returns a markdown string.
  */
 
-import type { PromptFieldDefinition } from '../prompt-definitions.js'
+import type { ExtractionExample, PromptFieldDefinition } from '../prompt-definitions.js'
 
 /** Convert snake_case name to Title Case. */
 export function titleCase(name: string): string {
@@ -60,11 +60,6 @@ export function renderEnumTables(
       (fieldName) => `**\`${fieldName}\` values:**\n${renderEnumTable(fieldName, fieldDefinitions)}`
     )
     .join('\n\n')
-}
-
-export interface ExtractionExample {
-  input: string
-  output: Record<string, unknown>
 }
 
 /** Render extractionExamples as a "Common Patterns" markdown table. */

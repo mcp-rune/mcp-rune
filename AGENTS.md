@@ -30,7 +30,7 @@ Never import `extractEdgesFromRecord`, `buildEmbeddingText`, `expandHops`, or an
 
 ### Enforcement
 
-The rules above are enforced by a `no-restricted-imports` block in `eslint.config.js`, scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. Boot-time validators (`src/mcp/apps/lib/app-form-validator.ts` and `src/mcp/prompts/prompt-validator.ts`) are exempt because they run before any factory is constructed; any new boot-time validator that needs a helper directly should be added to the exemption list rather than left to break the build.
+The rules above are enforced by a `no-restricted-imports` block in `eslint.config.js`, scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. Boot-time validators (`src/mcp/apps/lib/app-form-validator.ts` and `src/mcp/prompts/prompt-validator.ts`) are exempt because they run before any factory is constructed; any new boot-time validator that needs a helper directly should be added to the exemption list rather than left to break the build. The exemption is from this abstraction guard only: a boot-time validator still imports downward in the layer order below.
 
 ### Layers vs adapters
 
@@ -64,6 +64,20 @@ The layers sit at the same depth under `src/mcp/`, separated from the **declarat
 - `src/mcp/domain/` — **what domain knowledge IS**: `DomainConcept`, `BusinessRule`, `WorkflowDefinition`, `domain-definitions.ts`. Also contains `adapters/` (`DomainAdapter` interface + `InMemoryDomainAdapter`) and `registry.ts` (`DomainRegistry`, which wraps a `DomainAdapter`).
 
 When introducing a new seam, first ask: does this involve projecting _local_ definitions (→ layer + sibling folder), or providing a swappable storage backend (→ adapter + `adapters/` subfolder inside the existing module)?
+
+### Layer order
+
+Every folder of `src` belongs to one layer, and a module imports only from its own layer and the layers below it, never from one above; no two modules import each other, directly or through others, type-only imports included. Bottom first:
+
+1. **foundation** — `src/core`, `src/mcp/protocol`.
+2. **runtime** — `src/runtime`, `src/db`, `src/oauth2`, `src/oauth2-ref`.
+3. **vocabulary** — what things are: `src/mcp/models`, `src/mcp/domain`, `src/mcp/schema`, `src/mcp/data-layer/api-conventions`, and the definitions files the layers above read (the DataLayer's list envelope, the search config a model declares and its readers, `prompt-definitions.ts`).
+4. **layers** — the three peer seams: `src/mcp/data-layer`, `src/mcp/model-layer`, `src/mcp/analysis-layer`.
+5. **projection** — `src/mcp/prompts`, `src/mcp/tools`, `src/mcp/apps`, `src/mcp/data-layer/api-extensions`, and the boot gate `validateRegistries`, which runs the app, prompt and model validators.
+6. **server** — the files directly in `src/mcp` (servers, session manager, scope enforcement), `src/mcp/middleware`, `src/mcp/extensions`, `src/extensions`.
+7. **entry** — the public subpath files directly in `src`.
+
+`LAYERS` in `eslint.config.js` is the table this list states, and the one place to change it: a new folder directly under `src` or `src/mcp` gets an entry there before anything imports it, and a file that belongs to another layer than its folder is an entry of its own with its reason. When an import would point upward, move the shared type or function down to the layer both sides may import, rather than add an entry. The `no-restricted-imports` blocks built from the table refuse an upward import at edit time, and `__tests__/lint/import-direction.spec.ts` resolves every import under `src`, static, type-only and dynamic, and fails on an upward import, a cycle, a folder no layer names, or an entry whose path is gone.
 
 ## The protocol seam
 

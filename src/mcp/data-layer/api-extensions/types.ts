@@ -23,8 +23,7 @@ import type { SummaryStrategy } from '#src/mcp/analysis-layer/summary-strategies
 import type * as logger from '#src/runtime/logger.js'
 
 import type { ModelsRegistry } from '../../models/model-definitions.js'
-import type { ServerContext } from '../../tools/base-tool.js'
-import type { ToolClass } from '../../tools/tool-registry.js'
+import type { ServerContext, ToolClass } from '../../tools/base-tool.js'
 import type { ModelService } from '../model-service/model-service.js'
 
 export type { SummaryStrategy }

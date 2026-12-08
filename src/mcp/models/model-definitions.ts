@@ -1,15 +1,14 @@
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
 import type { KnownKind } from '#src/mcp/models/kinds/index.js'
 
-export interface CompletionConfig {
-  enabled?: boolean
-  provider?: string
-  target_model?: string
-  search_fields?: string[]
-  display_template?: string
-  value_field?: string
-  [key: string]: unknown
-}
+import type { AssociationConfig, CompletionConfig } from './association-definitions.js'
+
+export type {
+  AssociationConfig,
+  BelongsToAssociation,
+  CompletionConfig,
+  HasManyAssociation
+} from './association-definitions.js'
 
 export interface AttributeDefinition {
   /**
@@ -47,27 +46,6 @@ export interface AttributeDefinition {
 
 /** Map of attribute name → definition. Symmetric counterpart to AssociationConfig. */
 export type AttributesConfig = Record<string, AttributeDefinition>
-
-export interface BelongsToAssociation {
-  target_model: string
-  required?: boolean
-  description?: string
-  endpoint?: string
-  autocomplete?: boolean
-}
-
-export interface HasManyAssociation {
-  target_model: string
-  required?: boolean
-  many: true
-  description?: string
-  autocomplete?: boolean
-}
-
-export interface AssociationConfig {
-  belongsTo?: Record<string, BelongsToAssociation>
-  hasMany?: Record<string, HasManyAssociation>
-}
 
 /** Per-action endpoint overrides for models with non-standard API paths. */
 export interface EndpointOverrides {

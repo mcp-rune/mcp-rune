@@ -1,6 +1,5 @@
-import type { Edge } from '#src/mcp/analysis-layer/edge-extraction.js'
-
 import type {
+  Edge,
   EdgePath,
   EdgeRow,
   FindPathsParams

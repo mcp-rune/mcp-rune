@@ -8,11 +8,14 @@
  *   - Response extraction: normalizeListResponse (.data, .meta)
  */
 
-import type { FieldDefinition } from '#src/mcp/model-layer/field-definition.js'
-import type { BelongsToAssociation, HasManyAssociation } from '#src/mcp/models/model-definitions.js'
+import type {
+  BelongsToAssociation,
+  HasManyAssociation
+} from '#src/mcp/models/association-definitions.js'
 
 import type { ErrorResponse, NormalizedListResponse } from './base-convention.js'
 import { BaseConvention } from './base-convention.js'
+import type { FieldDefinition } from './field-definition.js'
 
 /**
  * JSON API convention.

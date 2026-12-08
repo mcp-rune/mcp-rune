@@ -37,9 +37,11 @@ import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
-import type { FormSubmitMode } from '../../extensions/tool-flow.js'
 import type { SelectionStore } from './selection-store.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
+
+/** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
+export type FormSubmitMode = 'direct' | 'collect'
 
 export interface AppDefinition {
   resourceUri?: string

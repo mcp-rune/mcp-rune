@@ -9,9 +9,12 @@
 
 import type { CompletionConfig } from '#src/mcp/models/model-definitions.js'
 
-import type { ExtractionExample } from './generators/helpers.js'
-
 export type FormStrategyType = 'stateless' | 'hybrid' | 'stateful'
+
+export interface ExtractionExample {
+  input: string
+  output: Record<string, unknown>
+}
 
 export interface Section {
   title: string

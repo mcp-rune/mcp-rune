@@ -42,23 +42,15 @@
 import type { ScopeImplications } from '#src/oauth2/scopes.js'
 import { resourceScopes } from '#src/oauth2/scopes.js'
 
-import type { AppRegistry } from './apps/lib/registry.js'
-import type { PromptRegistry } from './prompts/prompt-registry.js'
+import type { ScopeRegistries } from './tools/base-tool.js'
 import type { ToolRegistry } from './tools/tool-registry.js'
 
-export interface ScopeEnforcement {
+export interface ScopeEnforcement extends ScopeRegistries {
   /** Tools whose `static requiredScopesFor` guard `tools/call`. */
   toolRegistry?: Pick<ToolRegistry, 'getRequiredScopes'>
-  /** Prompts whose `static requiredScopes` guard `prompts/get` and every tool that reads them. */
-  promptRegistry?: Pick<PromptRegistry, 'getPromptClass' | 'getPromptClassByModel'>
-  /** Apps whose `requiredScopes` guard a `tools/call` of their tool. */
-  appRegistry?: Pick<AppRegistry, 'getApp'>
   /** Each broader scope mapped to the narrower scopes it satisfies; followed transitively. */
   implications?: ScopeImplications
 }
-
-/** The registries a tool's `static requiredScopesFor` reads to resolve what a call reaches. */
-export type ScopeRegistries = Pick<ScopeEnforcement, 'promptRegistry' | 'appRegistry'>
 
 interface JsonRpcMessage {
   method?: unknown

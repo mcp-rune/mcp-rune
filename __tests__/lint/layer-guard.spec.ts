@@ -23,7 +23,8 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/model-layer/schema-derivation.js', 'src/mcp/prompts/guard-fixture.ts'],
     ['#src/mcp/model-layer/validators.js', 'src/mcp/tools/data/guard-fixture.ts'],
     ['#src/mcp/analysis-layer/edge-extraction.js', 'src/mcp/tools/analysis/guard-fixture.ts'],
-    ['#src/mcp/analysis-layer/graph-stratifiers.js', 'src/mcp/tools/guard-fixture.ts'],
+    ['#src/runtime/integrations/pgvector/graph-stratifiers.js', 'src/mcp/tools/guard-fixture.ts'],
+    ['#src/runtime/embedding-text.js', 'src/mcp/apps/guard-fixture.ts'],
     [
       '#src/mcp/analysis-layer/multi-hop-fetch.js',
       'src/mcp/data-layer/api-extensions/search/guard-fixture.ts'

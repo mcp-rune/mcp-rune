@@ -7,7 +7,7 @@ import {
   createAnalysisLayerFactory
 } from '#src/mcp/analysis-layer/analysis-layer.js'
 import type { SummaryStrategyRegistry } from '#src/mcp/analysis-layer/summary-strategies/index.js'
-import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
+import type { DataLayer, ToolLogger } from '#src/mcp/data-layer/data-layer.js'
 import {
   createModelLayerFactory,
   type ModelLayerFactory
@@ -16,24 +16,48 @@ import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definiti
 import type { ToolAnnotations, ToolNotification } from '#src/mcp/protocol/protocol-definitions.js'
 import { storeOperation } from '#src/runtime/vector-storage.js'
 
+import type { AppRegistry } from '../apps/lib/registry.js'
 import { ApiRequestError } from '../data-layer/errors.js'
 import type { DomainRegistry } from '../domain/registry.js'
 import type { FormSummaryRenderer } from '../prompts/form-strategies/form-strategy-definitions.js'
 import type { PromptRegistry } from '../prompts/prompt-registry.js'
-import type { ScopeRegistries } from '../scope-enforcement.js'
 
 // ============================================================================
 // Types
 // ============================================================================
 
-export type { RequestOptions }
+export type { RequestOptions, ToolLogger }
 
-/** Logger interface expected by tools */
-export interface ToolLogger {
-  info(message: string, meta?: Record<string, unknown>): void
-  warn(message: string, meta?: Record<string, unknown>): void
-  error(message: string, meta?: Record<string, unknown>): void
-  debug(message: string, meta?: Record<string, unknown>): void
+/**
+ * A tool class constructor. Static metadata fields drive registry behavior:
+ * - `requiresAuth` — whether to inject an authenticated `dataLayer` (default true on `BaseTool`).
+ * - `requiresVectorStorage` — skip registration when vector storage is unavailable.
+ * - `requiresDomainRegistry` — skip registration when no `domainRegistry` was passed.
+ * - `requiresPromptRegistry` — skip registration when no `promptRegistry` was passed.
+ * - `requiredScopes` — OAuth scopes `HttpServer` requires of a token calling the tool.
+ * - `requiredScopesFor(args, registries)` — the scopes one call requires; defaults to `requiredScopes`.
+ *
+ * All are declared on `BaseTool` with safe defaults; family bases
+ * (`BaseFormStrategyTool`, `BaseAnalysisTool`, `BaseOperationsTool`,
+ * `BaseDomainTool`) override declaratively.
+ */
+export interface ToolClass {
+  new (deps: ToolDependencies): BaseTool
+  readonly requiresAuth: boolean
+  readonly requiresVectorStorage: boolean
+  readonly requiresAnalysisStorage: boolean
+  readonly requiresDomainRegistry: boolean
+  readonly requiresPromptRegistry: boolean
+  readonly requiredScopes: readonly string[]
+  requiredScopesFor(args: Record<string, unknown>, registries: ScopeRegistries): readonly string[]
+}
+
+/** The registries a tool's `static requiredScopesFor` reads to resolve what a call reaches. */
+export interface ScopeRegistries {
+  /** Prompts whose `static requiredScopes` guard `prompts/get` and every tool that reads them. */
+  promptRegistry?: Pick<PromptRegistry, 'getPromptClass' | 'getPromptClassByModel'>
+  /** Apps whose `requiredScopes` guard a `tools/call` of their tool. */
+  appRegistry?: Pick<AppRegistry, 'getApp'>
 }
 
 /** Server context surfaced to tools (API-scope name, session id, etc.) */

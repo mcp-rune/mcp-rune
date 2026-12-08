@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs'
+
 import js from '@eslint/js'
 import globals from 'globals'
 import simpleImportSort from 'eslint-plugin-simple-import-sort'
@@ -23,7 +25,8 @@ const MODEL_LAYER_GUARD = {
 const ANALYSIS_LAYER_GUARD = {
   group: [
     '**/analysis-layer/edge-extraction*',
-    '**/analysis-layer/graph-stratifiers*',
+    '**/runtime/embedding-text*',
+    '**/pgvector/graph-stratifiers*',
     '**/analysis-layer/multi-hop-fetch*'
   ],
   message:
@@ -51,6 +54,160 @@ const PROTOCOL_SEAM_GUARD = {
     'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.js in a view), never directly.'
 }
 const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.js']
+
+// The layers of `src`, bottom first. A module imports from its own layer and
+// the layers below it, never from one above, and no two modules import each
+// other, directly or through others. A folder's entry covers its files and
+// subfolders, unless a deeper path has an entry of its own; every folder
+// directly under `src` and `src/mcp` has one, so a new folder names its layer
+// before anything can import it. A file sitting in another layer than its
+// folder is an entry of its own, with the reason. `src` and `src/mcp` stand
+// for the files directly in them. `__tests__/lint/import-direction.spec.ts`
+// reads this table, and the layer guard below is built from it.
+export const LAYERS = [
+  {
+    name: 'foundation',
+    paths: ['src/core', 'src/mcp/protocol']
+  },
+  {
+    name: 'runtime',
+    paths: ['src/runtime', 'src/db', 'src/oauth2', 'src/oauth2-ref']
+  },
+  {
+    name: 'vocabulary',
+    paths: [
+      'src/mcp/models',
+      'src/mcp/domain',
+      'src/mcp/schema',
+      'src/mcp/data-layer/api-conventions',
+      {
+        path: 'src/mcp/data-layer/types.ts',
+        reason: 'the list envelope conventions return and the DataLayer passes on'
+      },
+      {
+        path: 'src/mcp/data-layer/api-extensions/search/types.ts',
+        reason: 'the search config a model declares, which the data layer validates filters against'
+      },
+      {
+        path: 'src/mcp/data-layer/api-extensions/search/capabilities.ts',
+        reason: "the readers of a model's declared search config"
+      },
+      {
+        path: 'src/mcp/prompts/prompt-definitions.ts',
+        reason: 'what a prompt is, read by the model layer as model-definitions.ts is'
+      }
+    ]
+  },
+  {
+    name: 'layers',
+    paths: ['src/mcp/data-layer', 'src/mcp/model-layer', 'src/mcp/analysis-layer']
+  },
+  {
+    name: 'projection',
+    paths: [
+      'src/mcp/prompts',
+      'src/mcp/tools',
+      'src/mcp/apps',
+      'src/mcp/data-layer/api-extensions',
+      {
+        path: 'src/mcp/schema/validate-registries.ts',
+        reason: 'the boot gate runs the app, prompt and model validators (ADR 0012)'
+      },
+      {
+        path: 'src/mcp/schema/index.ts',
+        reason: 'the schema barrel exports the boot gate'
+      }
+    ]
+  },
+  {
+    name: 'server',
+    paths: ['src/mcp', 'src/mcp/middleware', 'src/mcp/extensions', 'src/extensions']
+  },
+  {
+    name: 'entry',
+    paths: ['src']
+  }
+]
+
+// The layer guard: for each layer, a pattern per path of every layer above
+// it, written as the import specifier names that path. A specifier names a
+// folder by its last segment and a file by its folder and name, so a relative
+// import that climbs out through a parent folder's name is caught, and one
+// that reaches a sibling file directly is left to the source guard, which
+// resolves every specifier. Type-only imports are caught; dynamic imports are
+// left to the source guard.
+const LAYER_ROOTS = ['src', 'src/mcp']
+const LAYER_ENTRIES = LAYERS.flatMap((layer, rank) =>
+  layer.paths.map((entry) => ({
+    path: typeof entry === 'string' ? entry : entry.path,
+    layer: layer.name,
+    rank
+  }))
+)
+const isFile = (p) => /\.[cm]?[jt]s$/.test(p)
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const rootModules = (root) =>
+  readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && isFile(entry.name))
+    .map((entry) => escapeRegex(entry.name.replace(/\.[cm]?[jt]s$/, '')))
+
+function specifierRegex(entry) {
+  if (entry.path === 'src') return `^#src/(${rootModules('src').join('|')})\\.js$`
+  if (entry.path === 'src/mcp') {
+    return `^(#src/mcp/|(\\.\\./)+)(${rootModules('src/mcp').join('|')})\\.js$`
+  }
+  const segments = entry.path.split('/')
+  const name = segments.at(-1)
+  if (isFile(entry.path)) {
+    return `(^|/)${escapeRegex(segments.at(-2))}/${escapeRegex(name.replace(/\.ts$/, ''))}\\.js$`
+  }
+  const lowerInside = LAYER_ENTRIES.filter(
+    (other) => other.rank < entry.rank && other.path.startsWith(`${entry.path}/`)
+  ).map((other) => {
+    const rest = escapeRegex(other.path.slice(entry.path.length + 1).replace(/\.ts$/, '.js'))
+    return isFile(other.path) ? `${rest}$` : `${rest}/`
+  })
+  const exceptLower = lowerInside.length > 0 ? `(?!${lowerInside.join('|')})` : ''
+  return `(^|/)${escapeRegex(name)}/${exceptLower}`
+}
+
+function layerOfPath(file) {
+  return LAYER_ENTRIES.filter((entry) => file === entry.path || file.startsWith(`${entry.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)
+    .at(0)
+}
+
+function layerGuard(layerName) {
+  const rank = LAYERS.findIndex((layer) => layer.name === layerName)
+  return LAYER_ENTRIES.filter((entry) => entry.rank > rank).map((entry) => ({
+    regex: specifierRegex(entry),
+    message: `The ${layerName} layer imports from its own layer and the ones below it; ${entry.path} is in the ${entry.layer} layer, above it. See LAYERS in eslint.config.js.`
+  }))
+}
+
+const SOURCE_EXTENSIONS = ['ts', 'js', 'mjs']
+function layerBlock(entry) {
+  const files = isFile(entry.path)
+    ? [entry.path]
+    : SOURCE_EXTENSIONS.map((ext) =>
+        LAYER_ROOTS.includes(entry.path) ? `${entry.path}/*.${ext}` : `${entry.path}/**/*.${ext}`
+      )
+  return {
+    files,
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [PROTOCOL_SEAM_GUARD, ...layerGuard(entry.layer)] }
+      ]
+    }
+  }
+}
+const byDepth = (a, b) => a.path.split('/').length - b.path.split('/').length
+const FOLDER_LAYER_BLOCKS = LAYER_ENTRIES.filter((entry) => !isFile(entry.path))
+  .sort(byDepth)
+  .map(layerBlock)
+const FILE_LAYER_BLOCKS = LAYER_ENTRIES.filter((entry) => isFile(entry.path)).map(layerBlock)
+const PROJECTION_LAYER_GUARD = layerGuard('projection')
 
 export default [
   js.configs.recommended,
@@ -116,14 +273,11 @@ export default [
       '@typescript-eslint/no-explicit-any': 'off'
     }
   },
-  // Protocol seam guard, for every source file. The blocks below that set
-  // `no-restricted-imports` for narrower scopes list it again.
-  {
-    files: ['src/**/*.ts', 'src/**/*.js', 'src/**/*.mjs'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [PROTOCOL_SEAM_GUARD] }]
-    }
-  },
+  // Layer guard and protocol seam guard, for every source file, one block per
+  // folder of the layer table, deeper folders after the folders holding them.
+  // The blocks below that set `no-restricted-imports` for narrower scopes list
+  // both again.
+  ...FOLDER_LAYER_BLOCKS,
   // Projection-layer abstraction guard — pure projection code (apps, tools,
   // prompts). Reaches model config, analysis, and the backend only through the
   // injected `modelLayer` / `analysisLayer` factories and the `DataLayer` seam.
@@ -141,7 +295,8 @@ export default [
             MODEL_LAYER_GUARD,
             ANALYSIS_LAYER_GUARD,
             DATA_LAYER_ADAPTER_GUARD,
-            PROTOCOL_SEAM_GUARD
+            PROTOCOL_SEAM_GUARD,
+            ...PROJECTION_LAYER_GUARD
           ]
         }
       ]
@@ -155,14 +310,21 @@ export default [
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [MODEL_LAYER_GUARD, ANALYSIS_LAYER_GUARD, PROTOCOL_SEAM_GUARD] }
+        {
+          patterns: [
+            MODEL_LAYER_GUARD,
+            ANALYSIS_LAYER_GUARD,
+            PROTOCOL_SEAM_GUARD,
+            ...PROJECTION_LAYER_GUARD
+          ]
+        }
       ]
     }
   },
   // Boot-time validators run before any layer factory is constructed, and the
   // tool registry is the composition root that constructs the default
   // `ModelService` adapter — both are exempt from the abstraction guards, not
-  // from the protocol seam guard.
+  // from the protocol seam guard or the layer guard.
   {
     files: [
       'src/mcp/apps/lib/app-form-validator.ts',
@@ -170,15 +332,22 @@ export default [
       'src/mcp/tools/tool-registry.ts'
     ],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [PROTOCOL_SEAM_GUARD] }]
+      'no-restricted-imports': [
+        'error',
+        { patterns: [PROTOCOL_SEAM_GUARD, ...PROJECTION_LAYER_GUARD] }
+      ]
     }
   },
-  {
-    files: PROTOCOL_SEAMS,
+  // A file the layer table places apart from its folder, after the folder
+  // blocks above that would otherwise set its rule.
+  ...FILE_LAYER_BLOCKS,
+  // The protocol seams import the MCP packages; the layer guard still holds.
+  ...PROTOCOL_SEAMS.map((file) => ({
+    files: [file],
     rules: {
-      'no-restricted-imports': 'off'
+      'no-restricted-imports': ['error', { patterns: layerGuard(layerOfPath(file).layer) }]
     }
-  },
+  })),
   // A seam export left to inference has the SDK's inferred shape written into
   // its declaration, with no import of the SDK left for the public-types guard
   // to find.

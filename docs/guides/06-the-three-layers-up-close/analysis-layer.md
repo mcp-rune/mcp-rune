@@ -123,7 +123,7 @@ The `analysis_*` tools shipped today (`analysis_ingest`, `analysis_summarize`, `
 
 ## For framework contributors
 
-If you are contributing to mcp-rune itself (not a deployer extending a server) and you need a new analysis projection that today isn't on the interface, the rule — same as `ModelLayer` — is: **extend the interface** in `src/mcp/analysis-layer/analysis-layer.ts`. Never import `extractEdgesFromRecord`, `expandHops`, or anything from `graph-stratifiers.ts` / `multi-hop-fetch.ts` directly from projection-layer code; the eslint guard will reject it.
+If you are contributing to mcp-rune itself (not a deployer extending a server) and you need a new analysis projection that today isn't on the interface, the rule — same as `ModelLayer` — is: **extend the interface** in `src/mcp/analysis-layer/analysis-layer.ts`. Never import `extractEdgesFromRecord`, `buildEmbeddingText`, `expandHops`, or anything from `graph-stratifiers.ts` / `multi-hop-fetch.ts` directly from projection-layer code; the eslint guard will reject it.
 
 The roadmap surface listed in the interface doc (summaries and stratifiers) is what the layer is _designed_ to host next; if your use case maps to one of those, the right move is to PR them onto the interface rather than reach past it.
 

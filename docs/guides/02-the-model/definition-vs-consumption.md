@@ -50,7 +50,8 @@ The framework's own `eslint.config.js` declares:
       {
         group: [
           '**/analysis-layer/edge-extraction*',
-          '**/analysis-layer/graph-stratifiers*',
+          '**/runtime/embedding-text*',
+          '**/pgvector/graph-stratifiers*',
           '**/analysis-layer/multi-hop-fetch*'
         ],
         message:
@@ -79,7 +80,8 @@ The framework's own `eslint.config.js` declares:
       {
         group: [
           '**/analysis-layer/edge-extraction*',
-          '**/analysis-layer/graph-stratifiers*',
+          '**/runtime/embedding-text*',
+          '**/pgvector/graph-stratifiers*',
           '**/analysis-layer/multi-hop-fetch*'
         ],
         message:

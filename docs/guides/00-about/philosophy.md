@@ -96,6 +96,8 @@ The folder layout reflects a deliberate split: **what a thing IS** lives separat
 
 `models/` holds `base-model.ts`, `model-definitions.ts`, and the `kinds/` registry — purely descriptive. Helpers that read or transform a model belong in `model-layer/` or its peers. The prompt subsystem applies the same dichotomy by file-name convention inside one folder. When future seams arrive (an `auth-layer`, a `workflow-layer`), they will follow the same pattern: consumption code kept clearly apart from the declarations it reads — by sibling folder or by file-name convention — never new helpers dumped into the declaration side.
 
+The same split orders the whole source tree: the declarations sit below the three layers, the layers below the tools, prompts and apps that use them, and those below the servers. Every folder belongs to one layer and imports only from its own layer and the ones beneath it, and a test fails on an import that points upward. The order is listed in [`AGENTS.md`](../../../AGENTS.md) under "Layer order".
+
 ## Design principles
 
 The framework is held to seven invariants. They are the test you can apply to any proposed API change:
