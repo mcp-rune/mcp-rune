@@ -66,7 +66,7 @@ export interface InMemoryDataLayerOptions {
    * the record id. The values are returned as-is from `find`/`list`.
    */
   fixtures?: StubFixtures
-  /** ID generator. Defaults to a monotonically increasing counter per model. */
+  /** ID generator. Defaults to a counter per model that skips the ids already stored. */
   idGenerator?: (model: string) => string | number
   /**
    * Wire-format default reported via `defaultConvention`. The stub itself
@@ -106,7 +106,9 @@ export class InMemoryDataLayer implements DataLayer {
     this._idGenerator =
       idGenerator ??
       ((model: string) => {
-        const next = (this._counters.get(model) ?? 0) + 1
+        let next = this._counters.get(model) ?? 0
+        do next++
+        while (this._bucket(model).has(String(next)))
         this._counters.set(model, next)
         return next
       })
@@ -403,12 +405,15 @@ export class InMemoryDataLayer implements DataLayer {
  *
  *   new ToolRegistry({ dataLayer: createInMemoryDataLayer({ fixtures }), ... })
  *
+ * The registry calls the factory on every request; each call returns the
+ * same store, built on the first call, so writes persist for the process.
  * `apiClient` is ignored — the stub has no HTTP transport.
  */
 export function createInMemoryDataLayer(
   options: Omit<InMemoryDataLayerOptions, 'models'> = {}
 ): (ctx: { apiClient?: ApiClient; models: ModelsRegistry }) => DataLayer {
-  return (ctx) => new InMemoryDataLayer({ models: ctx.models, ...options })
+  let store: InMemoryDataLayer | undefined
+  return (ctx) => (store ??= new InMemoryDataLayer({ models: ctx.models, ...options }))
 }
 
 /**

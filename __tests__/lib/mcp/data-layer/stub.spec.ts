@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { InMemoryDataLayer, loadFixturesFromJson } from '../../../../src/mcp/data-layer/stub.js'
+import {
+  createInMemoryDataLayer,
+  InMemoryDataLayer,
+  loadFixturesFromJson
+} from '../../../../src/mcp/data-layer/stub.js'
 import type { ModelConfig } from '../../../../src/mcp/tools/base-tool.js'
 
 describe('lib/core/data-layer-stub', () => {
@@ -139,6 +143,37 @@ describe('lib/core/data-layer-stub', () => {
       const patch = await layer.dispatch('PATCH', 'books/1', { title: 'B' })
       expect(post).toEqual({})
       expect(patch).toEqual({})
+    })
+  })
+
+  describe('create', () => {
+    it('gives a created record an id no stored record has', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1', title: 'A' }, '2': { id: '2', title: 'B' } } }
+      })
+
+      const created = await layer.create('book', { title: 'C' })
+
+      expect(created.id).toBe(3)
+      expect(await layer.find('book', '1')).toMatchObject({ title: 'A' })
+    })
+  })
+
+  describe('createInMemoryDataLayer', () => {
+    it('serves every request from one store, so a write is read back on a later request', async () => {
+      const factory = createInMemoryDataLayer({
+        fixtures: { book: { a: { id: 'a', title: 'A' } } }
+      })
+      const models = makeModels()
+
+      const created = await factory({ models }).create('book', { title: 'B' })
+      await factory({ models }).update('book', 'a', { title: 'A2' })
+
+      expect(await factory({ models }).find('book', String(created.id))).toMatchObject({
+        title: 'B'
+      })
+      expect(await factory({ models }).find('book', 'a')).toMatchObject({ title: 'A2' })
     })
   })
 
