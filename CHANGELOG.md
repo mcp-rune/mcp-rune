@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.107.1] - 2026-12-08
+
+A security patch release (epic #403): no dependency in the locked tree or in a fresh install carries a high or critical advisory, and `HttpServer` validates `Origin`.
+
+### Security
+
+- **`HttpServer` refuses requests from origins that are not allowed** (#411). The MCP Streamable HTTP transport requires it, to block DNS rebinding. A request whose `Origin` is present and is neither in `corsOrigins` nor the server's own origin gets `403` with a JSON-RPC error, before any route runs; a request with no `Origin`, which is what non-browser clients send, is served. With `corsOrigins` unset, development allows loopback origins (`localhost`, `127.0.0.1`, `[::1]`) and production only its own. A production deployment whose browser clients send an unlisted `Origin` must add it to `corsOrigins`.
+- **`@opentelemetry/sdk-node` range raised to `^0.220.0`** (#411), the first line that ships `@opentelemetry/propagator-jaeger` 2.9.0 (GHSA-45rx-2jwx-cxfr, denial of service on a malformed header). The previous range pinned every consumer to the affected version.
+- **Locked tree refreshed** (#411): `@modelcontextprotocol/sdk` 1.32.2, and every other dependency with a critical or high advisory moved to a fixed release within its declared range.
+
+### Docs
+
+- **Every TypeScript guide snippet has a JavaScript twin** (#385), so the site's TS/JS toggle is complete.
+
 ## [0.107.0] - 2026-07-03
 
 The completion of epic #348: a full architectural review turned into a batch of correctness fixes, seam repairs, and deliberate BREAKING clean-ups, each with its own PR and (where the change was non-trivial) an ADR. Pre-1.0, so breaking changes ride a minor bump. Fourteen ADRs (0005, 0007, 0009–0018) back the decisions below.
@@ -3251,6 +3265,7 @@ Initial public release. Extracted from production MCP servers.
 
 - 11 subpath exports: `mcp-kit/server`, `mcp-kit/tools`, `mcp-kit/prompts`, `mcp-kit/apps`, `mcp-kit/search`, `mcp-kit/domain`, `mcp-kit/oauth2`, `mcp-kit/services`, `mcp-kit/db`, `mcp-kit/core`
 
+[0.107.1]: https://github.com/mcp-rune/mcp-rune/compare/v0.107.0...v0.107.1
 [0.107.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.105.1...v0.106.0
 [0.104.1]: https://github.com/mcp-rune/mcp-rune/compare/v0.104.0...v0.104.1
