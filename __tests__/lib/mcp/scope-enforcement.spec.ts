@@ -68,7 +68,8 @@ const toolRegistry = new ToolRegistry({
     add_task: taskTool('add_task', ['tasks:write']),
     list_tasks: taskTool('list_tasks', ['tasks:read']),
     archive_project: taskTool('archive_project', ['projects:write', 'tasks:write']),
-    list_tags: taskTool('list_tags', [])
+    list_tags: taskTool('list_tags', []),
+    sync_tasks: taskTool('sync_tasks', ['tasks:read', 'offline_access'])
   }
 })
 
@@ -282,6 +283,31 @@ describe('scope enforcement on the HTTP transport', () => {
     expect(metadata.scopes_supported).toEqual(['tasks:read'])
     expect(challenge.headers.get('www-authenticate')).toBe(
       `Bearer resource_metadata="${resourceMetadataUrl(baseUrl)}", scope="tasks:read"`
+    )
+  })
+
+  it('offline_access declared by an operation appears in neither its 401 nor its 403 challenge', async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const unauthenticated = await postRpc(baseUrl, 'tools/call', {
+      name: 'sync_tasks',
+      arguments: {}
+    })
+    const insufficient = await postRpc(
+      baseUrl,
+      'tools/call',
+      { name: 'sync_tasks', arguments: {} },
+      authServer.issueToken('')
+    )
+
+    expect(unauthenticated.status).toBe(401)
+    expect(unauthenticated.headers.get('www-authenticate')).toBe(
+      `Bearer resource_metadata="${resourceMetadataUrl(baseUrl)}", scope="tasks:read"`
+    )
+    expect(insufficient.status).toBe(403)
+    expect(insufficient.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="tasks:read", ` +
+        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
     )
   })
 
