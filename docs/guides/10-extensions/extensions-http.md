@@ -140,7 +140,7 @@ Currently the only capability is `'oauth'`, which asserts that the host was cons
 Extensions mount **after** the built-in OAuth router and the status router, and **before** the MCP transport endpoint:
 
 ```
-1. Global middleware (CORS, security headers, body parsers, request ID, logger)
+1. Global middleware (Origin check, CORS, security headers, body parsers, request ID, logger)
 2. OAuth router (well-known endpoints, /oauth/*)              -- built-in
 3. Status router (/health, /cache-stats)                       -- built-in
 4. Your extensions, in object insertion order                  -- opt-in

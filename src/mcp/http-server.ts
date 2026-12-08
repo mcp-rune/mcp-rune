@@ -34,6 +34,7 @@ import { createCorsMiddleware } from './middleware/cors.js'
 import { createMcpAuthMiddleware } from './middleware/mcp-auth.js'
 import { createMcpRequestHandler } from './middleware/mcp-handler.js'
 import { createOAuthRouter } from './middleware/oauth-router.js'
+import { createOriginCheckMiddleware } from './middleware/origin-check.js'
 import { createMcpRateLimitMiddleware } from './middleware/rate-limit.js'
 import { createRequestIdMiddleware } from './middleware/request-id.js'
 import { createRequestLoggerMiddleware } from './middleware/request-logger.js'
@@ -152,6 +153,14 @@ export class HttpServer {
 
   /** Setup Express middleware */
   private _setupMiddleware(): void {
+    this.app.use(
+      createOriginCheckMiddleware({
+        corsOrigins: this._corsOrigins,
+        isProduction: this._isProduction,
+        baseUrl: this.baseUrl
+      })
+    )
+
     this.app.use(createSecurityHeadersMiddleware({ isProduction: this._isProduction }))
 
     this.app.use(
