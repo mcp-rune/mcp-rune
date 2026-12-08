@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs'
+import path from 'node:path'
 
 import js from '@eslint/js'
 import globals from 'globals'
@@ -131,11 +132,14 @@ export const LAYERS = [
 
 // The layer guard: for each layer, a pattern per path of every layer above
 // it, written as the import specifier names that path. A specifier names a
-// folder by its last segment and a file by its folder and name, so a relative
-// import that climbs out through a parent folder's name is caught, and one
-// that reaches a sibling file directly is left to the source guard, which
-// resolves every specifier. Type-only imports are caught; dynamic imports are
-// left to the source guard.
+// folder by its last segment and a file by its folder and name, so every
+// `#src/` import and a relative import that climbs out through a parent
+// folder's name are caught. A file entry and a root folder each sit in one
+// directory, so their block also refuses, by its exact relative specifier,
+// every file above them that no name pattern catches. Elsewhere, a relative
+// import that reaches a file above without naming its folder, a dynamic
+// import and a cycle are left to the source guard, which resolves every
+// specifier. Type-only imports are caught.
 const LAYER_ROOTS = ['src', 'src/mcp']
 const LAYER_ENTRIES = LAYERS.flatMap((layer, rank) =>
   layer.paths.map((entry) => ({
@@ -185,6 +189,26 @@ function layerGuard(layerName) {
   }))
 }
 
+const SOURCE_FILES = readdirSync('src', { recursive: true })
+  .map((file) => path.posix.join('src', file.split(path.sep).join('/')))
+  .filter(isFile)
+
+function relativeGuard(entry) {
+  const named = layerGuard(entry.layer).map((pattern) => new RegExp(pattern.regex))
+  const dir = isFile(entry.path) ? path.posix.dirname(entry.path) : entry.path
+  return SOURCE_FILES.filter((file) => layerOfPath(file).rank > entry.rank).flatMap((file) => {
+    const relative = path.posix.relative(dir, file).replace(/\.ts$/, '.js')
+    const specifier = relative.startsWith('.') ? relative : `./${relative}`
+    if (named.some((regex) => regex.test(specifier))) return []
+    return [
+      {
+        regex: `^${escapeRegex(specifier)}$`,
+        message: `The ${entry.layer} layer imports from its own layer and the ones below it; ${file} is in the ${layerOfPath(file).layer} layer, above it. See LAYERS in eslint.config.js.`
+      }
+    ]
+  })
+}
+
 // Projection code reaches model config, analysis and the backend only through
 // the injected `modelLayer` / `analysisLayer` factories and the `DataLayer`
 // seam. The data-layer's api-extensions compose the concrete adapters, so
@@ -232,7 +256,8 @@ function layerBlock(entry) {
           patterns: [
             ...(isFile(entry.path) ? abstractionGuards(entry.path) : []),
             PROTOCOL_SEAM_GUARD,
-            ...layerGuard(entry.layer)
+            ...layerGuard(entry.layer),
+            ...(isFile(entry.path) || LAYER_ROOTS.includes(entry.path) ? relativeGuard(entry) : [])
           ]
         }
       ]
