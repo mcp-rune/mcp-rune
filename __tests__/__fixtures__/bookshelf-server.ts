@@ -1,0 +1,100 @@
+/**
+ * A bookshelf MCP server built only from the framework's own registries: a
+ * tool that reads its arguments, a tool that fails, a prompt and an app with
+ * a `ui://` resource. The protocol handshake tests serve it over Streamable
+ * HTTP in process and over stdio from a child process.
+ *
+ * Imported by plain Node through `source-loader.mjs` as well as by Vitest, so
+ * it uses only TypeScript syntax Node can strip.
+ */
+
+import type { ZodTypeAny } from 'zod'
+import { z } from 'zod'
+
+import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
+import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import { createServer } from '#src/mcp/server-factory.js'
+import { BaseTool } from '#src/mcp/tools/base-tool.js'
+import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import { textResult } from '#src/mcp/tools/tool-result.js'
+
+export const SERVER_NAME = 'bookshelf'
+export const SHOW_BOOK_RESOURCE = 'ui://bookshelf/show-book-app'
+export const SHOW_BOOK_HTML = '<!doctype html><html><head></head><body>Show book</body></html>'
+
+class FindBookTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'find_book'
+  }
+  override get baseDescription(): string {
+    return 'Find a book on the shelf by title'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { title: z.string().describe('The title to look for') }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    return textResult(`Found "${args.title}" on the shelf`)
+  }
+}
+
+class RateBookTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'rate_book'
+  }
+  override get baseDescription(): string {
+    return 'Rate a book from 1 to 5'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { rating: z.number() }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    throw new Error(`A rating must be between 1 and 5, got ${args.rating}`)
+  }
+}
+
+class BookPrompt extends BasePrompt {
+  override get promptContent(): string {
+    return "Ask for the book's title, then its author."
+  }
+}
+
+const promptRegistry = new BasePromptRegistry()
+promptRegistry.register('book_prompt', BookPrompt, { description: 'Add a book', model: 'book' })
+
+const toolRegistry = new ToolRegistry({
+  models: {},
+  promptRegistry,
+  toolClasses: { find_book: FindBookTool, rate_book: RateBookTool }
+})
+
+const appRegistry = new AppRegistry([
+  {
+    toolName: 'show_book_app',
+    resourceUri: SHOW_BOOK_RESOURCE,
+    name: 'Show book',
+    description: 'Shows a book',
+    toolDescription: 'Show a book in a view',
+    toolInputSchema: {},
+    handleToolCall: async () => textResult('{}'),
+    getHtml: () => SHOW_BOOK_HTML
+  }
+])
+
+export function createBookshelfServer(options: {
+  sessionId: string
+  transport: string
+  getAccessToken: () => Promise<string>
+}): ReturnType<typeof createServer> {
+  return createServer({
+    name: SERVER_NAME,
+    version: '1.0.0',
+    ...options,
+    toolRegistry,
+    promptRegistry,
+    appRegistry
+  })
+}
