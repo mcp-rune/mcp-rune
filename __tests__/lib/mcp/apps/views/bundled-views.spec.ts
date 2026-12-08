@@ -335,6 +335,29 @@ describe('tool visibility', () => {
   })
 })
 
+describe('opening a record from the list', () => {
+  it('a row click whose edit call fails shows the failure', async () => {
+    const server = await startServer()
+    const view = await mountView(bundleHtml('find-model-app'), async (call) =>
+      call.name === 'edit_model_app'
+        ? { isError: true, content: [{ type: 'text', text: 'Record 1 is locked' }] }
+        : (server.client.callTool(call) as Promise<CallToolResult>)
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    const args = { model: 'book' }
+    await view.sendToolInput(args)
+    await view.sendToolResult(
+      (await server.client.callTool({ name: 'find_model_app', arguments: args })) as CallToolResult
+    )
+
+    fireEvent.click(await screen.findByRole('cell', { name: 'Dune' }))
+    await view.waitForToolCall('edit_model_app')
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Record 1 is locked')
+  })
+})
+
 describe('refresh', () => {
   it('refreshing a list shows a record created since it was opened', async () => {
     const server = await startServer()

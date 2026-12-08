@@ -237,10 +237,12 @@ async function openEditForm(recordId) {
   if (!modelName) return
 
   try {
-    await app.callServerTool({
+    const result = await app.callServerTool({
       name: 'edit_model_app',
       arguments: { model: modelName, record_id: String(recordId) }
     })
+    const { error } = readToolResult(result, statusBar)
+    if (error) showStatus(statusBar, 'Error opening record: ' + error, 'error')
   } catch {
     try {
       await app.callServerTool({
