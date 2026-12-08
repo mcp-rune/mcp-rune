@@ -65,6 +65,12 @@ describe('optional dependencies', () => {
     }
   )
 
+  it('importing the server entry point with no observability configured loads no tracing or error-tracking package', async () => {
+    await import(sourceOf('./server'))
+
+    expect(observabilityLoaded()).toEqual([])
+  })
+
   it('every subpath allowed an optional package is still published', () => {
     expect(Object.keys(packageExports)).toEqual(
       expect.arrayContaining(Object.keys(ALLOWED_OPTIONAL_PACKAGES))
