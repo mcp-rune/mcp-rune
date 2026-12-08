@@ -19,6 +19,8 @@
  * // scores[i] is the cross-encoder relevance of document i; higher is better.
  */
 
+import type * as Transformers from '@huggingface/transformers'
+
 import * as logger from '#src/runtime/logger.js'
 
 const MODEL_NAME = 'Xenova/ms-marco-MiniLM-L-6-v2'
@@ -39,9 +41,9 @@ async function getOrCreatePipeline(): Promise<TextClassificationPipeline | null>
   if (initPromise) return initPromise
 
   initPromise = (async () => {
-    let createPipeline: unknown
+    let transformers: typeof Transformers
     try {
-      ;({ pipeline: createPipeline } = await import('@huggingface/transformers'))
+      transformers = await import('@huggingface/transformers')
     } catch {
       logger.warn(
         'Reranking requested but @huggingface/transformers is not installed; ' +
@@ -50,13 +52,9 @@ async function getOrCreatePipeline(): Promise<TextClassificationPipeline | null>
       )
       return null
     }
-    const p = await (
-      createPipeline as unknown as (
-        task: string,
-        model: string,
-        options: { quantized: boolean }
-      ) => Promise<TextClassificationPipeline>
-    )('text-classification', MODEL_NAME, { quantized: true })
+    const p = (await transformers.pipeline('text-classification', MODEL_NAME, {
+      dtype: 'q8'
+    })) as unknown as TextClassificationPipeline
     pipeline = p
     logger.info('Reranking model loaded', { service: 'reranking', model: MODEL_NAME })
     return p

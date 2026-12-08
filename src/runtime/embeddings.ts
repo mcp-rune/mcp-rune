@@ -16,6 +16,8 @@
  * // Float32Array(384)
  */
 
+import type * as Transformers from '@huggingface/transformers'
+
 import * as logger from '#src/runtime/logger.js'
 
 const MODEL_NAME = 'sentence-transformers/all-MiniLM-L6-v2'
@@ -36,21 +38,20 @@ async function getOrCreatePipeline(): Promise<FeatureExtractionPipeline> {
   if (initPromise) return initPromise
 
   initPromise = (async () => {
-    let createPipeline: unknown
+    let transformers: typeof Transformers
     try {
-      ;({ pipeline: createPipeline } = await import('@huggingface/transformers'))
+      transformers = await import('@huggingface/transformers')
     } catch {
       throw new Error(
         'Local embeddings require @huggingface/transformers. Install it: npm install @huggingface/transformers'
       )
     }
-    const p = await (
-      createPipeline as unknown as (
-        task: string,
-        model: string,
-        options: { quantized: boolean }
-      ) => Promise<FeatureExtractionPipeline>
-    )('feature-extraction', MODEL_NAME, { quantized: true })
+    // The model repository publishes only the fp32 ONNX file, and every stored
+    // embedding was computed at fp32: another dtype would fail to download or
+    // drift from the vectors already in the database.
+    const p = (await transformers.pipeline('feature-extraction', MODEL_NAME, {
+      dtype: 'fp32'
+    })) as unknown as FeatureExtractionPipeline
     pipeline = p
     logger.info('Embedding model loaded', {
       service: 'embeddings',

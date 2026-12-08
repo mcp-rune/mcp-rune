@@ -33,6 +33,16 @@ describe('lib/runtime/reranking', () => {
     vi.resetModules()
   })
 
+  it('loads the 8-bit quantized cross-encoder', async () => {
+    const { pipeline } = await import('@huggingface/transformers')
+
+    await rerank('query', ['doc'])
+
+    expect(pipeline).toHaveBeenCalledWith('text-classification', 'Xenova/ms-marco-MiniLM-L-6-v2', {
+      dtype: 'q8'
+    })
+  })
+
   it('returns one score per document, in input order', async () => {
     const scores = await rerank('query', ['aa', 'bbbb', 'c'])
     expect(scores).toEqual([2, 4, 1])
