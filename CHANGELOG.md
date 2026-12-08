@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The 401 challenge on `/mcp` carries `scope`** (#413): the scopes the requested operation declares, or `scopes_supported` for one that declares none.
 - **BREAKING: Protected Resource Metadata `scopes_supported` never lists `offline_access`** (#413), and no challenge carries it. A client relying on `scopes_supported` to obtain a refresh token must request `offline_access` from the authorization server itself.
 
+### Fixed
+
+- **Every bundled MCP App failed to parse** (#416). With the lock on Vite 8.4 (#411), `vite-plugin-singlefile` 2.3.2 left a preload placeholder (`void 077db7e…`) in each inlined module script, which is a syntax error, so every view shipped in 0.107.1 stopped before connecting to its host. The range is raised to `^2.3.4`, whose output parses.
+
 ## [0.107.1] - 2026-12-08
 
 A security patch release (epic #403): no dependency in the locked tree or in a fresh install carries a high or critical advisory, and `HttpServer` validates `Origin`.
