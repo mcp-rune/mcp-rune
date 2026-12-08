@@ -13,7 +13,7 @@ import {
   type ModelLayerFactory
 } from '#src/mcp/model-layer/model-layer.js'
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
-import type { ServerNotification, ToolAnnotations } from '#src/mcp/protocol/index.js'
+import type { ToolAnnotations, ToolNotification } from '#src/mcp/protocol/protocol-definitions.js'
 import { storeOperation } from '#src/runtime/vector-storage.js'
 
 import { ApiRequestError } from '../data-layer/errors.js'
@@ -92,7 +92,7 @@ import type { ToolResult } from './tool-result.js'
 /** Subset of SDK RequestHandlerExtra exposed to tools via the pipeline */
 export interface ToolHandlerExtra {
   signal?: AbortSignal
-  sendNotification?: (notification: ServerNotification) => Promise<void>
+  sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
 }
 

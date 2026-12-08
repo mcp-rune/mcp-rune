@@ -29,7 +29,7 @@ import type { Express, NextFunction, Request, Response } from 'express'
 import express from 'express'
 
 import { hintForError } from '#src/core/error-hints.js'
-import type { McpServer } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { OAuthService } from '#src/oauth2/service.js'
 import {
   captureException,
@@ -69,7 +69,7 @@ interface McpConfig {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
-  }) => McpServer
+  }) => McpServerHandle
   promptRegistry?: Pick<PromptRegistry, 'getStats'>
 }
 

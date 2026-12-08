@@ -28,7 +28,8 @@ import { randomUUID } from 'node:crypto'
 
 import type { Request, RequestHandler, Response } from 'express'
 
-import { type McpServer, StreamableHTTPServerTransport } from '#src/mcp/protocol/index.js'
+import { StreamableHTTPServerTransport } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { SessionEntry, SessionManager } from '../session-manager.js'
@@ -46,7 +47,7 @@ export interface McpHandlerConfig {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
-  }) => McpServer
+  }) => McpServerHandle
 }
 
 export function createMcpRequestHandler(config: McpHandlerConfig): RequestHandler {

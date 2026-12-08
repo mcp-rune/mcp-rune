@@ -28,12 +28,12 @@ import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import {
   createProtocolServer,
   declarePromptCapabilities,
-  type McpServer,
   onClientInitialized,
   setCompletionHandler,
   setGetPromptHandler,
   setListPromptsHandler
 } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
 import type { Issue, ModelClassLike } from '#src/mcp/schema/types.js'
@@ -100,7 +100,7 @@ export function createServer({
   toolFlowExtensions,
   getAccessToken,
   validate = 'throw'
-}: CreateServerConfig): McpServer {
+}: CreateServerConfig): McpServerHandle {
   const mcpServer = createProtocolServer({ name, version })
   const logContext: Record<string, unknown> = { service: name }
 

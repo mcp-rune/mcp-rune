@@ -29,10 +29,10 @@ import { registerKind } from '#src/mcp/models/kinds/index.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import {
   APP_RESOURCE_MIME_TYPE,
-  type McpServer,
   registerAppResource,
   registerAppTool
 } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
@@ -275,7 +275,7 @@ export class AppRegistry {
    * Apps with `needsAuth: true` receive `{ dataLayer, analysisLayer }` in
    * their handleToolCall context, from `createDataLayer`.
    */
-  registerTools(mcpServer: McpServer, options: RegisterToolsOptions = {}): void {
+  registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
     const { createDataLayer, selectionStore, extraContext } = options
     for (const app of this._apps.values()) {
@@ -339,7 +339,7 @@ export class AppRegistry {
    * Register app resources on a server through the protocol seam.
    * This auto-manages the resources capability on the underlying server.
    */
-  registerResources(mcpServer: McpServer): void {
+  registerResources(mcpServer: McpServerHandle): void {
     const registered = new Set<string>()
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue

@@ -8,9 +8,15 @@
  * resources, the low-level prompt and completion handlers, the client's
  * initialization, the Streamable HTTP and stdio transports, and the SDK's
  * `tools/list` schema serialization. Each registration is a typed function
- * whose handler is written in the framework's terms (`./protocol-definitions.ts`);
- * the request schema it pairs with, and the conversion of its result, live
- * here. The lint rule in `eslint.config.js` and the guard test
+ * whose handler is written in the framework's terms; the request schema it
+ * pairs with, and the conversion of its result, live here.
+ *
+ * What may pass through: the framework-owned types of
+ * `./protocol-definitions.ts`, which public modules import from that file and
+ * never from here, and the transports, which only the HTTP and stdio servers
+ * construct. No SDK type is re-exported, so none can reach a public
+ * declaration; the compile-time checks at the foot of this file prove each
+ * framework type fits the SDK type it stands for. The lint rule in `eslint.config.js` and the guard test
  * `only the protocol seam imports the MCP SDK packages` keep the SDK out of
  * every other file. The view bundles running in the host's iframe have their
  * own browser-side seam, `src/mcp/apps/shared/apps-client.js`.
@@ -36,7 +42,7 @@ import type {
   CallToolResult,
   GetPromptResult,
   ServerNotification,
-  ToolAnnotations
+  ToolAnnotations as SdkToolAnnotations
 } from '@modelcontextprotocol/sdk/types.js'
 import {
   CompleteRequestSchema,
@@ -49,14 +55,16 @@ import type {
   CompletionRequest,
   CompletionResult,
   ConnectedClient,
+  McpServerHandle,
   PromptContent,
-  PromptListing
+  PromptListing,
+  ToolAnnotations,
+  ToolNotification,
+  ToolResult
 } from './protocol-definitions.js'
 
 export { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 export { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-export type { CallToolResult, ServerNotification, ToolAnnotations }
-export type { McpServer }
 
 /** The MIME type of an MCP App's `ui://` resource. */
 export const APP_RESOURCE_MIME_TYPE: string = RESOURCE_MIME_TYPE
@@ -64,14 +72,14 @@ export const APP_RESOURCE_MIME_TYPE: string = RESOURCE_MIME_TYPE
 /** What a tool's handler receives besides its arguments. */
 export interface ToolCallExtra {
   signal?: AbortSignal
-  sendNotification?: (notification: ServerNotification) => Promise<void>
+  sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
 }
 
 export type ToolCallHandler = (
   args: Record<string, unknown>,
   extra?: ToolCallExtra
-) => Promise<CallToolResult>
+) => Promise<ToolResult>
 
 export interface ToolRegistration {
   description?: string
@@ -95,30 +103,38 @@ export type AppResourceContents = {
 }
 
 /** Build a server with no tools, prompts or resources registered yet. */
-export function createProtocolServer(info: { name: string; version: string }): McpServer {
+export function createProtocolServer(info: { name: string; version: string }): McpServerHandle {
   return new McpServer(info)
+}
+
+/**
+ * The SDK server behind a handle. Every handle the framework holds was built
+ * by `createProtocolServer`, or is an SDK server a deployer passed in.
+ */
+function sdkServer(server: McpServerHandle): McpServer {
+  return server as McpServer
 }
 
 /** Register a tool; its `inputSchema` validates the arguments before `handler` runs. */
 export function registerTool(
-  server: McpServer,
+  server: McpServerHandle,
   name: string,
   registration: ToolRegistration,
   handler: ToolCallHandler
 ): void {
-  server.registerTool(name, registration, handler)
+  sdkServer(server).registerTool(name, registration, handler)
 }
 
 /** Register an MCP App's tool, with the `_meta.ui` that links it to its view. */
 export function registerAppTool(
-  server: McpServer,
+  server: McpServerHandle,
   name: string,
   registration: AppToolRegistration,
-  handler: (args: Record<string, unknown>) => Promise<CallToolResult>
+  handler: (args: Record<string, unknown>) => Promise<ToolResult>
 ): void {
   const { ui, inputSchema, ...rest } = registration
   registerAppsTool(
-    server,
+    sdkServer(server),
     name,
     {
       ...rest,
@@ -131,13 +147,13 @@ export function registerAppTool(
 
 /** Register an MCP App's `ui://` resource, served with `APP_RESOURCE_MIME_TYPE`. */
 export function registerAppResource(
-  server: McpServer,
+  server: McpServerHandle,
   name: string,
   uri: string,
   registration: AppResourceRegistration,
   read: () => AppResourceContents
 ): void {
-  registerAppsResource(server, name, uri, registration, read)
+  registerAppsResource(sdkServer(server), name, uri, registration, read)
 }
 
 /**
@@ -145,16 +161,16 @@ export function registerAppResource(
  * not infer for handlers set below its high-level API. Call before setting
  * the prompt and completion handlers.
  */
-export function declarePromptCapabilities(server: McpServer): void {
-  server.server.registerCapabilities({ prompts: {}, completions: {} })
+export function declarePromptCapabilities(server: McpServerHandle): void {
+  sdkServer(server).server.registerCapabilities({ prompts: {}, completions: {} })
 }
 
 /** Answer `prompts/list`. */
 export function setListPromptsHandler(
-  server: McpServer,
+  server: McpServerHandle,
   handler: () => Promise<{ prompts: PromptListing[] }>
 ): void {
-  server.server.setRequestHandler(ListPromptsRequestSchema, () => handler())
+  sdkServer(server).server.setRequestHandler(ListPromptsRequestSchema, () => handler())
 }
 
 /**
@@ -162,10 +178,10 @@ export function setListPromptsHandler(
  * built; the framework does not model their shape.
  */
 export function setGetPromptHandler(
-  server: McpServer,
+  server: McpServerHandle,
   handler: (params: { name: string; arguments?: Record<string, string> }) => Promise<PromptContent>
 ): void {
-  server.server.setRequestHandler(
+  sdkServer(server).server.setRequestHandler(
     GetPromptRequestSchema,
     async (request) => (await handler(request.params)) as GetPromptResult
   )
@@ -173,18 +189,20 @@ export function setGetPromptHandler(
 
 /** Answer `completion/complete`. */
 export function setCompletionHandler(
-  server: McpServer,
+  server: McpServerHandle,
   handler: (params: CompletionRequest) => Promise<CompletionResult>
 ): void {
-  server.server.setRequestHandler(CompleteRequestSchema, (request) => handler(request.params))
+  sdkServer(server).server.setRequestHandler(CompleteRequestSchema, (request) =>
+    handler(request.params)
+  )
 }
 
 /** Call `listener` once the client has initialized its session. */
 export function onClientInitialized(
-  server: McpServer,
+  server: McpServerHandle,
   listener: (client: ConnectedClient) => void
 ): void {
-  const inner = server.server
+  const inner = sdkServer(server).server
   inner.oninitialized = () => {
     const version = inner.getClientVersion()
     listener({
@@ -205,3 +223,11 @@ export function serializeToolInputSchema(inputSchema: unknown): void {
   )
   if (objectSchema) toJsonSchemaCompat(objectSchema, { strictUnions: true })
 }
+
+type Fits<Framework extends Sdk, Sdk> = [Framework, Sdk]
+type _ToolResultFitsTheSdk = Fits<ToolResult, CallToolResult>
+type _SdkToolResultFitsTheFramework = Fits<CallToolResult, ToolResult>
+type _ToolAnnotationsFitTheSdk = Fits<ToolAnnotations, SdkToolAnnotations>
+type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotations>
+type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
+type _SdkServerFitsTheHandle = Fits<McpServer, McpServerHandle>
