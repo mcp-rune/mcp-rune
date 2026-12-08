@@ -7,14 +7,16 @@
  *
  * - a request the authentication step resolved to a principal counts against
  *   that principal, `PRINCIPAL_LIMIT` per `RATE_LIMIT_WINDOW_MS`, whatever its
- *   address or token, so callers behind one NAT do not starve each other;
+ *   address, token or client, so callers behind one NAT do not starve each
+ *   other. Every client of one user shares the count, so the limit sits well
+ *   above what interactive use across several clients reaches (ADR 0019);
  * - every other request counts against its address, `ADDRESS_LIMIT` per
  *   window: the metadata, OAuth and status routes, extensions, and a request
  *   to `/mcp` without an active token. A caller cannot escape the address
  *   limit by sending a different invalid token each time.
  *
- * The address limit is the larger because it is shared by everything one
- * address sends unauthenticated, health probes included. Behind a reverse
+ * The address limit is shared by everything one address sends
+ * unauthenticated, every client behind one NAT included. Behind a reverse
  * proxy, the address is the proxy's unless the deployer sets Express's
  * `trust proxy` on `HttpServer.app`.
  *
@@ -32,7 +34,7 @@ import type { AuthenticatedMcpRequest } from './mcp-auth.js'
 export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000
 
 /** Requests one authenticated principal may make per window. */
-export const PRINCIPAL_LIMIT = 100
+export const PRINCIPAL_LIMIT = 1000
 
 /** Requests one address may make per window without an authenticated principal. */
 export const ADDRESS_LIMIT = 1000

@@ -71,8 +71,9 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 
 - On `/mcp`, authentication runs first and never answers: it introspects the token and attaches the principal. The limiter runs next, then the step that answers `401` or `403`. Every other route has no authentication, so the limiter is mounted application-wide, before the routers and extensions, and a route registered later cannot escape it. A test enumerates the routes the server registers and fails when one answers without the limiter.
 - **The principal is the introspection's `sub`, else its `client_id`, else the token's digest** when the authorization server names neither. One issuer is trusted, so `sub` identifies a principal without it.
-- **A principal may make 100 requests per 15 minutes, an address 1000.** The principal limit is the limit `/mcp` had per token. The address limit is shared by everything one address sends without an active token, health probes and every client behind one NAT or proxy included, so it is set an order of magnitude higher: two orchestrator probes every ten seconds alone make 180 requests a window.
-- **The limits are constants in `src/mcp/middleware/rate-limit.ts`, not options**: no deployer has asked to tune them, and a deployer behind a reverse proxy sets Express's `trust proxy` on `HttpServer.app`, which needs no option of ours.
+- **The count moved from per token to per principal: a principal may make 1000 requests per 15 minutes, across all its tokens and clients.** `/mcp` allowed 100 per token, so each client and each refreshed token started a fresh count, and one principal holding several tokens multiplied its limit. Counted per principal, every client of one user shares the count, and a refresh no longer clears it, so the number is raised to stay out of reach of interactive use: an assistant making a tool call every ten seconds spends about 90 requests a window, each session adds its own handful (initialize, the initialized notification, the stream, the termination), and a user may run several clients at once. 1000 leaves that an order of magnitude of headroom and still stops a runaway loop within minutes.
+- **An address may make 1000 requests per 15 minutes.** The address limit is shared by everything one address sends without an active token, every client behind one NAT or proxy included: an order of magnitude above what one client's discovery and challenges cost.
+- **The limits are constants in `src/mcp/middleware/rate-limit.ts`, not options**: `HttpServer` had no rate-limit option to honour, no deployer has asked to tune them, and a deployer behind a reverse proxy sets Express's `trust proxy` on `HttpServer.app`, which needs no option of ours.
 
 ### Sessions
 
@@ -101,6 +102,8 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 **Rate limit before authentication, keyed on the address** — rejected. Every user behind one NAT or proxy would share one limit on `/mcp`, the problem keying on the caller exists to solve.
 
 **Key the limiter on the token** — rejected. Any string is a token until introspected, so a caller sending a new invalid token each time was never limited; and one principal holding several tokens multiplied its limit.
+
+**Keep 100 per principal** — rejected. Shared across a user's clients and surviving a refresh, it is reached by an assistant making about 95 tool calls in 15 minutes, which locks that user out of every client until the window ends.
 
 **Answer another principal's session with `403`** — rejected. It confirms the session exists, and a client cannot recover from it, while a `404` leads it to open a session of its own.
 

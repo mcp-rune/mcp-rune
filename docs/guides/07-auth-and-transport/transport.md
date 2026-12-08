@@ -50,7 +50,7 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 
 ### Rate limits and sessions
 
-`HttpServer` rate limits every route it serves, after authentication: a request with an active token counts against its principal (100 requests per 15 minutes), any other request against its address (1000 per 15 minutes), health probes included. A stateful session answers only the principal that opened it, and a request naming an unknown session, or another principal's, is answered `404`. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app` so the address limit applies to clients rather than to the proxy. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-sessions) has the details.
+`HttpServer` rate limits every route it serves, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes), health probes included. A stateful session answers only the principal that opened it, and a request naming an unknown session, or another principal's, is answered `404`. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app` so the address limit applies to clients rather than to the proxy. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-sessions) has the details.
 
 ### Allowed origins
 

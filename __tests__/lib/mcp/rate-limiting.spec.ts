@@ -3,8 +3,8 @@
  *
  * One limiter covers every route the server registers, extensions included,
  * and runs after authentication: a request with an active token counts
- * against the principal its introspection names, whatever the token, and any
- * other request against its address. Without this, the limiter covered only
+ * against the principal its introspection names, whatever its token or
+ * client, and any other request against its address. Without this, the limiter covered only
  * `/mcp` and keyed on the raw Authorization header, so a caller sending a
  * different invalid token each time was never limited, and the metadata,
  * OAuth and status routes had no limit at all.
@@ -13,6 +13,8 @@
  * stub on HTTP listeners.
  */
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Router } from 'express'
 
 import type { HttpExtension } from '#src/mcp/extensions/types.js'
@@ -44,6 +46,11 @@ async function send(count: number, request: (i: number) => Promise<Response>): P
     }
   }
   return statuses
+}
+
+/** The requests left in the window, from the `RateLimit` header. */
+function remaining(reply: Response): number {
+  return Number(/remaining=(\d+)/.exec(reply.headers.get('ratelimit') ?? '')?.[1])
 }
 
 function listTools(token: string): Promise<Response> {
@@ -96,16 +103,62 @@ describe('rate limiting on the HTTP transport', () => {
     expect(statuses[ADDRESS_LIMIT]).toBe(429)
   })
 
-  it('the tokens of one principal share one limit', async () => {
+  it('a principal may make 1000 requests per 15 minutes', async () => {
+    served = await serveOAuthHttpServer()
+
+    const reply = await listTools(served.authServer.issueToken('books:read'))
+    await reply.body?.cancel()
+
+    expect(reply.headers.get('ratelimit-policy')).toBe('1000;w=900')
+  })
+
+  it('two tokens of one subject, issued to different clients, share one count', async () => {
     served = await serveOAuthHttpServer()
     const { authServer } = served
+    const desktop = authServer.issueToken('books:read', { sub: 'ada', client_id: 'desktop' })
+    const cli = authServer.issueToken('books:read', { sub: 'ada', client_id: 'cli' })
+    await send(5, () => listTools(desktop))
 
-    const statuses = await send(PRINCIPAL_LIMIT + 1, () =>
-      listTools(authServer.issueToken('books:read', { sub: 'ada' }))
-    )
+    const reply = await listTools(cli)
+    await reply.body?.cancel()
 
-    expect(statuses.slice(0, PRINCIPAL_LIMIT).every((status) => status !== 429)).toBe(true)
-    expect(statuses[PRINCIPAL_LIMIT]).toBe(429)
+    expect(remaining(reply)).toBe(PRINCIPAL_LIMIT - 6)
+  })
+
+  it("an interactive session costs its principal its calls and the session's own requests", async () => {
+    served = await serveOAuthHttpServer()
+    const { authServer } = served
+    let requests = 0
+    const transport = new StreamableHTTPClientTransport(new URL(`${served.baseUrl}/mcp`), {
+      requestInit: { headers: bearer(authServer.issueToken('books:read', { sub: 'ada' })) },
+      fetch: (url, init) => {
+        requests++
+        return fetch(url, init)
+      }
+    })
+    const client = new Client({ name: 'bookshelf-client', version: '1.0.0' })
+    await client.connect(transport)
+    for (let call = 0; call < 5; call++) await client.ping()
+    await transport.terminateSession()
+    await client.close()
+
+    const reply = await listTools(authServer.issueToken('books:read', { sub: 'ada' }))
+    await reply.body?.cancel()
+
+    expect(requests).toBeGreaterThan(5)
+    expect(remaining(reply)).toBe(PRINCIPAL_LIMIT - requests - 1)
+  })
+
+  it('a principal past its limit is answered 429 with Retry-After', async () => {
+    served = await serveOAuthHttpServer()
+    const token = served.authServer.issueToken('books:read')
+    await send(PRINCIPAL_LIMIT, () => listTools(token))
+
+    const reply = await listTools(token)
+    await reply.body?.cancel()
+
+    expect(reply.status).toBe(429)
+    expect(Number(reply.headers.get('retry-after'))).toBeGreaterThan(0)
   })
 
   it('principals behind one address are limited independently', async () => {
@@ -115,9 +168,10 @@ describe('rate limiting on the HTTP transport', () => {
     await send(PRINCIPAL_LIMIT + 1, () => listTools(ada))
 
     const reply = await listTools(authServer.issueToken('books:read', { sub: 'grace' }))
+    await reply.body?.cancel()
 
     expect(reply.status).not.toBe(429)
-    expect(reply.headers.get('ratelimit')).toMatch(/remaining=99\b/)
+    expect(remaining(reply)).toBe(PRINCIPAL_LIMIT - 1)
   })
 
   it('every registered route answers through the rate limiter', async () => {

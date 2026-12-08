@@ -3,8 +3,8 @@
  * integration tests of the resource server. It serves discovery metadata, an
  * authorization endpoint that approves at once, a token endpoint, RFC 7591
  * registration and RFC 7662 introspection. A token it issues is bound to
- * `resource`, issued by its `issuer` and to the subject `reader`, unless the
- * claims it is minted with say otherwise.
+ * `resource`, issued by its `issuer` and to the subject `reader`, names no
+ * client, unless the claims it is minted with say otherwise.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -15,7 +15,9 @@ import express from 'express'
 
 /** What introspection reports for a minted token, in place of the defaults. */
 export interface TokenClaims {
-  sub?: string
+  /** `null` leaves `sub` out of the introspection response. */
+  sub?: string | null
+  client_id?: string
   aud?: string
   /** `null` leaves `iss` out of the introspection response. */
   iss?: string | null
@@ -39,7 +41,10 @@ export async function startAuthorizationServerStub(
   resource: string,
   { issuer = (url) => url }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
-  const tokens = new Map<string, { scope?: string; claims: Required<TokenClaims> }>()
+  const tokens = new Map<
+    string,
+    { scope?: string; claims: Required<Omit<TokenClaims, 'client_id'>> & TokenClaims }
+  >()
   const codes = new Map<string, { scope: string }>()
   const app = express()
   app.use(express.urlencoded({ extended: true }))
@@ -67,7 +72,8 @@ export async function startAuthorizationServerStub(
     tokens.set(token, {
       scope,
       claims: {
-        sub: claims.sub ?? 'reader',
+        sub: claims.sub === undefined ? 'reader' : claims.sub,
+        client_id: claims.client_id,
         aud: claims.aud ?? resource,
         iss: claims.iss === undefined ? metadata.issuer : claims.iss
       }
@@ -117,11 +123,12 @@ export async function startAuthorizationServerStub(
       res.json({ active: false })
       return
     }
-    const { sub, aud, iss } = token.claims
+    const { sub, client_id, aud, iss } = token.claims
     res.json({
       active: true,
       ...(token.scope !== undefined && { scope: token.scope }),
-      sub,
+      ...(sub !== null && { sub }),
+      ...(client_id !== undefined && { client_id }),
       aud,
       ...(iss !== null && { iss })
     })
