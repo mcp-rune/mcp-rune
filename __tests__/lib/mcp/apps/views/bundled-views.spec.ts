@@ -340,7 +340,24 @@ describe('refresh', () => {
     fireEvent.click(openBook)
     await view.waitForToolCall('view_selection_app')
 
-    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
+    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+  })
+
+  it('removing a record from the selection drops its row', async () => {
+    const server = await startServer()
+    await server.client.callTool({
+      name: 'add_to_selection',
+      arguments: { model: 'book', ids: ['1', '2'] }
+    })
+    const { view, screen } = await open(server, 'view_selection_app', { model: 'book' })
+    const dune = await screen.findByRole('row', { name: /Dune/ })
+
+    fireEvent.click(within(dune).getByRole('button', { name: 'Remove from selection' }))
+
+    await waitFor(() => expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull(), {
+      container: view.document.body
+    })
+    expect(screen.getByRole('cell', { name: 'Hyperion' })).toBeTruthy()
   })
 })
 

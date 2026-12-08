@@ -28,7 +28,12 @@ let currentTotal = 0
 
 const app = new App({ name: 'View Selection', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.ontoolresult = (result) => renderResult(result)
+
+await app.connect()
+initApp(app)
+
+function renderResult(result) {
   try {
     const textContent = result?.content?.find((c) => c.type === 'text')
     if (!textContent) return
@@ -42,9 +47,6 @@ app.ontoolresult = (result) => {
     /* ignore parse errors */
   }
 }
-
-await app.connect()
-initApp(app)
 
 function render(data) {
   currentView = data.view
@@ -187,6 +189,7 @@ function renderTable(schema, records) {
     btn.className = 'btn-remove'
     btn.textContent = '×'
     btn.title = 'Remove from selection'
+    btn.setAttribute('aria-label', 'Remove from selection')
     btn.addEventListener('click', async (e) => {
       e.stopPropagation()
       tr.classList.add('removing')
@@ -224,7 +227,8 @@ async function callShared(name, args) {
 
 async function refresh(args) {
   clearStatus(statusBar)
-  await app.callServerTool({ name: 'view_selection_app', arguments: args })
+  const result = await callShared('view_selection_app', args)
+  if (result) renderResult(result)
 }
 
 const statusBar = document.getElementById('status-bar')
