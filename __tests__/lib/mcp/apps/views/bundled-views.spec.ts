@@ -21,6 +21,7 @@ import path from 'node:path'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { ApiClient } from '#src/core/api-client.js'
@@ -39,14 +40,29 @@ import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
-import { assertEveryBundleBuilt, type MountedView, openApp } from './view-harness.js'
+import {
+  assertEveryBundleBuilt,
+  bundleHtml,
+  type MountedView,
+  mountView,
+  openApp
+} from './view-harness.js'
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
   static override extensions = { search: { lookup: { fields: ['title'] } } }
   static override attributes = {
     title: { type: 'string', label: 'Title', required: true },
-    author: { type: 'string', label: 'Author' }
+    author: { type: 'string', label: 'Author' },
+    status: {
+      type: 'enum',
+      label: 'Status',
+      enumValues: ['unread', 'reading', 'completed'],
+      default: 'unread'
+    },
+    rating: { type: 'integer', label: 'Rating' },
+    notes: { type: 'text', label: 'Notes' },
+    available: { type: 'boolean', label: 'Available' }
   }
 }
 
@@ -54,8 +70,16 @@ const MODELS = { book: Book }
 
 const BOOKS: StubFixtures = {
   book: {
-    '1': { id: '1', title: 'Dune', author: 'Frank Herbert' },
-    '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons' }
+    '1': {
+      id: '1',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      status: 'reading',
+      rating: 4,
+      notes: 'Spice',
+      available: true
+    },
+    '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons', available: false }
   }
 }
 
@@ -125,8 +149,13 @@ interface Server {
  */
 async function startServer({
   fixtures = BOOKS,
-  appDataAccess = 'wired'
-}: { fixtures?: StubFixtures; appDataAccess?: 'wired' | 'minimal' } = {}): Promise<Server> {
+  appDataAccess = 'wired',
+  workflowPanel = false
+}: {
+  fixtures?: StubFixtures
+  appDataAccess?: 'wired' | 'minimal'
+  workflowPanel?: boolean
+} = {}): Promise<Server> {
   const store = new Backend({ models: MODELS, fixtures: structuredClone(fixtures) })
   const dataLayer = () => store
   const toolRegistry = new ToolRegistry({
@@ -145,6 +174,11 @@ async function startServer({
       createApiClient: unusedApiClient
     })
   })
+  if (workflowPanel) {
+    for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
+      appRegistry.registerApp(app)
+    }
+  }
   const server = createServer({
     name: 'bookshelf',
     version: '1.0.0',
@@ -194,6 +228,30 @@ describe('the harness', () => {
   })
 })
 
+describe('opening an edit', () => {
+  it("the edit form shows the record's stored value in every field it renders", async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'edit_model_app', { model: 'book', record_id: '1' })
+    expect(await screen.findByRole('heading', { name: 'Edit Book' })).toBeTruthy()
+    const title = screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement
+    await waitFor(() => expect(title.value).toBe('Dune'), { container: view.document.body })
+
+    expect((screen.getByRole('textbox', { name: 'Author' }) as HTMLInputElement).value).toBe(
+      'Frank Herbert'
+    )
+    expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
+      'reading'
+    )
+    expect((screen.getByRole('spinbutton', { name: 'Rating' }) as HTMLInputElement).value).toBe('4')
+    expect((screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement).value).toBe(
+      'Spice'
+    )
+    expect((screen.getByRole('checkbox', { name: /Available/ }) as HTMLInputElement).checked).toBe(
+      true
+    )
+  })
+})
+
 describe('saving an edit', () => {
   async function editTitle(server: Server, recordId: string, title: string) {
     const { view, screen } = await open(server, 'edit_model_app', {
@@ -215,13 +273,106 @@ describe('saving an edit', () => {
     const server = await startServer()
     const { view } = await editTitle(server, '1', 'Dune Messiah')
 
-    await failsToday(() =>
-      waitFor(
-        async () =>
-          expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
-        { container: view.document.body }
-      )
+    await waitFor(
+      async () =>
+        expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune Messiah' }),
+      { container: view.document.body }
     )
+  })
+
+  async function openEdit(server: Server, recordId: string) {
+    const opened = await open(server, 'edit_model_app', { model: 'book', record_id: recordId })
+    expect(await opened.screen.findByRole('heading', { name: 'Edit Book' })).toBeTruthy()
+    const title = opened.screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement
+    await waitFor(() => expect(title.value).not.toBe(''), { container: opened.view.document.body })
+    return opened
+  }
+
+  async function save({ view, screen }: { view: MountedView; screen: ReturnType<typeof within> }) {
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+    await view.waitForToolCall('update_model')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book updated'), {
+      container: view.document.body
+    })
+  }
+
+  it('saving an edit stores every field the form changed, a cleared field as empty', async () => {
+    const server = await startServer()
+    const { view, screen } = await openEdit(server, '1')
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Dune Messiah' }
+    })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Author' }), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'completed' }
+    })
+    fireEvent.input(screen.getByRole('spinbutton', { name: 'Rating' }), { target: { value: '5' } })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Notes' }), {
+      target: { value: 'Arrakis' }
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: /Available/ }))
+    await save({ view, screen })
+
+    const stored = await server.store.find('book', '1')
+    expect(stored.title).toBe('Dune Messiah')
+    expect(stored.author).toBeNull()
+    expect(stored.status).toBe('completed')
+    expect(stored.rating).toBe(5)
+    expect(stored.notes).toBe('Arrakis')
+    expect(stored.available).toBe(false)
+  })
+
+  it('checking a box the record stored unchecked stores true', async () => {
+    const server = await startServer()
+    const { view, screen } = await openEdit(server, '2')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Available/ }))
+    await save({ view, screen })
+
+    expect((await server.store.find('book', '2')).available).toBe(true)
+  })
+
+  it('a second save stores a value changed back to what the form opened with', async () => {
+    const server = await startServer()
+    const opened = await openEdit(server, '1')
+    const title = opened.screen.getByRole('textbox', { name: /Title/ })
+    const available = opened.screen.getByRole('checkbox', { name: /Available/ })
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    fireEvent.click(available)
+    await save(opened)
+    fireEvent.input(title, { target: { value: 'Dune' } })
+    fireEvent.click(available)
+    await save(opened)
+
+    expect(await server.store.find('book', '1')).toMatchObject({ title: 'Dune', available: true })
+  })
+
+  it("an edit shows a field stored empty as empty, not as the model's default", async () => {
+    const server = await startServer({
+      fixtures: { book: { '3': { id: '3', title: 'Edge', status: null } } }
+    })
+    const opened = await openEdit(server, '3')
+    const status = opened.screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement
+
+    expect(status.value).toBe('')
+    fireEvent.change(status, { target: { value: 'unread' } })
+    await save(opened)
+    expect((await server.store.find('book', '3')).status).toBe('unread')
+  })
+
+  it('editing a field after a save clears the save message', async () => {
+    const server = await startServer()
+    const opened = await openEdit(server, '1')
+    const title = opened.screen.getByRole('textbox', { name: /Title/ })
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    await save(opened)
+    fireEvent.input(title, { target: { value: '' } })
+
+    expect((await server.store.find('book', '1')).title).toBe('Dune Messiah')
+    expect(opened.screen.queryByText('Book updated')).toBeNull()
   })
 
   it('a record edited in the form shows its new values in the list', async () => {
@@ -230,7 +381,32 @@ describe('saving an edit', () => {
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
     expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
-    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
+    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+  })
+})
+
+describe('saving a new record', () => {
+  it("a create stores the fields the user filled and the model's defaults it showed", async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+    expect(await screen.findByRole('heading', { name: 'Create Books' })).toBeTruthy()
+    expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
+      'unread'
+    )
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Neuromancer' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+    await view.waitForToolCall('create_model')
+
+    await waitFor(
+      async () => {
+        const { records } = (await server.store.list('book')) as { records: unknown[] }
+        expect(records).toEqual([{ id: expect.anything(), title: 'Neuromancer', status: 'unread' }])
+      },
+      { container: view.document.body }
+    )
   })
 })
 
@@ -316,7 +492,98 @@ describe('tool visibility', () => {
 
     expect(called).not.toEqual([])
     const hiddenFromViews = called.filter((name) => !visibility.get(name)!.includes('app'))
-    await failsToday(async () => expect(hiddenFromViews).toEqual([]))
+    expect(hiddenFromViews).toEqual([])
+  })
+})
+
+/**
+ * A view that reads a result's `content` or `isError` itself skips what
+ * `readToolResult` does for every view: a failure, an empty result and an
+ * unreadable one are shown, and a success clears an earlier error. The two
+ * functions allowed to read a result directly need what the helper does not
+ * return: the form's per-field validation errors, and the workflow
+ * instructions the panel forwards to the model context.
+ */
+describe('reading tool results', () => {
+  const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
+  const HELPER = path.join(APPS_DIR, 'shared', 'app-init.js')
+  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
+  const DIRECT_READ = /\.(?:content|isError)\b/g
+  const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
+  const ALLOWED_START = new RegExp(
+    `\\bfunction\\s+(?:${[...ALLOWED_READERS].join('|')})\\s*\\(`,
+    'g'
+  )
+
+  /** The character ranges of the allowed readers' bodies, from their opening brace to its match. */
+  function allowedBodies(source: string): Array<[number, number]> {
+    return [...source.matchAll(ALLOWED_START)].map((match) => {
+      const open = source.indexOf('{', match.index)
+      let depth = 0
+      for (let i = open; i < source.length; i++) {
+        if (source[i] === '{') depth++
+        if (source[i] === '}' && --depth === 0) return [open, i] as [number, number]
+      }
+      return [open, source.length] as [number, number]
+    })
+  }
+
+  function viewSources(): string[] {
+    return fs
+      .readdirSync(APPS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'dist')
+      .map((entry) => path.join(APPS_DIR, entry.name, entry.name === 'shared' ? '' : 'ui'))
+      .filter((root) => fs.existsSync(root))
+      .flatMap((root) =>
+        fs
+          .readdirSync(root, { withFileTypes: true, recursive: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+          .map((entry) => path.join(entry.parentPath, entry.name))
+      )
+      .filter((file) => file !== HELPER)
+  }
+
+  it('every tool result a bundled view receives is read through readToolResult', () => {
+    const sources = viewSources()
+    const directReads: string[] = []
+    for (const file of sources) {
+      const source = fs.readFileSync(file, 'utf8')
+      const allowed = allowedBodies(source)
+      const reads = [...source.matchAll(DIRECT_READ), ...source.matchAll(DESTRUCTURED_READ)]
+      for (const { index } of reads) {
+        if (allowed.some(([start, end]) => index > start && index < end)) continue
+        const line = source.slice(0, index).split('\n').length
+        directReads.push(
+          `${path.relative(APPS_DIR, file)}:${line}: ${source.split('\n')[line - 1].trim()}`
+        )
+      }
+    }
+
+    expect(sources.length).toBeGreaterThan(0)
+    expect(directReads).toEqual([])
+  })
+})
+
+describe('opening a record from the list', () => {
+  it('a row click whose edit call fails shows the failure', async () => {
+    const server = await startServer()
+    const view = await mountView(bundleHtml('find-model-app'), async (call) =>
+      call.name === 'edit_model_app'
+        ? { isError: true, content: [{ type: 'text', text: 'Record 1 is locked' }] }
+        : (server.client.callTool(call) as Promise<CallToolResult>)
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    const args = { model: 'book' }
+    await view.sendToolInput(args)
+    await view.sendToolResult(
+      (await server.client.callTool({ name: 'find_model_app', arguments: args })) as CallToolResult
+    )
+
+    fireEvent.click(await screen.findByRole('cell', { name: 'Dune' }))
+    await view.waitForToolCall('edit_model_app')
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Record 1 is locked')
   })
 })
 
@@ -342,41 +609,151 @@ describe('refresh', () => {
     fireEvent.click(openBook)
     await view.waitForToolCall('view_selection_app')
 
-    await failsToday(() => screen.findByRole('cell', { name: 'Dune Messiah' }))
+    expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+  })
+
+  it('removing a record from the selection drops its row', async () => {
+    const server = await startServer()
+    await server.client.callTool({
+      name: 'add_to_selection',
+      arguments: { model: 'book', ids: ['1', '2'] }
+    })
+    const { view, screen } = await open(server, 'view_selection_app', { model: 'book' })
+    const dune = await screen.findByRole('row', { name: /Dune/ })
+
+    fireEvent.click(within(dune).getByRole('button', { name: 'Remove from selection' }))
+
+    await waitFor(() => expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull(), {
+      container: view.document.body
+    })
+    expect(screen.getByRole('cell', { name: 'Hyperion' })).toBeTruthy()
   })
 })
 
 describe('error and empty states', () => {
+  async function failedCall(server: Server, toolName: string, args: Record<string, unknown>) {
+    const failed = await server.client.callTool({ name: toolName, arguments: args })
+    expect(failed.isError).toBe(true)
+    return (failed.content as Array<{ text: string }>)[0].text
+  }
+
   it("a tool error replaces the loading state with the error's message", async () => {
     const server = await startServer()
     const args = { model: 'magazine' }
-    const failed = await server.client.callTool({ name: 'find_model_app', arguments: args })
-    const message = (failed.content as Array<{ text: string }>)[0].text
-    expect(failed.isError).toBe(true)
+    const message = await failedCall(server, 'find_model_app', args)
     const { screen } = await open(server, 'find_model_app', args)
-    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
 
-    await failsToday(async () => {
-      expect(await screen.findByText(message)).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    expect(screen.getByRole('heading', { level: 1, name: 'Find Records' })).toBeTruthy()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  const FAILING_OPENS: Array<[string, Record<string, unknown>]> = [
+    ['pick_model_app', { model: 'magazine' }],
+    ['multi_pick_model_app', { model: 'magazine' }],
+    ['show_model_app', { model: 'magazine', record_id: '1' }],
+    ['view_selection_app', { model: 'magazine' }],
+    ['edit_model_app', { model: 'magazine', record_id: '1' }]
+  ]
+
+  it.each(FAILING_OPENS)(
+    "a tool error opening %s shows the error's message instead of the loading state",
+    async (toolName, args) => {
+      const server = await startServer()
+      const message = await failedCall(server, toolName, args)
+      const { screen } = await open(server, toolName, args)
+
+      expect((await screen.findByRole('alert')).textContent).toBe(message)
       expect(screen.queryByText('Loading…')).toBeNull()
-    })
+    }
+  )
+
+  it("a workflow panel whose data call fails shows the error's message", async () => {
+    const message = 'Workflows are unavailable'
+    const view = await mountView(bundleHtml('workflow-panel-app'), async () => ({
+      content: [{ type: 'text', text: message }],
+      isError: true
+    }))
+    views.push(view)
+    const screen = within(view.document.body)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    expect(screen.queryByText('Loading workflows…')).toBeNull()
   })
 
   it('an empty result shows the empty state', async () => {
     const server = await startServer({ fixtures: { book: {} } })
     const emptyStates: Array<[string, Record<string, unknown>, string, string]> = [
       ['find_model_app', { model: 'book' }, 'Books', 'No records match the current filters'],
-      ['multi_pick_model_app', { model: 'book' }, 'Select Books', 'No records available']
+      ['multi_pick_model_app', { model: 'book' }, 'Select Books', 'No records available'],
+      ['pick_model_app', { model: 'book', query: 'dune' }, 'Search Books', 'No results found'],
+      ['view_selection_app', {}, 'Current selections', 'No active selections.']
     ]
     for (const [toolName, args, heading, emptyState] of emptyStates) {
       const { screen } = await open(server, toolName, args)
       expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
       expect(await screen.findByText(emptyState)).toBeTruthy()
     }
+  })
 
-    const { screen } = await open(server, 'pick_model_app', { model: 'book', query: 'dune' })
-    expect(await screen.findByRole('heading', { name: 'Search Books' })).toBeTruthy()
+  /** Every view that renders the result of the tool that opened it, with what it shows once loaded. */
+  const RESULT_VIEWS: Array<[string, string, Record<string, unknown>, string]> = [
+    ['find-model-app', 'find_model_app', { model: 'book' }, 'Books'],
+    ['pick-model-app', 'pick_model_app', { model: 'book' }, 'Search Books'],
+    ['multi-pick-model-app', 'multi_pick_model_app', { model: 'book' }, 'Select Books'],
+    ['show-model-app', 'show_model_app', { model: 'book', ids: ['1'] }, 'Book Detail'],
+    ['view-selection-app', 'view_selection_app', {}, 'Current selections'],
+    ['edit-model-app', 'edit_model_app', { model: 'book', record_id: '1' }, 'Edit Book'],
+    ['new-model-app', 'new_model_app', { model: 'book', mode: 'form' }, 'Create Books']
+  ]
 
-    await failsToday(() => screen.findByText('No results found'))
+  async function mountWithInput(server: Server, appName: string, args: Record<string, unknown>) {
+    const view = await mountView(
+      bundleHtml(appName),
+      (call) => server.client.callTool(call) as Promise<CallToolResult>
+    )
+    views.push(view)
+    await view.sendToolInput(args)
+    return { view, screen: within(view.document.body) }
+  }
+
+  it('a successful result clears the error an earlier result showed', async () => {
+    const server = await startServer()
+    for (const [appName, toolName, args, heading] of RESULT_VIEWS) {
+      const { view, screen } = await mountWithInput(server, appName, args)
+      await view.sendToolResult({
+        isError: true,
+        content: [{ type: 'text', text: 'Backend down' }]
+      })
+      expect((await screen.findByRole('alert')).textContent).toBe('Backend down')
+
+      await view.sendToolResult(
+        (await server.client.callTool({ name: toolName, arguments: args })) as CallToolResult
+      )
+
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
+      expect(screen.queryByRole('alert'), appName).toBeNull()
+    }
+  })
+
+  it('a result that parses but is not an object shows the error state', async () => {
+    const server = await startServer()
+    for (const [appName, , args] of RESULT_VIEWS) {
+      const { view, screen } = await mountWithInput(server, appName, args)
+      await view.sendToolResult({ content: [{ type: 'text', text: 'null' }] })
+
+      expect((await screen.findByRole('alert')).textContent, appName).toBe(
+        'The tool returned a result this view cannot read'
+      )
+      expect(screen.queryByText('Loading…'), appName).toBeNull()
+    }
+  })
+
+  it('a workflow panel with no workflows shows the empty state', async () => {
+    const server = await startServer({ workflowPanel: true })
+    const { screen } = await open(server, 'workflow_panel_app', {})
+
+    expect(await screen.findByText('No workflows available')).toBeTruthy()
+    expect(screen.queryByText('Loading workflows…')).toBeNull()
   })
 })

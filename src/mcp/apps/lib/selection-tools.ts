@@ -9,10 +9,12 @@
  *      via `createSelectionTools(...)`.
  *   2. Model-visible read tool `get_selection` — returned by every call
  *      and deduplicated by `AppRegistry`'s tool-name Map.
- *   3. Model-visible write tools `add_to_selection`, `remove_from_selection`,
- *      `clear_selection`, `materialize_selection` — returned by every call
- *      and deduplicated identically. Available via `createSharedSelectionTools()`
- *      for callers that want only the shared surface (no per-app select tool).
+ *   3. Write tools `add_to_selection` (model-visible), and
+ *      `remove_from_selection`, `clear_selection`, `materialize_selection`
+ *      (visible to the model and to views, since view-selection-app's
+ *      buttons call them) — returned by every call and deduplicated
+ *      identically. Available via `createSharedSelectionTools()` for callers
+ *      that want only the shared surface (no per-app select tool).
  *
  * Usage (inside an app factory):
  *
@@ -67,8 +69,8 @@ function selectionToText(selection: SelectionEntry | null, message: string): Too
  * Create the per-app select tool plus the shared read/write surface.
  *
  * The per-app `select_*_records` tool is `visibility: ['app']` and bound
- * to a `resourceUri`. The shared tools are `visibility: ['model']` and
- * unbound — `AppRegistry`'s Map deduplicates by `toolName` so only one
+ * to a `resourceUri`. The shared tools are unbound and visible to the model
+ * (see `createSharedSelectionTools` for the ones views also call) — `AppRegistry`'s Map deduplicates by `toolName` so only one
  * copy is registered even though every factory call returns them.
  */
 export function createSelectionTools(
@@ -151,7 +153,8 @@ export function createSelectionTools(
 }
 
 /**
- * The four model-visible selection-management tools plus `get_selection`.
+ * The four selection-management tools plus `get_selection`. Each one a
+ * bundled view calls is also visible to views (`'app'`).
  *
  * Returned independently from `createSelectionTools` so callers that
  * don't want a per-app select tool (e.g., a host-level integration) can
@@ -271,7 +274,7 @@ export function createSharedSelectionTools(
   const removeFromSelectionTool: AppToolDefinition = {
     toolName: 'remove_from_selection',
     needsAuth: false,
-    visibility: ['model'],
+    visibility: ['model', 'app'],
     name: 'Remove from Selection',
     description: 'Drop record IDs from an existing selection',
 
@@ -309,7 +312,7 @@ export function createSharedSelectionTools(
   const clearSelectionTool: AppToolDefinition = {
     toolName: 'clear_selection',
     needsAuth: false,
-    visibility: ['model'],
+    visibility: ['model', 'app'],
     name: 'Clear Selection',
     description: 'Clear stored record selections',
 
@@ -347,7 +350,7 @@ export function createSharedSelectionTools(
   const materializeSelectionTool: AppToolDefinition = {
     toolName: 'materialize_selection',
     needsAuth: true,
-    visibility: ['model'],
+    visibility: ['model', 'app'],
     name: 'Materialize Selection',
     description: 'Resolve a filter-mode selection into explicit record IDs',
 

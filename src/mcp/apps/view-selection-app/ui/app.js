@@ -7,13 +7,19 @@
  *   - 'filter'  (filter-mode): filter chips + "Materialize as IDs" button.
  *
  * Selection-management actions (remove, clear, materialize) call the
- * model-visible shared tools registered alongside this app, then
- * re-invoke view_selection_app to refresh.
+ * shared selection tools registered alongside this app, which are visible
+ * to views, then re-invoke view_selection_app to refresh.
  */
 
 import { App } from '@modelcontextprotocol/ext-apps'
 import { humanize } from '../../shared/helpers.js'
-import { initApp, showStatus, clearStatus } from '../../shared/app-init.js'
+import {
+  initApp,
+  showStatus,
+  clearStatus,
+  showLoadError,
+  readToolResult
+} from '../../shared/app-init.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
@@ -29,18 +35,15 @@ let currentTotal = 0
 const app = new App({ name: 'View Selection', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  try {
-    const textContent = result?.content?.find((c) => c.type === 'text')
-    if (!textContent) return
-    const data = JSON.parse(textContent.text)
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
-      return
-    }
-    render(data)
-  } catch {
-    /* ignore parse errors */
+  const { data, error } = readToolResult(result, statusBar)
+  if (error) {
+    showLoadError(statusBar, error, {
+      title: document.getElementById('view-title'),
+      container: document.getElementById('table-container')
+    })
+    return
   }
+  render(data)
 }
 
 await app.connect()
@@ -187,14 +190,16 @@ function renderTable(schema, records) {
     btn.className = 'btn-remove'
     btn.textContent = '×'
     btn.title = 'Remove from selection'
+    btn.setAttribute('aria-label', 'Remove from selection')
     btn.addEventListener('click', async (e) => {
       e.stopPropagation()
       tr.classList.add('removing')
-      await callShared('remove_from_selection', {
+      const removed = await callShared('remove_from_selection', {
         model: currentModel,
         ids: [String(record.id)]
       })
-      await refresh({ model: currentModel })
+      if (removed) await refresh({ model: currentModel })
+      else tr.classList.remove('removing')
     })
     removeTd.appendChild(btn)
     tr.appendChild(removeTd)
@@ -210,12 +215,12 @@ function renderTable(schema, records) {
 async function callShared(name, args) {
   try {
     const result = await app.callServerTool({ name, arguments: args })
-    if (result?.isError) {
-      const errText = result.content?.find((c) => c.type === 'text')?.text || 'Unknown error'
-      showStatus(statusBar, errText, 'error')
+    const { data, error } = readToolResult(result, statusBar)
+    if (error) {
+      showStatus(statusBar, error, 'error')
       return null
     }
-    return result
+    return data
   } catch (err) {
     showStatus(statusBar, 'Error: ' + err.message, 'error')
     return null
@@ -224,20 +229,23 @@ async function callShared(name, args) {
 
 async function refresh(args) {
   clearStatus(statusBar)
-  await app.callServerTool({ name: 'view_selection_app', arguments: args })
+  const data = await callShared('view_selection_app', args)
+  if (data) render(data)
 }
 
 const statusBar = document.getElementById('status-bar')
 
 document.getElementById('btn-clear').addEventListener('click', async () => {
   if (!currentModel) return
-  await callShared('clear_selection', { model: currentModel })
-  await refresh({ model: currentModel })
+  if (await callShared('clear_selection', { model: currentModel })) {
+    await refresh({ model: currentModel })
+  }
 })
 
 document.getElementById('btn-materialize').addEventListener('click', async () => {
   if (!currentModel) return
   showStatus(statusBar, 'Materializing…', 'info')
-  await callShared('materialize_selection', { model: currentModel })
-  await refresh({ model: currentModel })
+  if (await callShared('materialize_selection', { model: currentModel })) {
+    await refresh({ model: currentModel })
+  }
 })

@@ -9,7 +9,7 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 
-import { initApp, showStatus, clearStatus } from '../app-init.js'
+import { initApp, showStatus, clearStatus, showLoadError, readToolResult } from '../app-init.js'
 import { getKindRenderer } from '../kind-renderers.js'
 import '../kind-renderers.runtime.js'
 import { humanize } from '../helpers.js'
@@ -29,6 +29,7 @@ export async function initModelFormApp() {
   let recordId = null // populated in update mode
   let hiddenValues = {} // server-side prefill not rendered as fields
   let parentContext = null // { parentModel, parentId, label } when nested
+  let baseline = null // the stored record an edit diffs against, as field values
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -41,31 +42,36 @@ export async function initModelFormApp() {
   }
 
   app.ontoolresult = (result) => {
-    try {
-      const textContent = result?.content?.find((c) => c.type === 'text')
-      if (!textContent) return
-      const data = JSON.parse(textContent.text)
-
-      if (data.schema) {
-        formSchema = data.schema
-        modelName = data.schema.model
-        formMode = data.mode || 'create'
-        submitMode = data.submitMode || 'direct'
-        recordId = data.recordId || null
-        hiddenValues = data.hiddenValues || {}
-        parentContext = data.parentContext || null
-        renderForm(data.schema)
-        if (data.defaults) {
-          prefillForm(data.defaults)
-        }
-        updateSubmitGate()
-      } else {
-        prefillForm(data.defaults || data)
-        updateSubmitGate()
-      }
-    } catch {
-      /* ignore parse errors */
+    const { data, error } = readToolResult(result, statusBar)
+    if (error) {
+      showLoadError(statusBar, error, {
+        title: document.getElementById('form-title'),
+        container: document.getElementById('model-form')
+      })
+      return
     }
+
+    if (data.schema) {
+      formSchema = data.schema
+      modelName = data.schema.model
+      formMode = data.mode || 'create'
+      submitMode = data.submitMode || 'direct'
+      recordId = data.recordId || null
+      hiddenValues = data.hiddenValues || {}
+      parentContext = data.parentContext || null
+      renderForm(data.schema)
+      if (formMode === 'update') {
+        const unset = Object.fromEntries(data.schema.fields.map((f) => [f.name, null]))
+        prefillForm({ ...unset, ...data.defaults })
+      } else if (data.defaults) {
+        prefillForm(data.defaults)
+      }
+      updateSubmitGate()
+    } else {
+      prefillForm(data.defaults || data)
+      updateSubmitGate()
+    }
+    baseline = formMode === 'update' ? readFields() : null
   }
 
   await app.connect()
@@ -75,6 +81,7 @@ export async function initModelFormApp() {
 
   /** Field types that render with inline option labels and need stacked layout */
   const STACKED_TYPES = new Set(['checkbox_group', 'multiselect', 'checkbox'])
+  const GROUP_TYPES = new Set(['checkbox_group', 'multiselect'])
 
   /**
    * Tiny CSS attribute-selector escape. Field names are model attribute
@@ -574,11 +581,31 @@ export async function initModelFormApp() {
 
   // ─── Form Data Collection ────────────────────────────────────────────────
 
+  const isEmpty = (val) => val === null || val === false || (Array.isArray(val) && !val.length)
+
   /**
-   * Collect all form data as a plain object, filtering empty values
+   * The fields to submit. A create sends the fields the user filled; an edit
+   * sends every field whose value differs from the stored record, a
+   * cleared one as `null`, which the update tool passes through to the
+   * backend to clear the attribute.
    * @returns {Object} Form data
    */
   function collectFormData() {
+    const values = readFields()
+    const data = {}
+    for (const [name, val] of Object.entries(values)) {
+      const changed = baseline && JSON.stringify(val) !== JSON.stringify(baseline[name] ?? null)
+      if (baseline ? changed : !isEmpty(val)) data[name] = val
+    }
+    return data
+  }
+
+  /**
+   * Every visible field's current value: `null` when empty, a boolean for a
+   * checkbox, an array for a multiselect or checkbox group.
+   * @returns {Object}
+   */
+  function readFields() {
     if (!formSchema) return {}
 
     const data = {}
@@ -598,12 +625,12 @@ export async function initModelFormApp() {
             const val = field.type === 'multiselect' ? Number(cb.value) : cb.value
             checked.push(isNaN(val) ? cb.value : val)
           }
-          if (checked.length > 0) data[field.name] = checked
+          data[field.name] = checked
           break
         }
         case 'checkbox': {
           const el = document.getElementById(field.name)
-          if (el?.checked) data[field.name] = true
+          if (el) data[field.name] = el.checked
           break
         }
         case 'file':
@@ -613,7 +640,10 @@ export async function initModelFormApp() {
           const el = document.getElementById(field.name)
           if (!el) break
           const val = el.value.trim()
-          if (val === '') break
+          if (val === '') {
+            data[field.name] = null
+            break
+          }
 
           // Route through the bidirectional kind descriptor when the field's
           // model kind is known. Falls back to the legacy number/text coercion
@@ -637,7 +667,8 @@ export async function initModelFormApp() {
   // ─── Form Prefill ────────────────────────────────────────────────────────
 
   /**
-   * Prefill form fields from a values object
+   * Prefill form fields from a values object. On an edit an empty value
+   * empties its control, so a stored null never shows the model's default.
    * @param {Object} values - Key-value pairs to set
    */
   function prefillForm(values) {
@@ -646,17 +677,17 @@ export async function initModelFormApp() {
     const fieldByName = new Map((formSchema?.fields ?? []).map((f) => [f.name, f]))
 
     for (const [key, val] of Object.entries(values)) {
-      if (val === null || val === undefined || val === '') continue
+      const empty = val === null || val === undefined || val === ''
+      if (empty && formMode !== 'update') continue
+      const field = fieldByName.get(key)
 
       // Handle checkbox groups and multiselects
-      if (Array.isArray(val)) {
+      if (Array.isArray(val) || (empty && GROUP_TYPES.has(field?.type))) {
         for (const cb of form.querySelectorAll(`input[name="${key}"]`)) {
-          cb.checked = val.includes(cb.value) || val.includes(Number(cb.value))
+          cb.checked = !empty && (val.includes(cb.value) || val.includes(Number(cb.value)))
         }
         continue
       }
-
-      const field = fieldByName.get(key)
 
       // Handle regular inputs and selects, routing API value through the
       // bidirectional kind descriptor so kinds like `datetime` / `date` / `time`
@@ -664,7 +695,13 @@ export async function initModelFormApp() {
       const input = document.getElementById(key)
       if (!input) continue
 
-      if (field?.kind) {
+      if (input.type === 'checkbox') {
+        input.checked = val === true || val === 'true'
+      } else if (empty) {
+        input.value = ''
+        const search = input.parentElement?.querySelector('.mr-srselect__input')
+        if (search) search.value = ''
+      } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))
       } else {
@@ -676,6 +713,9 @@ export async function initModelFormApp() {
   // ─── Status & Errors ─────────────────────────────────────────────────────
 
   const statusBar = document.getElementById('status-bar')
+  for (const type of ['input', 'change']) {
+    document.getElementById('model-form').addEventListener(type, () => clearStatus(statusBar))
+  }
 
   function clearFieldErrors() {
     const form = document.getElementById('model-form')
@@ -716,8 +756,9 @@ export async function initModelFormApp() {
     // should already disable the button, but a hidden-via-visibleWhen field
     // can sneak through if the user re-shows it without input).
     if (formSchema) {
+      const values = readFields()
       const requiredFields = formSchema.fields.filter((f) => f.required)
-      const missing = requiredFields.filter((f) => !fields[f.name])
+      const missing = requiredFields.filter((f) => f.name in values && isEmpty(values[f.name]))
       if (missing.length > 0) {
         for (const f of missing) {
           showFieldError(f.name, `${f.label} is required`)
@@ -739,10 +780,15 @@ export async function initModelFormApp() {
       // built-in centerOfControlExtension.
       showStatus(statusBar, 'Saving form data…', 'info')
       try {
-        await app.callServerTool({
+        const result = await app.callServerTool({
           name: 'collect_form_data',
           arguments: { model: modelName, fields, mode: formMode }
         })
+        const { error } = readToolResult(result, statusBar)
+        if (error) {
+          showStatus(statusBar, error, 'error')
+          return
+        }
         const summary = `${label} form data collected — ready for review`
         showStatus(statusBar, summary, 'success')
         app.sendLog({ level: 'info', data: { type: 'completed', summary } })
@@ -762,7 +808,7 @@ export async function initModelFormApp() {
       const attributes = { ...hiddenValues, ...fields }
       const toolArgs = { model: modelName, attributes }
       if (isUpdate && recordId) {
-        toolArgs.id = recordId
+        toolArgs.record_id = String(recordId)
       }
       const result = await app.callServerTool({ name: toolName, arguments: toolArgs })
 
@@ -777,6 +823,8 @@ export async function initModelFormApp() {
         return
       }
 
+      // update_model's result carries no record, only its id.
+      if (isUpdate) baseline = { ...baseline, ...fields }
       const summary = isUpdate ? `${label} updated` : `${label} created`
       showStatus(statusBar, summary, 'success')
       app.sendLog({ level: 'info', data: { type: 'completed', summary } })

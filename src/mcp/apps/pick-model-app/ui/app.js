@@ -7,7 +7,13 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 import { humanize, pluralize } from '../../shared/helpers.js'
-import { initApp, showStatus, clearStatus } from '../../shared/app-init.js'
+import {
+  initApp,
+  showStatus,
+  clearStatus,
+  showLoadError,
+  readToolResult
+} from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -31,65 +37,66 @@ let currentContext = null // tracks model or group to detect context changes
 const app = new App({ name: 'Pick Record', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  try {
-    const textContent = result?.content?.find((c) => c.type === 'text')
-    if (!textContent) return
-    const data = JSON.parse(textContent.text)
-
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
-      return
-    }
-
-    // Detect context change and clear stale selections
-    const newContext = data.model || data.group || null
-    if (newContext !== currentContext) {
-      selectedIds.clear()
-      updateSelectionBar()
-    }
-    currentContext = newContext
-
-    // Group mode response
-    if (data.group) {
-      groupName = data.group
-      groupLabel = data.groupLabel
-      typeToModel = data.typeToModel || null
-      modelName = null
-      searchFields = []
-      maxLimit = data.limit || 10
-      currentResults = data.results || []
-
-      renderHeader()
-      renderResults(currentResults)
-
-      if (data.query) {
-        document.getElementById('search-input').value = data.query
-      }
-      document.getElementById('search-input').focus()
-      return
-    }
-
-    // Single-model response
-    if (data.model && data.searchFields !== undefined) {
-      modelName = data.model
-      searchFields = data.searchFields || []
-      groupName = null
-      groupLabel = null
-      typeToModel = null
-      maxLimit = data.limit || 10
-      currentResults = data.results || []
-
-      renderHeader()
-      renderResults(currentResults)
-
-      if (data.query) {
-        document.getElementById('search-input').value = data.query
-      }
-      document.getElementById('search-input').focus()
-    }
-  } catch {
-    /* ignore parse errors */
+  const { data, error } = readToolResult(result, statusBar)
+  if (error) {
+    failLoading(error)
+    return
   }
+
+  // Detect context change and clear stale selections
+  const newContext = data.model || data.group || null
+  if (newContext !== currentContext) {
+    selectedIds.clear()
+    updateSelectionBar()
+  }
+  currentContext = newContext
+
+  // Group mode response
+  if (data.group) {
+    groupName = data.group
+    groupLabel = data.groupLabel
+    typeToModel = data.typeToModel || null
+    modelName = null
+    searchFields = []
+    maxLimit = data.limit || 10
+    currentResults = data.results || []
+
+    renderHeader()
+    fillSearchInput(data.query)
+    renderResults(currentResults)
+    return
+  }
+
+  // Single-model response
+  if (data.model && data.searchFields !== undefined) {
+    modelName = data.model
+    searchFields = data.searchFields || []
+    groupName = null
+    groupLabel = null
+    typeToModel = null
+    maxLimit = data.limit || 10
+    currentResults = data.results || []
+
+    renderHeader()
+    fillSearchInput(data.query)
+    renderResults(currentResults)
+    return
+  }
+
+  failLoading('The tool returned nothing to search')
+}
+
+function failLoading(message) {
+  showLoadError(statusBar, message, {
+    title: document.getElementById('title'),
+    container: document.getElementById('results-container')
+  })
+}
+
+function fillSearchInput(query) {
+  const input = document.getElementById('search-input')
+  if (query) input.value = query
+  input.focus()
 }
 
 await app.connect()
@@ -282,18 +289,9 @@ async function doSearch(query) {
     // Ignore stale responses
     if (thisRequest !== requestCounter) return
 
-    if (result?.isError) {
-      const errText = result.content?.find((c) => c.type === 'text')?.text || 'Unknown error'
-      showStatus(statusBar, errText, 'error')
-      return
-    }
-
-    const text = result?.content?.find((c) => c.type === 'text')?.text
-    if (!text) return
-
-    const data = JSON.parse(text)
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
+    const { data, error } = readToolResult(result, statusBar)
+    if (error) {
+      showStatus(statusBar, error, 'error')
       return
     }
 

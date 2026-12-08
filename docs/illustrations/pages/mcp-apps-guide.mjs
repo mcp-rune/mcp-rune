@@ -297,8 +297,9 @@ function buildSelectionFigure() {
   const altText =
     'Three layers: the MCP app captures a selection and calls an app-only ' +
     'select tool; the MCP server holds it in a session-scoped ' +
-    'SelectionStore exposing app-only and model-visible tools; the LLM ' +
-    'reads the selection back for bulk operations.'
+    'SelectionStore exposing app-only select tools and shared tools, of ' +
+    'which the remove, clear and materialize tools are callable by the app ' +
+    'as well as the model; the LLM reads the selection back for bulk operations.'
 
   let body = ''
 
@@ -385,17 +386,21 @@ function buildSelectionFigure() {
 
   // Shared tools row.
   body += text(48, 414, 'Shared tools', { size: 11.5, fill: colors.teal })
-  body += text(160, 414, "visibility: ['model']", {
+  body += text(64, 432, 'get_selection · add_to_selection', {
+    size: 10.5,
+    fill: colors.inkMuted
+  })
+  body += text(560, 432, "visibility: ['model']", {
     size: 10.5,
     fill: colors.inkDim
   })
-  body += text(64, 432, 'get_selection · add_to_selection · remove_from_selection', {
+  body += text(64, 450, 'remove_from_selection · clear_selection · materialize_selection', {
     size: 10.5,
     fill: colors.inkMuted
   })
-  body += text(64, 450, 'clear_selection · materialize_selection', {
+  body += text(560, 450, "visibility: ['model', 'app']", {
     size: 10.5,
-    fill: colors.inkMuted
+    fill: colors.inkDim
   })
 
   // Server ↔ LLM connector.

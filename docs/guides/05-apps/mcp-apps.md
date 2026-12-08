@@ -900,6 +900,7 @@ MCP Apps that display record lists (`find_model_app`, `pick_model_app`, `multi_p
 │  Shared tools (visibility: ['model']):                  │
 │    get_selection           — read                       │
 │    add_to_selection        — union IDs                  │
+│  Shared tools (visibility: ['model', 'app']):           │
 │    remove_from_selection   — drop IDs                   │
 │    clear_selection         — empty one or all           │
 │    materialize_selection   — filter-mode → ids-mode     │
@@ -957,7 +958,7 @@ The find-model-app UI hides the "Send (Add)" button when the selection escalates
 
 ### Managing selections from the model side
 
-Five model-visible tools let the LLM read and edit the selection store directly. Each is shared across every app (registered once via `createSharedSelectionTools()` and deduplicated by `AppRegistry`).
+Five model-visible tools let the LLM read and edit the selection store directly. Each is shared across every app (registered once via `createSharedSelectionTools()` and deduplicated by `AppRegistry`). `remove_from_selection`, `clear_selection` and `materialize_selection` are also visible to views, because the `view_selection_app` buttons call them.
 
 | Tool | Schema | Behavior |
 | --- | --- | --- |
@@ -984,17 +985,17 @@ Five model-visible tools let the LLM read and edit the selection store directly.
 
 Each app gets its **own** `select_*_records` tool bound to its `resourceUri`, because the ext-apps host enforces that app-initiated tool calls can only target tools registered with the same `resourceUri`. The five model-visible tools are shared (deduplicated by `AppRegistry`).
 
-| Tool                          | Visibility  | Who calls it                   |
-| ----------------------------- | ----------- | ------------------------------ |
-| `select_find_records`         | `['app']`   | `find_model_app` UI only       |
-| `select_view_records`         | `['app']`   | `view_selection_app` UI only   |
-| `select_autocomplete_records` | `['app']`   | `pick_model_app` UI only       |
-| `select_multi_records`        | `['app']`   | `multi_pick_model_app` UI only |
-| `get_selection`               | `['model']` | LLM                            |
-| `add_to_selection`            | `['model']` | LLM                            |
-| `remove_from_selection`       | `['model']` | LLM                            |
-| `clear_selection`             | `['model']` | LLM                            |
-| `materialize_selection`       | `['model']` | LLM                            |
+| Tool                          | Visibility         | Who calls it                   |
+| ----------------------------- | ------------------ | ------------------------------ |
+| `select_find_records`         | `['app']`          | `find_model_app` UI only       |
+| `select_view_records`         | `['app']`          | `view_selection_app` UI only   |
+| `select_autocomplete_records` | `['app']`          | `pick_model_app` UI only       |
+| `select_multi_records`        | `['app']`          | `multi_pick_model_app` UI only |
+| `get_selection`               | `['model']`        | LLM                            |
+| `add_to_selection`            | `['model']`        | LLM                            |
+| `remove_from_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
+| `clear_selection`             | `['model', 'app']` | LLM, `view_selection_app` UI   |
+| `materialize_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
 
 ## Design Decisions
 

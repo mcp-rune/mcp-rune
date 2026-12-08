@@ -221,8 +221,8 @@ describe('createSelectionTools', () => {
   })
 
   describe('remove_from_selection', () => {
-    it('is model-visible', () => {
-      expect(removeTool.visibility).toEqual(['model'])
+    it('is visible to the model and to views', () => {
+      expect(removeTool.visibility).toEqual(['model', 'app'])
     })
 
     it('drops the given ids from the selection', async () => {
@@ -256,8 +256,8 @@ describe('createSelectionTools', () => {
   })
 
   describe('clear_selection', () => {
-    it('is model-visible', () => {
-      expect(clearTool.visibility).toEqual(['model'])
+    it('is visible to the model and to views', () => {
+      expect(clearTool.visibility).toEqual(['model', 'app'])
     })
 
     it('clears one model when model is provided', async () => {
@@ -281,8 +281,8 @@ describe('createSelectionTools', () => {
   })
 
   describe('materialize_selection', () => {
-    it('is model-visible and needs auth', () => {
-      expect(materializeTool.visibility).toEqual(['model'])
+    it('is visible to the model and to views, and needs auth', () => {
+      expect(materializeTool.visibility).toEqual(['model', 'app'])
       expect(materializeTool.needsAuth).toBe(true)
     })
 

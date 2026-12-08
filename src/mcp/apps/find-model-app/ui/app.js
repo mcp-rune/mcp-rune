@@ -12,7 +12,13 @@
 
 import { App } from '@modelcontextprotocol/ext-apps'
 import { escapeHtml } from '../../shared/helpers.js'
-import { initApp, showStatus, clearStatus } from '../../shared/app-init.js'
+import {
+  initApp,
+  showStatus,
+  clearStatus,
+  showLoadError,
+  readToolResult
+} from '../../shared/app-init.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
 import { createTableSelection } from '../../shared/selection.js'
@@ -31,35 +37,29 @@ let currentPagination = null
 const app = new App({ name: 'Find Records', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  try {
-    const textContent = result?.content?.find((c) => c.type === 'text')
-    if (!textContent) return
-    const data = JSON.parse(textContent.text)
-
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
-      return
-    }
-
-    if (data.schema) {
-      listSchema = data.schema
-      modelName = data.schema.model
-      currentRecords = data.records || []
-      currentPage = data.pagination?.page || 1
-      currentQuery = data.query || null
-      activeFilters = data.activeFilters || {}
-      filterDefinitions = data.filterDefinitions || {}
-      currentPagination = data.pagination || null
-
-      renderHeader(data.schema)
-      renderChips()
-      updateFilterButton()
-      renderTable(data.schema, currentRecords)
-      renderPagination(data.pagination)
-    }
-  } catch {
-    /* ignore parse errors */
+  const { data, error } = readToolResult(result, statusBar)
+  if (error || !data.schema) {
+    showLoadError(statusBar, error || 'The tool returned no list to show', {
+      title: document.getElementById('list-title'),
+      container: document.getElementById('table-container')
+    })
+    return
   }
+
+  listSchema = data.schema
+  modelName = data.schema.model
+  currentRecords = data.records || []
+  currentPage = data.pagination?.page || 1
+  currentQuery = data.query || null
+  activeFilters = data.activeFilters || {}
+  filterDefinitions = data.filterDefinitions || {}
+  currentPagination = data.pagination || null
+
+  renderHeader(data.schema)
+  renderChips()
+  updateFilterButton()
+  renderTable(data.schema, currentRecords)
+  renderPagination(data.pagination)
 }
 
 await app.connect()
@@ -211,18 +211,9 @@ async function fetchPage(page, overrides = {}) {
       arguments: args
     })
 
-    if (result?.isError) {
-      const errText = result.content?.find((c) => c.type === 'text')?.text || 'Unknown error'
-      showStatus(statusBar, errText, 'error')
-      return
-    }
-
-    const text = result?.content?.find((c) => c.type === 'text')?.text
-    if (!text) return
-
-    const data = JSON.parse(text)
-    if (data.error) {
-      showStatus(statusBar, data.error, 'error')
+    const { data, error } = readToolResult(result, statusBar)
+    if (error) {
+      showStatus(statusBar, error, 'error')
       return
     }
 
@@ -246,10 +237,12 @@ async function openEditForm(recordId) {
   if (!modelName) return
 
   try {
-    await app.callServerTool({
+    const result = await app.callServerTool({
       name: 'edit_model_app',
       arguments: { model: modelName, record_id: String(recordId) }
     })
+    const { error } = readToolResult(result, statusBar)
+    if (error) showStatus(statusBar, 'Error opening record: ' + error, 'error')
   } catch {
     try {
       await app.callServerTool({
