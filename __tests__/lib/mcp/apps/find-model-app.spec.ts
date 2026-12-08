@@ -1,4 +1,5 @@
 import { createFindModelApp } from '../../../../src/mcp/apps/find-model-app/index.js'
+import { createModelLayerFactory } from '../../../../src/mcp/model-layer/model-layer.js'
 
 const modelClasses = {
   book: {
@@ -163,5 +164,29 @@ describe('find_model_app', () => {
     // implementation slipped a searchClient access in, this would throw on
     // undefined.
     return findTool.handleToolCall({ model: 'book' }, { dataLayer: fakeDataLayer() })
+  })
+
+  it('resolves derived fields onto its own copies, leaving the records its data layer returned', async () => {
+    const derivedModels = {
+      book: {
+        api: { endpoint: 'books' },
+        singularName: 'book',
+        extensions: { search: { lookup: { fields: ['title'] } } },
+        attributes: {
+          title: { type: 'string', required: true },
+          author_name: { type: 'string', derived: { from: 'author', field: 'name' } }
+        }
+      }
+    }
+    const stored = { id: '1', title: 'Dune', author: { name: 'Frank Herbert' } }
+    const [derivedFind] = createFindModelApp({ modelClasses: derivedModels, namespace })
+
+    const result = await derivedFind.handleToolCall(
+      { model: 'book' },
+      { dataLayer: fakeDataLayer([stored]), modelLayer: createModelLayerFactory(derivedModels) }
+    )
+
+    expect(JSON.parse(result.content[0].text).records[0].author_name).toBe('Frank Herbert')
+    expect(stored).toEqual({ id: '1', title: 'Dune', author: { name: 'Frank Herbert' } })
   })
 })

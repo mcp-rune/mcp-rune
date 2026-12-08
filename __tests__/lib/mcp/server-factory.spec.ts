@@ -157,7 +157,7 @@ describe('lib/mcp/server-factory', () => {
 
       expect(mockAppRegistry.registerTools).toHaveBeenCalledWith(
         expect.any(Object),
-        expect.objectContaining({ getAccessToken: mockGetAccessToken })
+        expect.objectContaining({ createDataLayer: expect.any(Function) })
       )
       expect(mockAppRegistry.registerResources).toHaveBeenCalledWith(expect.any(Object))
     })

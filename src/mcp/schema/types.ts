@@ -13,7 +13,7 @@
 import type { AttributeDefinition } from '#src/mcp/models/model-definitions.js'
 
 export type IssueLevel = 'error' | 'warning'
-export type IssueScope = 'model' | 'attribute' | 'association' | 'form' | 'prompt'
+export type IssueScope = 'model' | 'attribute' | 'association' | 'form' | 'prompt' | 'app'
 
 export interface Issue {
   level: IssueLevel

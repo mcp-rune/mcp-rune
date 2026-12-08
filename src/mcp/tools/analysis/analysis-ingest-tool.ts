@@ -716,11 +716,7 @@ When NOT to use: For quick lookups of specific records by ID or small result set
           ? (pickFields(rawRecords, fields) as Record<string, unknown>[])
           : rawRecords
 
-        // Inject _parent_id for cross-referencing
-        for (const record of records) {
-          record._parent_id = parentId
-        }
-        allRecords.push(...records)
+        allRecords.push(...records.map((record) => ({ ...record, _parent_id: parentId })))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         errors.push({ parentId, error: message })

@@ -5,18 +5,15 @@
  * edit-model-app, multi-pick-model-app, show-model-app) was previously
  * instantiated by hand at integration time. `createDefaultAppRegistry`
  * collapses that boilerplate into a single call while keeping every
- * `AppRegistry` option (theme, kinds, search adapter, DataLayer
- * factory, …) addressable. Use `exclude` to opt individual apps out.
+ * `AppRegistry` option (theme, kinds, …) addressable. Use `exclude` to
+ * opt individual apps out.
+ *
+ * Data access needs no option here: `createServer` gives the apps the
+ * `DataLayer` configured on its `ToolRegistry` (see `registry.ts`).
  */
 
-import type { ApiClient } from '#src/core/api-client.js'
 import type { AppFormClassLike } from '#src/mcp/apps/lib/app-form-validator.js'
-import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
-import type {
-  SearchGroup,
-  SearchRequestShaper
-} from '#src/mcp/data-layer/api-extensions/search/index.js'
-import type { DataLayerFactory } from '#src/mcp/data-layer/data-layer.js'
+import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { PromptClassLike } from '#src/mcp/prompts/prompt-definitions.js'
 import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
@@ -35,6 +32,7 @@ import { createModelFormApp } from './create-model-form-app.js'
 import type { AppDefinition, KindExtension, ThemeOverrides } from './registry.js'
 import { AppRegistry } from './registry.js'
 import { synthesizeDefaultFormClass } from './synthesize-form-class.js'
+import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
 export type DefaultAppName =
   | 'pick-model-app'
@@ -63,16 +61,15 @@ export interface DefaultAppRegistryOptions {
   /** Apps to skip. Useful for trimming the surface when a deployment doesn't need an app. */
   exclude?: DefaultAppName[]
 
-  /** Forwarded to `AppRegistry`. */
-  apiUrl?: string
-  createApiClient?: (token: string, options: { apiUrl: string }) => ApiClient
-  dataLayer?: DataLayerFactory
-  /** Server-wide wire-format default forwarded to `AppRegistry` (mirrors `ToolRegistry`). */
-  defaultConvention?: BaseConvention
-  /** API-endpoint namespace forwarded to `AppRegistry.apiNamespace` (mirrors `ToolRegistry.namespace`). */
-  apiNamespace?: string
+  /**
+   * The presentation half of each search group (`label`, `description`,
+   * `typeField`, `models`), read by the picker. Searches route through the
+   * `ToolRegistry`'s `searchGroups`: pass the same object to both.
+   * `createServer` throws when a group here is not routed there.
+   */
   searchGroups?: Record<string, SearchGroup>
-  defaultShaper?: SearchRequestShaper
+
+  /** Forwarded to `AppRegistry`. */
   headerIcon?: string
   themeOverrides?: ThemeOverrides
   kinds?: Record<string, KindExtension>
@@ -100,19 +97,14 @@ export interface DefaultAppRegistryOptions {
  *   })
  */
 export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRegistry {
+  refuseToolRegistryOptions('createDefaultAppRegistry', opts, ['searchGroups'])
   const {
     modelClasses,
     formClasses,
     promptClasses,
     namespace,
     exclude = [],
-    apiUrl,
-    createApiClient,
-    dataLayer,
-    defaultConvention,
-    apiNamespace,
     searchGroups,
-    defaultShaper,
     headerIcon,
     themeOverrides,
     kinds,
@@ -151,9 +143,6 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     }
   }
 
-  // One `searchGroups` declaration serves both halves: the registry wires the
-  // routing half onto the data layer, and the picker consumes the
-  // presentation half (label, typeField, models) of the same objects.
   add('pick-model-app', createPickModelApp({ modelClasses, namespace, searchGroups }))
   add('find-model-app', createFindModelApp({ modelClasses, namespace }))
   add('multi-pick-model-app', createMultiPickModelApp({ modelClasses, namespace }))
@@ -189,13 +178,6 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
 
   const registry = new AppRegistry(apps, {
     models: modelClasses,
-    ...(apiUrl !== undefined && { apiUrl }),
-    ...(createApiClient && { createApiClient }),
-    ...(dataLayer && { dataLayer }),
-    ...(defaultConvention && { defaultConvention }),
-    ...(apiNamespace !== undefined && { apiNamespace }),
-    ...(searchGroups && { searchGroups }),
-    ...(defaultShaper && { defaultShaper }),
     ...(headerIcon !== undefined && { headerIcon }),
     ...(themeOverrides && { themeOverrides }),
     ...(kinds && { kinds })

@@ -160,8 +160,9 @@ export interface ToolRegistryConfig {
    * stub, third-party library wrapper, etc.). When omitted, the registry
    * wraps `ModelService` and applies any `ApiExtension` mixins.
    *
-   * The factory is invoked per authenticated tool invocation with the
-   * fresh `ApiClient` produced by `createApiClient`.
+   * The factory is invoked per authenticated tool or app invocation with
+   * the fresh `ApiClient` produced by `createApiClient`: `createServer`
+   * gives the apps of its `AppRegistry` this same data layer.
    */
   dataLayer?: DataLayerFactory
 
@@ -175,16 +176,16 @@ export interface ToolRegistryConfig {
 
   /**
    * Multi-model search groups routed by `dataLayer.groupSearchNormalized`.
-   * Mirrors `AppRegistry`'s option of the same name — declare the groups
-   * once and pass the same object to both registries. The registry wraps
-   * every per-request DataLayer in `SearchEnabledDataLayer` so tools reach
-   * search exclusively through the `*Normalized` seam methods.
+   * The registry wraps every per-request DataLayer in `SearchEnabledDataLayer`
+   * so tools and apps reach search exclusively through the `*Normalized`
+   * seam methods. `createDefaultAppRegistry` takes the same object for the
+   * picker's presentation half.
    */
   searchGroups?: Record<string, SearchGroup>
 
   /**
    * Default search request shaper applied when a model or group does not
-   * declare its own. Mirrors `AppRegistry`'s option of the same name.
+   * declare its own.
    */
   defaultShaper?: SearchRequestShaper
 
@@ -525,6 +526,11 @@ export class ToolRegistry {
     return this._models
   }
 
+  /** Names of the search groups this registry's data layer routes. */
+  get searchGroupNames(): string[] {
+    return Object.keys(this._searchGroups)
+  }
+
   /**
    * The OAuth scopes a call of the named tool requires (its
    * `static requiredScopesFor`), or none for a tool this registry does not
@@ -567,11 +573,16 @@ export class ToolRegistry {
     })
   }
 
-  /** Create a tool instance with a DataLayer constructed from the session's access token. */
-  private async _createAuthenticatedInstance(
-    ToolCls: ToolClass,
-    getAccessToken: () => Promise<string>
-  ): Promise<BaseTool> {
+  /**
+   * The authenticated `DataLayer` for one call: the session's token goes
+   * through `createApiClient` into the `dataLayer` factory (or the default
+   * `ModelService` adapter with its `ApiExtension` mixins), and the result is
+   * wrapped in `SearchEnabledDataLayer` so every text/filter/lookup/group
+   * operation routes through the `*Normalized` seam methods. Tools receive it
+   * as `this.dataLayer`; `createServer` hands this method to
+   * `AppRegistry.registerTools`, so apps reach the same backend as tools.
+   */
+  async createDataLayer(getAccessToken: () => Promise<string>): Promise<DataLayer> {
     const token = await getAccessToken()
     if (!token) {
       throw new Error('Not authenticated. Please ensure you are authenticated.')
@@ -589,13 +600,18 @@ export class ToolRegistry {
       defaultConvention: this._defaultConvention,
       logger: this._logger
     })
-    // Wrap in SearchEnabledDataLayer (mirroring AppRegistry) so tools route
-    // every text/filter/lookup/group operation through the `*Normalized`
-    // seam methods — tools never see SearchService directly.
-    const dataLayer = withSearchEnabledDataLayer(baseDataLayer, {
+    return withSearchEnabledDataLayer(baseDataLayer, {
       searchGroups: this._searchGroups,
       defaultShaper: this._defaultShaper
     })
+  }
+
+  /** Create a tool instance with a DataLayer constructed from the session's access token. */
+  private async _createAuthenticatedInstance(
+    ToolCls: ToolClass,
+    getAccessToken: () => Promise<string>
+  ): Promise<BaseTool> {
+    const dataLayer = await this.createDataLayer(getAccessToken)
     const analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
     return new ToolCls({
       dataLayer,

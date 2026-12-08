@@ -14,7 +14,8 @@
  *
  * What it is *not*:
  *   - A general-purpose mock database. There is no SQL, no transactions,
- *     no relational integrity, no querying beyond exact-match filters.
+ *     no relational integrity, no querying beyond exact-match filters
+ *     (an array value matches any of its elements).
  *     If you need those, write a real adapter — that is the point of
  *     the seam.
  *   - A drop-in replacement for `ModelService` in production. The
@@ -63,10 +64,11 @@ export interface InMemoryDataLayerOptions {
   models: ModelsRegistry
   /**
    * Pre-seeded data. The outer key is the model name; the inner key is
-   * the record id. The values are returned as-is from `find`/`list`.
+   * the record id. The store keeps its own copy, so the deployer's object
+   * never changes.
    */
   fixtures?: StubFixtures
-  /** ID generator. Defaults to a monotonically increasing counter per model. */
+  /** ID generator. Defaults to a counter per model that skips the ids already stored. */
   idGenerator?: (model: string) => string | number
   /**
    * Wire-format default reported via `defaultConvention`. The stub itself
@@ -99,14 +101,16 @@ export class InMemoryDataLayer implements DataLayer {
     for (const [model, recordsByID] of Object.entries(fixtures)) {
       const bucket = new Map<string, StubRecord>()
       for (const [id, record] of Object.entries(recordsByID)) {
-        bucket.set(String(id), record)
+        bucket.set(String(id), structuredClone(record))
       }
       this._store.set(model, bucket)
     }
     this._idGenerator =
       idGenerator ??
       ((model: string) => {
-        const next = (this._counters.get(model) ?? 0) + 1
+        let next = this._counters.get(model) ?? 0
+        do next++
+        while (this._bucket(model).has(String(next)))
         this._counters.set(model, next)
         return next
       })
@@ -122,9 +126,9 @@ export class InMemoryDataLayer implements DataLayer {
     this._assertRequired(model, modelConfig, attributes)
 
     const id = (attributes.id as string | number | undefined) ?? this._idGenerator(model)
-    const record: StubRecord = { id, ...attributes }
+    const record: StubRecord = structuredClone({ id, ...attributes })
     this._bucket(model).set(String(id), record)
-    return record
+    return structuredClone(record)
   }
 
   async find(
@@ -137,7 +141,7 @@ export class InMemoryDataLayer implements DataLayer {
     if (!record) {
       throw new RecordNotFoundError({ model, recordId })
     }
-    return record
+    return structuredClone(record)
   }
 
   async list(
@@ -150,13 +154,15 @@ export class InMemoryDataLayer implements DataLayer {
     let records = Array.from(this._bucket(model).values())
     if (filters) {
       records = records.filter((r) =>
-        Object.entries(filters).every(([k, v]) => v === undefined || r[k] === v)
+        Object.entries(filters).every(([k, v]) =>
+          Array.isArray(v) ? v.map(String).includes(String(r[k])) : v === undefined || r[k] === v
+        )
       )
     }
     const page = pagination?.page ?? 1
     const perPage = pagination?.perPage ?? 20
     const start = (page - 1) * perPage
-    const paged = records.slice(start, start + perPage)
+    const paged = structuredClone(records.slice(start, start + perPage))
     return {
       records: paged,
       pagination: {
@@ -241,9 +247,9 @@ export class InMemoryDataLayer implements DataLayer {
     if (!existing) {
       throw new RecordNotFoundError({ model, recordId })
     }
-    const merged = { ...existing, ...attributes, id: existing.id }
+    const merged = structuredClone({ ...existing, ...attributes, id: existing.id })
     bucket.set(recordId, merged)
-    return merged
+    return structuredClone(merged)
   }
 
   async delete(
@@ -262,10 +268,10 @@ export class InMemoryDataLayer implements DataLayer {
   }
 
   /**
-   * Read-side dispatch is implemented so `analysis_ingest` (which uses
-   * `dispatch('GET', endpoint, …, { page, per_page })` for unfiltered
-   * pagination) works against the stub. The returned envelope mirrors
-   * what the default JSON:API convention expects from a real backend:
+   * Read-side dispatch answers the two GETs the default apps and
+   * `analysis_ingest` make: `GET {endpoint}/{id}` returns `{ data: record }`
+   * (how show and edit load a record), and `GET {endpoint}` with
+   * `{ page, per_page }` returns
    * `{ data: [...records], meta: { page, per_page, total, total_pages } }`.
    *
    * Writes (POST/PATCH/PUT/DELETE) and unknown URLs fall through to `{}`.
@@ -280,6 +286,10 @@ export class InMemoryDataLayer implements DataLayer {
     params?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     if (method?.toUpperCase() !== 'GET') return {}
+
+    const [, endpoint, recordId] = url.match(/^(.+)\/([^/]+)$/) ?? []
+    const recordModel = endpoint ? this._modelByEndpoint(endpoint) : null
+    if (recordModel && recordId) return { data: await this.find(recordModel, recordId) }
 
     const modelName = this._modelByEndpoint(url)
     if (!modelName) return {}
@@ -332,9 +342,9 @@ export class InMemoryDataLayer implements DataLayer {
 
   // --- Test helpers ---
 
-  /** Direct access to a model's bucket for fixture inspection in tests. */
+  /** A copy of a model's stored records, for fixture inspection in tests. */
   recordsFor(model: string): StubRecord[] {
-    return Array.from(this._bucket(model).values())
+    return structuredClone(Array.from(this._bucket(model).values()))
   }
 
   /** Reset all fixtures and the id counter. */
@@ -399,16 +409,19 @@ export class InMemoryDataLayer implements DataLayer {
 
 /**
  * Convenience factory matching the `DataLayerFactory` signature so the
- * stub can slot into `ToolRegistry`/`AppRegistry` directly:
+ * stub can slot into `ToolRegistry` directly (apps share its data layer):
  *
  *   new ToolRegistry({ dataLayer: createInMemoryDataLayer({ fixtures }), ... })
  *
+ * The registry calls the factory on every request; each call returns the
+ * same store, built on the first call, so writes persist for the process.
  * `apiClient` is ignored — the stub has no HTTP transport.
  */
 export function createInMemoryDataLayer(
   options: Omit<InMemoryDataLayerOptions, 'models'> = {}
 ): (ctx: { apiClient?: ApiClient; models: ModelsRegistry }) => DataLayer {
-  return (ctx) => new InMemoryDataLayer({ models: ctx.models, ...options })
+  let store: InMemoryDataLayer | undefined
+  return (ctx) => (store ??= new InMemoryDataLayer({ models: ctx.models, ...options }))
 }
 
 /**

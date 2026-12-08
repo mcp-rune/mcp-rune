@@ -1,4 +1,4 @@
-> **Customization:** swap via `dataLayer:` on `ToolRegistry` / `AppRegistry`. Default adapter is `ModelService` (next chapter); an `InMemoryDataLayer` stub ships for tests. This is the deployer's main backend seam.
+> **Customization:** swap via `dataLayer:` on `ToolRegistry`; `createServer` gives the apps the same data layer. Default adapter is `ModelService` (next chapter); an `InMemoryDataLayer` stub ships for tests. This is the deployer's main backend seam.
 
 # Data layer
 
@@ -6,7 +6,7 @@ This chapter is the entry point to Part II. [Chapter 4](../04-tools/the-three-la
 
 `DataLayer` is the seam between mcp-rune's projection layer (polymorphic CRUD tools, prompt strategies, schema-driven apps, domain workflows) and any concrete data backend. It declares the operations the projection layer needs; the default implementation is `ModelService` wrapping an `ApiClient` (covered in the [next chapter](./model-service.md)), but you can swap in an in-memory stub, a fetch-only adapter, or a third-party library wrapper without changing tools, prompts, or apps.
 
-> **v0.85.0:** the default API convention moved from `BaseModel` to the `DataLayer` factory. The `defaultConvention:` option on `ToolRegistry` / `AppRegistry` (and the underlying `dataLayer` factory) is now the canonical place to set the server-wide wire format. Per-model `static api.convention` overrides still work exactly as before.
+> **v0.85.0:** the default API convention moved from `BaseModel` to the `DataLayer` factory. The `defaultConvention:` option on `ToolRegistry` (and the underlying `dataLayer` factory) is now the canonical place to set the server-wide wire format. Per-model `static api.convention` overrides still work exactly as before.
 
 The seam exists for two reasons:
 
@@ -175,7 +175,7 @@ Why the rule pays off:
 - `EndpointResolver` for URL composition (per-action override → collection override → parent path → namespace → base)
 - `BaseConvention` for payload wrapping and association resolution (JSON:API, HAL, custom)
 
-If you don't configure anything, `ToolRegistry` and `AppRegistry` instantiate `ModelService` automatically and apply any `ApiExtension` mixins (`custom-actions`, etc.).
+If you don't configure anything, `ToolRegistry` instantiates `ModelService` automatically and apply any `ApiExtension` mixins (`custom-actions`, etc.).
 
 ### Adding search to the default adapter
 
@@ -195,13 +195,13 @@ const base = new ModelService({ apiClient, models, namespace })
 const dataLayer = withSearchEnabledDataLayer(base, { searchGroups, defaultShaper })
 ```
 
-Both registries do this automatically — every app handler and every authenticated tool receives a `dataLayer` already wrapped, built from the `searchGroups` / `defaultShaper` options on their config. Calling `withSearchEnabledDataLayer` yourself is only needed when composing a `DataLayer` outside a registry (tests, custom hosting).
+`ToolRegistry` does this automatically — every authenticated tool, and every app handler `createServer` registers beside it, receives a `dataLayer` already wrapped, built from the `searchGroups` / `defaultShaper` options on its config. Calling `withSearchEnabledDataLayer` yourself is only needed when composing a `DataLayer` outside a registry (tests, custom hosting).
 
 The decorator is a thin proxy: every CRUD method forwards to the base adapter; the three search methods route through `SearchService.search` / `.lookup` / `.groupSearch`. Apps cannot tell whether they're talking to a raw `ModelService` or the search-enabled wrapper — they call `dataLayer.searchNormalized` either way.
 
 ## Swapping the Adapter
 
-Both `ToolRegistry` and `AppRegistry` accept a `dataLayer` factory option:
+`ToolRegistry` accepts a `dataLayer` factory option. `createServer` hands the apps the `DataLayer` it builds, so one factory serves tools and apps; `AppRegistry` takes none:
 
 ```ts file=src/registry.ts
 import { createInMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
@@ -251,7 +251,7 @@ type DataLayerFactory = (ctx: {
 
 ```js file=src/data-layer-factory.js
 /**
- * The factory ToolRegistry / AppRegistry call to build a DataLayer.
+ * The factory ToolRegistry calls to build a DataLayer, for tools and apps.
  * `apiClient` is populated whenever `createApiClient` is configured;
  * adapters that don't need HTTP can ignore it.
  *

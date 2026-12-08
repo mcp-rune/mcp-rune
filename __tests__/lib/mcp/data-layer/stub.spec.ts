@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { InMemoryDataLayer, loadFixturesFromJson } from '../../../../src/mcp/data-layer/stub.js'
+import {
+  createInMemoryDataLayer,
+  InMemoryDataLayer,
+  loadFixturesFromJson
+} from '../../../../src/mcp/data-layer/stub.js'
 import type { ModelConfig } from '../../../../src/mcp/tools/base-tool.js'
 
 describe('lib/core/data-layer-stub', () => {
@@ -66,6 +70,17 @@ describe('lib/core/data-layer-stub', () => {
       expect(result.records).toHaveLength(2)
       expect(result.records.map((r) => r.id)).toEqual(['1', '3'])
     })
+
+    it('a filter given a list of values matches a record holding any of them', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1' }, '2': { id: '2' }, '3': { id: 3 } } }
+      })
+
+      const result = await layer.listNormalized('book', { id: ['1', '3'] })
+
+      expect(result.records.map((r) => r.id)).toEqual(['1', 3])
+    })
   })
 
   describe('searchNormalized', () => {
@@ -127,6 +142,15 @@ describe('lib/core/data-layer-stub', () => {
       expect(result.meta).toMatchObject({ page: 2, per_page: 3, total: 7 })
     })
 
+    it('GET on a record URL returns that record as { data }', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1', title: 'A' } } }
+      })
+
+      expect(await layer.dispatch('GET', 'books/1')).toEqual({ data: { id: '1', title: 'A' } })
+    })
+
     it('GET on an unknown endpoint returns {}', async () => {
       const layer = new InMemoryDataLayer({ models: makeModels() })
       const result = await layer.dispatch('GET', 'unknown-endpoint')
@@ -139,6 +163,94 @@ describe('lib/core/data-layer-stub', () => {
       const patch = await layer.dispatch('PATCH', 'books/1', { title: 'B' })
       expect(post).toEqual({})
       expect(patch).toEqual({})
+    })
+  })
+
+  describe('create', () => {
+    it('gives a created record an id no stored record has', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1', title: 'A' }, '2': { id: '2', title: 'B' } } }
+      })
+
+      const created = await layer.create('book', { title: 'C' })
+
+      expect(created.id).toBe(3)
+      expect(await layer.find('book', '1')).toMatchObject({ title: 'A' })
+    })
+  })
+
+  describe('createInMemoryDataLayer', () => {
+    it('serves every request from one store, so a write is read back on a later request', async () => {
+      const factory = createInMemoryDataLayer({
+        fixtures: { book: { a: { id: 'a', title: 'A' } } }
+      })
+      const models = makeModels()
+
+      const created = await factory({ models }).create('book', { title: 'B' })
+      await factory({ models }).update('book', 'a', { title: 'A2' })
+
+      expect(await factory({ models }).find('book', String(created.id))).toMatchObject({
+        title: 'B'
+      })
+      expect(await factory({ models }).find('book', 'a')).toMatchObject({ title: 'A2' })
+    })
+
+    it('reads back exactly what was written, by id, by id list and in a list', async () => {
+      const layer = createInMemoryDataLayer({
+        fixtures: { book: { a: { id: 'a', title: 'A', tags: ['x'] } } }
+      })({ models: makeModels() })
+
+      const created = await layer.create('book', { title: 'B', tags: ['y'] })
+      const updated = await layer.update('book', 'a', { title: 'A2' })
+
+      expect(created).toEqual({ id: 1, title: 'B', tags: ['y'] })
+      expect(updated).toEqual({ id: 'a', title: 'A2', tags: ['x'] })
+      expect(await layer.find('book', '1')).toEqual(created)
+      expect(await layer.find('book', 'a')).toEqual(updated)
+      const byIds = await layer.listNormalized('book', { id: ['a', '1'] })
+      expect(byIds.records).toEqual([updated, created])
+      expect((await layer.list('book')).records).toEqual([updated, created])
+    })
+
+    it('a caller mutating a record it read changes neither the store nor the fixtures', async () => {
+      const fixtures = { book: { a: { id: 'a', title: 'A', tags: ['x'] } } }
+      const store = createInMemoryDataLayer({ fixtures })({ models: makeModels() })
+      const layer = store as InMemoryDataLayer
+
+      const reads: Record<string, unknown>[] = [
+        await store.find('book', 'a'),
+        (await store.dispatch('GET', 'books/a')).data as Record<string, unknown>,
+        ...((await store.list('book')).records as Record<string, unknown>[]),
+        ...(await store.listNormalized('book', { id: ['a'] })).records,
+        ...(await store.searchNormalized('book', 'A')).records,
+        ...(await store.lookupNormalized('book', 'A')).records,
+        ...((await store.dispatch('GET', 'books')).data as Record<string, unknown>[]),
+        ...layer.recordsFor('book'),
+        await store.update('book', 'a', {}),
+        await store.create('book', { title: 'B', tags: ['y'] })
+      ]
+      for (const record of reads) {
+        record.title = 'mutated'
+        ;(record.tags as string[]).push('mutated')
+      }
+
+      expect(await store.find('book', 'a')).toEqual({ id: 'a', title: 'A', tags: ['x'] })
+      expect(await store.find('book', '1')).toEqual({ id: 1, title: 'B', tags: ['y'] })
+      expect(fixtures.book.a).toEqual({ id: 'a', title: 'A', tags: ['x'] })
+    })
+
+    it('a caller mutating an object after writing it does not change what is read back', async () => {
+      const store = createInMemoryDataLayer({})({ models: makeModels() })
+      const created = { title: 'B', tags: ['y'] }
+      const changes = { title: 'B2', tags: ['z'] }
+
+      await store.create('book', created)
+      created.tags.push('mutated')
+      await store.update('book', '1', changes)
+      changes.tags.push('mutated')
+
+      expect(await store.find('book', '1')).toEqual({ id: 1, title: 'B2', tags: ['z'] })
     })
   })
 

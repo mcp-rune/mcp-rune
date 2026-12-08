@@ -56,6 +56,7 @@ vi.mock('node:fs', async () => {
 })
 
 import { createDefaultAppRegistry } from '../../../../src/mcp/apps/lib/create-default-registry.js'
+import { AppRegistry } from '../../../../src/mcp/apps/lib/registry.js'
 
 class FakeModel {
   static singularName = 'book'
@@ -88,6 +89,30 @@ class FakeModel {
 describe('createDefaultAppRegistry', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('refuses, like AppRegistry, each data-access option that belongs on the ToolRegistry, naming where it goes', () => {
+    const toolRegistryOptions: Record<string, RegExp> = {
+      apiUrl: /ToolRegistry's createApiClient/,
+      createApiClient: /ToolRegistry's createApiClient/,
+      dataLayer: /ToolRegistry's dataLayer/,
+      defaultConvention: /ToolRegistry's defaultConvention/,
+      apiNamespace: /ToolRegistry's namespace/,
+      defaultShaper: /ToolRegistry's defaultShaper/
+    }
+    for (const [option, destination] of Object.entries(toolRegistryOptions)) {
+      const options = { [option]: 'x' } as any
+      expect(() => new AppRegistry([], options)).toThrow(destination)
+      expect(() =>
+        createDefaultAppRegistry({ modelClasses: {}, namespace: 'probe', ...options })
+      ).toThrow(destination)
+    }
+    expect(() => new AppRegistry([], { searchGroups: {} } as any)).toThrow(
+      /ToolRegistry's searchGroups/
+    )
+    expect(() =>
+      new AppRegistry().registerTools({} as any, { getAccessToken: async () => 't' } as any)
+    ).toThrow(/createDataLayer/)
   })
 
   it('registers tools and resources for every eligible framework app', () => {

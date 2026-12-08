@@ -60,7 +60,7 @@ The tool declares its UI resource via `_meta.ui.resourceUri`. When the LLM calls
 ┌─ MCP Server ─────────────────────────────────────────┐
 │                                                       │
 │  AppRegistry (assembled by createDefaultAppRegistry)  │
-│    ├── registerTools(mcpServer, { getAccessToken, … })│
+│    ├── registerTools(mcpServer, { createDataLayer })  │
 │    └── registerResources(mcpServer)                   │
 │                                                       │
 │  App Definitions (tool + resource pairs):             │
@@ -176,7 +176,7 @@ User: "Show me all unread books with rating ≥ 4"
 LLM calls find_model_app({ model: 'book', filters: { status: 'unread', rating: { from: 4 } } })
   ↓
 Server (handler):
-  1. generateListSchema(Book) → { columns, searchFields }
+  1. generateListSchema(Book) → { columns, searchFields, … }
   2. dataLayer.searchNormalized('book', undefined, filters, { page: 1, perPage: 20 })
      ← single call; the SearchEnabledDataLayer wrapper routes to a search
        endpoint, a list endpoint, or a nested-resource path based on the
@@ -240,7 +240,7 @@ Schema generators are **pure functions** — no API calls, no side effects. They
 | Generator | Input | Output | Used By |
 | --- | --- | --- | --- |
 | `generateAppFormSchema()` | `BoundAppForm` from `bindAppForm(FormClass, ModelClass)` | `{ model, title, fieldsets, fields }` | New/Edit Model App |
-| `generateListSchema()` | ModelClass | `{ model, title, columns, searchFields }` | Find Model App, View Selection App |
+| `generateListSchema()` | ModelClass | `{ model, title, endpoint, columns, searchFields }` | Find Model App, View Selection App |
 | `generateDetailSchema()` | ModelClass + PromptClass? | `{ model, title, endpoint, fields }` | Show Model App |
 
 The form generator never receives raw classes: `bindAppForm(FormClass, ModelClass)` merges the form's `fields`/`fieldsets` declarations with the model's attributes and associations once, and every downstream consumer (schema generation, association resolution, iframe rendering) reads the resulting `BoundAppForm`.
@@ -327,12 +327,12 @@ createDefaultAppRegistry({ modelClasses, namespace, ... })
 Synthesizes missing form classes, then builds the seven default
 app definitions (factories return plain objects)
   ↓
-new AppRegistry(apps, { models, apiUrl, createApiClient, themeOverrides, kinds, ... })
+new AppRegistry(apps, { models, headerIcon, themeOverrides, kinds })
   ↓
 Boot validation: validateRegistries over models + resolved form classes
 (explicit and synthesized) + prompt classes — validate: 'throw' | 'warn' | 'off'
   ↓
-registry.registerTools(mcpServer, { getAccessToken, selectionStore, formDataStore })
+registry.registerTools(mcpServer, { createDataLayer, selectionStore, extraContext })
   → For each app: registerAppTool(mcpServer, toolName, metadata, handler)
   → handler wraps handleToolCall with layer context (dataLayer, modelLayer, …)
   ↓
@@ -345,45 +345,41 @@ Boot validation runs automatically inside `createDefaultAppRegistry` — it is t
 
 ### Authentication Integration
 
-Apps declaring `needsAuth: true` receive an authenticated, search-enabled `DataLayer` — never the raw API client:
+Apps declaring `needsAuth: true` receive an authenticated, search-enabled `DataLayer` — never the raw API client. The registry does not build it: `createServer` passes the `ToolRegistry`'s builder in, so apps and tools share one data layer.
 
 ```js file=src/token.js
-// AppRegistry.registerTools():
-if (app.needsAuth && getAccessToken && this._apiUrl && this._createApiClient) {
-  const token = await getAccessToken()
-  const apiClient = this._createApiClient(token, { apiUrl: this._apiUrl })
-  const baseDataLayer = this._dataLayerFactory({
-    apiClient,
-    models,
-    namespace,
-    defaultConvention,
-    logger
-  })
-  context.dataLayer = withSearchEnabledDataLayer(baseDataLayer, { searchGroups, defaultShaper })
+// createServer():
+appRegistry.registerTools(mcpServer, {
+  createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
+  selectionStore,
+  extraContext
+})
+
+// AppRegistry.registerTools(), for each call:
+if (app.needsAuth && createDataLayer) {
+  context.dataLayer = await createDataLayer()
   context.analysisLayer = createAnalysisLayerFactory(models, context.dataLayer)
 }
 return app.handleToolCall(args, context)
 ```
 
 ```ts file=src/token.ts
-// AppRegistry.registerTools():
-if (app.needsAuth && getAccessToken && this._apiUrl && this._createApiClient) {
-  const token = await getAccessToken()
-  const apiClient = this._createApiClient(token, { apiUrl: this._apiUrl })
-  const baseDataLayer = this._dataLayerFactory({
-    apiClient,
-    models,
-    namespace,
-    defaultConvention,
-    logger
-  })
-  context.dataLayer = withSearchEnabledDataLayer(baseDataLayer, { searchGroups, defaultShaper })
+// createServer():
+appRegistry.registerTools(mcpServer, {
+  createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
+  selectionStore,
+  extraContext
+})
+
+// AppRegistry.registerTools(), for each call:
+if (app.needsAuth && createDataLayer) {
+  context.dataLayer = await createDataLayer()
   context.analysisLayer = createAnalysisLayerFactory(models, context.dataLayer)
 }
 return app.handleToolCall(args, context)
 ```
 
-The `getAccessToken` function comes from the OAuth2 session — it returns the current user's valid access token (refreshing if needed). The gate requires all four of `needsAuth`, `getAccessToken`, `apiUrl`, and `createApiClient`; if any is missing, the handler simply runs without a `dataLayer` in its context. The per-request `apiClient` is wrapped into the `DataLayer` and discarded — the handler context never exposes it, which is how the projection-layer rule is enforced by absence.
+`ToolRegistry.createDataLayer` reads the current user's access token through `getAccessToken` (from the OAuth2 session, refreshing if needed), turns it into an API client with the `ToolRegistry`'s `createApiClient`, builds the `DataLayer` with its `dataLayer` factory or the default `ModelService` adapter (with its `ApiExtension` mixins, `namespace` and `defaultConvention`), and wraps it in `SearchEnabledDataLayer` with its `searchGroups` and `defaultShaper`. With no token, or no `createApiClient`, it throws, and the app call returns that error. The per-request `apiClient` is wrapped into the `DataLayer` and discarded — the handler context never exposes it, which is how the projection-layer rule is enforced by absence.
 
 ### Resource Deduplication
 
@@ -422,7 +418,7 @@ import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
 const appRegistry = createDefaultAppRegistry({
   // Required: the models every app serves + the ui:// namespace.
-  modelClasses: { book: Book, location: Location, tag: Tag },
+  modelClasses: { book: Book, author: Author, genre: Genre },
   namespace: 'bookshelf',
 
   // Optional: per-model form classes. Models without an entry get a
@@ -435,8 +431,9 @@ const appRegistry = createDefaultAppRegistry({
   // Optional: trim the surface.
   exclude: ['multi-pick-model-app'],
 
-  // Forwarded to AppRegistry: apiUrl, createApiClient, dataLayer,
-  // searchGroups, defaultShaper, headerIcon, themeOverrides, kinds.
+  // Forwarded to AppRegistry: headerIcon, themeOverrides, kinds.
+  // searchGroups feeds the picker's labels; data access comes from
+  // the ToolRegistry through createServer.
 
   // Boot-validation policy: 'throw' (default) | 'warn' | 'off'.
   validate: 'throw'
@@ -448,7 +445,7 @@ import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
 const appRegistry = createDefaultAppRegistry({
   // Required: the models every app serves + the ui:// namespace.
-  modelClasses: { book: Book, location: Location, tag: Tag },
+  modelClasses: { book: Book, author: Author, genre: Genre },
   namespace: 'bookshelf',
 
   // Optional: per-model form classes. Models without an entry get a
@@ -461,8 +458,9 @@ const appRegistry = createDefaultAppRegistry({
   // Optional: trim the surface.
   exclude: ['multi-pick-model-app'],
 
-  // Forwarded to AppRegistry: apiUrl, createApiClient, dataLayer,
-  // searchGroups, defaultShaper, headerIcon, themeOverrides, kinds.
+  // Forwarded to AppRegistry: headerIcon, themeOverrides, kinds.
+  // searchGroups feeds the picker's labels; data access comes from
+  // the ToolRegistry through createServer.
 
   // Boot-validation policy: 'throw' (default) | 'warn' | 'off'.
   validate: 'throw'
@@ -594,7 +592,7 @@ switch (field.type) {
 }
 ```
 
-Fields are grouped into `<fieldset>` elements based on `field.group` matching `schema.fieldsets`.
+Fields are rendered in the order of `schema.fieldsets`, group by group (`field.group`, laid out by `schema.groupLayouts`), directly in the form with no `<fieldset>` or `<legend>` wrappers.
 
 ### Pagination Pattern
 
@@ -800,15 +798,17 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `description` | `string` | Yes | App description for resource listing |
 | `resourceUri` | `string` | No | MCP resource URI (e.g., `ui://bookshelf/...`); omit for data-only tools with no iframe |
 | `toolName` | `string` | No | MCP tool name (e.g., `new_model_app`); required for `registerApp` and for the tool to register |
-| `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` built from the session token |
+| `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` from the server's `ToolRegistry`, built per call from the session token |
+| `requiredScopes` | `string[]` | No | OAuth scopes a token must hold to call the tool, enforced by `HttpServer` when its `scopes` option names this registry; default none |
 | `visibility` | `string[]` | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM |
+| `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
 | `toolDescription` | `string` | No | Tool description for the LLM |
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
 | `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
 | `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource |
 
-The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` when the auth gate passes, `selectionStore` / `formDataStore` when the server wires them, and any `extraContext` contributed by extensions. It never carries a raw API client.
+The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), `selectionStore` when the server wires it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, and any `extraContext` contributed by extensions. It never carries a raw API client.
 
 ---
 
@@ -886,11 +886,11 @@ const result = await dataLayer.searchNormalized(model, query, filters, { page, p
 const result = await dataLayer.searchNormalized(model, query, filters, { page, perPage })
 ```
 
-The `SearchEnabledDataLayer` decorator (composed automatically by `AppRegistry`) picks the right backend:
+The `SearchEnabledDataLayer` decorator (composed by `ToolRegistry.createDataLayer`, whose data layer the apps receive) picks the right backend:
 
 | Model shape | Routing |
 | --- | --- |
-| Declares `query` in `extensions['search']` | POST to the model's search endpoint |
+| Called with a non-empty text `query`, or declares `query` in `extensions['search']` | POST to the model's search endpoint |
 | `api.standalone === false` (nested) | Routed through search to avoid a top-level list call |
 | Plain model, no query, just filters | Plain `listNormalized` — GET on the model endpoint |
 
@@ -1042,7 +1042,7 @@ One generic renderer handles all model forms, lists, and details. Adding a new m
 
 ### Single-File HTML Bundles
 
-MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS and JS into one HTML file, eliminating external dependencies and network requests from the sandbox.
+MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS and JS into one HTML file, so a view needs no script or stylesheet of its own from the network. One request remains: every bundle's `index.html` links the Geist and Geist Mono fonts from Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`). The app resources declare no CSP domains, so a host applying the MCP Apps default policy blocks that request and the views render in the next font of their stack (`--font-sans`, `--font-mono` in `shared/base.css`); a host that allows it loads the fonts from Google.
 
 ### Lazy Association Resolution
 

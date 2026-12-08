@@ -34,6 +34,8 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/tools/data/guard-fixture.ts'],
     ['#src/mcp/data-layer/model-service/compound-id.js', 'src/mcp/tools/analysis/guard-fixture.ts'],
     ['#src/mcp/data-layer/model-service/endpoint-resolver.js', 'src/mcp/apps/lib/guard-fixture.ts'],
+    // The app registry takes its DataLayer from the tool registry, never builds one.
+    ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/apps/lib/registry.ts'],
     [
       '#src/mcp/data-layer/api-extensions/search/search-service.js',
       'src/mcp/tools/guard-fixture.ts'
@@ -61,9 +63,8 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/model-layer/validators.js', 'src/mcp/prompts/prompt-validator.ts'],
     // Non-projection code (the layers' own internals) is out of scope.
     ['#src/mcp/model-layer/validators.js', 'src/mcp/model-layer/model-layer.ts'],
-    // The two composition roots legitimately construct the default adapter.
+    // The tool registry is the composition root that constructs the default adapter.
     ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/tools/tool-registry.ts'],
-    ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/apps/lib/registry.ts'],
     // The search extension IS the seam implementation — not projection code.
     [
       '#src/mcp/data-layer/model-service/model-service.js',

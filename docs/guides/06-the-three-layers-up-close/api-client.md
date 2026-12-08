@@ -1,4 +1,4 @@
-> **Customization:** pass your own `ApiClient` via `createApiClient:` on `ToolRegistry` / `AppRegistry`. The default is the bundled axios-based client. Sits below `DataLayer`; projection-layer code never sees it directly.
+> **Customization:** pass your own `ApiClient` via `createApiClient:` on `ToolRegistry`; the apps use the same data layer. The default is the bundled axios-based client. Sits below `DataLayer`; projection-layer code never sees it directly.
 
 # API client
 
@@ -34,8 +34,7 @@ The lifecycle is per-request — never reuse a client across users:
                              │
                              ▼
               ┌──────────────────────────────┐
-              │  createApiClient(token,      │
-              │                  { apiUrl }) │
+              │  createApiClient(token)      │
               │   → ApiClient instance       │
               └──────────────┬───────────────┘
                              │  (lifetime = ONE request)
@@ -46,7 +45,7 @@ The lifecycle is per-request — never reuse a client across users:
               └──────────────────────────────┘
 ```
 
-The factory is the only contract the framework cares about, and the two registries invoke it with slightly different shapes: `ToolRegistry` calls it as `createApiClient(token)`, while `AppRegistry` calls it as `createApiClient(token, { apiUrl })`. The implementation can be axios, fetch, gRPC bridge, or an in-memory stub for tests. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent sessions.
+The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The implementation can be axios, fetch, gRPC bridge, or an in-memory stub for tests. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent sessions.
 
 ## Table of Contents
 
@@ -150,7 +149,7 @@ The token is the OAuth access token (when OAuth is enabled) or whatever scheme y
 
 ## Where It Plugs In
 
-`ToolRegistry` and `AppRegistry` both accept the factory:
+`ToolRegistry` accepts the factory:
 
 ```ts file=src/registries/tool-registry.ts
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
@@ -171,26 +170,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/app-registry.ts
-import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-const appRegistry = new AppRegistry(apps, {
-  apiUrl,
-  createApiClient: (token) => myCustomClient(token, { apiUrl })
-})
-```
-
-```js file=src/registries/app-registry.js
-import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-const appRegistry = new AppRegistry(apps, {
-  apiUrl,
-  createApiClient: (token) => myCustomClient(token, { apiUrl })
-})
-```
-
-Same factory, both registries. Tools call the factory when they receive a tool invocation; apps call it when they handle their tool invocation.
-
-If you're using [`createDefaultAppRegistry`](../05-apps/mcp-apps.md), pass `createApiClient` as one of its options — it threads through to the AppRegistry it assembles.
+The apps take no factory of their own. `createServer` hands each app call the `DataLayer` the `ToolRegistry` builds from this factory, so an app invocation calls it exactly as a tool invocation does. [`createDefaultAppRegistry`](../05-apps/mcp-apps.md) and `AppRegistry` have no `createApiClient` option.
 
 ## Worked Example: Fetch-Based Client
 

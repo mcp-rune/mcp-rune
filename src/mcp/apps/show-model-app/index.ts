@@ -192,7 +192,7 @@ export function createShowModelApp({
         ids.map(async (id) => {
           if (!dataLayer) throw new Error('No data layer available')
           const data = await dataLayer.dispatch('GET', `${ModelClass.api.endpoint}/${id}`)
-          return (data.data as Record<string, unknown>) || data
+          return { ...((data.data as Record<string, unknown>) || data) }
         })
       )
 

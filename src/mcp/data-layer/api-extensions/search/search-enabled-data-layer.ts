@@ -9,7 +9,7 @@
  * layer (apps, tools, prompts) never needs to import `SearchService`
  * directly.
  *
- *   AppRegistry / ToolRegistry
+ *   ToolRegistry.createDataLayer (shared by tools and apps)
  *     -> SearchEnabledDataLayer(base, searchService)
  *     -> SearchService.search(...)  // text + filters + nested-only routing
  *     -> base.dispatch(...)         // raw HTTP via the underlying adapter

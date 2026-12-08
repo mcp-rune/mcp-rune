@@ -158,7 +158,7 @@ function buildLayeredFigure() {
   body += text(64, 417, 'AppRegistry', { size: 12, fill: colors.accentSoft })
   body +=
     `<text x="64" y="435" font-size="11" fill="${colors.inkMuted}" xml:space="preserve">` +
-    `registerTools(mcpServer, { getAccessToken })` +
+    `registerTools(mcpServer, { createDataLayer })` +
     `<tspan fill="${colors.lineMid}">  ·  </tspan>` +
     `registerResources(mcpServer)</text>`
 

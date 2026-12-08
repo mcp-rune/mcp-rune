@@ -7,8 +7,14 @@
  * Uses @modelcontextprotocol/ext-apps helpers for standard registration
  * which auto-manages capabilities and metadata normalization.
  *
- * Apps that declare `needsAuth: true` receive an API client in their
- * handleToolCall context, created from the session's access token.
+ * Data access comes from the server, not from this registry's options. Apps
+ * that declare `needsAuth: true` receive `context.dataLayer`, built per call
+ * by the `createDataLayer` option of `registerTools`. `createServer` passes
+ * `ToolRegistry.createDataLayer` there, so apps read and write through the
+ * same `DataLayer` the tools use: the `ToolRegistry`'s `createApiClient`,
+ * `dataLayer` factory, `namespace`, `defaultConvention`, `apiExtensions`,
+ * `searchGroups` and `defaultShaper` configure both. To back the apps with
+ * a different adapter, configure it on the `ToolRegistry`.
  */
 
 import {
@@ -19,16 +25,9 @@ import {
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { z } from 'zod'
 
-import type { ApiClient } from '#src/core/api-client.js'
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
 import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
-import type {
-  SearchGroup,
-  SearchRequestShaper
-} from '#src/mcp/data-layer/api-extensions/search/index.js'
-import { withSearchEnabledDataLayer } from '#src/mcp/data-layer/api-extensions/search/index.js'
-import type { BaseConvention, DataLayer, DataLayerFactory } from '#src/mcp/data-layer/data-layer.js'
-import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
+import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import {
   createModelLayerFactory,
   type ModelLayerFactory
@@ -41,6 +40,7 @@ import * as logger from '#src/runtime/logger.js'
 
 import type { FormSubmitMode } from '../../extensions/tool-flow.js'
 import type { SelectionStore } from './selection-store.js'
+import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
 export interface AppDefinition {
   resourceUri?: string
@@ -53,6 +53,12 @@ export interface AppDefinition {
    */
   requiredScopes?: readonly string[]
   visibility?: string[]
+  /**
+   * Names of the search groups this app's tool searches through
+   * `dataLayer.groupSearchNormalized`. `createServer` throws unless the
+   * `ToolRegistry`'s `searchGroups` routes each one.
+   */
+  searchGroups?: readonly string[]
   name: string
   description: string
   toolDescription?: string
@@ -110,44 +116,12 @@ export interface KindExtension extends Partial<KindDescriptor> {
 }
 
 interface RegistryOptions {
-  apiUrl?: string
-  createApiClient?: (token: string, options: { apiUrl: string }) => ApiClient
   /**
-   * Models registry, required when apps need to fetch records through the
-   * default `DataLayer` adapter. When omitted, apps that call
-   * `context.dataLayer` will receive an empty-registry adapter and only
-   * `dataLayer.dispatch` against literal URLs will work.
+   * Models registry backing `context.modelLayer` and `context.analysisLayer`.
+   * Data access does not read it: `context.dataLayer` carries the models the
+   * `ToolRegistry` was built with.
    */
   models?: ModelsRegistry
-  /**
-   * Optional `DataLayer` factory mirror of the one on `ToolRegistry`. Lets
-   * integrators back the apps' data access with the same adapter they
-   * configured for tools (in-memory stub, third-party library, etc.). When
-   * omitted, the registry wraps the `createApiClient`-produced client in a
-   * default `ModelService`.
-   */
-  dataLayer?: DataLayerFactory
-  /**
-   * Server-wide wire-format default forwarded into
-   * `DataLayerFactoryContext.defaultConvention`. Mirrors the option on
-   * `ToolRegistry`; the default `ModelService` adapter applies it to any
-   * model that does not declare `api.convention`. Falls back to
-   * `jsonApiConvention` when omitted. Custom `dataLayer` factories may
-   * honor or ignore this.
-   */
-  defaultConvention?: BaseConvention
-  /**
-   * Server-wide namespace prefix forwarded into
-   * `DataLayerFactoryContext.namespace` for the default `ModelService`
-   * adapter — mirrors `ToolRegistry`'s `namespace` option so app CRUD and
-   * tool CRUD hit the same URLs. Distinct from the `namespace` option on
-   * `createDefaultAppRegistry`, which names `ui://` resources. Applies to
-   * model CRUD endpoints only — search endpoints are declared fully
-   * qualified.
-   */
-  apiNamespace?: string
-  searchGroups?: Record<string, SearchGroup>
-  defaultShaper?: SearchRequestShaper
   /**
    * SVG data URI for the h1::before header icon. Kept as a top-level option
    * because it is the common case; equivalent to setting
@@ -173,7 +147,13 @@ interface RegistryOptions {
 }
 
 interface RegisterToolsOptions {
-  getAccessToken?: () => Promise<string>
+  /**
+   * Builds the authenticated `DataLayer` for one app call, handed to apps
+   * that declare `needsAuth: true` as `context.dataLayer`. `createServer`
+   * passes `() => toolRegistry.createDataLayer(getAccessToken)`. When
+   * omitted, those apps run without `context.dataLayer`.
+   */
+  createDataLayer?: () => Promise<DataLayer>
   selectionStore?: SelectionStore
   /**
    * Extra context values to merge into every app tool handler's context
@@ -186,43 +166,17 @@ interface RegisterToolsOptions {
 /** Registry of MCP Apps for any server. Provides tool and resource registration to the server factory. */
 export class AppRegistry {
   private _apps = new Map<string, AppDefinition>()
-  private _apiUrl?: string
-  private _createApiClient?: (token: string, options: { apiUrl: string }) => ApiClient
   private _models: ModelsRegistry
-  private _dataLayerFactory: DataLayerFactory
-  private _defaultConvention: BaseConvention | undefined
-  private _apiNamespace: string | undefined
   private _modelLayer: ModelLayerFactory
-  private _searchGroups: Record<string, SearchGroup>
-  private _defaultShaper?: SearchRequestShaper
   private _headerIcon?: string
   private _themeOverrides?: ThemeOverrides
   private _kindRenderHints: Record<string, KindRenderHint> = {}
   private _formSubmitMode: FormSubmitMode = 'direct'
 
-  constructor(
-    apps: AppDefinition[] = [],
-    {
-      apiUrl,
-      createApiClient,
-      models,
-      dataLayer,
-      defaultConvention,
-      apiNamespace,
-      searchGroups = {},
-      defaultShaper,
-      headerIcon,
-      themeOverrides,
-      kinds
-    }: RegistryOptions = {}
-  ) {
-    this._apiUrl = apiUrl
-    this._createApiClient = createApiClient
+  constructor(apps: AppDefinition[] = [], options: RegistryOptions = {}) {
+    refuseToolRegistryOptions('AppRegistry', options)
+    const { models, headerIcon, themeOverrides, kinds } = options
     this._models = models ?? {}
-    this._defaultConvention = defaultConvention
-    this._apiNamespace = apiNamespace
-    this._searchGroups = searchGroups
-    this._defaultShaper = defaultShaper
     this._headerIcon = headerIcon
     this._themeOverrides = themeOverrides
 
@@ -240,21 +194,6 @@ export class AppRegistry {
         }
       }
     }
-
-    // Default DataLayer factory wraps ModelService. Apps share the same
-    // pluggable seam as ToolRegistry — integrators can swap the adapter
-    // (in-memory stub, third-party library, etc.) by passing `dataLayer`.
-    const modelsRef = this._models
-    this._dataLayerFactory =
-      dataLayer ??
-      (({ apiClient, models: m, namespace, logger: log, defaultConvention: dc }): DataLayer =>
-        new ModelService({
-          apiClient: apiClient!,
-          models: m ?? modelsRef,
-          namespace,
-          defaultConvention: dc,
-          logger: log
-        }))
 
     // Per-model-bound ModelLayer factory. Stateless w.r.t. auth and shared
     // across every app invocation — the AnalysisLayer counterpart is built
@@ -304,6 +243,15 @@ export class AppRegistry {
     return this
   }
 
+  /** The search groups each app searches, keyed by its tool name. */
+  getSearchGroups(): Record<string, readonly string[]> {
+    const groups: Record<string, readonly string[]> = {}
+    for (const [toolName, app] of this._apps) {
+      if (app.searchGroups?.length) groups[toolName] = app.searchGroups
+    }
+    return groups
+  }
+
   /** Look up a registered app by tool name. */
   getApp(toolName: string): AppDefinition | undefined {
     return this._apps.get(toolName)
@@ -326,13 +274,12 @@ export class AppRegistry {
    * Register app tools on an McpServer instance via ext-apps helpers.
    * Each app with a toolName gets registered with normalized UI metadata.
    *
-   * Apps with `needsAuth: true` receive `{ apiClient }` in their handleToolCall
-   * context, created from the session's access token.
+   * Apps with `needsAuth: true` receive `{ dataLayer, analysisLayer }` in
+   * their handleToolCall context, from `createDataLayer`.
    */
-  registerTools(
-    mcpServer: McpServer,
-    { getAccessToken, selectionStore, extraContext }: RegisterToolsOptions = {}
-  ): void {
+  registerTools(mcpServer: McpServer, options: RegisterToolsOptions = {}): void {
+    refuseToolRegistryOptions('AppRegistry.registerTools', options)
+    const { createDataLayer, selectionStore, extraContext } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
 
@@ -358,28 +305,10 @@ export class AppRegistry {
               formSubmitMode: this._formSubmitMode
             }
 
-            // Build the authenticated DataLayer for apps that need it. The
-            // DataLayer exposed to handlers is wrapped in SearchEnabledDataLayer
-            // so app code routes every text/filter/lookup/group operation
-            // through the `*Normalized` methods on the seam — apps never see
-            // SearchService directly. This enforces the projection-layer rule
-            // by absence: the context bag has no `searchClient` field.
             context.modelLayer = this._modelLayer
 
-            if (app.needsAuth && getAccessToken && this._apiUrl && this._createApiClient) {
-              const token = await getAccessToken()
-              const apiClient = this._createApiClient(token, { apiUrl: this._apiUrl })
-              const baseDataLayer = this._dataLayerFactory({
-                apiClient,
-                models: this._models,
-                namespace: this._apiNamespace,
-                defaultConvention: this._defaultConvention,
-                logger
-              })
-              const dataLayer = withSearchEnabledDataLayer(baseDataLayer, {
-                searchGroups: this._searchGroups,
-                defaultShaper: this._defaultShaper
-              })
+            if (app.needsAuth && createDataLayer) {
+              const dataLayer = await createDataLayer()
               context.dataLayer = dataLayer
               context.analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
             }

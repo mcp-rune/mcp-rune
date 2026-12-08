@@ -65,7 +65,7 @@ You rarely touch `EndpointResolver` directly. You touch it indirectly when you d
 
 A convention answers "what does the payload look like on the wire?" Flat REST puts the model fields at the top level; JSON:API wraps them in `data.attributes`. Your custom convention can do anything in between.
 
-As of v0.85.0, the **default convention lives on `DataLayer`**, not on `BaseModel`. You set it via the `dataLayer` factory's `defaultConvention:` option (or implicitly through `ToolRegistry` / `AppRegistry`'s `defaultConvention:` which forwards into the factory). Per-model overrides still live where they always did — on `static api.convention`.
+As of v0.85.0, the **default convention lives on `DataLayer`**, not on `BaseModel`. You set it via the `dataLayer` factory's `defaultConvention:` option (or implicitly through `ToolRegistry`'s `defaultConvention:` which forwards into the factory). Per-model overrides still live where they always did — on `static api.convention`.
 
 ```ts file=src/task.ts
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'

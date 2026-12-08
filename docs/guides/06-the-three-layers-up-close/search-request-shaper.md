@@ -1,4 +1,4 @@
-> **Customization:** per-model via `searchConfig({ query: { shaper } })`; globally via `defaultShaper:` on `ToolRegistry` / `AppRegistry` (or `createDefaultAppRegistry`). Default spreads filters flat into the POST body. Subclass `SearchRequestShaper` for Ransack, Elasticsearch DSL, or any nested-filter API.
+> **Customization:** per-model via `searchConfig({ query: { shaper } })`; globally via `defaultShaper:` on `ToolRegistry`, whose data layer the apps share. Default spreads filters flat into the POST body. Subclass `SearchRequestShaper` for Ransack, Elasticsearch DSL, or any nested-filter API.
 
 # Search request shaper
 
@@ -328,29 +328,7 @@ The data layer picks the shaper from `Model.extensions.search.query.shaper` per 
 
 ## Global Default Shaper
 
-If most of your models share a shaper, declare the instance once and pass it to **both** registries — `search_records` (tools) and the MCP apps then shape requests identically. `ToolRegistry` and `AppRegistry` accept the same `defaultShaper` (and `searchGroups`) options; `createDefaultAppRegistry` forwards them to the `AppRegistry` it builds:
-
-```ts file=src/registries/app-registry.ts
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-import { ransackShaper } from '../shapers/ransack-shaper'
-
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  defaultShaper: ransackShaper
-})
-```
-
-```js file=src/registries/app-registry.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { ransackShaper } from '../shapers/ransack-shaper'
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  defaultShaper: ransackShaper
-})
-```
+If most of your models share a shaper, declare it once as `defaultShaper` on `ToolRegistry`. `createServer` gives the MCP apps the data layer that registry builds, so `search_records` (tools) and the apps shape requests identically; the app registries take no `defaultShaper` of their own:
 
 ```ts file=src/registries/tool-registry.ts
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
@@ -363,7 +341,7 @@ export const toolRegistry = new ToolRegistry({
   models: MODEL_CLASSES,
   createApiClient,
   apiExtensions: { search: searchExtension() },
-  // Same instance as the AppRegistry above — tools and apps shape requests identically
+  // The apps share this registry's data layer, so they shape requests identically
   defaultShaper: ransackShaper
 })
 ```
@@ -377,7 +355,7 @@ export const toolRegistry = new ToolRegistry({
   models: MODEL_CLASSES,
   createApiClient,
   apiExtensions: { search: searchExtension() },
-  // Same instance as the AppRegistry above — tools and apps shape requests identically
+  // The apps share this registry's data layer, so they shape requests identically
   defaultShaper: ransackShaper
 })
 ```
@@ -394,53 +372,71 @@ POST /search { type: 'book', q: 'clean code', page: 1 }
 
 `SearchGroup` lets you route multiple models to one endpoint:
 
-```ts file=src/registries/app-registry.ts
+```ts file=src/registries/registries.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 import { ransackShaper } from '../shapers/ransack-shaper'
+
+const searchGroups = {
+  catalog: {
+    // Routing half — drives request shaping
+    endpoint: 'search',
+    modelsParam: 'type',
+    shaper: ransackShaper,
+    // Presentation half — drives the pick-model app UI
+    label: 'Library Catalog',
+    description: 'Books and authors in one search',
+    typeField: 'type',
+    models: ['book', 'author']
+  }
+}
+
+export const toolRegistry = new ToolRegistry({
+  toolClasses: DATA_TOOL_CLASSES,
+  models: MODEL_CLASSES,
+  createApiClient,
+  searchGroups
+})
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'library',
-  searchGroups: {
-    catalog: {
-      // Routing half — drives request shaping
-      endpoint: 'search',
-      modelsParam: 'type',
-      shaper: ransackShaper,
-      // Presentation half — drives the pick-model app UI
-      label: 'Library Catalog',
-      description: 'Books and authors in one search',
-      typeField: 'type',
-      models: ['book', 'author']
-    }
-  }
+  searchGroups
 })
 ```
 
-```js file=src/registries/app-registry.js
+```js file=src/registries/registries.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { ransackShaper } from '../shapers/ransack-shaper'
+const searchGroups = {
+  catalog: {
+    // Routing half — drives request shaping
+    endpoint: 'search',
+    modelsParam: 'type',
+    shaper: ransackShaper,
+    // Presentation half — drives the pick-model app UI
+    label: 'Library Catalog',
+    description: 'Books and authors in one search',
+    typeField: 'type',
+    models: ['book', 'author']
+  }
+}
+export const toolRegistry = new ToolRegistry({
+  toolClasses: DATA_TOOL_CLASSES,
+  models: MODEL_CLASSES,
+  createApiClient,
+  searchGroups
+})
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'library',
-  searchGroups: {
-    catalog: {
-      // Routing half — drives request shaping
-      endpoint: 'search',
-      modelsParam: 'type',
-      shaper: ransackShaper,
-      // Presentation half — drives the pick-model app UI
-      label: 'Library Catalog',
-      description: 'Books and authors in one search',
-      typeField: 'type',
-      models: ['book', 'author']
-    }
-  }
+  searchGroups
 })
 ```
 
-A `SearchGroup` carries two halves: the routing half (`endpoint`, `modelsParam`, `shaper`) drives `groupSearch` request shaping, and the presentation half (`label`, `description`, `typeField`, `models`) drives pickers that expose the group. `createDefaultAppRegistry` forwards the same group objects to the pick-model app, so one declaration serves both the tools and the apps.
+A `SearchGroup` carries two halves: the routing half (`endpoint`, `modelsParam`, `shaper`) drives `groupSearch` request shaping, and the presentation half (`label`, `description`, `typeField`, `models`) drives pickers that expose the group. The `ToolRegistry` reads the routing half, for tools and apps alike; `createDefaultAppRegistry` hands the presentation half to the pick-model app. Declare the groups once and pass the same object to both.
 
 Each model opts into a group:
 

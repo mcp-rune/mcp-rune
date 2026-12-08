@@ -273,10 +273,12 @@ Call get_filters_guide first to learn available filters for the target model.`
       }
 
       const clampedPerPage = Math.min(per_page, 200)
-      const { records, pagination } = await dataLayer.searchNormalized(model, '', filters, {
+      const found = await dataLayer.searchNormalized(model, '', filters, {
         page,
         perPage: clampedPerPage
       })
+      const { pagination } = found
+      const records = found.records.map((record) => ({ ...record }))
 
       this.modelLayer?.(model).resolveDerivedFields(records)
       const filteredRecords = pickFields(records, fields)

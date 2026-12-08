@@ -14,6 +14,8 @@
  *
  * MCP Apps (tools + resources) are registered via @modelcontextprotocol/ext-apps
  * helpers which use the high-level McpServer API for native capability management.
+ * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
+ * data layer configured on the `ToolRegistry` serves tools and apps alike.
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -29,7 +31,7 @@ import type {
 import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
-import type { ModelClassLike } from '#src/mcp/schema/types.js'
+import type { Issue, ModelClassLike } from '#src/mcp/schema/types.js'
 import { validateRegistries } from '#src/mcp/schema/validate-registries.js'
 import type { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { setMcpClientContext } from '#src/runtime/error-tracking.js'
@@ -75,6 +77,25 @@ interface CreateServerConfig {
   validate?: 'throw' | 'warn' | 'off'
 }
 
+function unroutedSearchGroups(
+  appRegistry: AppRegistry | undefined,
+  toolRegistry: ToolRegistry
+): Issue[] {
+  const routed = new Set(toolRegistry.searchGroupNames ?? [])
+  return Object.entries(appRegistry?.getSearchGroups?.() ?? {}).flatMap(([toolName, groups]) =>
+    groups
+      .filter((group) => !routed.has(group))
+      .map((group) => ({
+        level: 'error' as const,
+        scope: 'app' as const,
+        model: toolName,
+        attribute: group,
+        message: `${toolName} searches group "${group}", which the ToolRegistry does not route`,
+        hint: `declare "${group}" in the searchGroups option of the ToolRegistry`
+      }))
+  )
+}
+
 /** Create an McpServer with standard handler registration */
 export function createServer({
   name,
@@ -98,6 +119,7 @@ export function createServer({
         ? { prompts: promptRegistry.getModelBoundClasses() }
         : {})
     })
+    report.errors.push(...unroutedSearchGroups(appRegistry, toolRegistry))
     if (report.errors.length > 0) {
       if (validate === 'warn') {
         logger.warn(formatReport(report), logContext)
@@ -145,7 +167,11 @@ export function createServer({
 
   if (appRegistry) {
     const selectionStore = new SelectionStore()
-    appRegistry.registerTools(mcpServer, { getAccessToken, selectionStore, extraContext })
+    appRegistry.registerTools(mcpServer, {
+      createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
+      selectionStore,
+      extraContext
+    })
     appRegistry.registerResources(mcpServer)
   }
 

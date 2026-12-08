@@ -13,14 +13,16 @@
  * e.g. an in-memory stub for offline tool tests, or a third-party
  * library wrapper shipped as a separate package — implement this same
  * surface and slot in via the `dataLayer` factory option on
- * `ToolRegistry` and `AppRegistry`.
+ * `ToolRegistry`. Apps use the same instance: `createServer` hands
+ * `ToolRegistry.createDataLayer` to `AppRegistry.registerTools`, which
+ * passes the result to app handlers as `context.dataLayer`.
  *
  * Wire-format customization (the common case — keeping the default
  * adapter but talking to a non-JSON:API backend) does not require a
- * custom factory. Set `defaultConvention` on `ToolRegistry` or
- * `AppRegistry`; it is forwarded into `DataLayerFactoryContext` and
- * consumed by `ModelService`. Per-model `api.convention` always wins
- * over this server-wide default.
+ * custom factory. Set `defaultConvention` on `ToolRegistry`; it is
+ * forwarded into `DataLayerFactoryContext` and consumed by
+ * `ModelService`. Per-model `api.convention` always wins over this
+ * server-wide default.
  *
  * Design constraints:
  *   - Returns raw API responses; no MCP framing here.
@@ -192,9 +194,9 @@ export interface DataLayer {
    * Multi-model typeahead across a configured search group. Used by
    * pickers that span related models (e.g. a "any publication" picker
    * that searches across `book` and `author`). Requires the deployment
-   * to declare `searchGroups` on the registry config (`ToolRegistryConfig`
-   * / `AppRegistry` options — both registries wrap their per-request
-   * DataLayer in `SearchEnabledDataLayer`); base adapters without that
+   * to declare `searchGroups` on `ToolRegistryConfig`, whose per-request
+   * DataLayer (shared with apps) is wrapped in `SearchEnabledDataLayer`;
+   * base adapters without that
    * wiring throw a clear error. Group endpoints are namespace-exempt:
    * declare them fully qualified.
    *
@@ -300,8 +302,7 @@ export interface DataLayer {
 
 /**
  * Factory that produces a `DataLayer` from per-request authenticated
- * context. `ToolRegistry` and `AppRegistry` call this once per
- * tool/app invocation (or per session, depending on integrator wiring).
+ * context. `ToolRegistry` calls this once per tool or app invocation.
  *
  * The default factory wraps `ModelService`. Integrators that want a
  * different transport (in-memory stub, Zodios, fetch-only, etc.)
@@ -319,7 +320,7 @@ export interface DataLayerFactoryContext {
   /**
    * Server-wide wire-format default passed to the default `ModelService`
    * adapter when a model does not declare `api.convention`. Set via
-   * `ToolRegistry`/`AppRegistry`'s `defaultConvention` config option.
+   * `ToolRegistry`'s `defaultConvention` config option.
    * Falls back to `jsonApiConvention` when omitted. Custom `dataLayer`
    * factories may honor or ignore this (same contract as `namespace`).
    */

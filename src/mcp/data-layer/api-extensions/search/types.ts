@@ -99,8 +99,8 @@ export interface SearchGroup {
 }
 
 /**
- * The registry-level search knobs. Declared once on `ToolRegistryConfig` /
- * `AppRegistry` options and threaded — typed end-to-end — into
+ * The registry-level search knobs. Declared once on `ToolRegistryConfig`
+ * and threaded — typed end-to-end — into
  * `createSearchService`; nothing reads them out of an untyped context bag.
  */
 export interface SearchServiceOptions {
