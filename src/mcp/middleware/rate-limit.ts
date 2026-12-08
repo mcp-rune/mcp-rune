@@ -15,6 +15,11 @@
  *   request to `/mcp` without an active token. A caller cannot escape the
  *   address limit by sending a different invalid token each time.
  *
+ * The limiter bounds answers, not the authorization server's load: every
+ * request carrying an unknown token costs one introspection upstream,
+ * before and after the address limit is reached, since authentication runs
+ * first (ADR 0019).
+ *
  * The paths in `unlimitedPaths` are outside the limiter: `HttpServer` names
  * its health route, so an orchestrator's probe never shares a count with
  * the clients behind its address.
