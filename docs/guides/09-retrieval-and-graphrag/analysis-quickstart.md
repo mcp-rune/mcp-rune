@@ -10,6 +10,7 @@ You'll spend about twenty minutes: ~3 on infrastructure, ~7 on the field-level t
 
 - Part 1 of the [Quickstart](../01-getting-started/quickstart.md) running locally — specifically the bookshelf template scaffolded as `bookshelf-demo` (`rune new bookshelf-demo --template bookshelf`), which ships the 5,000-book dataset this guide leans on.
 - Docker (for one container) and a free port on `5432`.
+- The Postgres driver in the project, which mcp-rune does not install: `npm install pg`.
 
 The analysis tools (`analysis_ingest`, `analysis_summarize`, `analysis_query`, `analysis_act`, `analysis_clear`, `analysis_store`) are gated by `requiresVectorStorage`. Without pgvector, they don't show up in `tools/list` — that's by design (see [Analysis Memories](./analysis-memories.md#troubleshooting)).
 

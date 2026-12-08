@@ -297,6 +297,8 @@ Guides that contain commands a reader runs are **tutorials**. They drive the rea
 
 The suite is heavy (network installs, a real build) and runs on its own config, kept out of the fast `npm test` unit run; `global-setup` builds and packs the working tree once. In CI it is the `docs-verify` job.
 
+The same packed tarball also backs `__tests__/docs/clean-install.spec.ts`, which is not a tutorial: it installs the package alone in an empty project, without its optional peers, and starts a stdio server there, so a plain install keeps working with no database driver and no tracing or error-tracking SDK.
+
 ### One pinned toolchain — `docs/verified-with.json`
 
 Every covered page is verified against ONE toolchain, so no two tutorials can claim different versions:

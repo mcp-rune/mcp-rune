@@ -10,6 +10,12 @@ If you used `rune new` to scaffold the project, the CLI has already wired up a r
 
 > Database features are **opt-in.** When `DATABASE_URL` is not set, mcp-rune runs without OAuth session storage, operation memory, or analysis tools. No migrations are needed in that mode.
 
+mcp-rune does not install the Postgres driver. Your code constructs the `pg.Pool` and hands it to the framework, so add `pg` to your own dependencies (a scaffolded project with a database already lists it):
+
+```bash
+npm install pg
+```
+
 ## The easy path: `rune new`
 
 The [`rune new`](https://github.com/mcp-rune/mcp-rune-cli) CLI scaffolds the runner, configures `DATABASE_URL`, verifies the connection, and runs the migrations as part of the project-creation flow. When you select an analysis-enabled preset, the CLI prompts you to choose:

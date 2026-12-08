@@ -16,6 +16,8 @@
  * // Float32Array(384)
  */
 
+import type * as Transformers from '@huggingface/transformers'
+
 import * as logger from '#src/runtime/logger.js'
 
 const MODEL_NAME = 'sentence-transformers/all-MiniLM-L6-v2'
@@ -36,21 +38,22 @@ async function getOrCreatePipeline(): Promise<FeatureExtractionPipeline> {
   if (initPromise) return initPromise
 
   initPromise = (async () => {
-    let createPipeline: unknown
+    let transformers: typeof Transformers
     try {
-      ;({ pipeline: createPipeline } = await import('@huggingface/transformers'))
+      transformers = await import('@huggingface/transformers')
     } catch {
       throw new Error(
         'Local embeddings require @huggingface/transformers. Install it: npm install @huggingface/transformers'
       )
     }
-    const p = await (
-      createPipeline as unknown as (
-        task: string,
-        model: string,
-        options: { quantized: boolean }
-      ) => Promise<FeatureExtractionPipeline>
-    )('feature-extraction', MODEL_NAME, { quantized: true })
+    // fp32 is the only precision `dtype` can select for this repository: its
+    // quantised ONNX files carry names `dtype` does not resolve. The model's
+    // precision is part of what every stored vector depends on, so loading
+    // another one, by `dtype` or by file name, makes new vectors incomparable
+    // with those already stored.
+    const p = (await transformers.pipeline('feature-extraction', MODEL_NAME, {
+      dtype: 'fp32'
+    })) as unknown as FeatureExtractionPipeline
     pipeline = p
     logger.info('Embedding model loaded', {
       service: 'embeddings',

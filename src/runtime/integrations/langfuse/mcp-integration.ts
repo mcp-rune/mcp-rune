@@ -11,7 +11,7 @@
  * @see https://langfuse.com/docs/observability/sdk/typescript/instrumentation
  */
 
-import { propagateAttributes, startActiveObservation } from '@langfuse/tracing'
+import type * as LangfuseTracing from '@langfuse/tracing'
 
 import * as logger from '../../logger.js'
 import { sanitizeToolArgs } from '../../sanitizers.js'
@@ -37,12 +37,22 @@ interface LangfuseSpan {
   update(data: Record<string, unknown>): void
 }
 
+export type TracingApi = Pick<
+  typeof LangfuseTracing,
+  'propagateAttributes' | 'startActiveObservation'
+>
+
+let api: TracingApi | null = null
 let configured = false
 let sessionAttributes: SessionAttributes | null = null
 
-/** Set whether Langfuse is configured (called by index.js) */
-export function setConfigured(value: boolean): void {
-  configured = value
+/**
+ * Hand over the loaded `@langfuse/tracing` API once tracing is initialized,
+ * or null when it shuts down (called by index.ts).
+ */
+export function setTracingApi(value: TracingApi | null): void {
+  api = value
+  configured = value !== null
   if (!value) sessionAttributes = null
 }
 
@@ -90,6 +100,7 @@ function observeWithSessionContext<T>(
   callback: (span: LangfuseSpan) => Promise<T>,
   options?: Record<string, unknown>
 ): Promise<T> {
+  const { propagateAttributes, startActiveObservation } = api!
   const args: [string, (span: LangfuseSpan) => Promise<T>, ...unknown[]] = options
     ? [name, callback, options]
     : [name, callback]

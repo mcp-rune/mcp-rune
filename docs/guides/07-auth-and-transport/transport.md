@@ -63,10 +63,12 @@ The allow-list is the `corsOrigins` option, a comma-separated list of origins th
 Five built-in capabilities cover the production basics:
 
 - **Structured logging** — Winston with JSON and text formats, daily file rotation when `LOG_FILE_ENABLED=true`. At bootstrap the logger honors `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE_FORMAT`, `LOG_FILE_ENABLED`, and `NODE_ENV` directly (the usual convention for a logging subsystem, so `LOG_LEVEL=debug npx tsx server.ts` just works). To bring these under your validated config object instead, spread `frameworkConfigSchema` (from `@mcp-rune/mcp-rune/core`) into your schema and call `configureLogging({ ...config.logging, production: config.runtime.environment === 'production' })` after `loadConfig()` — injected values then supersede the env. See [Config schema](#config-schema).
-- **Distributed tracing** — vendor-agnostic facade with a Langfuse adapter included. Wire a different backend by implementing the tracing interface.
-- **Error tracking** — same facade pattern, with a Sentry adapter included.
+- **Distributed tracing** — vendor-agnostic facade with a Langfuse adapter included. Wire a different backend by implementing the tracing interface. Install it with `npm install @langfuse/otel @langfuse/tracing "@opentelemetry/sdk-node@<0.300"`, and start it with `await tracing.initTracing({ publicKey, secretKey, serviceName, version })`.
+- **Error tracking** — same facade pattern, with a Sentry adapter included. Install `@sentry/node` to use it, and start it with `await errorTracking.initErrorTracking({ dsn, environment, serviceName, version })`.
 - **Request ID correlation** — `X-Request-ID` flows across all services so you can stitch together a single request across logs, traces, and errors.
 - **Embeddings** — local `all-MiniLM-L6-v2` model for semantic search; no network round-trip and no per-call cost. Optional, used by the analysis layer.
+
+Neither package is installed with mcp-rune, and neither is loaded until its `init` call receives keys: without keys, each `init` resolves `false` and the facade does nothing. With keys and without the package, the `init` call rejects with an error naming the packages to install.
 
 ```ts file=examples/transport-03.ts
 import { logger, tracing, errorTracking } from '@mcp-rune/mcp-rune/runtime'

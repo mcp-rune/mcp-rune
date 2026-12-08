@@ -8,11 +8,16 @@
  * (graceful-disable), and keeps this module's surface stable across the
  * OpenTelemetry/Langfuse major-version churn underneath. See ADR 0005.
  *
+ * The tracing packages are optional peers, loaded only by `initTracing` with
+ * both keys: a deployer who traces installs `@langfuse/otel` `^6.0.0`,
+ * `@langfuse/tracing` `^6.0.0` and `@opentelemetry/sdk-node`
+ * `>=0.220.0 <0.300.0`.
+ *
  * @example
  * import { initTracing, traceToolCall } from '#src/runtime/tracing.js'
  *
  * // Initialize once at startup
- * initTracing({ serviceName: 'my-mcp-server' })
+ * await initTracing({ publicKey, secretKey, serviceName: 'my-mcp-server' })
  *
  * // Trace tool calls
  * const result = await traceToolCall('find_records', args, () => handler(args))
@@ -21,6 +26,10 @@
 import * as integration from './integrations/langfuse/index.js'
 
 export interface TracingOptions {
+  /** Langfuse public key; tracing stays disabled unless both keys are set. */
+  publicKey?: string
+  /** Langfuse secret key. */
+  secretKey?: string
   serviceName?: string
   version?: string
 }
@@ -44,9 +53,11 @@ export interface ToolCallContext {
 /**
  * Initialize tracing service
  *
- * Call this once at server startup before handling requests.
+ * Call this once at server startup before handling requests. Resolves
+ * `false` when no keys are given; rejects, naming the packages to install,
+ * when keys are given and a tracing package is not installed.
  */
-export function initTracing(options: TracingOptions = {}): boolean {
+export async function initTracing(options: TracingOptions = {}): Promise<boolean> {
   return integration.initialize(options)
 }
 

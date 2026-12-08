@@ -2,16 +2,17 @@
  * Sentry Error Tracking Vendor Implementation
  *
  * Provides Sentry-specific initialization and configuration.
- * This module should only be imported by lib/services/error-tracking.js
+ * This module should only be imported by src/runtime/error-tracking.ts
  *
  * @see https://docs.sentry.io/platforms/javascript/guides/node/
  */
 
-import * as Sentry from '@sentry/node'
+import type { Breadcrumb, SeverityLevel } from '@sentry/node'
 
 import * as logger from '#src/runtime/logger.js'
 
 import { beforeSendSanitizer } from './sanitizers.js'
+import { loadSentrySdk, type SentrySdk, sentrySdk, setSentrySdk } from './sdk.js'
 
 // Re-export MCP-specific utilities
 export {
@@ -42,32 +43,34 @@ interface ExceptionContext {
   level?: string
 }
 
-let _initialized = false
-
 /** Check if Sentry is configured and initialized */
 export function isConfigured(): boolean {
-  return _initialized
+  return sentrySdk() !== null
 }
 
 /**
  * Initialize Sentry with MCP server configuration.
  * All config values come from the caller — no process.env reads (except VITEST).
+ * `@sentry/node` is imported only when a DSN is given; when it is not
+ * installed, this rejects with an error naming the package to install.
  */
-export function initialize({
+export async function initialize({
   dsn,
   environment,
   hostname,
   serviceName,
   version,
   extra
-}: SentryOptions = {}): boolean {
+}: SentryOptions = {}): Promise<boolean> {
   if (!dsn) {
     if (!process.env.VITEST) {
       logger.warn('[Sentry] Sentry DSN not provided, error tracking disabled')
     }
-    _initialized = false
+    setSentrySdk(null)
     return false
   }
+
+  const Sentry = await loadSentrySdk()
 
   Sentry.init({
     dsn,
@@ -77,7 +80,6 @@ export function initialize({
 
     // Sample rates
     tracesSampleRate: environment === 'production' ? 0.1 : 1.0,
-    profilesSampleRate: environment === 'production' ? 0.1 : 0,
 
     // Capture unhandled errors
     integrations: [
@@ -87,7 +89,7 @@ export function initialize({
     ],
 
     // Data sanitization
-    beforeSend: beforeSendSanitizer as unknown as Parameters<typeof Sentry.init>[0] extends infer O
+    beforeSend: beforeSendSanitizer as unknown as Parameters<SentrySdk['init']>[0] extends infer O
       ? O extends { beforeSend?: infer BS }
         ? BS
         : never
@@ -117,7 +119,7 @@ export function initialize({
     Sentry.setContext('server_config', extra)
   }
 
-  _initialized = true
+  setSentrySdk(Sentry)
 
   logger.info(`[Sentry] Initialized for ${serviceName}@${version} (${environment})`)
   return true
@@ -125,7 +127,8 @@ export function initialize({
 
 /** Capture an exception with optional context */
 export function captureException(error: Error, context: ExceptionContext = {}): void {
-  if (!isConfigured()) return
+  const Sentry = sentrySdk()
+  if (!Sentry) return
 
   Sentry.withScope((scope) => {
     if (context.tags) {
@@ -143,7 +146,7 @@ export function captureException(error: Error, context: ExceptionContext = {}): 
     }
 
     if (context.level) {
-      scope.setLevel(context.level as Sentry.SeverityLevel)
+      scope.setLevel(context.level as SeverityLevel)
     }
 
     Sentry.captureException(error)
@@ -156,10 +159,11 @@ export function captureMessage(
   level = 'info',
   context: ExceptionContext = {}
 ): void {
-  if (!isConfigured()) return
+  const Sentry = sentrySdk()
+  if (!Sentry) return
 
   Sentry.withScope((scope) => {
-    scope.setLevel(level as Sentry.SeverityLevel)
+    scope.setLevel(level as SeverityLevel)
 
     if (context.tags) {
       for (const [key, value] of Object.entries(context.tags)) {
@@ -177,30 +181,25 @@ export function captureMessage(
 
 /** Set user context for error tracking */
 export function setUser(user: { id?: string; email?: string; username?: string }): void {
-  if (!isConfigured()) return
-  Sentry.setUser(user)
+  sentrySdk()?.setUser(user)
 }
 
 /** Clear user context */
 export function clearUser(): void {
-  if (!isConfigured()) return
-  Sentry.setUser(null)
+  sentrySdk()?.setUser(null)
 }
 
 /** Add a breadcrumb for debugging context */
-export function addBreadcrumb(breadcrumb: Sentry.Breadcrumb): void {
-  if (!isConfigured()) return
-  Sentry.addBreadcrumb(breadcrumb)
+export function addBreadcrumb(breadcrumb: Breadcrumb): void {
+  sentrySdk()?.addBreadcrumb(breadcrumb)
 }
 
 /** Flush pending events (call before process exit) */
 export async function flush(timeout = 2000): Promise<boolean> {
-  if (!isConfigured()) return true
-  return Sentry.flush(timeout)
+  return sentrySdk()?.flush(timeout) ?? true
 }
 
 /** Close Sentry client (call on shutdown) */
 export async function close(timeout = 2000): Promise<boolean> {
-  if (!isConfigured()) return true
-  return Sentry.close(timeout)
+  return sentrySdk()?.close(timeout) ?? true
 }

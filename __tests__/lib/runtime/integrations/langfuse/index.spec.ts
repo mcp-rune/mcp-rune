@@ -13,6 +13,11 @@ vi.mock('@opentelemetry/sdk-node', () => {
   return { NodeSDK: MockNodeSDK }
 })
 
+vi.mock('@langfuse/tracing', () => ({
+  startActiveObservation: vi.fn(),
+  propagateAttributes: vi.fn()
+}))
+
 vi.mock('@langfuse/otel', () => {
   class MockLangfuseSpanProcessor {
     constructor() {
@@ -35,11 +40,13 @@ vi.mock('../../../../../src/runtime/integrations/langfuse/mcp-integration.js', (
   tracePromptGeneration: vi.fn(),
   setSessionContext: vi.fn(),
   extractTraceContext: vi.fn(),
-  setConfigured: vi.fn()
+  setTracingApi: vi.fn()
 }))
 
 const langfuse = await import('../../../../../src/runtime/integrations/langfuse/index.js')
-import { setConfigured } from '../../../../../src/runtime/integrations/langfuse/mcp-integration.js'
+import * as tracingApi from '@langfuse/tracing'
+
+import { setTracingApi } from '../../../../../src/runtime/integrations/langfuse/mcp-integration.js'
 
 describe('lib/runtime/integrations/langfuse/index', () => {
   beforeEach(() => {
@@ -47,20 +54,20 @@ describe('lib/runtime/integrations/langfuse/index', () => {
   })
 
   describe('initialize', () => {
-    it('returns false when keys not provided', () => {
-      const result = langfuse.initialize({})
+    it('returns false when keys not provided', async () => {
+      const result = await langfuse.initialize({})
       expect(result).toBe(false)
       expect(langfuse.isConfigured()).toBe(false)
-      expect(setConfigured).toHaveBeenCalledWith(false)
+      expect(setTracingApi).toHaveBeenCalledWith(null)
     })
 
-    it('returns false when only publicKey provided', () => {
-      const result = langfuse.initialize({ publicKey: 'pk' })
+    it('returns false when only publicKey provided', async () => {
+      const result = await langfuse.initialize({ publicKey: 'pk' })
       expect(result).toBe(false)
     })
 
-    it('initializes SDK with both keys', () => {
-      const result = langfuse.initialize({
+    it('initializes SDK with both keys', async () => {
+      const result = await langfuse.initialize({
         publicKey: 'pk-123',
         secretKey: 'sk-456',
         serviceName: 'test-mcp',
@@ -70,11 +77,11 @@ describe('lib/runtime/integrations/langfuse/index', () => {
       expect(result).toBe(true)
       expect(langfuse.isConfigured()).toBe(true)
       expect(mockStart).toHaveBeenCalled()
-      expect(setConfigured).toHaveBeenCalledWith(true)
+      expect(setTracingApi).toHaveBeenCalledWith(tracingApi)
     })
 
-    it('sets env vars for Langfuse SDK', () => {
-      langfuse.initialize({
+    it('sets env vars for Langfuse SDK', async () => {
+      await langfuse.initialize({
         publicKey: 'pk-env',
         secretKey: 'sk-env',
         serviceName: 'test',
@@ -89,7 +96,7 @@ describe('lib/runtime/integrations/langfuse/index', () => {
   describe('flush', () => {
     it('does nothing when not initialized', async () => {
       // Re-initialize without keys to reset state
-      langfuse.initialize({})
+      await langfuse.initialize({})
       await langfuse.flush()
       // No error thrown
     })
@@ -97,7 +104,7 @@ describe('lib/runtime/integrations/langfuse/index', () => {
 
   describe('close', () => {
     it('shuts down SDK and clears state', async () => {
-      langfuse.initialize({
+      await langfuse.initialize({
         publicKey: 'pk',
         secretKey: 'sk',
         serviceName: 'test',
@@ -107,7 +114,7 @@ describe('lib/runtime/integrations/langfuse/index', () => {
       await langfuse.close()
 
       expect(mockShutdown).toHaveBeenCalled()
-      expect(setConfigured).toHaveBeenCalledWith(false)
+      expect(setTracingApi).toHaveBeenCalledWith(null)
     })
   })
 

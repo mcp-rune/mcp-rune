@@ -7,9 +7,10 @@
  * @see https://blog.sentry.io/introducing-mcp-server-monitoring/
  */
 
-import * as Sentry from '@sentry/node'
+import type { SeverityLevel } from '@sentry/node'
 
 import { sanitizeToolArgs } from './sanitizers.js'
+import { sentrySdk } from './sdk.js'
 
 /** MCP error categories for grouping and alerting */
 export const ErrorCategory = {
@@ -123,6 +124,9 @@ export function captureToolError(
   args: Record<string, unknown> = {},
   context: Record<string, unknown> = {}
 ): void {
+  const Sentry = sentrySdk()
+  if (!Sentry) return
+
   const category = categorizeError(error)
   const level = getAlertLevel(category)
 
@@ -133,7 +137,7 @@ export function captureToolError(
     scope.setTag('mcp.component', 'tool')
 
     // Set level based on category
-    scope.setLevel(level as Sentry.SeverityLevel)
+    scope.setLevel(level as SeverityLevel)
 
     // Add sanitized context
     scope.setContext('mcp_tool', {
@@ -158,6 +162,9 @@ export function captureApiError(
   method = 'GET',
   context: Record<string, unknown> = {}
 ): void {
+  const Sentry = sentrySdk()
+  if (!Sentry) return
+
   const category = categorizeError(error)
   const level = getAlertLevel(category)
 
@@ -165,7 +172,7 @@ export function captureApiError(
     scope.setTag('mcp.component', 'api_client')
     scope.setTag('error.category', category)
     scope.setTag('http.method', method)
-    scope.setLevel(level as Sentry.SeverityLevel)
+    scope.setLevel(level as SeverityLevel)
 
     scope.setContext('api_request', {
       endpoint,
@@ -187,6 +194,9 @@ export function capturePromptError(
   promptName: string,
   context: Record<string, unknown> = {}
 ): void {
+  const Sentry = sentrySdk()
+  if (!Sentry) return
+
   const category = categorizeError(error)
 
   Sentry.withScope((scope) => {
@@ -211,6 +221,9 @@ export function startToolTransaction(
   toolName: string,
   args: Record<string, unknown> = {}
 ): unknown {
+  const Sentry = sentrySdk()
+  if (!Sentry) return undefined
+
   return Sentry.startSpan(
     {
       name: `mcp.tool.${toolName}`,
@@ -226,6 +239,9 @@ export function startToolTransaction(
 
 /** Add breadcrumb for tool invocation (for debugging context) */
 export function addToolBreadcrumb(toolName: string, args: Record<string, unknown> = {}): void {
+  const Sentry = sentrySdk()
+  if (!Sentry) return
+
   Sentry.addBreadcrumb({
     category: 'mcp.tool',
     message: `Tool invoked: ${toolName}`,
@@ -243,6 +259,9 @@ export function setMcpClientContext(clientInfo: {
   version: string
   transport: string
 }): void {
+  const Sentry = sentrySdk()
+  if (!Sentry) return
+
   Sentry.setContext('mcp_client', {
     name: clientInfo.name,
     version: clientInfo.version,

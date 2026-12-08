@@ -23,12 +23,13 @@ vi.mock('../../../../../src/runtime/logger.js', () => ({
   debug: vi.fn()
 }))
 
+import * as tracingApi from '@langfuse/tracing'
 import { propagateAttributes, startActiveObservation } from '@langfuse/tracing'
 
 import {
   extractTraceContext,
-  setConfigured,
   setSessionContext,
+  setTracingApi,
   traceApiCall,
   tracePromptGeneration,
   traceToolCall
@@ -39,11 +40,11 @@ import { sanitizeToolArgs } from '../../../../../src/runtime/sanitizers.js'
 describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    setConfigured(true)
+    setTracingApi(tracingApi)
   })
 
   afterEach(() => {
-    setConfigured(false)
+    setTracingApi(null)
   })
 
   // ==========================================================================
@@ -187,7 +188,7 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
     })
 
     it('should no-op when not configured', async () => {
-      setConfigured(false)
+      setTracingApi(null)
       const handler = vi.fn(() => 'direct result')
 
       const result = await traceToolCall('find_records', {}, handler)
@@ -263,7 +264,7 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
     })
 
     it('should no-op when not configured', async () => {
-      setConfigured(false)
+      setTracingApi(null)
       const handler = vi.fn(() => 'direct result')
 
       const result = await traceApiCall('GET', '/api/brands', handler)
@@ -320,7 +321,7 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
     })
 
     it('should no-op when not configured', async () => {
-      setConfigured(false)
+      setTracingApi(null)
       const handler = vi.fn(() => 'direct result')
 
       const result = await tracePromptGeneration('create_brand', handler)
@@ -381,11 +382,11 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
     })
 
     it('should no-op when not configured', async () => {
-      setConfigured(false)
+      setTracingApi(null)
       setSessionContext({ sessionId: 'session-abc' })
 
       // Re-enable and trace — should NOT have session attributes
-      setConfigured(true)
+      setTracingApi(tracingApi)
       const handler = vi.fn(() => 'result')
       await traceToolCall('find_records', {}, handler)
 
@@ -404,16 +405,16 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
   })
 
   // ==========================================================================
-  // setConfigured
+  // setTracingApi
   // ==========================================================================
 
-  describe('setConfigured', () => {
+  describe('setTracingApi', () => {
     it('should clear session attributes when disabled', async () => {
       setSessionContext({ sessionId: 'session-abc' })
 
       // Disable and re-enable
-      setConfigured(false)
-      setConfigured(true)
+      setTracingApi(null)
+      setTracingApi(tracingApi)
 
       // Trace should NOT wrap with propagateAttributes
       const handler = vi.fn(() => 'result')

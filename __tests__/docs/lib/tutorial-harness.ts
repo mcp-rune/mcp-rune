@@ -22,7 +22,7 @@ const CLI_ENV = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }
 // eslint-disable-next-line no-control-regex
 const stripAnsi = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, '')
 
-function frameworkTarball(): string {
+export function frameworkTarball(): string {
   const outDir = join(ROOT, '.docs-verify')
   const tgz = readdirSync(outDir).find((f) => f.endsWith('.tgz'))
   if (!tgz)

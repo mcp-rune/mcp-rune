@@ -29,6 +29,18 @@ describe('lib/services/embeddings', () => {
     })
   })
 
+  it('loads the model at full precision, the only one dtype can select for its repository and the precision of every stored embedding', async () => {
+    const { pipeline } = await import('@huggingface/transformers')
+
+    await initEmbeddings()
+
+    expect(pipeline).toHaveBeenCalledWith(
+      'feature-extraction',
+      'sentence-transformers/all-MiniLM-L6-v2',
+      { dtype: 'fp32' }
+    )
+  })
+
   describe('getEmbeddingDimensions', () => {
     it('should return 384', () => {
       expect(getEmbeddingDimensions()).toBe(384)
