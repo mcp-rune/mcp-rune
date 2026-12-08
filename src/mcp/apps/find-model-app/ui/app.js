@@ -10,7 +10,7 @@
  * find_model_app tool call whenever filters change.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import { escapeHtml } from '../../shared/helpers.js'
 import {
   initApp,

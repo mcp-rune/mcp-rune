@@ -35,8 +35,6 @@
  * // `vectorStorageEnabled` is false.
  */
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-
 import type { ApiClient } from '#src/core/api-client.js'
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
 import {
@@ -61,6 +59,7 @@ import {
 } from '#src/mcp/model-layer/model-layer.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import type { FormSummaryRenderer } from '#src/mcp/prompts/form-strategies/form-strategy-definitions.js'
+import { type McpServer, registerTool } from '#src/mcp/protocol/index.js'
 import * as logger from '#src/runtime/logger.js'
 import * as tracing from '#src/runtime/tracing.js'
 
@@ -501,7 +500,8 @@ export class ToolRegistry {
         return tracing.traceToolCall(toolName, args ?? {}, () => wrappedHandler(args ?? {}, extra))
       }
 
-      mcpServer.registerTool(
+      registerTool(
+        mcpServer,
         toolName,
         {
           description: defInstance.description,

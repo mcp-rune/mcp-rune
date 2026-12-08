@@ -26,10 +26,9 @@
 
 import { randomUUID } from 'node:crypto'
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Request, RequestHandler, Response } from 'express'
 
+import { type McpServer, StreamableHTTPServerTransport } from '#src/mcp/protocol/index.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { SessionEntry, SessionManager } from '../session-manager.js'

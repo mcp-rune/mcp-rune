@@ -3,8 +3,7 @@
  * (filters, nested resources) live on `DataLayer`.
  */
 
-import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js'
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
+import { serializeToolInputSchema } from '#src/mcp/protocol/index.js'
 
 /**
  * Validate a tool's `inputSchema` field by running it through the SDK's
@@ -14,11 +13,7 @@ import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-sc
  */
 export function validateToolInputSchema(toolName: string, inputSchema: unknown): void {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const obj = normalizeObjectSchema(inputSchema as any)
-    if (obj) {
-      toJsonSchemaCompat(obj, { strictUnions: true })
-    }
+    serializeToolInputSchema(inputSchema)
   } catch (err) {
     throw new Error(`Tool "${toolName}" has an invalid inputSchema: ${(err as Error).message}`, {
       cause: err

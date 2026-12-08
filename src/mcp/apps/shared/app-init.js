@@ -4,11 +4,7 @@
  * Imported by app.js files and inlined by Vite at build time.
  */
 
-import {
-  applyDocumentTheme,
-  applyHostStyleVariables,
-  applyHostFonts
-} from '@modelcontextprotocol/ext-apps'
+import { applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from './apps-client.js'
 
 export function applyHostContext(ctx, rootEl) {
   if (ctx?.theme) applyDocumentTheme(ctx.theme)

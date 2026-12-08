@@ -1,4 +1,3 @@
-import type { ServerNotification, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
@@ -14,6 +13,7 @@ import {
   type ModelLayerFactory
 } from '#src/mcp/model-layer/model-layer.js'
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import type { ServerNotification, ToolAnnotations } from '#src/mcp/protocol/index.js'
 import { storeOperation } from '#src/runtime/vector-storage.js'
 
 import { ApiRequestError } from '../data-layer/errors.js'

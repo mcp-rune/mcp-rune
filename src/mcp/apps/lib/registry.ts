@@ -4,8 +4,8 @@
  * Manages MCP App registrations -- each app provides a UI resource
  * and optional tool metadata for the MCP Apps extension protocol.
  *
- * Uses @modelcontextprotocol/ext-apps helpers for standard registration
- * which auto-manages capabilities and metadata normalization.
+ * Registers through the protocol seam (`src/mcp/protocol/index.ts`), whose
+ * app helpers manage capabilities and normalize the `_meta.ui` metadata.
  *
  * Data access comes from the server, not from this registry's options. Apps
  * that declare `needsAuth: true` receive `context.dataLayer`, built per call
@@ -17,14 +17,6 @@
  * a different adapter, configure it on the `ToolRegistry`.
  */
 
-import {
-  registerAppResource,
-  registerAppTool,
-  RESOURCE_MIME_TYPE
-} from '@modelcontextprotocol/ext-apps/server'
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { z } from 'zod'
-
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
 import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
@@ -35,6 +27,12 @@ import {
 import type { KindDescriptor, KindRenderHint } from '#src/mcp/models/kinds/index.js'
 import { registerKind } from '#src/mcp/models/kinds/index.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import {
+  APP_RESOURCE_MIME_TYPE,
+  type McpServer,
+  registerAppResource,
+  registerAppTool
+} from '#src/mcp/protocol/index.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
@@ -271,7 +269,7 @@ export class AppRegistry {
   }
 
   /**
-   * Register app tools on an McpServer instance via ext-apps helpers.
+   * Register app tools on a server through the protocol seam.
    * Each app with a toolName gets registered with normalized UI metadata.
    *
    * Apps with `needsAuth: true` receive `{ dataLayer, analysisLayer }` in
@@ -290,13 +288,11 @@ export class AppRegistry {
         app.toolName,
         {
           description: app.toolDescription,
-          inputSchema: app.toolInputSchema as Record<string, z.ZodTypeAny>,
+          inputSchema: app.toolInputSchema,
           ...(app.annotations ? { annotations: app.annotations } : {}),
-          _meta: app.resourceUri
-            ? { ui: { resourceUri: app.resourceUri, visibility } }
-            : { ui: { visibility } }
+          ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }
         },
-        (async (args: Record<string, unknown>, _extra: unknown) => {
+        async (args: Record<string, unknown>) => {
           logger.info('App tool called', { service: 'mcp-app', app: app.toolName })
 
           try {
@@ -334,13 +330,13 @@ export class AppRegistry {
               isError: true
             }
           }
-        }) as never
+        }
       )
     }
   }
 
   /**
-   * Register app resources on an McpServer instance via ext-apps helpers.
+   * Register app resources on a server through the protocol seam.
    * This auto-manages the resources capability on the underlying server.
    */
   registerResources(mcpServer: McpServer): void {
@@ -360,7 +356,7 @@ export class AppRegistry {
               contents: [
                 {
                   uri: app.resourceUri!,
-                  mimeType: RESOURCE_MIME_TYPE,
+                  mimeType: APP_RESOURCE_MIME_TYPE,
                   text: html
                 }
               ]

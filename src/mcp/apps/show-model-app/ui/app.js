@@ -5,7 +5,7 @@
  * received via the MCP Apps protocol.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import { pluralize } from '../../shared/helpers.js'
 import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'

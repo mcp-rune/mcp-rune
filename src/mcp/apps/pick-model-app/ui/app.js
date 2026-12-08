@@ -5,7 +5,7 @@
  * Supports single-model search and cross-model group search.
  */
 
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App } from '../../shared/apps-client.js'
 import { humanize, pluralize } from '../../shared/helpers.js'
 import {
   initApp,

@@ -8,9 +8,7 @@
  * without tearing the session down.
  */
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-
+import type { McpServer, StreamableHTTPServerTransport } from '#src/mcp/protocol/index.js'
 import * as logger from '#src/runtime/logger.js'
 
 export interface SessionEntry {

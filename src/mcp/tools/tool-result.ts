@@ -1,7 +1,7 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { CallToolResult } from '#src/mcp/protocol/index.js'
 
-export type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
-export type { CallToolResult as ToolResult } from '@modelcontextprotocol/sdk/types.js'
+export type { ToolAnnotations } from '#src/mcp/protocol/index.js'
+export type { CallToolResult as ToolResult } from '#src/mcp/protocol/index.js'
 
 export function textResult(text: string, meta?: Record<string, unknown>): CallToolResult {
   const result: CallToolResult = { content: [{ type: 'text', text }] }
