@@ -585,6 +585,42 @@ describe('SearchRecordsTool', () => {
       expect(data.records[1].title_name).toBe('The Wire')
     })
 
+    it('resolves derived fields onto its own copies, leaving the records its data layer returned', async () => {
+      const models = {
+        scheduling: {
+          api: { endpoint: 'schedulings' },
+          attributes: {
+            title_name: { type: 'string', derived: { from: 'title', field: 'name' } }
+          },
+          extensions: {
+            search: {
+              query: { endpoint: 'schedulings/search', method: 'POST', queryParam: 'q' },
+              filters: { put_up: { type: 'text', label: 'Put Up' } }
+            }
+          }
+        }
+      }
+      const stored = { id: '1', title: { id: 10, name: 'Breaking Bad' } }
+      const dataLayer = {
+        normalizeFilters: (_model: string, filters: unknown) => filters,
+        validateFilters: () => ({ valid: true }),
+        searchNormalized: vi.fn().mockResolvedValue({
+          records: [stored],
+          pagination: { page: 1, per_page: 50, total: 1 }
+        })
+      }
+      const derivedTool = new SearchRecordsTool({
+        models,
+        dataLayer: dataLayer as never,
+        logger: { info: vi.fn(), error: vi.fn() }
+      })
+
+      const result = await derivedTool.execute({ model: 'scheduling' })
+
+      expect(JSON.parse(result.content[0].text).records[0].title_name).toBe('Breaking Bad')
+      expect(stored).toEqual({ id: '1', title: { id: 10, name: 'Breaking Bad' } })
+    })
+
     it('should support fields param with derived fields', async () => {
       const modelsWithDerived = {
         scheduling: {

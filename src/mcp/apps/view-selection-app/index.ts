@@ -221,6 +221,7 @@ export function createViewSelectionApp({
       } else {
         records = entry.ids.map((id) => ({ id }))
       }
+      records = records.map((record) => ({ ...record }))
       modelLayer?.(model).resolveDerivedFields(records)
 
       const summary = formatAppSummary({

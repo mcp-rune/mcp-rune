@@ -212,6 +212,23 @@ describe('AnalysisIngestTool — nested resource ingestion', () => {
     expect(schedBRecords).toHaveLength(1)
   })
 
+  it('tags its own copies with _parent_id, leaving the records its data layer returned', async () => {
+    const returned = { id: 'err-1', message: 'missing synopsis' }
+    mockApi.get.mockResolvedValueOnce([returned])
+
+    await tool.execute({
+      analysis_id: 'test-session',
+      parent_model: 'scheduling',
+      parent_ids: ['sched-A'],
+      child_resource: 'metadata_errors'
+    })
+
+    const storedRecords = (storeIngestedRecords as ReturnType<typeof vi.fn>).mock.calls[0][0]
+      .records
+    expect(storedRecords[0].data._parent_id).toBe('sched-A')
+    expect(returned).toEqual({ id: 'err-1', message: 'missing synopsis' })
+  })
+
   // ============================================================================
   // Partial failure handling
   // ============================================================================

@@ -176,6 +176,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
         }
       }
 
+      records = records.map((record) => ({ ...record }))
       modelLayer?.(model).resolveDerivedFields(records)
       const totalRecords = pagination.total || records.length
 

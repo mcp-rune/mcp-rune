@@ -1,5 +1,6 @@
 import { SelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
 import { createViewSelectionApp } from '../../../../src/mcp/apps/view-selection-app/index.js'
+import { createModelLayerFactory } from '../../../../src/mcp/model-layer/model-layer.js'
 
 const modelClasses = {
   book: {
@@ -120,5 +121,35 @@ describe('view_selection_app', () => {
         'materialize_selection'
       ])
     )
+  })
+
+  it('resolves derived fields onto its own copies, leaving the records its data layer returned', async () => {
+    const derivedModels = {
+      book: {
+        api: { endpoint: 'books' },
+        singularName: 'book',
+        extensions: { search: { lookup: { fields: ['title'] } } },
+        attributes: {
+          title: { type: 'string', required: true },
+          author_name: { type: 'string', derived: { from: 'author', field: 'name' } }
+        }
+      }
+    }
+    const stored = { id: '1', title: 'Dune', author: { name: 'Frank Herbert' } }
+    const selectionStore = new SelectionStore()
+    selectionStore.set({ model: 'book', mode: 'ids', ids: ['1'], total: 1 })
+    const [derivedView] = createViewSelectionApp({ modelClasses: derivedModels, namespace })
+
+    const result = await derivedView.handleToolCall(
+      { model: 'book' },
+      {
+        selectionStore,
+        dataLayer: fakeDataLayer([stored]),
+        modelLayer: createModelLayerFactory(derivedModels)
+      }
+    )
+
+    expect(JSON.parse(result.content[0].text).records[0].author_name).toBe('Frank Herbert')
+    expect(stored).toEqual({ id: '1', title: 'Dune', author: { name: 'Frank Herbert' } })
   })
 })
