@@ -48,12 +48,6 @@ export type {
   RequestOptions
 }
 
-/**
- * Metadata for a single filterable attribute on a model's search config.
- * Deployers declare these inside the search extension's config bag; the
- * `DataLayer` consumes them at request time to validate and normalize
- * incoming tool filters.
- */
 /** Pagination parameters. */
 export interface PaginationParams {
   page?: number
@@ -74,6 +68,12 @@ export interface ToolLogger {
   debug(message: string, meta?: Record<string, unknown>): void
 }
 
+/**
+ * Metadata for a single filterable attribute on a model's search config.
+ * Deployers declare these inside the search extension's config bag; the
+ * `DataLayer` consumes them at request time to validate and normalize
+ * incoming tool filters.
+ */
 export interface FilterableAttribute {
   type: string
   enumValues?: string[]

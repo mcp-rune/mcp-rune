@@ -1,4 +1,4 @@
-/**
+/*
  * The association and completion declarations of a model: the part of
  * `model-definitions.ts` the API conventions read. They live apart because
  * `model-definitions.ts` names a convention in `ApiConfig`; it re-exports

@@ -1,4 +1,4 @@
-/**
+/*
  * Embedding text — the deterministic text a record is embedded as.
  *
  *   buildEmbeddingText({ id: 1, title: 'X', summary: 'A short novel' })
