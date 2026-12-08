@@ -7,7 +7,8 @@
  * client negotiates the protocol revision the framework speaks, lists and
  * calls a tool with arguments, receives a failing tool's error as a result,
  * lists and gets a prompt and reads an app's UI resource; over HTTP, a
- * terminated session is refused.
+ * terminated session is refused, and over stdio the server exits on its own
+ * once its host closes its input.
  *
  * Error replies are pinned as the framework sends them today. Two differ from
  * revision 2025-11-25, which answers an unknown tool and an unknown prompt
@@ -212,4 +213,19 @@ describe('session termination over Streamable HTTP', () => {
     })
     await connection.close()
   })
+})
+
+describe('the stdio server when its host disconnects', () => {
+  let connection: Connection | null = null
+
+  afterEach(async () => {
+    await connection?.close()
+    connection = null
+  })
+
+  it('the stdio server exits on its own once its input closes', async () => {
+    connection = await connectOverStdio(STDIO_SERVER)
+
+    await expect(connection.endInput!(3000)).resolves.toBe(true)
+  }, 20000)
 })

@@ -7,7 +7,10 @@
  * the handshake negotiated without relying on a client getter.
  */
 
+import type { ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -23,6 +26,12 @@ export interface Connection {
   sessionId?: string
   /** Asks the server to end the session; Streamable HTTP only. */
   terminateSession?: () => Promise<void>
+  /**
+   * Ends the child's stdin, as a host does when it disconnects, and resolves
+   * whether the child exited on its own within `withinMs`, before any signal
+   * is sent; stdio only. `close` still signals a child that did not.
+   */
+  endInput?: (withinMs: number) => Promise<boolean>
   close(): Promise<void>
 }
 
@@ -84,9 +93,18 @@ export async function connectOverStdio(script: string): Promise<Connection> {
   const replies = recordReplies(transport)
   const client = newClient()
   await client.connect(transport)
+  const child = (transport as unknown as { _process: ChildProcess })._process
   return {
     client,
     initializeResult: () => initializeResultIn(replies),
+    endInput: async (withinMs) => {
+      const exited = once(child, 'exit').then(() => true)
+      child.stdin!.end()
+      return (
+        child.exitCode !== null ||
+        (await Promise.race([exited, delay(withinMs, false, { ref: false })]))
+      )
+    },
     close: () => client.close()
   }
 }
