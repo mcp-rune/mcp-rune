@@ -55,8 +55,8 @@ export interface AppDefinition {
   visibility?: string[]
   /**
    * Names of the search groups this app's tool searches through
-   * `dataLayer.groupSearchNormalized`. `createServer` refuses to start unless
-   * the `ToolRegistry`'s `searchGroups` routes each one.
+   * `dataLayer.groupSearchNormalized`. `createServer` throws unless the
+   * `ToolRegistry`'s `searchGroups` routes each one.
    */
   searchGroups?: readonly string[]
   name: string

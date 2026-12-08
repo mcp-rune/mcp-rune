@@ -65,7 +65,7 @@ export interface DefaultAppRegistryOptions {
    * The presentation half of each search group (`label`, `description`,
    * `typeField`, `models`), read by the picker. Searches route through the
    * `ToolRegistry`'s `searchGroups`: pass the same object to both.
-   * `createServer` refuses to start when a group here is not routed there.
+   * `createServer` throws when a group here is not routed there.
    */
   searchGroups?: Record<string, SearchGroup>
 
