@@ -223,7 +223,7 @@ That's a complete extension — interface, factory, registration. No decorators,
 
 ## The built-in CIMD extension
 
-CIMD (Client ID Metadata Document) support ships as a built-in extension. The MCP server publishes a JSON metadata document at `GET /oauth/client-metadata.json` so upstream authorization servers can dereference it as a `client_id` and auto-register the OAuth client — eliminating DCR or pre-registration in test environments.
+The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
 
 ```ts file=examples/extensions-04.ts
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
@@ -258,7 +258,7 @@ new HttpServer({
 
 When `cimdExtension()` is called with no options, all fields fall back to defaults derived from the host's `baseUrl`, `mcp.name`, and `oauth.scopes`.
 
-**Why this is an extension, not a core feature**: the MCP Authorization spec's CIMD model has the downstream MCP client host its own metadata document. mcp-rune's implementation is the inverse — the _server_ hosts a single static document. That's a convenience for testing CIMD end-to-end against authorization servers and for accommodating MCP clients (e.g. Opencode) that don't host CIMD themselves. It is not what a strict reading of the spec wants, so the framework makes you opt in.
+**What it is not**: it is not how MCP clients register with your authorization server. In the MCP authorization specification each MCP client hosts its own metadata document and uses its URL as its `client_id`; the MCP server takes no part (see [Client registration](../07-auth-and-transport/oauth2-discovery.md#client-registration)). Nothing in the framework reads this document either: the server's own `OAuthService` authenticates with its pre-registered `clientId`. So the framework makes you opt in.
 
 Source: [`src/extensions/cimd.ts`](../../../src/extensions/cimd.ts).
 

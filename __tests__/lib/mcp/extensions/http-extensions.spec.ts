@@ -43,6 +43,12 @@ vi.mock('../../../../src/mcp/middleware/request-logger.js', () => ({
   createRequestLoggerMiddleware: mockRequestLoggerMiddleware
 }))
 vi.mock('../../../../src/mcp/middleware/oauth-router.js', () => ({
+  authorizationServerUnavailableHandler: (
+    err: unknown,
+    _req: unknown,
+    _res: unknown,
+    next: (err: unknown) => void
+  ) => next(err),
   createOAuthRouter: mockOAuthRouter,
   extractBearerToken: mockExtractBearerToken,
   sendUnauthorized: mockSendUnauthorized

@@ -10,6 +10,9 @@
  *   the token's scopes against those the requested operation declares and
  *   refuses a shortfall with `403 insufficient_scope`; the 401 challenge
  *   names the operation's scopes, or the basic set when it declares none.
+ *   While the authorization server cannot be discovered, introspection's
+ *   `AuthorizationServerUnavailableError` propagates to
+ *   `authorizationServerUnavailableHandler`.
  * - **Token mode**: no per-request auth; attaches the static token that
  *   was configured at startup.
  *

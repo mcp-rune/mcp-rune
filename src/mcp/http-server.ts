@@ -39,7 +39,10 @@ import type { HttpExtensionMap } from './extensions/types.js'
 import { createCorsMiddleware } from './middleware/cors.js'
 import { createMcpAuthMiddleware } from './middleware/mcp-auth.js'
 import { createMcpRequestHandler } from './middleware/mcp-handler.js'
-import { createOAuthRouter } from './middleware/oauth-router.js'
+import {
+  authorizationServerUnavailableHandler,
+  createOAuthRouter
+} from './middleware/oauth-router.js'
 import { createOriginCheckMiddleware } from './middleware/origin-check.js'
 import { createMcpRateLimitMiddleware } from './middleware/rate-limit.js'
 import { createRequestIdMiddleware } from './middleware/request-id.js'
@@ -233,7 +236,6 @@ export class HttpServer {
     if (this.oauth) {
       const oauthRouter = createOAuthRouter({
         oauth: this.oauth,
-        baseUrl: this.baseUrl,
         mcpName: this.mcp.name,
         serveProtectedResourceMetadata: this.pathPrefix === ''
       })
@@ -281,6 +283,8 @@ export class HttpServer {
 
     // Legacy SSE endpoint - deprecated
     this.app.get(`${prefix}/sse`, this._handleLegacySse.bind(this))
+
+    this.app.use(authorizationServerUnavailableHandler)
 
     // Error handling middleware (must be registered last)
     this.app.use((err: Error, req: McpRequest, res: Response, _next: NextFunction) => {

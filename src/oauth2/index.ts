@@ -1,2 +1,6 @@
-export { AudienceMismatchError, OAuthService } from './service.js'
+export {
+  AudienceMismatchError,
+  AuthorizationServerUnavailableError,
+  OAuthService
+} from './service.js'
 export * from './token-store.js'

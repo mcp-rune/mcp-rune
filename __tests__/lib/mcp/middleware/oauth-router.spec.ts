@@ -200,12 +200,14 @@ describe('lib/mcp/middleware/oauth-router', () => {
         // directly so they must set it themselves. See the
         // `requires oauth.resourceUri` describe block below.
         resourceUri: 'https://mcp.example.com/mcp',
+        getConfig: vi.fn().mockResolvedValue({
+          serverMetadata: () => ({ issuer: 'https://identity.example.com' })
+        }),
         getClientCredentialsToken: vi.fn()
       }
 
       router = createOAuthRouter({
         oauth: mockOauth,
-        baseUrl: 'https://mcp.example.com',
         mcpName: 'test-mcp'
       })
 
@@ -233,22 +235,21 @@ describe('lib/mcp/middleware/oauth-router', () => {
       expect(() =>
         createOAuthRouter({
           oauth: { ...mockOauth, resourceUri: null },
-          baseUrl: 'https://mcp.example.com',
           mcpName: 'test-mcp'
         })
       ).toThrow(/oauth\.resourceUri/)
     })
 
     describe('GET /.well-known/oauth-protected-resource', () => {
-      it('should return resource metadata', () => {
+      it('should return resource metadata', async () => {
         const handler = findRouteHandler(router, 'get', '/.well-known/oauth-protected-resource')
         mockReq = {}
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith({
           resource: 'https://mcp.example.com/mcp',
-          authorization_servers: ['https://mcp.example.com'],
+          authorization_servers: ['https://identity.example.com'],
           scopes_supported: ['read']
         })
       })
@@ -257,15 +258,15 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // resource with a non-root path. The server must serve it so that strict
       // clients following the `resource_metadata` parameter in WWW-Authenticate
       // do not 404. See `docs/oauth2-discovery-flow.md`.
-      it('should also serve the RFC 9728 §3.1 path-inserted form at /.well-known/oauth-protected-resource/mcp', () => {
+      it('should also serve the RFC 9728 §3.1 path-inserted form at /.well-known/oauth-protected-resource/mcp', async () => {
         const handler = findRouteHandler(router, 'get', '/.well-known/oauth-protected-resource/mcp')
         mockReq = {}
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith({
           resource: 'https://mcp.example.com/mcp',
-          authorization_servers: ['https://mcp.example.com'],
+          authorization_servers: ['https://identity.example.com'],
           scopes_supported: ['read']
         })
       })
@@ -274,10 +275,9 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // Without it, clients fall back to the AS-wide scopes_supported and may
       // request scopes this resource doesn't accept — the original cause of
       // the `invalid_scope` reports against engineer-mcp.
-      it('should expose oauth.scopes as scopes_supported, splitting on whitespace', () => {
+      it('should expose oauth.scopes as scopes_supported, splitting on whitespace', async () => {
         const multiScopeRouter = createOAuthRouter({
           oauth: { ...mockOauth, scopes: 'read write' },
-          baseUrl: 'https://mcp.example.com',
           mcpName: 'test-mcp'
         })
         const handler = findRouteHandler(
@@ -286,7 +286,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
           '/.well-known/oauth-protected-resource'
         )
 
-        handler({}, mockRes)
+        await handler({}, mockRes, mockNext)
 
         expect(mockRes.json).toHaveBeenCalledWith(
           expect.objectContaining({ scopes_supported: ['read', 'write'] })
@@ -300,7 +300,6 @@ describe('lib/mcp/middleware/oauth-router', () => {
       it('should not register PRM routes when serveProtectedResourceMetadata is false', () => {
         const skipRouter = createOAuthRouter({
           oauth: mockOauth,
-          baseUrl: 'https://example.com/my-mcp-server',
           mcpName: 'test-mcp',
           serveProtectedResourceMetadata: false
         })
@@ -316,92 +315,12 @@ describe('lib/mcp/middleware/oauth-router', () => {
       it('should still register other OAuth routes when serveProtectedResourceMetadata is false', () => {
         const skipRouter = createOAuthRouter({
           oauth: mockOauth,
-          baseUrl: 'https://example.com/my-mcp-server',
           mcpName: 'test-mcp',
           serveProtectedResourceMetadata: false
         })
 
         // These are not origin-scoped; the framework should keep serving them.
-        expect(
-          findRouteHandler(skipRouter, 'get', '/.well-known/oauth-authorization-server')
-        ).toBeDefined()
-        expect(
-          findRouteHandler(skipRouter, 'get', '/.well-known/openid-configuration')
-        ).toBeDefined()
         expect(findRouteHandler(skipRouter, 'post', '/oauth/token')).toBeDefined()
-      })
-    })
-
-    describe('GET /.well-known/oauth-authorization-server', () => {
-      it('should proxy and rewrite authorization server metadata', async () => {
-        mockAxios.get.mockResolvedValue({
-          data: {
-            issuer: 'https://identity.example.com',
-            authorization_endpoint: 'https://identity.example.com/oauth/authorize',
-            token_endpoint: 'https://identity.example.com/oauth/token',
-            registration_endpoint: 'https://identity.example.com/oauth/register',
-            revocation_endpoint: 'https://identity.example.com/oauth/revoke',
-            introspection_endpoint: 'https://identity.example.com/oauth/introspect'
-          }
-        })
-
-        const handler = findRouteHandler(router, 'get', '/.well-known/oauth-authorization-server')
-        mockReq = {}
-
-        await handler(mockReq, mockRes, mockNext)
-
-        expect(mockAxios.get).toHaveBeenCalledWith(
-          'https://identity.example.com/.well-known/oauth-authorization-server'
-        )
-
-        expect(mockRes.json).toHaveBeenCalledWith({
-          issuer: 'https://identity.example.com',
-          authorization_endpoint: 'https://mcp.example.com/oauth/authorize',
-          token_endpoint: 'https://mcp.example.com/oauth/token',
-          registration_endpoint: 'https://mcp.example.com/oauth/register',
-          revocation_endpoint: 'https://identity.example.com/oauth/revoke',
-          introspection_endpoint: 'https://identity.example.com/oauth/introspect'
-        })
-      })
-
-      it('should return 502 when authorization server is unreachable', async () => {
-        mockAxios.get.mockRejectedValue(new Error('Connection refused'))
-
-        const handler = findRouteHandler(router, 'get', '/.well-known/oauth-authorization-server')
-        mockReq = {}
-
-        await handler(mockReq, mockRes, mockNext)
-
-        expect(mockRes.status).toHaveBeenCalledWith(502)
-        expect(mockRes.json).toHaveBeenCalledWith({
-          error: 'Failed to fetch authorization server metadata'
-        })
-        expect(logger.error).toHaveBeenCalled()
-      })
-    })
-
-    describe('GET /.well-known/openid-configuration', () => {
-      it('should proxy and rewrite openid configuration', async () => {
-        mockAxios.get.mockResolvedValue({
-          data: {
-            issuer: 'https://identity.example.com',
-            authorization_endpoint: 'https://identity.example.com/oauth/authorize',
-            token_endpoint: 'https://identity.example.com/oauth/token',
-            registration_endpoint: 'https://identity.example.com/oauth/register'
-          }
-        })
-
-        const handler = findRouteHandler(router, 'get', '/.well-known/openid-configuration')
-        mockReq = {}
-
-        await handler(mockReq, mockRes, mockNext)
-
-        expect(mockRes.json).toHaveBeenCalledWith({
-          issuer: 'https://identity.example.com',
-          authorization_endpoint: 'https://mcp.example.com/oauth/authorize',
-          token_endpoint: 'https://mcp.example.com/oauth/token',
-          registration_endpoint: 'https://mcp.example.com/oauth/register'
-        })
       })
     })
 
@@ -517,7 +436,6 @@ describe('lib/mcp/middleware/oauth-router', () => {
       it('should use oauth.resourceUri verbatim when set to a non-default value', () => {
         const customRouter = createOAuthRouter({
           oauth: { ...mockOauth, resourceUri: 'https://mcp.example.com/api/v2/mcp' },
-          baseUrl: 'https://mcp.example.com',
           mcpName: 'test-mcp'
         })
         const handler = findRouteHandler(customRouter, 'get', '/oauth/authorize')

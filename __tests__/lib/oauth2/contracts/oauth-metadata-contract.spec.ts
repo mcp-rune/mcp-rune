@@ -1,9 +1,8 @@
 /**
  * OAuth Metadata Contract Tests
  *
- * Validates that OAuth metadata responses from Identity conform to the
- * shared JSON Schema contract (RFC 8414). This ensures the MCP server's
- * oauth-router proxy can safely parse and rewrite Identity responses.
+ * Validates that authorization server metadata responses conform to the
+ * shared JSON Schema contract (RFC 8414).
  */
 
 import { readFileSync } from 'node:fs'
@@ -114,23 +113,6 @@ describe('OAuth Metadata Contract (RFC 8414)', () => {
       token_endpoint: 'https://identity.example.com/oauth/token',
       response_types_supported: ['code'],
       custom_extension: 'custom-value'
-    }
-
-    const valid = validate(metadata)
-    expect(validate.errors).toBeNull()
-    expect(valid).toBe(true)
-  })
-
-  it('should validate metadata after MCP server URL rewriting', () => {
-    // Simulates what oauth-router does: rewrite endpoints to point to MCP
-    const metadata = {
-      issuer: 'https://identity.example.com',
-      authorization_endpoint: 'https://mcp.example.com/oauth/authorize',
-      token_endpoint: 'https://mcp.example.com/oauth/token',
-      registration_endpoint: 'https://mcp.example.com/oauth/register',
-      response_types_supported: ['code'],
-      revocation_endpoint: 'https://identity.example.com/oauth/revoke',
-      introspection_endpoint: 'https://identity.example.com/oauth/introspect'
     }
 
     const valid = validate(metadata)

@@ -1,8 +1,9 @@
 /**
  * An in-process OAuth authorization server on a real HTTP listener, for
  * integration tests of the resource server. It serves discovery metadata, an
- * authorization endpoint that approves at once, a token endpoint, and RFC 7662
- * introspection; every token it issues is bound to `resource`.
+ * authorization endpoint that approves at once, a token endpoint, RFC 7591
+ * registration and RFC 7662 introspection; every token it issues is bound to
+ * `resource`.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -13,13 +14,21 @@ import express from 'express'
 
 export interface AuthorizationServerStub {
   url: string
+  /** The `issuer` its metadata carries. */
+  issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
   issueToken(scope?: string): string
   close(): Promise<void>
 }
 
+export interface AuthorizationServerStubOptions {
+  /** The `issuer` its metadata carries, built from the listener's URL; the URL itself by default. */
+  issuer?: (url: string) => string
+}
+
 export async function startAuthorizationServerStub(
-  resource: string
+  resource: string,
+  { issuer = (url) => url }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<string, { scope?: string }>()
   const codes = new Map<string, { scope: string }>()
@@ -39,10 +48,11 @@ export async function startAuthorizationServerStub(
   }
 
   const metadata = {
-    issuer: url,
+    issuer: issuer(url),
     authorization_endpoint: `${url}/oauth/authorize`,
     token_endpoint: `${url}/oauth/token`,
     introspection_endpoint: `${url}/oauth/introspect`,
+    registration_endpoint: `${url}/oauth/register`,
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code'],
     code_challenge_methods_supported: ['S256'],
@@ -80,6 +90,10 @@ export async function startAuthorizationServerStub(
     })
   })
 
+  app.post('/oauth/register', (req, res) => {
+    res.status(201).json({ ...req.body, client_id: randomUUID() })
+  })
+
   app.post('/oauth/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
     res.json(
@@ -91,6 +105,7 @@ export async function startAuthorizationServerStub(
 
   return {
     url,
+    issuer: metadata.issuer,
     issueToken,
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }

@@ -66,6 +66,12 @@ vi.mock('../../../src/mcp/middleware/request-logger.js', () => ({
 }))
 
 vi.mock('../../../src/mcp/middleware/oauth-router.js', () => ({
+  authorizationServerUnavailableHandler: (
+    err: unknown,
+    _req: unknown,
+    _res: unknown,
+    next: (err: unknown) => void
+  ) => next(err),
   createOAuthRouter: vi.fn(() => mockOAuthRouter),
   extractBearerToken: mockExtractBearerToken,
   sendUnauthorized: mockSendUnauthorized
@@ -206,7 +212,6 @@ describe('lib/mcp/http-server', () => {
     it('should register OAuth router', () => {
       expect(createOAuthRouter).toHaveBeenCalledWith({
         oauth: mockOauth,
-        baseUrl: 'http://localhost:3000',
         mcpName: 'test-mcp',
         serveProtectedResourceMetadata: true
       })

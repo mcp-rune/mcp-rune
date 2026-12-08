@@ -1,13 +1,13 @@
 // pages/oauth2-discovery-flow.mjs
 //
 // Authoring source for the oauth2-discovery-flow guide's illustration.
-// Ported from the pilot's oauth2-discovery-flow.html (inline SVG).
-// One figure: the full proxied OAuth2 handshake across three actors,
-// rendered as a phased sequence diagram.
+// One figure: the OAuth2 handshake across three actors, rendered as a
+// phased sequence diagram. The MCP server answers only for itself; the
+// client discovers and talks to the auth server directly.
 
 import { colors, text, rect, line, svg } from '../illus.mjs'
 
-// Build the proxied OAuth2 discovery sequence diagram.
+// Build the OAuth2 discovery sequence diagram.
 function buildFlowFigure() {
   // Canvas — matches the pilot's 860×690 viewBox.
   const width = 860
@@ -16,14 +16,16 @@ function buildFlowFigure() {
   const altText =
     'OAuth2 discovery sequence between Client, MCP Server, and Auth ' +
     'Server. The client posts to /mcp without a token and gets a 401 ' +
-    'with a WWW-Authenticate header (RFC 9728). It discovers ' +
-    'protected-resource and authorization-server metadata, performs ' +
-    'dynamic client registration (RFC 7591), authorizes with PKCE ' +
-    '(RFC 6749/8707), exchanges the code for access and refresh ' +
-    'tokens, then reconnects to /mcp with a Bearer token; the server ' +
-    'introspects it and serves MCP tools. The MCP server proxies ' +
-    'registration, authorize, token and introspection to the upstream ' +
-    'auth server.'
+    'with a WWW-Authenticate header (RFC 9728). It fetches the ' +
+    'protected-resource metadata from the MCP server, which names the ' +
+    'auth server as issuer, then fetches the authorization-server ' +
+    'metadata from the auth server itself, at the well-known URL with the ' +
+    'suffix inserted before the issuer path (RFC 8414), and checks that its ' +
+    'issuer equals the URL it was discovered from. The client uses a ' +
+    'pre-registered client_id or a Client ID Metadata Document URL, ' +
+    'authorizes with PKCE and the resource parameter (RFC 6749/8707), ' +
+    'exchanges the code at the auth server for tokens, then calls /mcp ' +
+    'with a Bearer token; the MCP server introspects it and serves MCP tools.'
 
   // The three lifeline x-coordinates: client (left), MCP server
   // (middle), auth server (right). Used by every message row below.
@@ -135,8 +137,27 @@ function buildFlowFigure() {
     result += `<path d="M${authX - 14} ${y - 4} L${authX - 2} ${y} L${authX - 14} ${y + 4} Z" fill="${colors.inkFaint}"></path>`
     return result
   }
-  // Both-tipped proxied arrow (MCP ↔ auth — drawn as MCP→auth with an
-  // extra incoming tip on the MCP side).
+  // Solid right-going arrow (client → auth), crossing the MCP lifeline.
+  function clientToAuth(y) {
+    let result = line(clientX + 8, y, authX - 8, y, {
+      stroke: colors.accent,
+      strokeWidth: 1.6
+    })
+    result += `<path d="M${authX - 12} ${y - 4} L${authX} ${y} L${authX - 12} ${y + 4} Z" fill="${colors.accent}"></path>`
+    return result
+  }
+  // Dashed left-going reply (auth → client).
+  function authToClient(y) {
+    let result = line(authX - 8, y, clientX + 8, y, {
+      stroke: colors.inkDim,
+      strokeWidth: 1.4,
+      dash: '5 4'
+    })
+    result += `<path d="M${clientX + 12} ${y - 4} L${clientX} ${y} L${clientX + 12} ${y + 4} Z" fill="${colors.inkDim}"></path>`
+    return result
+  }
+  // Both-tipped arrow (MCP ↔ auth — drawn as MCP→auth with an extra
+  // incoming tip on the MCP side).
   function mcpProxiedAuth(y) {
     let result = mcpToAuth(y)
     result += `<path d="M${mcpX + 14} ${y - 4} L${mcpX + 2} ${y} L${mcpX + 14} ${y + 4} Z" fill="${colors.inkFaint}"></path>`
@@ -162,60 +183,52 @@ function buildFlowFigure() {
   // ===== Phase 2 — Metadata discovery ==================================
   body += phaseBand(214, 'METADATA DISCOVERY', 376, 168)
 
-  body += `<text x="${midX}" y="236" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
+  body += `<text x="${midX}" y="234" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
   body += `GET protected-resource metadata <tspan fill="${colors.inkDim}">· 9728</tspan></text>`
-  body += clientToMcp(244)
+  body += clientToMcp(242)
 
-  body += text(midX, 268, '{ resource, authorization_servers }', {
+  body += text(midX, 260, '{ resource, authorization_servers }', {
     size: 11,
     fill: colors.inkMuted,
     anchor: 'middle'
   })
-  body += mcpToClient(276)
+  body += mcpToClient(268)
 
-  body += `<text x="${midX}" y="300" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
-  body += `GET authorization-server metadata <tspan fill="${colors.inkDim}">· 8414</tspan></text>`
-  body += clientToMcp(308)
-  // Upstream fetch label + proxied arrow (MCP ↔ auth).
-  body += text(610, 300, 'fetch + rewrite upstream', {
-    size: 10.5,
-    fill: colors.inkDim,
-    anchor: 'middle'
-  })
-  body += mcpProxiedAuth(308)
+  // Centred over the whole client → auth span.
+  const spanX = (clientX + authX) / 2
 
-  // ===== Phase 3 — Dynamic client registration =========================
-  body += phaseBand(332, 'DYNAMIC CLIENT REGISTRATION', 362, 196)
+  body += `<text x="${spanX}" y="286" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
+  body += `GET {origin}/.well-known/oauth-authorization-server{path} <tspan fill="${colors.inkDim}">· 8414 §3.1</tspan></text>`
+  body += clientToAuth(294)
 
-  body += `<text x="${midX}" y="354" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
-  body += `POST /oauth/register <tspan fill="${colors.inkDim}">· RFC 7591</tspan></text>`
-  body += clientToMcp(362)
-  body += text(610, 354, 'proxied', {
-    size: 10.5,
-    fill: colors.inkDim,
-    anchor: 'middle'
-  })
-  body += mcpProxiedAuth(362)
-
-  body += text(midX, 386, '{ client_id, client_secret }', {
+  body += text(spanX, 312, '{ issuer, endpoints } · issuer equals the URL it was discovered from', {
     size: 11,
     fill: colors.inkMuted,
     anchor: 'middle'
   })
-  body += mcpToClient(394)
+  body += authToClient(320)
+
+  // ===== Phase 3 — Client registration =================================
+  body += phaseBand(340, 'CLIENT REGISTRATION', 376, 168)
+
+  body += rect(176, 362, 568, 26, {
+    radius: 7,
+    fill: colors.band,
+    stroke: colors.frameStroke
+  })
+  body += text(
+    mcpX,
+    379,
+    "client_id: pre-registered, or the URL of the client's own metadata document",
+    { size: 10.5, fill: colors.inkMuted, anchor: 'middle' }
+  )
 
   // ===== Phase 4 — Authorization · PKCE ================================
   body += phaseBand(418, 'AUTHORIZATION · PKCE', 372, 176)
 
-  body += `<text x="${midX}" y="440" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
-  body += `GET /oauth/authorize <tspan fill="${colors.inkDim}">· 6749 + PKCE + 8707</tspan></text>`
-  body += clientToMcp(448)
-  body += text(610, 440, '302 redirect', {
-    size: 10.5,
-    fill: colors.inkDim,
-    anchor: 'middle'
-  })
-  body += mcpToAuth(448)
+  body += `<text x="${spanX}" y="440" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
+  body += `GET authorization_endpoint <tspan fill="${colors.inkDim}">· 6749 + PKCE + 8707 resource</tspan></text>`
+  body += clientToAuth(448)
 
   // Interstitial note — the user authenticates on the auth server.
   body += rect(176, 466, 568, 26, {
@@ -226,29 +239,23 @@ function buildFlowFigure() {
   body += text(
     mcpX,
     483,
-    'user authenticates on auth server → redirect to /oauth/callback with auth code',
+    'user authenticates on auth server → redirect to the client with code + iss',
     { size: 10.5, fill: colors.inkMuted, anchor: 'middle' }
   )
 
   // ===== Phase 5 — Token exchange ======================================
   body += phaseBand(512, 'TOKEN EXCHANGE', 386, 148)
 
-  body += `<text x="${midX}" y="534" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
-  body += `POST /oauth/token <tspan fill="${colors.inkDim}">· PKCE + resource</tspan></text>`
-  body += clientToMcp(542)
-  body += text(610, 534, 'proxied', {
-    size: 10.5,
-    fill: colors.inkDim,
-    anchor: 'middle'
-  })
-  body += mcpProxiedAuth(542)
+  body += `<text x="${spanX}" y="534" font-size="11" fill="${colors.inkSoft}" text-anchor="middle" xml:space="preserve">`
+  body += `POST token_endpoint <tspan fill="${colors.inkDim}">· code_verifier + resource</tspan></text>`
+  body += clientToAuth(542)
 
-  body += text(midX, 566, '{ access_token, refresh_token }', {
+  body += text(spanX, 566, '{ access_token, refresh_token }', {
     size: 11,
     fill: colors.inkMuted,
     anchor: 'middle'
   })
-  body += mcpToClient(574)
+  body += authToClient(574)
 
   // ===== Phase 6 — Authenticated session ===============================
   body += phaseBand(598, 'AUTHENTICATED SESSION', 368, 184)
@@ -279,7 +286,7 @@ function buildFlowFigure() {
   })
   body += `<path d="M${clientX + 12} 656 L${clientX} 660 L${clientX + 12} 664 Z" fill="${colors.teal}"></path>`
 
-  const rendered = svg(width, height, 'OAUTH2 DISCOVERY · PROXIED FLOW', body, {
+  const rendered = svg(width, height, 'OAUTH2 DISCOVERY · RESOURCE SERVER FLOW', body, {
     alt: altText
   })
 

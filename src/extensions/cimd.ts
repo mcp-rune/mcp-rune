@@ -1,18 +1,20 @@
 /**
  * CIMD (Client ID Metadata Document) extension.
  *
- * Serves `GET /oauth/client-metadata.json` so the MCP server can be used as a
- * CIMD `client_id` by upstream authorization servers — eliminating the need
- * for DCR or pre-registration in test environments.
+ * Serves `GET /oauth/client-metadata.json`, a Client ID Metadata Document
+ * whose `client_id` is that URL. It gives an OAuth client an identity on this
+ * server's origin: an authorization server that supports Client ID Metadata
+ * Documents fetches it, checks a presented redirect URI against
+ * `redirectUris`, and admits the client without pre-registration or Dynamic
+ * Client Registration. Use it for a client the deployer operates and wants
+ * identified by this origin, such as a first-party app whose callback is
+ * listed in `redirectUris`.
+ *
+ * It is not how MCP clients register: each hosts its own document. Nothing in
+ * the framework reads it; `OAuthService` authenticates with its pre-registered
+ * `clientId`. See ADR 0019.
  *
  * Built-in canonical registration key: `cimd`.
- *
- * This is a **server-hosted** CIMD: the MCP server identifies itself, not
- * the downstream MCP client. The MCP Authorization spec's model has the
- * downstream MCP client host its own document. Use this extension as a
- * convenience for testing CIMD end-to-end against authorization servers,
- * or as a stable fallback for downstream MCP clients (e.g. Opencode) that
- * do not host their own document.
  *
  * Usage:
  * ```ts
