@@ -62,8 +62,8 @@ export function showLoadError(statusBar, message, { title, container }) {
 /**
  * Read the JSON payload of a tool result. Returns `{ data }`, or `{ error }`
  * with the message to show when the call failed (`isError`), carried no text,
- * did not parse, or answered with an `error` field. A readable result clears
- * an error the status bar still shows from an earlier one.
+ * did not parse into an object, or answered with an `error` field. A readable
+ * result clears an error the status bar still shows from an earlier one.
  */
 export function readToolResult(result, statusBar) {
   const { data, error } = parseToolResult(result)
@@ -79,9 +79,12 @@ function parseToolResult(result) {
   try {
     data = JSON.parse(text)
   } catch {
+    data = undefined
+  }
+  if (typeof data !== 'object' || data === null) {
     return { error: 'The tool returned a result this view cannot read' }
   }
-  if (data?.error) return { error: errorMessageOf(JSON.stringify(data)) }
+  if (data.error) return { error: errorMessageOf(JSON.stringify(data)) }
   return { data }
 }
 

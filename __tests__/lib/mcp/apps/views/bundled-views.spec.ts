@@ -484,6 +484,19 @@ describe('error and empty states', () => {
     }
   })
 
+  it('a result that parses but is not an object shows the error state', async () => {
+    const server = await startServer()
+    for (const [appName, , args] of RESULT_VIEWS) {
+      const { view, screen } = await mountWithInput(server, appName, args)
+      await view.sendToolResult({ content: [{ type: 'text', text: 'null' }] })
+
+      expect((await screen.findByRole('alert')).textContent, appName).toBe(
+        'The tool returned a result this view cannot read'
+      )
+      expect(screen.queryByText('Loading…'), appName).toBeNull()
+    }
+  })
+
   it('a workflow panel with no workflows shows the empty state', async () => {
     const server = await startServer({ workflowPanel: true })
     const { screen } = await open(server, 'workflow_panel_app', {})
