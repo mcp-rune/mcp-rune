@@ -13,6 +13,13 @@
  * of package.json's `exports`, following relative and `#src/` specifiers, as
  * TypeScript's import scanner reports them (static, type-only and
  * `import()` type references alike).
+ *
+ * The seam's own declaration file is read too, whether or not a public
+ * declaration reaches it: a seam export whose type the compiler infers from
+ * the SDK is written there as an `import()` of the SDK, and would reach a
+ * public module the moment one re-exports or names it. An inferred shape the
+ * compiler inlines leaves no specifier at all; the lint rule requiring
+ * explicit types on every seam export covers that.
  */
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -21,6 +28,13 @@ import path from 'node:path'
 import ts from 'typescript'
 
 const PROTOCOL_SCOPE = '@modelcontextprotocol/'
+const SEAM_DECLARATION = path.join('dist', 'mcp', 'protocol', 'index.d.ts')
+// ADR 0020 lets the two transport classes through the seam, for the HTTP and
+// stdio servers to construct.
+const SDK_EXPORTS_OF_THE_SEAM = [
+  '@modelcontextprotocol/sdk/server/stdio.js',
+  '@modelcontextprotocol/sdk/server/streamableHttp.js'
+]
 
 interface PackageJson {
   exports: Record<string, { types: string }>
@@ -102,6 +116,22 @@ describe('lint/public-types', () => {
         ({ declaration, specifier, via }) =>
           `${declaration} imports ${specifier} (${via.join(' > ')})`
       )
+    ).toEqual([])
+  })
+
+  it("the protocol seam's declarations name no SDK package beyond what ADR 0020 lets through", () => {
+    expect(existsSync(SEAM_DECLARATION), 'run `npm run build` first').toBe(true)
+    const source = sourceOf(SEAM_DECLARATION)
+    expect(
+      statSync(source).mtimeMs <= statSync(SEAM_DECLARATION).mtimeMs,
+      'the seam declaration is older than its source: run `npm run build`'
+    ).toBe(true)
+
+    const sdkSpecifiers = specifiersIn(SEAM_DECLARATION).filter((specifier) =>
+      specifier.startsWith(PROTOCOL_SCOPE)
+    )
+    expect(
+      sdkSpecifiers.filter((specifier) => !SDK_EXPORTS_OF_THE_SEAM.includes(specifier))
     ).toEqual([])
   })
 })

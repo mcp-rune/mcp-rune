@@ -179,6 +179,15 @@ export default [
       'no-restricted-imports': 'off'
     }
   },
+  // A seam export left to inference has the SDK's inferred shape written into
+  // its declaration, with no import of the SDK left for the public-types guard
+  // to find.
+  {
+    files: ['src/mcp/protocol/**/*.ts'],
+    rules: {
+      '@typescript-eslint/explicit-module-boundary-types': 'error'
+    }
+  },
   // Browser UI files (MCP Apps)
   {
     files: ['**/apps/*/ui/**/*.js', '**/apps/shared/**/*.js'],

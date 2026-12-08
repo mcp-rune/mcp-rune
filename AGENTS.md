@@ -67,7 +67,7 @@ When introducing a new seam, first ask: does this involve projecting _local_ def
 
 ## The protocol seam
 
-Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.js` imports the Apps client the view bundles use; every other file in `src` imports one of them (ADR 0020). When code needs something from the SDK the seam does not offer, add a typed function or re-export to the seam rather than importing the package. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK. The `no-restricted-imports` rule in `eslint.config.js` and the tests in `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts` enforce this.
+Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.js` imports the Apps client the view bundles use; every other file in `src` imports one of them (ADR 0020). When code needs something from the SDK the seam does not offer, add a typed function or re-export to the seam rather than importing the package. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK. Every export of the seam declares its parameter and return types, so the compiler never writes an SDK shape it inferred into a declaration. The `no-restricted-imports` rule in `eslint.config.js` and the tests in `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts` enforce this.
 
 ## Seams must be self-documenting
 
