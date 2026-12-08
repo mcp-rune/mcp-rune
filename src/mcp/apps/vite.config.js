@@ -21,6 +21,7 @@ if (!fs.existsSync(targetIndex)) {
   )
 }
 const outFile = `${target}.html`
+const repoRoot = path.resolve(import.meta.dirname, '../../..')
 
 export default defineConfig({
   root: targetRoot,
@@ -35,11 +36,29 @@ export default defineConfig({
           bundle['index.html'].fileName = outFile
         }
       }
+    },
+    // The view tests compare each bundle against the files listed here to
+    // refuse a bundle older than any source it was built from.
+    {
+      name: 'inputs-manifest',
+      generateBundle() {
+        const inputs = [...this.getModuleIds()]
+          .filter((id) => !id.startsWith('\0'))
+          .map((id) => id.split('?')[0])
+          .filter((file) => path.isAbsolute(file) && !file.split(path.sep).includes('node_modules'))
+          .map((file) => path.relative(repoRoot, file))
+          .sort()
+        this.emitFile({
+          type: 'asset',
+          fileName: `${target}.inputs.json`,
+          source: `${JSON.stringify([...new Set(inputs)], null, 2)}\n`
+        })
+      }
     }
   ],
   resolve: {
     alias: {
-      '#src': path.resolve(import.meta.dirname, '../../..', 'src')
+      '#src': path.join(repoRoot, 'src')
     }
   },
   build: {

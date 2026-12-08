@@ -72,32 +72,36 @@ function appNameOf(resourceUri: string): string {
   return resourceUri.split('/').pop()!
 }
 
-function newestSourceMtime(dir: string): number {
-  let newest = 0
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile()) continue
-    newest = Math.max(newest, fs.statSync(path.join(entry.parentPath, entry.name)).mtimeMs)
-  }
-  return newest
+/** The files a bundle was built from, as the Vite build lists them in `<app>.inputs.json` beside it. */
+function bundleInputs(appName: string): string[] | undefined {
+  const manifest = path.join(BUNDLE_DIR, `${appName}.inputs.json`)
+  if (!fs.existsSync(manifest)) return undefined
+  return JSON.parse(fs.readFileSync(manifest, 'utf8')) as string[]
 }
 
 /**
  * Fail with the command to run when a view's bundle is missing or older than
- * the sources it is built from, so a test never runs against a stale view.
+ * any source it was built from, so a test never runs against a stale view.
  */
 export function assertBundleBuilt(appName: string): void {
   const bundle = path.join(BUNDLE_DIR, `${appName}.html`)
+  const relativeBundle = path.relative(REPO_ROOT, bundle)
   const rebuild = 'Run `npm run build:all-apps` (or `npm run build:full`) before the view tests.'
   if (!fs.existsSync(bundle)) {
-    throw new Error(`View bundle not built: ${path.relative(REPO_ROOT, bundle)}. ${rebuild}`)
+    throw new Error(`View bundle not built: ${relativeBundle}. ${rebuild}`)
   }
-  const sources = Math.max(
-    newestSourceMtime(path.join(APPS_DIR, appName, 'ui')),
-    newestSourceMtime(path.join(APPS_DIR, 'shared'))
-  )
-  if (fs.statSync(bundle).mtimeMs < sources) {
+  const inputs = bundleInputs(appName)
+  if (!inputs) {
+    throw new Error(`View bundle has no inputs manifest: ${relativeBundle}. ${rebuild}`)
+  }
+  const builtAt = fs.statSync(bundle).mtimeMs
+  const changed = inputs.find((input) => {
+    const source = path.join(REPO_ROOT, input)
+    return !fs.existsSync(source) || fs.statSync(source).mtimeMs > builtAt
+  })
+  if (changed) {
     throw new Error(
-      `View bundle is older than its sources: ${path.relative(REPO_ROOT, bundle)}. ${rebuild}`
+      `View bundle is older than its sources: ${relativeBundle} (${changed} changed). ${rebuild}`
     )
   }
 }
