@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Security
 
 - **The introspection cache is keyed on a SHA-256 digest of the token, never the token** (#415), so no raw bearer token is held as a map key.
+- **A cached introspection result is never served past the token's `exp`** (#415). A cache hit did not check `exp`, so a token was accepted for up to 60 seconds after it expired. A result is still cached for at most 60 seconds, so a token revoked at the authorization server itself, rather than through `OAuthService.revokeToken`, is accepted until its entry lapses.
 
 ### Fixed
 

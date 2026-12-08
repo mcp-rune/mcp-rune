@@ -16,6 +16,9 @@ export const DISCOVERY_TIMEOUT_MS = 5_000
 /** How long a failed discovery is remembered before a caller triggers the next one. */
 export const DISCOVERY_RETRY_AFTER_MS = 30_000
 
+/** How long an introspection result is cached, at most. */
+export const INTROSPECTION_CACHE_TTL_MS = 60_000
+
 /**
  * How long one discovery request runs before the discovery library cancels
  * it. An answer within it is kept even when its callers stopped waiting.
@@ -124,6 +127,10 @@ export class AuthorizationServerUnavailableError extends Error {
   }
 }
 
+function hasExpired({ exp }: client.IntrospectionResponse): boolean {
+  return typeof exp === 'number' && exp * 1000 <= Date.now()
+}
+
 function httpStatusOf(err: unknown): number | undefined {
   const { status, cause } = err as { status?: unknown; cause?: unknown }
   if (typeof status === 'number') return status
@@ -189,7 +196,7 @@ export class OAuthService {
 
     // Token introspection cache: token digest -> { result, timestamp }
     this._introspectionCache = new Map()
-    this._introspectionCacheTTL = 60 * 1000 // 60 seconds
+    this._introspectionCacheTTL = INTROSPECTION_CACHE_TTL_MS
     this._introspectionCacheMaxSize = 100
   }
 
@@ -640,13 +647,19 @@ export class OAuthService {
    * `DISCOVERY_RETRY_AFTER_MS`; the failure is neither cached nor
    * remembered, so the next request introspects again.
    *
-   * Performance: Results are cached for 60 seconds to avoid repeated HTTP calls.
-   * Most MCP clients send multiple requests per second with the same token.
-   * The cache is keyed on the token's digest, never the token.
+   * Performance: Results are cached for `INTROSPECTION_CACHE_TTL_MS`, and
+   * no longer than the token's `exp`, to avoid repeated HTTP calls. Most MCP
+   * clients send multiple requests per second with the same token. A token
+   * revoked at the authorization server stays accepted until its entry
+   * lapses. The cache is keyed on the token's digest, never the token.
    */
   async introspectToken(token: string): Promise<client.IntrospectionResponse> {
     const cached = this._introspectionCache.get(tokenDigest(token))
-    if (cached && Date.now() - cached.timestamp < this._introspectionCacheTTL) {
+    if (
+      cached &&
+      Date.now() - cached.timestamp < this._introspectionCacheTTL &&
+      !hasExpired(cached.result)
+    ) {
       logger.debug('Token introspection cache hit', {
         service: 'oauth2',
         age: Date.now() - cached.timestamp,

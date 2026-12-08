@@ -4,7 +4,8 @@
  * authorization endpoint that approves at once, a token endpoint, RFC 7591
  * registration and RFC 7662 introspection. A token it issues is bound to
  * `resource`, issued by its `issuer` and to the subject `reader`, names no
- * client, unless the claims it is minted with say otherwise.
+ * client, unless the claims it is minted with say otherwise. A token it
+ * revoked, or whose `exp` has passed, introspects as inactive.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -21,6 +22,8 @@ export interface TokenClaims {
   aud?: string
   /** `null` leaves `iss` out of the introspection response. */
   iss?: string | null
+  /** Seconds since the epoch; without it, the token never expires. */
+  exp?: number
 }
 
 export interface AuthorizationServerStub {
@@ -29,6 +32,8 @@ export interface AuthorizationServerStub {
   issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
   issueToken(scope?: string, claims?: TokenClaims): string
+  /** Revoke a token at the authorization server, without telling the resource server. */
+  revoke(token: string): void
   close(): Promise<void>
 }
 
@@ -43,7 +48,10 @@ export async function startAuthorizationServerStub(
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<
     string,
-    { scope?: string; claims: Required<Omit<TokenClaims, 'client_id'>> & TokenClaims }
+    {
+      scope?: string
+      claims: Required<Omit<TokenClaims, 'client_id' | 'exp'>> & TokenClaims
+    }
   >()
   const codes = new Map<string, { scope: string }>()
   const app = express()
@@ -75,7 +83,8 @@ export async function startAuthorizationServerStub(
         sub: claims.sub === undefined ? 'reader' : claims.sub,
         client_id: claims.client_id,
         aud: claims.aud ?? resource,
-        iss: claims.iss === undefined ? metadata.issuer : claims.iss
+        iss: claims.iss === undefined ? metadata.issuer : claims.iss,
+        exp: claims.exp
       }
     })
     return token
@@ -119,7 +128,8 @@ export async function startAuthorizationServerStub(
 
   app.post('/oauth/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
-    if (!token) {
+    const { exp } = token?.claims ?? {}
+    if (!token || (exp !== undefined && exp * 1000 <= Date.now())) {
       res.json({ active: false })
       return
     }
@@ -130,7 +140,8 @@ export async function startAuthorizationServerStub(
       ...(sub !== null && { sub }),
       ...(client_id !== undefined && { client_id }),
       aud,
-      ...(iss !== null && { iss })
+      ...(iss !== null && { iss }),
+      ...(exp !== undefined && { exp })
     })
   })
 
@@ -138,6 +149,7 @@ export async function startAuthorizationServerStub(
     url,
     issuer: metadata.issuer,
     issueToken,
+    revoke: (token) => void tokens.delete(token),
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }
 }
