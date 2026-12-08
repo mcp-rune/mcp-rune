@@ -29,7 +29,7 @@ describe('lib/services/embeddings', () => {
     })
   })
 
-  it('loads the full-precision model file, the only one the model repository publishes and the precision of every stored embedding', async () => {
+  it('loads the model at full precision, the only one dtype can select for its repository and the precision of every stored embedding', async () => {
     const { pipeline } = await import('@huggingface/transformers')
 
     await initEmbeddings()

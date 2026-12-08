@@ -46,9 +46,11 @@ async function getOrCreatePipeline(): Promise<FeatureExtractionPipeline> {
         'Local embeddings require @huggingface/transformers. Install it: npm install @huggingface/transformers'
       )
     }
-    // The model repository publishes only the fp32 ONNX file, and every stored
-    // embedding was computed at fp32: another dtype would fail to download or
-    // drift from the vectors already in the database.
+    // fp32 is the only precision `dtype` can select for this repository: its
+    // quantised ONNX files carry names `dtype` does not resolve. The model's
+    // precision is part of what every stored vector depends on, so loading
+    // another one, by `dtype` or by file name, makes new vectors incomparable
+    // with those already stored.
     const p = (await transformers.pipeline('feature-extraction', MODEL_NAME, {
       dtype: 'fp32'
     })) as unknown as FeatureExtractionPipeline
