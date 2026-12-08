@@ -53,7 +53,11 @@ class Book extends BaseModel {
   static override extensions = { search: { lookup: { fields: ['title'] } } }
   static override attributes = {
     title: { type: 'string', label: 'Title', required: true },
-    author: { type: 'string', label: 'Author' }
+    author: { type: 'string', label: 'Author' },
+    status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] },
+    rating: { type: 'integer', label: 'Rating' },
+    notes: { type: 'text', label: 'Notes' },
+    available: { type: 'boolean', label: 'Available' }
   }
 }
 
@@ -61,8 +65,16 @@ const MODELS = { book: Book }
 
 const BOOKS: StubFixtures = {
   book: {
-    '1': { id: '1', title: 'Dune', author: 'Frank Herbert' },
-    '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons' }
+    '1': {
+      id: '1',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      status: 'reading',
+      rating: 4,
+      notes: 'Spice',
+      available: true
+    },
+    '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons', available: false }
   }
 }
 
@@ -208,6 +220,30 @@ describe('the harness', () => {
     expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()
     expect(screen.getByRole('cell', { name: 'Hyperion' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Books' })).toBeTruthy()
+  })
+})
+
+describe('opening an edit', () => {
+  it("the edit form shows the record's stored value in every field it renders", async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'edit_model_app', { model: 'book', record_id: '1' })
+    expect(await screen.findByRole('heading', { name: 'Edit Book' })).toBeTruthy()
+    const title = screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement
+    await waitFor(() => expect(title.value).toBe('Dune'), { container: view.document.body })
+
+    expect((screen.getByRole('textbox', { name: 'Author' }) as HTMLInputElement).value).toBe(
+      'Frank Herbert'
+    )
+    expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
+      'reading'
+    )
+    expect((screen.getByRole('spinbutton', { name: 'Rating' }) as HTMLInputElement).value).toBe('4')
+    expect((screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement).value).toBe(
+      'Spice'
+    )
+    expect((screen.getByRole('checkbox', { name: /Available/ }) as HTMLInputElement).checked).toBe(
+      true
+    )
   })
 })
 

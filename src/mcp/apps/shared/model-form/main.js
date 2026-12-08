@@ -665,7 +665,9 @@ export async function initModelFormApp() {
       const input = document.getElementById(key)
       if (!input) continue
 
-      if (field?.kind) {
+      if (input.type === 'checkbox') {
+        input.checked = val === true || val === 'true'
+      } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))
       } else {
