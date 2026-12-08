@@ -13,6 +13,7 @@ Thanks for your interest in contributing! mcp-rune is extracted from production 
 git clone https://github.com/mcp-rune/mcp-rune.git
 cd mcp-rune
 npm install
+npm run build:all-apps
 npm test
 ```
 
@@ -21,7 +22,8 @@ npm test
 ```bash
 npm run build:check   # Type-check without emitting (fast feedback)
 npm run build         # Compile TypeScript → dist/ (JS + .d.ts)
-npm test              # Run all tests (1978 tests)
+npm run build:all-apps # Build the app view bundles the view tests load
+npm test              # Run all tests
 npm run test:watch    # Watch mode
 npm run test:coverage # Coverage report (thresholds: 92% statements, 85% branches)
 npm run lint          # ESLint
