@@ -63,8 +63,17 @@ jobs:
         # `case "X"` arm in the bundled client.
         run: npm run build:full
 
-      - name: Test
-        run: npm test
+      - name: Test with coverage thresholds
+        # The suite under coverage; fails when coverage drops below the
+        # thresholds in vitest.config.js, the project's one stated bar.
+        run: npm run test:coverage
+
+      - name: MCP conformance suite
+        # The official @modelcontextprotocol/conformance server scenarios
+        # against __tests__/conformance/server.ts, with
+        # __tests__/conformance/baseline.yml as the expected failures: a new
+        # failure, or a baseline entry that now passes, fails the step.
+        run: npm run test:conformance
 
       - name: Tutorial stamps in sync
         # Cheap, offline: asserts every executable tutorial's "Verified

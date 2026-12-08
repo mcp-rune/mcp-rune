@@ -25,7 +25,8 @@ npm run build         # Compile TypeScript → dist/ (JS + .d.ts)
 npm run build:all-apps # Build the app view bundles the view tests load
 npm test              # Run all tests
 npm run test:watch    # Watch mode
-npm run test:coverage # Coverage report (thresholds: 92% statements, 85% branches)
+npm run test:coverage # Tests with coverage; fails below the thresholds in vitest.config.js
+npm run test:conformance # The official MCP conformance suite against a started server
 npm run lint          # ESLint
 npm run format        # Prettier
 ```
@@ -44,18 +45,18 @@ npm run format        # Prettier
 
 Tests use [Vitest](https://vitest.dev/) with `describe`/`it`/`expect` and `vi.mock`/`vi.hoisted` for mocking. Tests live in `__tests__/` mirroring the `src/` structure. Tests are TypeScript (`.spec.ts`) with vitest globals enabled — no need to import `describe`/`it`/`expect`/`vi` explicitly.
 
-Coverage thresholds are enforced:
+Coverage thresholds are enforced by `npm run test:coverage`, in CI and in `npm run verify:release`. The thresholds in `vitest.config.js` are the project's one stated bar, set below what the suite measures: raise them when coverage grows, and never lower them to make a change pass.
 
-- Statements: 92%
-- Branches: 85%
-- Functions: 93%
-- Lines: 92%
+Two kinds of test exercise the protocol on the wire rather than through mocks:
+
+- `__tests__/lib/mcp/protocol-handshake.spec.ts` drives a server built from the framework's registries with the MCP SDK's own client, over Streamable HTTP and over stdio (a child process spoken to over its pipes). It reaches the SDK only through `__tests__/__fixtures__/protocol-client.ts`.
+- `npm run test:conformance` starts `__tests__/conformance/server.ts` and runs the official [`@modelcontextprotocol/conformance`](https://github.com/modelcontextprotocol/conformance) server scenarios of the protocol revision the framework speaks. `__tests__/conformance/baseline.yml` lists the scenarios expected to fail, each with its reason. A scenario failing outside the list fails the run, and so does a listed scenario that now passes: remove its entry in the change that fixes it.
 
 ## Pull Requests
 
 1. Fork the repo and create a branch from `main`
 2. Add tests for any new functionality
-3. Ensure `npm run build:check`, `npm test`, and `npm run lint` pass
+3. Ensure `npm run build:check`, `npm run test:coverage`, `npm run test:conformance` and `npm run lint` pass
 4. Keep PRs focused — one feature or fix per PR
 
 ## Contribution Areas
