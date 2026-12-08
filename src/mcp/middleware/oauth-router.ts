@@ -109,7 +109,7 @@ export function sendUnauthorized(
 /**
  * Error middleware answering an `AuthorizationServerUnavailableError` from
  * any route with HTTP 503 `temporarily_unavailable` and `Retry-After` set to
- * when the next discovery attempt is allowed. It is the one place that
+ * the wait the error carries. It is the one place that
  * answers the error: a route that needs the authorization server lets it
  * propagate here.
  */
@@ -123,7 +123,7 @@ export function authorizationServerUnavailableHandler(
     next(err)
     return
   }
-  logger.warn('Authorization server not discovered', {
+  logger.warn('Authorization server unavailable', {
     method: req.method,
     path: req.path,
     error: err.message
@@ -131,7 +131,7 @@ export function authorizationServerUnavailableHandler(
   res.setHeader('Retry-After', String(err.retryAfterSeconds))
   res.status(503).json({
     error: 'temporarily_unavailable',
-    error_description: 'The authorization server could not be discovered.'
+    error_description: 'The authorization server is unavailable.'
   })
 }
 

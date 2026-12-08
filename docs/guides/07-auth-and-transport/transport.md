@@ -48,6 +48,10 @@ Both servers accept the same `mcp` configuration. Tool/prompt/app registries are
 
 See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story attached to `HttpServer`.
 
+### Rate limits and sessions
+
+`HttpServer` rate limits every route it serves but `/health`, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes). A limited request is answered `429` with `Retry-After`, so an address at its limit gets no `401` challenge and no metadata until the window ends. A stateful session answers only the principal that opened it, and a request naming an unknown session, or another principal's, is answered `404`. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app`, or every caller shares the proxy's address and one count. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-sessions) has the details.
+
 ### Allowed origins
 
 `HttpServer` validates the `Origin` header of every request before any route runs, as the MCP Streamable HTTP transport requires, so a page on another site cannot reach the server through DNS rebinding. A request whose `Origin` is not allowed gets `403 Forbidden` with a JSON-RPC error body; a request with no `Origin`, which is what non-browser MCP clients send, is always served.

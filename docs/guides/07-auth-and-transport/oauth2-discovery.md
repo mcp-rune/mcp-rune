@@ -7,7 +7,8 @@ This document describes the OAuth 2.0 flow implemented by servers built on mcp-r
 Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAuth enabled acts as an **OAuth 2.0 Resource Server**. It:
 
 - Exposes RFC 9728 Protected Resource Metadata, whose `authorization_servers` names the upstream authorization server's issuer, as declared in the metadata discovered at `oauth.authServerUrl`.
-- Validates bearer tokens on `/mcp` via token introspection against the authorization server.
+- Validates bearer tokens on `/mcp` via token introspection against the authorization server, accepting a token only when it was issued for this resource by the advertised issuer (see [Token validation](#token-validation)).
+- Rate limits every route but the health route after authentication, and binds each stateful session to the principal that opened it (see [Rate limiting and sessions](#rate-limiting-and-sessions)).
 - Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
 
 It does not present itself as the authorization server. A client fetches the authorization server's metadata (RFC 8414, or OpenID Connect Discovery) from the issuer itself, checks that the `issuer` in it equals the identifier it built the URL from, and authorizes, exchanges its code and registers there, sending the `resource` parameter (RFC 8707) and PKCE (RFC 7636) as the MCP authorization specification requires of it. The MCP server serves no authorization server metadata of its own.
@@ -29,6 +30,7 @@ The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` c
 | RFC 7636 | Proof Key for Code Exchange (PKCE) | Between client and authorization server | The client sends `code_challenge`/`code_verifier` to the authorization server |
 | RFC 8414 | OAuth 2.0 Authorization Server Metadata | None: served by the authorization server at its issuer | The issuer is named in `authorization_servers` |
 | RFC 8707 | Resource Indicators for OAuth 2.0 | `resource` bound on `/oauth/authorize` and `/oauth/token`; audience checked at introspection | `src/mcp/middleware/oauth-router.ts`, `src/oauth2/service.ts` |
+| RFC 7662 | OAuth 2.0 Token Introspection | Called by the MCP server on the issuer's introspection endpoint; `aud` and `iss` judged | `src/oauth2/service.ts` — `introspectToken()` |
 | RFC 9728 | OAuth 2.0 Protected Resource Metadata | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | `src/mcp/middleware/oauth-router.ts` — both forms share one handler |
 | RFC 6750 | Bearer Token Usage | `WWW-Authenticate` on `/mcp`: `scope` on 401, `error="insufficient_scope"` on 403 | `src/mcp/middleware/oauth-router.ts` — `sendUnauthorized()`, `sendInsufficientScope()` |
 | MCP Authorization spec 2026-07-28 | MCP-specific framing of the above | `WWW-Authenticate` on `/mcp` with `resource_metadata` and `scope` parameters | `src/mcp/middleware/mcp-auth.ts`, `src/mcp/scope-enforcement.ts` |
@@ -162,6 +164,40 @@ All three happen between the client and the authorization server; the MCP server
 
 The opt-in `cimd` extension is not part of client registration for MCP clients: an MCP client hosts its own metadata document. The extension serves a Client ID Metadata Document on the MCP server's own origin, for an OAuth client whose identity belongs there. See [Extensions (HTTP)](../10-extensions/extensions-http.md#the-built-in-cimd-extension).
 
+## Token validation
+
+The server introspects every bearer token presented on `/mcp` at the introspection endpoint of the issuer it discovered (RFC 7662), and accepts it only when the response is active and:
+
+- its `aud` names this server's resource URI, `${baseUrl}/mcp` (RFC 8707): a token issued for another resource is refused, so a token a client obtained for some other server cannot be replayed here;
+- its `iss`, when present, equals the issuer discovered at `oauth.authServerUrl`, character for character: the same value Protected Resource Metadata advertises in `authorization_servers`. A token whose introspection names another issuer is refused.
+
+RFC 7662 makes `iss` optional, and many authorization servers leave it out. A response without `iss` is judged by its audience alone: it came from the discovered issuer's own introspection endpoint, over a connection the server authenticated to, so the issuer is the one that answered. Requiring `iss` would refuse every token from those authorization servers. The reasoning is in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+
+A refused token is answered like a missing one, with the 401 of the [Unauthorized Response Contract](#unauthorized-response-contract); the mismatch is logged and sent to error tracking as an `AudienceMismatchError` or `IssuerMismatchError`.
+
+Only an introspection response, a `200` whose body says whether the token is active, decides the token. Anything else says nothing about the token: a network failure, a timeout, any other status, `401`, `403` and `429` included, or a body that is not an introspection response, is answered `503` `temporarily_unavailable` with `Retry-After`, as while the authorization server cannot be discovered, and the client keeps its token. `Retry-After` is the authorization server's own, at most 5 minutes, when it sends one, otherwise 30 seconds. A refused introspection is logged with its status and OAuth error code; a `401` or `invalid_client` means the authorization server refused this server's client credentials, `oauth.clientId` and `oauth.clientSecret`. The failure is not cached, so the next request introspects again.
+
+Introspection answers are cached for 60 seconds (`INTROSPECTION_CACHE_TTL_MS` in `OAuthService`), an inactive answer included, so a client sending the same token several times a second costs one introspection. An active result is never served past the token's `exp`, so an expired token is refused at once. The cache is keyed on a SHA-256 digest of the token, never the token itself, and revoking a token through `OAuthService.revokeToken` drops its entry. **A token revoked at the authorization server directly takes up to the cache lifetime, 60 seconds, to be refused**: until its entry lapses, the server keeps accepting it without asking.
+
+## Rate limiting and sessions
+
+Every route `HttpServer` serves but the health route is rate limited, the Protected Resource Metadata, OAuth, cache-stats and extension routes as well as `/mcp`, and the limiter runs after authentication:
+
+- a request on `/mcp` with an active token counts against the principal its introspection names: its `sub`, else its `client_id`. A principal may make 1000 requests per 15-minute window, whatever token, client or address it uses, so the users behind one NAT do not share a limit, and every client of one user, and every token it refreshes to, spends one count. An interactive session costs its tool calls plus a few requests of its own (initialize, the initialized notification, the stream, the termination);
+- every other request counts against its address, which may make 1000 requests per window: the unauthenticated routes, and a request to `/mcp` without an active token. Requests carrying different invalid tokens from one address share that one limit.
+
+A limited request is answered `429 Too Many Requests` with a JSON-RPC error body and a `Retry-After` header giving the seconds until the window ends, and every limited route's response carries the `RateLimit` and `RateLimit-Policy` headers (IETF draft 7). The health route, `GET /health`, is outside the limiter, so an orchestrator's probe keeps answering whatever else its address sends.
+
+What this accepts:
+
+- **An address at its limit gets `429` in place of a `401` challenge or a metadata document until the window ends.** A client behind it sees no `WWW-Authenticate` on `/mcp` and cannot fetch Protected Resource Metadata, so it cannot start authorization until `Retry-After` has passed. A request with an active token is counted against its principal, not the address, and is still served.
+- **Every request carrying an unknown token costs one introspection at the authorization server, before and after the address limit is reached.** The limiter runs after authentication, so it bounds what the server answers, not what it asks upstream: 10,000 distinct invalid tokens from one address get 1,000 answers of `401` and 9,000 of `429`, and cost 10,000 introspections. The introspection cache does not help, since each token is new. Shield the authorization server with its own rate limit or one at the reverse proxy; [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) explains why the server does not check the address before introspecting.
+- **Behind a reverse proxy, every caller shares one address unless Express trusts the proxy.** Every request's address is the proxy's, so all unauthenticated traffic spends one count. Set `httpServer.app.set('trust proxy', 1)` (or the hop count or proxy addresses of your deployment) so the address is the client's.
+
+The stateful Streamable HTTP transport keeps a session per client. A session answers only the principal that opened it: a request naming a session another principal opened is answered `404 Not Found`, on `POST`, `GET` and `DELETE` alike, as is a request naming a session that does not exist or has ended. The 404 says nothing about whether the session exists, and the transport specification asks a client that gets one to open a new session. A request on its own session with a new token for the same principal, after a refresh, is served, and the session uses the new token from then on. A `GET` or `DELETE` without an `Mcp-Session-Id` header is answered `400`.
+
+**Binding a session and limiting per user require `sub` in the introspection response.** RFC 7662 makes `sub` optional. When the authorization server leaves it out, the client named by `client_id` is the principal: every user of a shared client is then one principal, so any of them can use or terminate another's session, and all of them spend one rate count. The fallback is there for a caller without a user, a client-credentials token that names only its client, which keeps its session and its count across token renewal. If your authorization server omits `sub` from user tokens, configure it to return `sub`.
+
 ## Scopes
 
 A tool, prompt or app declares the OAuth scopes a token must hold to use it, next to its definition:
@@ -241,8 +277,11 @@ The `scope` parameter holds the scopes the requested operation declares, or, for
 | --- | --- |
 | `src/mcp/middleware/oauth-router.ts` | Express router with the Protected Resource Metadata and remaining OAuth routes + `buildResourceMetadataUrl` / `sendUnauthorized` helpers |
 | `src/mcp/http-server.ts` | HTTP server entry point; mounts the OAuth router and the `/mcp` auth middleware, and takes the `scopes` option |
-| `src/mcp/middleware/mcp-auth.ts` | Introspects the bearer token on `/mcp` and judges its scopes against the requested operation's |
+| `src/mcp/middleware/mcp-auth.ts` | Introspects the bearer token on `/mcp` and resolves its principal, then answers 401 or 403, judging its scopes against the requested operation's |
+| `src/mcp/middleware/rate-limit.ts` | The one limiter every route but the health route passes, keyed on the principal or the address |
+| `src/mcp/middleware/mcp-handler.ts` | Stateful sessions, each answering only the principal that opened it |
 | `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
 | `src/oauth2/scopes.ts` | Scope parsing, implications and the missing-scope comparison |
-| `src/oauth2/service.ts` | OAuth client logic: token introspection, client-credentials grant, resource indicator handling |
+| `src/oauth2/service.ts` | OAuth client logic: token introspection with the audience and issuer checks, client-credentials grant, resource indicator handling |
+| `src/oauth2/token-identity.ts` | The token digest the introspection cache keys on, and the principal an introspection names |
 | `__tests__/lib/mcp/middleware/oauth-router.spec.ts` | Route-level unit tests, including RFC 9728 §3.1 coverage |

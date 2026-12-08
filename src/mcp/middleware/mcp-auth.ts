@@ -1,37 +1,46 @@
 /**
  * MCP Authentication Middleware
  *
- * Resolves the access token used for downstream API calls and gates the MCP
- * endpoint accordingly. Two modes:
+ * Gates the MCP endpoint in two steps, with the rate limiter between them so
+ * that it keys on who is asking (see `rate-limit.ts`):
  *
- * - **OAuth mode**: extracts the Bearer token, introspects it, and rejects
- *   inactive tokens with a 401 carrying `WWW-Authenticate` (via
- *   `sendUnauthorized` from oauth-router). With `scopes` set, it also judges
- *   the token's scopes against those the requested operation declares and
- *   refuses a shortfall with `403 insufficient_scope`; the 401 challenge
- *   names the operation's scopes, or the basic set when it declares none.
- *   While the authorization server cannot be discovered, introspection's
- *   `AuthorizationServerUnavailableError` propagates to
- *   `authorizationServerUnavailableHandler`.
- * - **Token mode**: no per-request auth; attaches the static token that
- *   was configured at startup.
+ * - `createMcpAuthenticationMiddleware` resolves who is asking and never
+ *   answers. In OAuth mode it introspects the Bearer token and, when the
+ *   token is active, attaches the result and its principal (`principalOf`
+ *   in `src/oauth2/token-identity.ts`) to the request. While the
+ *   authorization server cannot be discovered or cannot answer the
+ *   introspection, it keeps the `AuthorizationServerUnavailableError` for
+ *   the next step. In token mode
+ *   there is nobody to resolve.
+ * - `createMcpAuthMiddleware` answers what authentication found.
+ *   - **OAuth mode**: a request without an active token is refused with a
+ *     401 carrying `WWW-Authenticate` (via `sendUnauthorized` from
+ *     oauth-router). With `scopes` set, it also judges the token's scopes
+ *     against those the requested operation declares and refuses a
+ *     shortfall with `403 insufficient_scope`; the 401 challenge names the
+ *     operation's scopes, or the basic set when it declares none. A kept
+ *     `AuthorizationServerUnavailableError` propagates to
+ *     `authorizationServerUnavailableHandler`.
+ *   - **Token mode**: attaches the static token that was configured at
+ *     startup.
  *
  * In *either* mode, an `access_token` URI query parameter is rejected with
  * a 400. OAuth 2.1 §5.1.2 prohibits this transport because it leaks tokens
  * into logs and the browser history.
  *
  * On success the resolved token is attached to `req.requestAccessToken` so
- * the downstream MCP handler does not have to re-derive it. The session
- * map (when present) is consulted later by the handler for OAuth token
- * refresh detection.
+ * the downstream MCP handler does not have to re-derive it, and the
+ * principal to `req.principal`, which binds a session to whoever opened it.
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
+import type { IntrospectionResponse } from 'openid-client'
 
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { requiredScopesForRequest } from '#src/mcp/scope-enforcement.js'
 import { missingScopes, parseScope, resourceScopes } from '#src/oauth2/scopes.js'
-import type { OAuthService } from '#src/oauth2/service.js'
+import { AuthorizationServerUnavailableError, type OAuthService } from '#src/oauth2/service.js'
+import { principalOf } from '#src/oauth2/token-identity.js'
 import * as logger from '#src/runtime/logger.js'
 
 import { extractBearerToken, sendInsufficientScope, sendUnauthorized } from './oauth-router.js'
@@ -47,10 +56,39 @@ export interface McpAuthOptions {
   scopes?: ScopeEnforcement
 }
 
-/** Request augmented by this middleware. */
+/** Request augmented by these middlewares. */
 export interface AuthenticatedMcpRequest extends Request {
   requestId?: string
   requestAccessToken?: string | null
+  /** The principal an active token names; absent in token mode and when unauthenticated. */
+  principal?: string
+  introspection?: IntrospectionResponse
+  authenticationError?: AuthorizationServerUnavailableError
+}
+
+export function createMcpAuthenticationMiddleware({
+  oauth
+}: Pick<McpAuthOptions, 'oauth'>): RequestHandler {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    const bearerToken = oauth ? extractBearerToken(req) : null
+    if (!oauth || !bearerToken) {
+      next()
+      return
+    }
+
+    const authReq = req as AuthenticatedMcpRequest
+    try {
+      const introspection = await oauth.introspectToken(bearerToken)
+      if (introspection.active) {
+        authReq.introspection = introspection
+        authReq.principal = principalOf(introspection, bearerToken)
+      }
+    } catch (err) {
+      if (!(err instanceof AuthorizationServerUnavailableError)) throw err
+      authReq.authenticationError = err
+    }
+    next()
+  }
 }
 
 export function createMcpAuthMiddleware({
@@ -62,7 +100,7 @@ export function createMcpAuthMiddleware({
 }: McpAuthOptions): RequestHandler {
   const basicScopes = resourceScopes(parseScope(oauth?.scopes))
 
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     if (req.query.access_token) {
       res.status(400).json({
         error: 'invalid_request',
@@ -74,52 +112,58 @@ export function createMcpAuthMiddleware({
 
     const authReq = req as AuthenticatedMcpRequest
 
-    if (oauth) {
-      const requiredScopes = requiredScopesForRequest(scopes, req.body)
-      const challengeScopes = requiredScopes.length > 0 ? requiredScopes : basicScopes
-      const bearerToken = extractBearerToken(req)
-      if (!bearerToken) {
-        logger.info('No Bearer token in request', {
-          service: serviceName,
-          method: req.method,
-          requestId: authReq.requestId
-        })
-        sendUnauthorized(req, res, baseUrl, challengeScopes)
-        return
-      }
-
-      const introspection = await oauth.introspectToken(bearerToken)
-      if (!introspection.active) {
-        logger.info('Token introspection failed - token inactive', {
-          service: serviceName,
-          method: req.method,
-          requestId: authReq.requestId
-        })
-        sendUnauthorized(req, res, baseUrl, challengeScopes)
-        return
-      }
-
-      const missing = missingScopes(
-        parseScope(introspection.scope),
-        requiredScopes,
-        scopes.implications
-      )
-      if (missing.length > 0) {
-        logger.info('Token lacks the scopes the operation requires', {
-          service: serviceName,
-          method: req.method,
-          requestId: authReq.requestId,
-          missingScopes: missing
-        })
-        sendInsufficientScope(req, res, baseUrl, requiredScopes)
-        return
-      }
-
-      authReq.requestAccessToken = bearerToken
-    } else {
+    if (!oauth) {
       authReq.requestAccessToken = accessToken
+      next()
+      return
     }
 
+    if (authReq.authenticationError) {
+      next(authReq.authenticationError)
+      return
+    }
+
+    const requiredScopes = requiredScopesForRequest(scopes, req.body)
+    const challengeScopes = requiredScopes.length > 0 ? requiredScopes : basicScopes
+    const bearerToken = extractBearerToken(req)
+    if (!bearerToken) {
+      logger.info('No Bearer token in request', {
+        service: serviceName,
+        method: req.method,
+        requestId: authReq.requestId
+      })
+      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      return
+    }
+
+    const introspection = authReq.introspection
+    if (!introspection) {
+      logger.info('Token introspection failed - token inactive', {
+        service: serviceName,
+        method: req.method,
+        requestId: authReq.requestId
+      })
+      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      return
+    }
+
+    const missing = missingScopes(
+      parseScope(introspection.scope),
+      requiredScopes,
+      scopes.implications
+    )
+    if (missing.length > 0) {
+      logger.info('Token lacks the scopes the operation requires', {
+        service: serviceName,
+        method: req.method,
+        requestId: authReq.requestId,
+        missingScopes: missing
+      })
+      sendInsufficientScope(req, res, baseUrl, requiredScopes)
+      return
+    }
+
+    authReq.requestAccessToken = bearerToken
     next()
   }
 }

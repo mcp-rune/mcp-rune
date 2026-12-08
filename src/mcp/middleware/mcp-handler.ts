@@ -8,13 +8,20 @@
  * Session lifecycle:
  * - POST without a session id → create a new transport, let it generate a
  *   session id, wire up an McpServer in `onsessioninitialized`, and store
- *   the session.
+ *   the session with the principal that opened it.
  * - POST with a known session id → reuse its transport. In OAuth mode, if
  *   the request's resolved token differs from the session's stored token
  *   (i.e. the client refreshed), update the session in place so subsequent
  *   downstream calls see the fresh token.
- * - GET → resume the SSE stream for an existing session, or 400.
- * - DELETE → terminate a session, or 404.
+ * - GET → resume the SSE stream for an existing session; 400 without a
+ *   session id.
+ * - DELETE → terminate a session.
+ *
+ * A session answers only the principal that opened it. On every method, a
+ * session id that names no session, or a session another principal opened,
+ * is answered 404, so a request learns nothing about sessions it does not
+ * own, and a client opens a new session as the transport specification
+ * asks of one that gets a 404.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -48,20 +55,54 @@ export function createMcpRequestHandler(config: McpHandlerConfig): RequestHandle
     // Disable socket timeout for long-lived SSE connections.
     req.socket.setTimeout(0)
 
+    if (!['POST', 'GET', 'DELETE'].includes(req.method)) {
+      res.status(405).json({ error: 'Method not allowed' })
+      return
+    }
+
     const authReq = req as AuthenticatedMcpRequest
     const requestAccessToken = authReq.requestAccessToken
     const sessionId = req.headers['mcp-session-id'] as string | undefined
 
+    const session = sessionId
+      ? ownedSession(config.sessionManager, sessionId, authReq.principal)
+      : undefined
+    if (sessionId && !session) {
+      res.status(404).json({
+        jsonrpc: '2.0',
+        error: { code: -32001, message: 'Session not found' },
+        id: null
+      })
+      return
+    }
+
     if (req.method === 'POST') {
-      await handlePost(req, res, authReq, sessionId, requestAccessToken, config)
+      await handlePost(req, res, authReq, sessionId, session, requestAccessToken, config)
+    } else if (!sessionId || !session) {
+      sendSessionIdRequired(res)
     } else if (req.method === 'GET') {
-      await handleGet(req, res, sessionId, config)
-    } else if (req.method === 'DELETE') {
-      await handleDelete(authReq, res, sessionId, config)
+      await session.transport.handleRequest(req, res)
     } else {
-      res.status(405).json({ error: 'Method not allowed' })
+      await handleDelete(authReq, res, sessionId, session, config)
     }
   }
+}
+
+function sendSessionIdRequired(res: Response): void {
+  res.status(400).json({
+    jsonrpc: '2.0',
+    error: { code: -32000, message: 'Bad Request: Mcp-Session-Id header is required' },
+    id: null
+  })
+}
+
+function ownedSession(
+  sessionManager: SessionManager,
+  sessionId: string,
+  principal: string | undefined
+): SessionEntry | undefined {
+  const session = sessionManager.get(sessionId)
+  return session && session.principal === principal ? session : undefined
 }
 
 async function handlePost(
@@ -69,6 +110,7 @@ async function handlePost(
   res: Response,
   authReq: AuthenticatedMcpRequest,
   sessionId: string | undefined,
+  session: SessionEntry | undefined,
   requestAccessToken: string | null | undefined,
   { sessionManager, serviceName, isOAuthMode, staticAccessToken, createMcpServer }: McpHandlerConfig
 ): Promise<void> {
@@ -81,8 +123,6 @@ async function handlePost(
       requestId: authReq.requestId
     })
   }
-
-  const session = sessionId ? sessionManager.get(sessionId) : undefined
 
   if (session) {
     if (isOAuthMode && requestAccessToken !== session.accessToken) {
@@ -104,7 +144,8 @@ async function handlePost(
       const sessionEntry: SessionEntry = {
         transport,
         server: null,
-        accessToken: requestAccessToken
+        accessToken: requestAccessToken,
+        principal: authReq.principal
       }
 
       // OAuth mode: read live from the session map so token refreshes are picked up.
@@ -159,43 +200,19 @@ async function handlePost(
   await transport.handleRequest(req, res, req.body)
 }
 
-async function handleGet(
-  req: Request,
-  res: Response,
-  sessionId: string | undefined,
-  { sessionManager }: McpHandlerConfig
-): Promise<void> {
-  const session = sessionId ? sessionManager.get(sessionId) : undefined
-
-  if (!session) {
-    res.status(400).json({
-      jsonrpc: '2.0',
-      error: { code: -32000, message: 'Bad Request: Session not found or not initialized' },
-      id: null
-    })
-    return
-  }
-
-  await session.transport.handleRequest(req, res)
-}
-
 async function handleDelete(
   authReq: AuthenticatedMcpRequest,
   res: Response,
-  sessionId: string | undefined,
+  sessionId: string,
+  session: SessionEntry,
   { sessionManager, serviceName }: McpHandlerConfig
 ): Promise<void> {
-  if (sessionId && sessionManager.has(sessionId)) {
-    const session = sessionManager.get(sessionId)!
-    await session.transport.close()
-    sessionManager.delete(sessionId)
-    logger.info('MCP session terminated', {
-      service: serviceName,
-      sessionId,
-      requestId: authReq.requestId
-    })
-    res.status(200).end()
-  } else {
-    res.status(404).json({ error: 'Session not found' })
-  }
+  await session.transport.close()
+  sessionManager.delete(sessionId)
+  logger.info('MCP session terminated', {
+    service: serviceName,
+    sessionId,
+    requestId: authReq.requestId
+  })
+  res.status(200).end()
 }

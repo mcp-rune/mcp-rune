@@ -40,7 +40,8 @@ vi.mock('../../../src/oauth2/token-store.js', () => ({
 
 import * as client from 'openid-client'
 
-import { OAuthService } from '../../../src/oauth2/service.js'
+import { AuthorizationServerUnavailableError, OAuthService } from '../../../src/oauth2/service.js'
+import { tokenDigest } from '../../../src/oauth2/token-identity.js'
 import * as tokenStore from '../../../src/oauth2/token-store.js'
 
 const defaultOptions = {
@@ -376,11 +377,11 @@ describe('lib/oauth2/service', () => {
 
       // Populate cache with the token
       oauth._cacheIntrospection('token-to-revoke', { active: true, sub: 'user-1' })
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(true)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(true)
 
       await oauth.revokeToken('token-to-revoke')
 
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(false)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(false)
     })
 
     it('does not affect other cached tokens on revocation', async () => {
@@ -392,8 +393,8 @@ describe('lib/oauth2/service', () => {
 
       await oauth.revokeToken('token-to-revoke')
 
-      expect(oauth._introspectionCache.has('token-to-revoke')).toBe(false)
-      expect(oauth._introspectionCache.has('other-token')).toBe(true)
+      expect(oauth._introspectionCache.has(tokenDigest('token-to-revoke'))).toBe(false)
+      expect(oauth._introspectionCache.has(tokenDigest('other-token'))).toBe(true)
     })
   })
 
@@ -421,13 +422,25 @@ describe('lib/oauth2/service', () => {
       expect(result).toEqual({ active: true })
     })
 
-    it('returns inactive on introspection error', async () => {
+    // Guards a property, not a behaviour: a raw token kept as a map key is a
+    // credential sitting in memory dumps and heap snapshots.
+    it('the introspection cache is keyed on a digest of the token, never the token', async () => {
       client.discovery.mockResolvedValue({})
-      client.tokenIntrospection.mockRejectedValue(new Error('Network error'))
+      client.tokenIntrospection.mockResolvedValue({ active: true, sub: 'reader' })
 
-      const result = await oauth.introspectToken('bad-token')
+      await oauth.introspectToken('bookshelf-token')
 
-      expect(result).toEqual({ active: false })
+      expect([...oauth._introspectionCache.keys()]).toEqual([tokenDigest('bookshelf-token')])
+    })
+
+    it('an introspection that fails without an HTTP status is the authorization server being unavailable', async () => {
+      client.discovery.mockResolvedValue({})
+      client.tokenIntrospection.mockRejectedValue(new TypeError('fetch failed'))
+
+      await expect(oauth.introspectToken('bad-token')).rejects.toBeInstanceOf(
+        AuthorizationServerUnavailableError
+      )
+      expect(oauth._introspectionCache.size).toBe(0)
     })
   })
 

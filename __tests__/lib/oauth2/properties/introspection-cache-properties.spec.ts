@@ -11,6 +11,7 @@
 import * as fc from 'fast-check'
 
 import { OAuthService } from '../../../../src/oauth2/service.js'
+import { tokenDigest } from '../../../../src/oauth2/token-identity.js'
 
 describe('Introspection Cache Properties', () => {
   let oauth
@@ -48,7 +49,7 @@ describe('Introspection Cache Properties', () => {
 
         oauth._cacheIntrospection(token, result)
 
-        const cached = oauth._introspectionCache.get(token)
+        const cached = oauth._introspectionCache.get(tokenDigest(token))
         expect(cached).toBeDefined()
         expect(cached.result).toEqual(result)
 
@@ -108,7 +109,7 @@ describe('Introspection Cache Properties', () => {
           // The most recent tokens (up to max size) should be present
           const recentTokens = uniqueTokens.slice(-5)
           for (const token of recentTokens) {
-            expect(oauth._introspectionCache.has(token)).toBe(true)
+            expect(oauth._introspectionCache.has(tokenDigest(token))).toBe(true)
           }
 
           // Clean up
@@ -147,7 +148,7 @@ describe('Introspection Cache Properties', () => {
         oauth._cacheIntrospection(token, result)
         const after = Date.now()
 
-        const cached = oauth._introspectionCache.get(token)
+        const cached = oauth._introspectionCache.get(tokenDigest(token))
         expect(cached.timestamp).toBeGreaterThanOrEqual(before)
         expect(cached.timestamp).toBeLessThanOrEqual(after)
 
@@ -166,10 +167,10 @@ describe('Introspection Cache Properties', () => {
         introspectionResultArb,
         (token, result1, result2) => {
           oauth._cacheIntrospection(token, result1)
-          const firstTimestamp = oauth._introspectionCache.get(token).timestamp
+          const firstTimestamp = oauth._introspectionCache.get(tokenDigest(token)).timestamp
 
           oauth._cacheIntrospection(token, result2)
-          const cached = oauth._introspectionCache.get(token)
+          const cached = oauth._introspectionCache.get(tokenDigest(token))
 
           expect(cached.result).toEqual(result2)
           expect(cached.timestamp).toBeGreaterThanOrEqual(firstTimestamp)

@@ -242,12 +242,23 @@ describe('lib/mcp/middleware/mcp-handler', () => {
       mockReq.headers['mcp-session-id'] = 'existing-session'
     })
 
-    it('returns 400 with a JSON-RPC error when the session is unknown', async () => {
+    it('returns 400 with a JSON-RPC error when the request names no session', async () => {
+      delete mockReq.headers['mcp-session-id']
       await makeHandler()(mockReq, mockRes)
       expect(mockRes.status).toHaveBeenCalledWith(400)
       expect(mockRes.json).toHaveBeenCalledWith({
         jsonrpc: '2.0',
-        error: { code: -32000, message: 'Bad Request: Session not found or not initialized' },
+        error: { code: -32000, message: 'Bad Request: Mcp-Session-Id header is required' },
+        id: null
+      })
+    })
+
+    it('returns 404 with a JSON-RPC error when the session is unknown', async () => {
+      await makeHandler()(mockReq, mockRes)
+      expect(mockRes.status).toHaveBeenCalledWith(404)
+      expect(mockRes.json).toHaveBeenCalledWith({
+        jsonrpc: '2.0',
+        error: { code: -32001, message: 'Session not found' },
         id: null
       })
     })
@@ -295,7 +306,9 @@ describe('lib/mcp/middleware/mcp-handler', () => {
     it('returns 404 for an unknown session', async () => {
       await makeHandler()(mockReq, mockRes)
       expect(mockRes.status).toHaveBeenCalledWith(404)
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Session not found' })
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: { code: -32001, message: 'Session not found' } })
+      )
     })
   })
 

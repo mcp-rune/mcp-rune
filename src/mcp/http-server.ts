@@ -4,6 +4,11 @@
  * Handles HTTP concerns (Express, CORS, rate limiting) while delegating
  * MCP server creation to an injected factory.
  *
+ * Every route but `/health` is rate limited, after authentication: a request with an
+ * active token counts against its principal, any other against its address
+ * (see `src/mcp/middleware/rate-limit.ts`). A stateful session answers only
+ * the principal that opened it.
+ *
  * Supports two authentication modes:
  * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router)
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
@@ -37,14 +42,17 @@ import { closeTracing, flushTracing } from '#src/runtime/tracing.js'
 
 import type { HttpExtensionMap } from './extensions/types.js'
 import { createCorsMiddleware } from './middleware/cors.js'
-import { createMcpAuthMiddleware } from './middleware/mcp-auth.js'
+import {
+  createMcpAuthenticationMiddleware,
+  createMcpAuthMiddleware
+} from './middleware/mcp-auth.js'
 import { createMcpRequestHandler } from './middleware/mcp-handler.js'
 import {
   authorizationServerUnavailableHandler,
   createOAuthRouter
 } from './middleware/oauth-router.js'
 import { createOriginCheckMiddleware } from './middleware/origin-check.js'
-import { createMcpRateLimitMiddleware } from './middleware/rate-limit.js'
+import { createRateLimitMiddleware } from './middleware/rate-limit.js'
 import { createRequestIdMiddleware } from './middleware/request-id.js'
 import { createRequestLoggerMiddleware } from './middleware/request-logger.js'
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js'
@@ -198,7 +206,8 @@ export class HttpServer {
       })
     )
 
-    this.app.use(`${this.pathPrefix}/mcp`, createMcpRateLimitMiddleware())
+    this.app.all(this._mcpPaths(), createMcpAuthenticationMiddleware({ oauth: this.oauth }))
+    this.app.use(createRateLimitMiddleware({ unlimitedPaths: [`${this.pathPrefix}/health`] }))
 
     // Body parsers with size limits to prevent DoS via large payloads
     // 100kb should be sufficient for MCP JSON-RPC requests
@@ -211,6 +220,14 @@ export class HttpServer {
 
     // Request logging middleware
     this.app.use(createRequestLoggerMiddleware())
+  }
+
+  /** The paths the MCP transport answers on. */
+  private _mcpPaths(): string[] {
+    const prefix = this.pathPrefix
+    // Also at the base path (for Claude Desktop compatibility): Claude
+    // Desktop expects the MCP endpoint at the base URL, not /mcp subpath.
+    return prefix ? [`${prefix}/mcp`, prefix] : ['/mcp']
   }
 
   /** Wrap async route handlers to catch errors and forward to error middleware */
@@ -273,13 +290,7 @@ export class HttpServer {
       staticAccessToken: this.accessToken,
       createMcpServer: this.mcp.createServer
     })
-    this.app.all(`${prefix}/mcp`, mcpAuth, this._asyncHandler(mcpHandler))
-
-    // Also handle MCP requests at the base path (for Claude Desktop compatibility)
-    // Claude Desktop expects MCP endpoint at the base URL, not /mcp subpath
-    if (prefix) {
-      this.app.all(prefix, mcpAuth, this._asyncHandler(mcpHandler))
-    }
+    this.app.all(this._mcpPaths(), mcpAuth, this._asyncHandler(mcpHandler))
 
     // Legacy SSE endpoint - deprecated
     this.app.get(`${prefix}/sse`, this._handleLegacySse.bind(this))

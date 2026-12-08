@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
-- Related: #404, #413, #414
+- Related: #404, #413, #414, #415
 
 ## Context
 
@@ -15,6 +15,8 @@ Three questions had to be settled: where an operation's requirement is declared,
 The same revision settles how a client finds and validates the authorization server. Protected Resource Metadata (RFC 9728) names it in `authorization_servers`; the client builds the RFC 8414 or OpenID Connect Discovery URL from that issuer identifier, and must reject a metadata document whose `issuer` is not identical to it (RFC 8414 §3.3). Before redirecting, the client records that issuer, and compares the `iss` the authorization response carries against it (RFC 9207). The specification asks nothing of a resource server beyond its own metadata and token validation.
 
 `createOAuthRouter` (`src/mcp/middleware/oauth-router.ts`) named the MCP server's own origin in `authorization_servers` and proxied the upstream metadata at that origin, with the endpoints rewritten to its own `/oauth/*` routes but the upstream `issuer` kept. A client that validates the issuer had to reject the document it was sent to; one that did not was steered through a proxy whose `iss` it could never match.
+
+Token validation, rate limiting and sessions had gaps of their own. `OAuthService.introspectToken` (`src/oauth2/service.ts`) checked a token's audience but not its issuer, and keyed its introspection cache on the raw token. The rate limiter covered only `/mcp`, ran before authentication and keyed on a hash of the Authorization header, so a caller sending a different invalid token on each request was never limited, and the metadata, OAuth and status routes had no limit. A stateful session (`src/mcp/middleware/mcp-handler.ts`) answered any valid token that named its id, and a POST naming an unknown session opened a new one instead of the `404` the Streamable HTTP transport requires.
 
 The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of Client ID Metadata Documents and pre-registration. Under the specification's feature lifecycle policy it stays, as an optional fallback, for at least twelve months after the revision: until 2027-07-28. The server proxied registration at `POST /oauth/register`, and shipped an opt-in `cimd` extension (`src/extensions/cimd.ts`) whose purpose was stated as a testing convenience.
 
@@ -54,6 +56,38 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - The `cimd` extension stays, with its purpose stated in its module and in the extensions guide: it serves a Client ID Metadata Document on the MCP server's origin, an identity for an OAuth client the deployer operates there. Nothing in the framework reads it, and it is not how MCP clients register, since each hosts its own document. It is kept because it is a published export with a use the specification allows; removing it would break deployers for no gain in compliance.
 - This repository scaffolds no client registration defaults; the guides are where pre-registration and Client ID Metadata Documents are presented.
 
+### Token validation
+
+**A token is accepted only when its introspection response is active, names this server's resource in `aud`, and, when it names an issuer, names the one discovered at `oauth.authServerUrl`.**
+
+- **The issuer is compared with the one discovered**, the `issuer` of the metadata `OAuthService` discovers, which is what Protected Resource Metadata advertises in `authorization_servers`, character for character. Not with `oauth.authServerUrl` as configured: discovery already tolerates a trailing slash between the two, and the identifier clients are told to trust is the declared one. One issuer is trusted; a token whose introspection names any other is inactive.
+- **An introspection response without `iss` is judged by its audience alone.** RFC 7662 makes `iss` optional and many authorization servers omit it. The response comes from the introspection endpoint in the discovered issuer's own metadata, over a connection the server authenticates to as a client of that issuer, so the issuer is the one that answered. Requiring `iss` would refuse every token from those authorization servers and buy nothing the channel does not already establish.
+- **A mismatch is answered as an invalid token**: `401` with the usual challenge, logged and sent to error tracking as `IssuerMismatchError`, beside the existing `AudienceMismatchError`, and cached as inactive so a repeated token costs one introspection.
+- **Introspection has two outcomes: an answer, or the authorization server unavailable.** Only an introspection response, a `200` whose body says `active` or not, decides the token; RFC 7662 reports an invalid token that way. Anything else is not a verdict on the token: a network failure, a timeout, any other status, or a body that is not an introspection response throws `AuthorizationServerUnavailableError`, answered `503` `temporarily_unavailable` with `Retry-After` like a failed discovery, so a client keeps its token instead of restarting sign-in. That includes a `401` or `403`, which concerns this server's own client credentials, and a `429`, which concerns the authorization server's load: read as an invalid token, a wrong client secret would send every user back through sign-in and one rate-limit spike would sign every active user out. The log line for a refused introspection names the status and the OAuth error code, and says when this server's client credentials were refused. `Retry-After` reports the upstream's own `Retry-After` when it sends one, at most 5 minutes, otherwise the discovery retry period; the failure is neither cached nor remembered: the next request introspects again. Sharing discovery's failure memory would spare a down server those requests, at the cost of state that refuses valid tokens for the whole period after a single failed request; it reopens if introspection failures are seen to overload a recovering authorization server.
+- **The introspection cache is keyed on the token's SHA-256 digest** (`src/oauth2/token-identity.ts`), never the token: a raw token held as a map key is a credential in every heap snapshot.
+
+### Rate limiting
+
+**One limiter covers every route but the health route and runs after authentication; it keys on the authenticated principal, and on the address for everything else.**
+
+- On `/mcp`, authentication runs first and never answers: it introspects the token and attaches the principal. The limiter runs next, then the step that answers `401` or `403`. Every other route has no authentication, so the limiter is mounted application-wide, before the routers and extensions, and a route registered later cannot escape it. A test enumerates the routes the server registers and fails when one answers without the limiter, other than the one named exception.
+- **The health route is outside the limiter.** An orchestrator probes it from an address it shares with other traffic; counted, a flood from that address, or the address's own clients, would turn the probe red and restart a healthy server. It reads no token and returns no data worth enumerating.
+- **The principal is the introspection's `sub`, else its `client_id`, else the token's digest** when the authorization server names neither. One issuer is trusted, so `sub` identifies a principal without it.
+- **Binding a session and limiting per user require `sub` in the introspection response.** RFC 7662 makes `sub` optional. Without it the client is the principal: every user of a shared client, such as one public client many people sign in through, is one principal, so each can use or terminate another's session and all of them spend one rate count. The fallback exists for the caller that has no user: a client-credentials token names only its client, and keying on the client lets that caller keep its session and its count across token renewal, where keying on the token would open a new principal at every renewal. A deployment whose authorization server omits `sub` from user tokens must configure it to return `sub`, or accept per-client binding and limiting.
+- **The count moved from per token to per principal: a principal may make 1000 requests per 15 minutes, across all its tokens and clients.** `/mcp` allowed 100 per token, so each client and each refreshed token started a fresh count, and one principal holding several tokens multiplied its limit. Counted per principal, every client of one user shares the count, and a refresh no longer clears it, so the number is raised to stay out of reach of interactive use: an assistant making a tool call every ten seconds spends about 90 requests a window, each session adds its own handful (initialize, the initialized notification, the stream, the termination), and a user may run several clients at once. 1000 leaves that an order of magnitude of headroom and still stops a runaway loop within minutes.
+- **An address may make 1000 requests per 15 minutes.** The address limit is shared by everything one address sends without an active token, every client behind one NAT or proxy included: an order of magnitude above what one client's discovery and challenges cost.
+- **Accepted: an address at its limit gets `429`, with `Retry-After`, in place of a `401` challenge or a metadata document until the window ends.** Exempting the challenge and Protected Resource Metadata would leave them unlimited for any caller, and the challenge is where a flood of invalid tokens lands. A request with an active token from that address is counted against its principal and still served.
+- **Accepted: behind a reverse proxy, every caller shares one address unless the deployer sets Express's `trust proxy`.** The server cannot tell a proxy it should trust from a client forging `X-Forwarded-For`, so trusting the header is the deployer's decision.
+- **The limits are constants in `src/mcp/middleware/rate-limit.ts`, not options**: `HttpServer` had no rate-limit option to honour, no deployer has asked to tune them, and a deployer behind a reverse proxy sets Express's `trust proxy` on `HttpServer.app`, which needs no option of ours.
+
+### Sessions
+
+**A stateful session answers only the principal that opened it; a session id naming no session, or another principal's session, is answered `404` on every method.**
+
+- The session stores the principal of the request that opened it; every `POST`, `GET` and `DELETE` naming a session id, at `/mcp` and at the base path under a prefix, is served only when the request's principal is the same. In token mode there is no principal and every session answers the configured token, as before.
+- **Another principal's session is a `404`, not a `403`**: the answer says nothing about whether the session exists, and the transport specification asks a client that gets a `404` to open a new session, which is the right recovery for a client that holds a session id it does not own.
+- A new token for the same principal, after a refresh, is served on the session, which uses the new token from then on.
+
 ## Options considered
 
 **Keep a proxy that is a consistent issuer** (serve the metadata at the MCP origin with `issuer` rewritten to that origin) — rejected. The upstream authorization server still puts its own identifier in the `iss` of every authorization response (RFC 9207) and in every token, so a client that records the proxy as the issuer rejects the response, and the server would claim to be an authorization server it is not. Making it consistent means the proxy re-issuing responses as its own, that is, becoming an authorization server, which the specification does not ask of a resource server.
@@ -65,6 +99,18 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 **Remove the registration proxy now** — rejected. The specification keeps Dynamic Client Registration until at least 2027-07-28, and a client configured with the route would break with nothing gained before then.
 
 **Remove the `cimd` extension** — rejected: it has no in-tree consumer, but it is a published export with a use the specification allows.
+
+**Require `iss` in every introspection response** — rejected. RFC 7662 makes it optional, many authorization servers omit it, and the introspection endpoint the server authenticates to already establishes which issuer answered.
+
+**Compare `iss` with `oauth.authServerUrl` as configured** — rejected. Discovery accepts metadata whose `issuer` differs from it by a trailing slash, and the identifier clients are told to trust is the declared one, so a comparison with the configured string would refuse that issuer's own tokens.
+
+**Rate limit before authentication, keyed on the address** — rejected. Every user behind one NAT or proxy would share one limit on `/mcp`, the problem keying on the caller exists to solve.
+
+**Key the limiter on the token** — rejected. Any string is a token until introspected, so a caller sending a new invalid token each time was never limited; and one principal holding several tokens multiplied its limit.
+
+**Keep 100 per principal** — rejected. Shared across a user's clients and surviving a refresh, it is reached by an assistant making about 95 tool calls in 15 minutes, which locks that user out of every client until the window ends.
+
+**Answer another principal's session with `403`** — rejected. It confirms the session exists, and a client cannot recover from it, while a `404` leads it to open a session of its own.
 
 **Implication by naming convention** (a prefix such as `tasks` implying `tasks:read`, or `:write` implying `:read`) — rejected. The scope vocabulary belongs to the authorization server, and a resource server that infers hierarchy from names imposes a scheme the authorization server may not follow, silently granting what was never meant.
 
@@ -92,3 +138,8 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - A client that discovered the authorization server through the MCP server's origin, or registered through it, now discovers the upstream issuer and must hold a `client_id` there; the specification already requires a client to re-register when `authorization_servers` changes. A breaking change, flagged in the CHANGELOG.
 - The issuer discovered at `oauth.authServerUrl` is advertised to clients, so `oauth.authServerUrl` must be the issuer at a URL they can reach, not an address internal to the deployment, and the authorization server must serve OpenID Connect Discovery there.
 - A deployment behind a path prefix serves Protected Resource Metadata from its reverse proxy, and names the upstream issuer in it.
+- A token whose introspection names an issuer other than the discovered one is refused with `401`, where it was accepted: a breaking change for a deployment whose authorization server introspects tokens of several issuers, flagged in the CHANGELOG. Such a deployment needs one `HttpServer` per issuer, or a reopening of this decision with a list of trusted issuers.
+- An introspection result is cached for up to 60 seconds and never past the token's `exp`, so a token revoked at the authorization server, rather than through `OAuthService.revokeToken`, is still accepted until its entry lapses, up to 60 seconds.
+- Authentication precedes the limiter, so a flood of distinct invalid tokens from one address costs one introspection per request, past the address limit too: the limiter answers `429` only once the token has been introspected. Bounding that load is the authorization server's or the reverse proxy's job; an address check ahead of introspection would bring back the shared limit for users behind one NAT that keying on the principal removes.
+- Every route but `/health` now answers `429` past its limit; a deployer whose clients share an address, behind a reverse proxy, must trust the proxy so the address is the client's. Flagged in the CHANGELOG.
+- A request naming an unknown session, or another principal's, is answered `404`, where a `GET` was answered `400` and a `POST` opened a new session; a client following the transport specification opens a new session on a `404`. Flagged in the CHANGELOG.

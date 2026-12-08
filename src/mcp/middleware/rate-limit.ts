@@ -1,27 +1,67 @@
 /**
- * MCP Rate-Limit Middleware
+ * Rate-Limit Middleware
  *
- * 100 requests per 15-minute sliding window on the MCP endpoint. The key
- * generator hashes the Bearer token (SHA-256, first 16 hex chars) so that
- * each authenticated caller is rate-limited independently — without that,
- * a single misbehaving client could starve everyone behind the same NAT.
- * Anonymous callers fall back to IP-based limiting.
+ * One limiter for every route `HttpServer` serves, mounted after
+ * authentication (`createMcpAuthenticationMiddleware`) so it keys on who is
+ * asking:
+ *
+ * - a request the authentication step resolved to a principal counts against
+ *   that principal, `PRINCIPAL_LIMIT` per `RATE_LIMIT_WINDOW_MS`, whatever its
+ *   address, token or client, so callers behind one NAT do not starve each
+ *   other. Every client of one user shares the count, so the limit sits well
+ *   above what interactive use across several clients reaches (ADR 0019);
+ * - every other request counts against its address, `ADDRESS_LIMIT` per
+ *   window: the metadata and OAuth routes, `/cache-stats`, extensions, and a
+ *   request to `/mcp` without an active token. A caller cannot escape the
+ *   address limit by sending a different invalid token each time.
+ *
+ * The limiter bounds answers, not the authorization server's load: every
+ * request carrying an unknown token costs one introspection upstream,
+ * before and after the address limit is reached, since authentication runs
+ * first (ADR 0019).
+ *
+ * The paths in `unlimitedPaths` are outside the limiter: `HttpServer` names
+ * its health route, so an orchestrator's probe never shares a count with
+ * the clients behind its address.
+ *
+ * The address limit is shared by everything one address sends
+ * unauthenticated, every client behind one NAT included. Behind a reverse
+ * proxy, the address is the proxy's unless the deployer sets Express's
+ * `trust proxy` on `HttpServer.app`.
  *
  * The error body is shaped as a JSON-RPC error so MCP clients can surface
  * it through their normal error path instead of choking on an unexpected
  * payload.
  */
 
-import { createHash } from 'node:crypto'
-
 import type { Request } from 'express'
 import type { RateLimitRequestHandler } from 'express-rate-limit'
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 
-export function createMcpRateLimitMiddleware(): RateLimitRequestHandler {
+import type { AuthenticatedMcpRequest } from './mcp-auth.js'
+
+export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000
+
+/** Requests one authenticated principal may make per window. */
+export const PRINCIPAL_LIMIT = 1000
+
+/** Requests one address may make per window without an authenticated principal. */
+export const ADDRESS_LIMIT = 1000
+
+export interface RateLimitOptions {
+  /** Request paths, path prefix included, that are never counted or limited. */
+  unlimitedPaths?: readonly string[]
+}
+
+export function createRateLimitMiddleware({
+  unlimitedPaths = []
+}: RateLimitOptions = {}): RateLimitRequestHandler {
+  const unlimited = new Set(unlimitedPaths)
   return rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 100,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    skip: (req: Request) => unlimited.has(req.path),
+    limit: (req: Request) =>
+      (req as AuthenticatedMcpRequest).principal ? PRINCIPAL_LIMIT : ADDRESS_LIMIT,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: {
@@ -30,12 +70,8 @@ export function createMcpRateLimitMiddleware(): RateLimitRequestHandler {
       id: null
     },
     keyGenerator: (req: Request) => {
-      const token = req.headers['authorization']?.slice(7)
-      if (token) {
-        const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
-        return `token:${hash}`
-      }
-      return ipKeyGenerator(req.ip!)
+      const principal = (req as AuthenticatedMcpRequest).principal
+      return principal ? `principal:${principal}` : `address:${ipKeyGenerator(req.ip!)}`
     }
   })
 }

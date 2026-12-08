@@ -7,6 +7,7 @@ import * as client from 'openid-client'
 import { captureException, ErrorCategory } from '#src/runtime/error-tracking.js'
 import * as logger from '#src/runtime/logger.js'
 
+import { tokenDigest } from './token-identity.js'
 import * as tokenStore from './token-store.js'
 
 /** How long a caller waits for discovery of the authorization server before it counts as failed. */
@@ -14,6 +15,12 @@ export const DISCOVERY_TIMEOUT_MS = 5_000
 
 /** How long a failed discovery is remembered before a caller triggers the next one. */
 export const DISCOVERY_RETRY_AFTER_MS = 30_000
+
+/** The longest upstream `Retry-After` a refused introspection passes on. */
+export const INTROSPECTION_RETRY_AFTER_MAX_MS = 300_000
+
+/** How long an introspection result is cached, at most. */
+export const INTROSPECTION_CACHE_TTL_MS = 60_000
 
 /**
  * How long one discovery request runs before the discovery library cancels
@@ -89,18 +96,71 @@ export class AudienceMismatchError extends Error {
 }
 
 /**
- * Thrown while the authorization server cannot be discovered, carrying how
- * long until the next discovery attempt.
+ * Thrown when an introspection result names an issuer other than the one
+ * discovered at `authServerUrl`, which Protected Resource Metadata advertises.
+ * An introspection result that carries no `iss` is not a mismatch: RFC 7662
+ * makes it optional, and the result came from the discovered issuer's own
+ * introspection endpoint (ADR 0019).
+ */
+export class IssuerMismatchError extends Error {
+  readonly expectedIssuer: string
+  readonly actualIssuer: string
+
+  constructor(expected: string, actual: string) {
+    super(`Token issuer mismatch: expected "${expected}", got "${actual}"`)
+    this.name = 'IssuerMismatchError'
+    this.expectedIssuer = expected
+    this.actualIssuer = actual
+  }
+}
+
+/**
+ * Thrown while the authorization server cannot be discovered, or cannot
+ * answer an introspection, carrying how long a caller should wait before
+ * retrying.
  */
 export class AuthorizationServerUnavailableError extends Error {
   readonly retryAfterSeconds: number
 
   constructor(retryAfterMs: number, cause?: unknown) {
     const detail = cause instanceof Error ? `: ${cause.message}` : ''
-    super(`The authorization server could not be discovered${detail}`, { cause })
+    super(`The authorization server is unavailable${detail}`, { cause })
     this.name = 'AuthorizationServerUnavailableError'
     this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
   }
+}
+
+function hasExpired({ exp }: client.IntrospectionResponse): boolean {
+  return typeof exp === 'number' && exp * 1000 <= Date.now()
+}
+
+function responseOf(err: unknown): Response | undefined {
+  const { response, cause } = err as { response?: unknown; cause?: unknown }
+  if (response instanceof Response) return response
+  return cause instanceof Response ? cause : undefined
+}
+
+function retryAfterMs(response: Response): number | undefined {
+  const value = response.headers.get('retry-after')?.trim() ?? ''
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+  return ms > 0 ? Math.min(ms, INTROSPECTION_RETRY_AFTER_MAX_MS) : undefined
+}
+
+function introspectionUnavailable(err: unknown): AuthorizationServerUnavailableError {
+  const response = responseOf(err)
+  if (response && !response.ok) {
+    const code = (err as { error?: unknown }).error
+    const credentials =
+      response.status === 401 || code === 'invalid_client'
+        ? `: the authorization server refused this server's client credentials`
+        : ''
+    logger.error(
+      `Token introspection refused with HTTP ${response.status}${code ? ` ${String(code)}` : ''}${credentials}`,
+      { service: 'oauth2', status: response.status, error: code }
+    )
+  }
+  const wait = response && retryAfterMs(response)
+  return new AuthorizationServerUnavailableError(wait ?? DISCOVERY_RETRY_AFTER_MS, err)
 }
 
 /**
@@ -160,10 +220,9 @@ export class OAuthService {
 
     this._isInsecure = isHttpUrl
 
-    // Token introspection cache
-    // Key: token (hashed), Value: { result, timestamp }
+    // Token introspection cache: token digest -> { result, timestamp }
     this._introspectionCache = new Map()
-    this._introspectionCacheTTL = 60 * 1000 // 60 seconds
+    this._introspectionCacheTTL = INTROSPECTION_CACHE_TTL_MS
     this._introspectionCacheMaxSize = 100
   }
 
@@ -592,7 +651,7 @@ export class OAuthService {
 
     // Clear introspection cache so a revoked token is not accepted
     // during the remaining cache TTL window
-    this._introspectionCache.delete(token)
+    this._introspectionCache.delete(tokenDigest(token))
 
     logger.info('Token revoked', { service: 'oauth2' })
   }
@@ -604,13 +663,30 @@ export class OAuthService {
    * Note: The OAuth client must be confidential to introspect tokens.
    * Public clients cannot use introspection per RFC 7662.
    *
-   * Performance: Results are cached for 60 seconds to avoid repeated HTTP calls.
-   * Most MCP clients send multiple requests per second with the same token.
+   * A result whose `aud` does not name `resourceUri` (RFC 8707), or whose
+   * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
+   * result without `iss` is judged by its audience alone (ADR 0019).
+   *
+   * Only an introspection response decides the token. Anything else, a
+   * network failure, a timeout or any non-success status, throws
+   * `AuthorizationServerUnavailableError` with the upstream's `Retry-After`,
+   * at most `INTROSPECTION_RETRY_AFTER_MAX_MS`, or else
+   * `DISCOVERY_RETRY_AFTER_MS`; the failure is neither cached nor
+   * remembered, so the next request introspects again.
+   *
+   * Performance: Results are cached for `INTROSPECTION_CACHE_TTL_MS`, and
+   * no longer than the token's `exp`, to avoid repeated HTTP calls. Most MCP
+   * clients send multiple requests per second with the same token. A token
+   * revoked at the authorization server stays accepted until its entry
+   * lapses. The cache is keyed on the token's digest, never the token.
    */
   async introspectToken(token: string): Promise<client.IntrospectionResponse> {
-    // Check cache first
-    const cached = this._introspectionCache.get(token)
-    if (cached && Date.now() - cached.timestamp < this._introspectionCacheTTL) {
+    const cached = this._introspectionCache.get(tokenDigest(token))
+    if (
+      cached &&
+      Date.now() - cached.timestamp < this._introspectionCacheTTL &&
+      !hasExpired(cached.result)
+    ) {
       logger.debug('Token introspection cache hit', {
         service: 'oauth2',
         age: Date.now() - cached.timestamp,
@@ -662,17 +738,31 @@ export class OAuthService {
         }
       }
 
-      // Cache the result
+      const iss = (result as Record<string, unknown>).iss
+      const expectedIssuer = iss === undefined ? undefined : config.serverMetadata().issuer
+      if (result.active && expectedIssuer !== undefined && iss !== expectedIssuer) {
+        const error = new IssuerMismatchError(expectedIssuer, String(iss))
+        logger.error(error.message, {
+          service: 'oauth2',
+          expectedIssuer,
+          actualIssuer: iss,
+          sub: (result as Record<string, unknown>).sub
+        })
+        captureException(error, {
+          tags: { 'error.category': ErrorCategory.AUTH },
+          extra: { expectedIssuer, actualIssuer: iss },
+          level: 'error'
+        })
+        const inactiveResult = { active: false } as client.IntrospectionResponse
+        this._cacheIntrospection(token, inactiveResult)
+        return inactiveResult
+      }
+
       this._cacheIntrospection(token, result)
 
       return result
     } catch (err) {
-      logger.error('Token introspection failed', {
-        service: 'oauth2',
-        error: (err as Error).message
-      })
-      // If introspection fails, treat as inactive
-      return { active: false } as client.IntrospectionResponse
+      throw introspectionUnavailable(err)
     }
   }
 
@@ -684,7 +774,7 @@ export class OAuthService {
       this._introspectionCache.delete(oldestKey)
     }
 
-    this._introspectionCache.set(token, {
+    this._introspectionCache.set(tokenDigest(token), {
       result,
       timestamp: Date.now()
     })

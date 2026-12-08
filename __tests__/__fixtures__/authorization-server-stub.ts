@@ -2,8 +2,10 @@
  * An in-process OAuth authorization server on a real HTTP listener, for
  * integration tests of the resource server. It serves discovery metadata, an
  * authorization endpoint that approves at once, a token endpoint, RFC 7591
- * registration and RFC 7662 introspection; every token it issues is bound to
- * `resource`.
+ * registration and RFC 7662 introspection. A token it issues is bound to
+ * `resource`, issued by its `issuer` and to the subject `reader`, names no
+ * client, unless the claims it is minted with say otherwise. A token it
+ * revoked, or whose `exp` has passed, introspects as inactive.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -12,12 +14,26 @@ import type { AddressInfo } from 'node:net'
 
 import express from 'express'
 
+/** What introspection reports for a minted token, in place of the defaults. */
+export interface TokenClaims {
+  /** `null` leaves `sub` out of the introspection response. */
+  sub?: string | null
+  client_id?: string
+  aud?: string
+  /** `null` leaves `iss` out of the introspection response. */
+  iss?: string | null
+  /** Seconds since the epoch; without it, the token never expires. */
+  exp?: number
+}
+
 export interface AuthorizationServerStub {
   url: string
   /** The `issuer` its metadata carries. */
   issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
-  issueToken(scope?: string): string
+  issueToken(scope?: string, claims?: TokenClaims): string
+  /** Revoke a token at the authorization server, without telling the resource server. */
+  revoke(token: string): void
   close(): Promise<void>
 }
 
@@ -30,7 +46,13 @@ export async function startAuthorizationServerStub(
   resource: string,
   { issuer = (url) => url }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
-  const tokens = new Map<string, { scope?: string }>()
+  const tokens = new Map<
+    string,
+    {
+      scope?: string
+      claims: Required<Omit<TokenClaims, 'client_id' | 'exp'>> & TokenClaims
+    }
+  >()
   const codes = new Map<string, { scope: string }>()
   const app = express()
   app.use(express.urlencoded({ extended: true }))
@@ -40,12 +62,6 @@ export async function startAuthorizationServerStub(
     const server = http.createServer(app).listen(0, '127.0.0.1', () => resolve(server))
   })
   const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
-
-  const issueToken = (scope?: string): string => {
-    const token = randomUUID()
-    tokens.set(token, { scope })
-    return token
-  }
 
   const metadata = {
     issuer: issuer(url),
@@ -58,6 +74,22 @@ export async function startAuthorizationServerStub(
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
   }
+
+  const issueToken = (scope?: string, claims: TokenClaims = {}): string => {
+    const token = randomUUID()
+    tokens.set(token, {
+      scope,
+      claims: {
+        sub: claims.sub === undefined ? 'reader' : claims.sub,
+        client_id: claims.client_id,
+        aud: claims.aud ?? resource,
+        iss: claims.iss === undefined ? metadata.issuer : claims.iss,
+        exp: claims.exp
+      }
+    })
+    return token
+  }
+
   app.get('/.well-known/oauth-authorization-server', (_req, res) => {
     res.json(metadata)
   })
@@ -96,17 +128,28 @@ export async function startAuthorizationServerStub(
 
   app.post('/oauth/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
-    res.json(
-      token
-        ? { active: true, ...(token.scope !== undefined && { scope: token.scope }), aud: resource }
-        : { active: false }
-    )
+    const { exp } = token?.claims ?? {}
+    if (!token || (exp !== undefined && exp * 1000 <= Date.now())) {
+      res.json({ active: false })
+      return
+    }
+    const { sub, client_id, aud, iss } = token.claims
+    res.json({
+      active: true,
+      ...(token.scope !== undefined && { scope: token.scope }),
+      ...(sub !== null && { sub }),
+      ...(client_id !== undefined && { client_id }),
+      aud,
+      ...(iss !== null && { iss }),
+      ...(exp !== undefined && { exp })
+    })
   })
 
   return {
     url,
     issuer: metadata.issuer,
     issueToken,
+    revoke: (token) => void tokens.delete(token),
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }
 }
