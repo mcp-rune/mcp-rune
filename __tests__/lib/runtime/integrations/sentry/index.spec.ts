@@ -37,14 +37,14 @@ describe('lib/runtime/integrations/sentry/index', () => {
   })
 
   describe('initialize', () => {
-    it('returns false when no DSN provided', () => {
-      const result = sentry.initialize({})
+    it('returns false when no DSN provided', async () => {
+      const result = await sentry.initialize({})
       expect(result).toBe(false)
       expect(sentry.isConfigured()).toBe(false)
     })
 
-    it('initializes Sentry with DSN and returns true', () => {
-      const result = sentry.initialize({
+    it('initializes Sentry with DSN and returns true', async () => {
+      const result = await sentry.initialize({
         dsn: 'https://key@sentry.io/123',
         environment: 'test',
         hostname: 'localhost',
@@ -63,8 +63,8 @@ describe('lib/runtime/integrations/sentry/index', () => {
       )
     })
 
-    it('sets extra context when provided', () => {
-      sentry.initialize({
+    it('sets extra context when provided', async () => {
+      await sentry.initialize({
         dsn: 'https://key@sentry.io/123',
         serviceName: 'test',
         version: '1.0.0',
@@ -76,15 +76,19 @@ describe('lib/runtime/integrations/sentry/index', () => {
   })
 
   describe('captureException', () => {
-    it('does nothing when not configured', () => {
+    it('does nothing when not configured', async () => {
       // Reset state by initializing without DSN
-      sentry.initialize({})
+      await sentry.initialize({})
       sentry.captureException(new Error('test'))
       expect(Sentry.withScope).not.toHaveBeenCalled()
     })
 
-    it('captures with scope when configured', () => {
-      sentry.initialize({ dsn: 'https://key@sentry.io/123', serviceName: 'test', version: '1.0.0' })
+    it('captures with scope when configured', async () => {
+      await sentry.initialize({
+        dsn: 'https://key@sentry.io/123',
+        serviceName: 'test',
+        version: '1.0.0'
+      })
 
       sentry.captureException(new Error('test'), {
         tags: { foo: 'bar' },
@@ -98,29 +102,37 @@ describe('lib/runtime/integrations/sentry/index', () => {
   })
 
   describe('captureMessage', () => {
-    it('does nothing when not configured', () => {
-      sentry.initialize({})
+    it('does nothing when not configured', async () => {
+      await sentry.initialize({})
       sentry.captureMessage('test')
       expect(Sentry.withScope).not.toHaveBeenCalled()
     })
 
-    it('captures message with scope when configured', () => {
-      sentry.initialize({ dsn: 'https://key@sentry.io/123', serviceName: 'test', version: '1.0.0' })
+    it('captures message with scope when configured', async () => {
+      await sentry.initialize({
+        dsn: 'https://key@sentry.io/123',
+        serviceName: 'test',
+        version: '1.0.0'
+      })
       sentry.captureMessage('test message', 'warning', { tags: { env: 'test' } })
       expect(Sentry.withScope).toHaveBeenCalled()
     })
   })
 
   describe('setUser / clearUser', () => {
-    it('does nothing when not configured', () => {
-      sentry.initialize({})
+    it('does nothing when not configured', async () => {
+      await sentry.initialize({})
       sentry.setUser({ id: 'u1' })
       sentry.clearUser()
       expect(Sentry.setUser).not.toHaveBeenCalled()
     })
 
-    it('sets and clears user when configured', () => {
-      sentry.initialize({ dsn: 'https://key@sentry.io/123', serviceName: 'test', version: '1.0.0' })
+    it('sets and clears user when configured', async () => {
+      await sentry.initialize({
+        dsn: 'https://key@sentry.io/123',
+        serviceName: 'test',
+        version: '1.0.0'
+      })
       sentry.setUser({ id: 'u1' })
       expect(Sentry.setUser).toHaveBeenCalledWith({ id: 'u1' })
 
@@ -130,14 +142,18 @@ describe('lib/runtime/integrations/sentry/index', () => {
   })
 
   describe('addBreadcrumb', () => {
-    it('does nothing when not configured', () => {
-      sentry.initialize({})
+    it('does nothing when not configured', async () => {
+      await sentry.initialize({})
       sentry.addBreadcrumb({ message: 'test' })
       expect(Sentry.addBreadcrumb).not.toHaveBeenCalled()
     })
 
-    it('adds breadcrumb when configured', () => {
-      sentry.initialize({ dsn: 'https://key@sentry.io/123', serviceName: 'test', version: '1.0.0' })
+    it('adds breadcrumb when configured', async () => {
+      await sentry.initialize({
+        dsn: 'https://key@sentry.io/123',
+        serviceName: 'test',
+        version: '1.0.0'
+      })
       sentry.addBreadcrumb({ message: 'test' })
       expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({ message: 'test' })
     })
@@ -145,19 +161,23 @@ describe('lib/runtime/integrations/sentry/index', () => {
 
   describe('flush / close', () => {
     it('flush returns true when not configured', async () => {
-      sentry.initialize({})
+      await sentry.initialize({})
       const result = await sentry.flush()
       expect(result).toBe(true)
     })
 
     it('close returns true when not configured', async () => {
-      sentry.initialize({})
+      await sentry.initialize({})
       const result = await sentry.close()
       expect(result).toBe(true)
     })
 
     it('delegates to Sentry when configured', async () => {
-      sentry.initialize({ dsn: 'https://key@sentry.io/123', serviceName: 'test', version: '1.0.0' })
+      await sentry.initialize({
+        dsn: 'https://key@sentry.io/123',
+        serviceName: 'test',
+        version: '1.0.0'
+      })
       await sentry.flush(3000)
       expect(Sentry.flush).toHaveBeenCalledWith(3000)
 

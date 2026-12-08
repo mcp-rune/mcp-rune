@@ -62,9 +62,9 @@ describe('lib/services/error-tracking', () => {
   })
 
   describe('initErrorTracking', () => {
-    it('should delegate to vendor.initialize', () => {
+    it('should delegate to vendor.initialize', async () => {
       const options = { serviceName: 'test-service' }
-      const result = initErrorTracking(options)
+      const result = await initErrorTracking(options)
 
       expect(vendor.initialize).toHaveBeenCalledWith(options)
       expect(result).toBe(true)

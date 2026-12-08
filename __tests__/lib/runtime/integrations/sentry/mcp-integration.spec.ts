@@ -9,6 +9,7 @@ import {
   setMcpClientContext,
   startToolTransaction
 } from '../../../../../src/runtime/integrations/sentry/mcp-integration.js'
+import { type SentrySdk, setSentrySdk } from '../../../../../src/runtime/integrations/sentry/sdk.js'
 
 // Mock Sentry to avoid actual API calls
 vi.mock('@sentry/node', () => ({
@@ -23,8 +24,30 @@ vi.mock('@sentry/node', () => ({
 }))
 
 describe('lib/runtime/integrations/sentry/mcp-integration', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
+    setSentrySdk((await import('@sentry/node')) as unknown as SentrySdk)
+  })
+
+  afterEach(() => {
+    setSentrySdk(null)
+  })
+
+  it('reports nothing to Sentry before error tracking is initialized', async () => {
+    setSentrySdk(null)
+    const { withScope, addBreadcrumb, setContext, startSpan } = await import('@sentry/node')
+
+    captureToolError(new Error('boom'), 'find_records')
+    captureApiError(new Error('boom'), '/books')
+    capturePromptError(new Error('boom'), 'book')
+    addToolBreadcrumb('find_records')
+    setMcpClientContext({ name: 'inspector', version: '1.0.0', transport: 'stdio' })
+
+    expect(startToolTransaction('find_records')).toBeUndefined()
+    expect(withScope).not.toHaveBeenCalled()
+    expect(addBreadcrumb).not.toHaveBeenCalled()
+    expect(setContext).not.toHaveBeenCalled()
+    expect(startSpan).not.toHaveBeenCalled()
   })
 
   describe('ErrorCategory', () => {

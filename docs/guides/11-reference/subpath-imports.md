@@ -80,9 +80,9 @@ export {}
 | `@mcp-rune/mcp-rune/extensions` | The `HttpExtension` and `ToolFlowExtension` contracts, `defineContextKey`; mount-order rules. |
 | `@mcp-rune/mcp-rune/extensions/cimd` | Built-in: Client ID Metadata Document. |
 | `@mcp-rune/mcp-rune/extensions/center-of-control` | Built-in: OAuth control-plane extension. |
-| `@mcp-rune/mcp-rune/runtime` | `logger`, `tracing`, `errorTracking`, `embeddings`, `vectorStorage`, `requestContext`, `toolOutputAdapters` facades (record-semantic and path queries live inside the `vectorStorage` facade). |
+| `@mcp-rune/mcp-rune/runtime` | `logger`, `tracing`, `errorTracking`, `embeddings`, `vectorStorage`, `requestContext`, `toolOutputAdapters` facades (record-semantic and path queries live inside the `vectorStorage` facade). `tracing` needs `@langfuse/otel` 6, `@langfuse/tracing` 6 and `@opentelemetry/sdk-node` below 0.300, and `errorTracking` needs `@sentry/node`, installed by you and loaded only when their `init` call is given keys. |
 | `@mcp-rune/mcp-rune/runtime/integrations/pgvector` | `createPgvectorAdapter` — `VectorStorageAdapter` backed by Postgres + pgvector. |
-| `@mcp-rune/mcp-rune/db` | `getPool`, `setPool`, `query` — minimal PG client. |
+| `@mcp-rune/mcp-rune/db` | `getPool`, `setPool`, `query` — minimal PG client over a `pg.Pool` you construct (install `pg` yourself). |
 | `@mcp-rune/mcp-rune/db/migrations` | Versioned SQL migrations as a JS array plus the drift guards `getPendingMigrations`, `assertMigrationsCurrent`, `PendingMigrationsError` — feed to your migration runner. |
 
 ## Why subpath imports

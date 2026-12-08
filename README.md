@@ -44,6 +44,15 @@
 npm install @mcp-rune/mcp-rune
 ```
 
+That installs no database driver and no tracing or error-tracking SDK. Add the ones your server configures:
+
+| You configure | Install |
+| --- | --- |
+| A Postgres database (OAuth token store, vector storage, analysis) | `npm install pg` |
+| Error tracking (Sentry DSN) | `npm install @sentry/node` |
+| Tracing (Langfuse keys) | `npm install @langfuse/otel @langfuse/tracing "@opentelemetry/sdk-node@<0.300"` |
+| Local embeddings and reranking | `npm install @huggingface/transformers` (installed by default as an optional dependency) |
+
 New here? Start with the **[Quickstart](https://mcp-rune.dev/docs/quickstart)** — a real MCP server running in under ten minutes, no database or backend required.
 
 Want to poke at a running example first? Scaffold the **[bookshelf example](https://github.com/mcp-rune/examples/tree/main/bookshelf)** with one command — a 30-line model, a complete server:

@@ -8,11 +8,14 @@
  * keeps this module's surface stable across Sentry major versions. See
  * ADR 0005.
  *
+ * `@sentry/node` is an optional peer, loaded only by `initErrorTracking`
+ * with a DSN: a deployer who tracks errors installs it.
+ *
  * @example
  * import { initErrorTracking, captureToolError } from '#src/runtime/error-tracking.js'
  *
  * // Initialize once at startup
- * initErrorTracking({ serviceName: 'my-mcp-server' })
+ * await initErrorTracking({ dsn, serviceName: 'my-mcp-server' })
  *
  * // Capture errors
  * try {
@@ -26,6 +29,10 @@
 import * as integration from './integrations/sentry/index.js'
 
 export interface ErrorTrackingOptions {
+  /** Sentry DSN; error tracking stays disabled without one. */
+  dsn?: string
+  environment?: string
+  hostname?: string
   serviceName?: string
   version?: string
   extra?: Record<string, unknown>
@@ -63,15 +70,18 @@ export const ErrorCategory = integration.ErrorCategory
 /**
  * Initialize error tracking service
  *
- * Call this once at server startup before handling requests.
+ * Call this once at server startup before handling requests. Resolves
+ * `false` when no DSN is given; rejects, naming the package to install, when
+ * a DSN is given and `@sentry/node` is not installed.
  *
  * @example
- * initErrorTracking({
+ * await initErrorTracking({
+ *   dsn: config.sentryDsn,
  *   serviceName: 'my-mcp-server',
  *   version: '1.0.0'
  * })
  */
-export function initErrorTracking(options: ErrorTrackingOptions = {}): boolean {
+export async function initErrorTracking(options: ErrorTrackingOptions = {}): Promise<boolean> {
   return integration.initialize(options)
 }
 

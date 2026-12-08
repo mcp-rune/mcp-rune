@@ -29,8 +29,8 @@ describe('lib/services/tracing', () => {
   })
 
   describe('initTracing', () => {
-    it('delegates to vendor.initialize', () => {
-      const result = initTracing({ serviceName: 'test', version: '1.0.0' })
+    it('delegates to vendor.initialize', async () => {
+      const result = await initTracing({ serviceName: 'test', version: '1.0.0' })
       expect(vendor.initialize).toHaveBeenCalledWith({ serviceName: 'test', version: '1.0.0' })
       expect(result).toBe(true)
     })

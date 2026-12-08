@@ -179,27 +179,50 @@
     "boolean": "3.2.0"
   },
   "dependencies": {
-    "@langfuse/otel": "^5.0.0",
-    "@langfuse/tracing": "^5.0.0",
     "@modelcontextprotocol/ext-apps": "^1.7.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@opentelemetry/sdk-node": "^0.220.0",
-    "@sentry/node": "^10.36.0",
     "axios": "^1.18.0",
     "cors": "^2.8.5",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
     "open": "^11.0.0",
     "openid-client": "^6.8.1",
-    "pg": "^8.21.0",
     "supports-color": "^10.2.2",
     "winston": "^3.18.3",
     "winston-daily-rotate-file": "^5.0.0",
     "zod": "^4.4.2"
   },
+  "peerDependencies": {
+    "@langfuse/otel": "^6.0.0",
+    "@langfuse/tracing": "^6.0.0",
+    "@opentelemetry/sdk-node": ">=0.220.0 <0.300.0",
+    "@sentry/node": "^10.0.0",
+    "pg": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@langfuse/otel": {
+      "optional": true
+    },
+    "@langfuse/tracing": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-node": {
+      "optional": true
+    },
+    "@sentry/node": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@langfuse/otel": "^6.2.0",
+    "@langfuse/tracing": "^6.2.0",
     "@modelcontextprotocol/conformance": "0.1.16",
+    "@opentelemetry/sdk-node": "^0.220.0",
+    "@sentry/node": "^10.36.0",
     "@testing-library/dom": "^10.4.2",
     "@types/cors": "^2.8.18",
     "@types/express": "^5.0.0",
@@ -218,6 +241,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
     "npm-run-all2": "^9.0.2",
+    "pg": "^8.21.0",
     "prettier": "^3.7.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.32.0",
