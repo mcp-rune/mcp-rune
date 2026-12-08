@@ -15,6 +15,10 @@
  * A prompt's scopes guard its content on every route that hands it out, not
  * only `prompts/get`: the bundled form-strategy tools read a prompt by name or
  * by model, and without that any valid token read a guarded prompt through them.
+ *
+ * Every request method the server handles is classified, guarded or unguarded:
+ * a method left out was judged as needing no scope, which is how a completion
+ * request handed out a guarded prompt's field values.
  */
 
 import http from 'node:http'
@@ -31,6 +35,7 @@ import { HttpServer } from '#src/mcp/http-server.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
+import { CLASSIFIED_METHODS } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { FORM_STRATEGY_TOOL_CLASSES } from '#src/mcp/tools/form-strategies/index.js'
@@ -490,4 +495,33 @@ describe('scope enforcement on the HTTP transport', () => {
       await client.close()
     })
   })
+})
+
+it('every request method the server handles is classified for scope enforcement', () => {
+  const server = createServer({
+    name: 'tasks',
+    version: '1.0.0',
+    toolRegistry,
+    promptRegistry,
+    appRegistry: new AppRegistry([
+      {
+        toolName: 'show_book_app',
+        name: 'Show book',
+        description: 'Shows a book',
+        resourceUri: 'ui://show-book',
+        getHtml: () => '<html><head></head></html>'
+      }
+    ])
+  })
+  // The SDK exposes no list of the request methods it has handlers for.
+  const handled = [
+    ...(
+      server.server as unknown as { _requestHandlers: Map<string, unknown> }
+    )._requestHandlers.keys()
+  ]
+
+  expect(handled).toEqual(
+    expect.arrayContaining(['tools/call', 'resources/read', 'completion/complete'])
+  )
+  expect(handled.filter((method) => !CLASSIFIED_METHODS.has(method))).toEqual([])
 })

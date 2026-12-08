@@ -24,8 +24,9 @@
  *
  * The server then reads the JSON-RPC body of each request on `/mcp`: a
  * `tools/call` needs the scopes of the named tool or app, a `prompts/get`
- * or a `completion/complete` of a prompt those of the named prompt, and
- * every other method none. A request whose
+ * or a `completion/complete` of a prompt those of the named prompt. Every
+ * other method the server answers is deliberately unguarded, each in a set
+ * named for the reason (`CLASSIFIED_METHODS` lists them all). A request whose
  * token lacks them is refused with `403 insufficient_scope`; an operation
  * that declares no scope is callable by any valid token. See ADR 0019.
  *
@@ -69,15 +70,13 @@ export function requiredScopesForRequest(enforcement: ScopeEnforcement, body: un
   return resourceScopes(messages.flatMap((message) => requiredScopesFor(enforcement, message)))
 }
 
-function requiredScopesFor(
-  { toolRegistry, promptRegistry, appRegistry }: ScopeEnforcement,
-  message: JsonRpcMessage | null
-): readonly string[] {
-  const params = message?.params
-  const name = params?.name
+type GuardedMethod = (enforcement: ScopeEnforcement, message: JsonRpcMessage) => readonly string[]
 
-  switch (message?.method) {
-    case 'tools/call':
+const GUARDED_METHODS: ReadonlyMap<string, GuardedMethod> = new Map<string, GuardedMethod>([
+  [
+    'tools/call',
+    ({ toolRegistry, promptRegistry, appRegistry }, message) => {
+      const name = message.params?.name
       if (typeof name !== 'string') return []
       return [
         ...(toolRegistry?.getRequiredScopes(name, callArguments(message), {
@@ -86,15 +85,62 @@ function requiredScopesFor(
         }) ?? []),
         ...(appRegistry?.getApp(name)?.requiredScopes ?? [])
       ]
-    case 'prompts/get':
+    }
+  ],
+  [
+    'prompts/get',
+    ({ promptRegistry }, message) => {
+      const name = message.params?.name
       return typeof name === 'string' ? promptScopes(promptRegistry, name) : []
-    case 'completion/complete':
-      return params?.ref?.type === 'ref/prompt' && typeof params.ref.name === 'string'
-        ? promptScopes(promptRegistry, params.ref.name)
+    }
+  ],
+  [
+    'completion/complete',
+    ({ promptRegistry }, message) => {
+      const ref = message.params?.ref
+      return ref?.type === 'ref/prompt' && typeof ref.name === 'string'
+        ? promptScopes(promptRegistry, ref.name)
         : []
-    default:
-      return []
-  }
+    }
+  ]
+])
+
+/** The session handshake and liveness check carry no operation's content. */
+const SESSION_METHODS = ['initialize', 'ping']
+
+/** Catalogues list names and descriptions; listing an operation is not using it. */
+const CATALOGUE_METHODS = [
+  'tools/list',
+  'prompts/list',
+  'resources/list',
+  'resources/templates/list'
+]
+
+/**
+ * An app's UI resource is its static bundle, the same for every token; the
+ * records it shows arrive through its tool's `tools/call`, which is guarded.
+ */
+const APP_UI_METHODS = ['resources/read']
+
+/**
+ * Every request method the server answers is classified: guarded above, or
+ * unguarded for the reason its set names. `requiredScopesForRequest` answers
+ * no scopes for any other method, which the SDK refuses as not found.
+ */
+export const CLASSIFIED_METHODS: ReadonlySet<string> = new Set([
+  ...GUARDED_METHODS.keys(),
+  ...SESSION_METHODS,
+  ...CATALOGUE_METHODS,
+  ...APP_UI_METHODS
+])
+
+function requiredScopesFor(
+  enforcement: ScopeEnforcement,
+  message: JsonRpcMessage | null
+): readonly string[] {
+  const method = message?.method
+  if (!message || typeof method !== 'string') return []
+  return GUARDED_METHODS.get(method)?.(enforcement, message) ?? []
 }
 
 function promptScopes(
@@ -104,7 +150,7 @@ function promptScopes(
   return promptRegistry?.getPromptClass(name)?.requiredScopes ?? []
 }
 
-function callArguments(message: JsonRpcMessage | null): Record<string, unknown> {
+function callArguments(message: JsonRpcMessage): Record<string, unknown> {
   const args = message?.params?.arguments
   return typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
 }
