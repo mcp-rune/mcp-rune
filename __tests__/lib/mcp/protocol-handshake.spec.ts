@@ -9,6 +9,12 @@
  * lists and gets a prompt and reads an app's UI resource; over HTTP, a
  * terminated session is refused.
  *
+ * Error replies are pinned as the framework sends them today. Two differ from
+ * revision 2025-11-25, which answers an unknown tool and an unknown prompt
+ * with a JSON-RPC invalid-params error: the server answers the first with an
+ * error result and the second with an internal error. An SDK migration that
+ * changes either reply turns its test red on purpose.
+ *
  * Every other transport test mocks the SDK, so nothing proved the servers
  * work on the wire. These are the tests an SDK upgrade is made behind: they
  * reach the SDK only through `protocol-client.ts`.
@@ -99,6 +105,34 @@ describe.each(transports)('the MCP protocol over %s', (transport, connect) => {
     ])
   })
 
+  it(`a call to an unknown tool is answered as an error result over ${transport}`, async () => {
+    const result = await connection.client.callTool({ name: 'burn_book', arguments: {} })
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toEqual([
+      { type: 'text', text: expect.stringContaining('Tool burn_book not found') }
+    ])
+  })
+
+  it(`a call with arguments that fail the tool's schema is answered as an error result over ${transport}`, async () => {
+    const result = await connection.client.callTool({
+      name: 'find_book',
+      arguments: { title: 42 }
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toEqual([
+      { type: 'text', text: expect.stringContaining('Input validation error') }
+    ])
+  })
+
+  it(`a request for an unknown prompt is answered with an internal error over ${transport}`, async () => {
+    await expect(connection.client.getPrompt({ name: 'burn_prompt' })).rejects.toMatchObject({
+      code: -32603,
+      message: expect.stringContaining('Prompt "burn_prompt" not found')
+    })
+  })
+
   it(`a client lists and gets a prompt over ${transport}`, async () => {
     const { client } = connection
 
@@ -153,6 +187,29 @@ describe('session termination over Streamable HTTP', () => {
     })
 
     expect(reply.status).toBe(404)
+    await connection.close()
+  })
+
+  it('a request carrying an unsupported protocol version is answered 400 over Streamable HTTP', async () => {
+    const mcpUrl = await serveOverHttp()
+    const connection = await connectOverHttp(mcpUrl)
+
+    const reply = await fetch(mcpUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-session-id': connection.sessionId!,
+        'mcp-protocol-version': '1999-01-01'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    })
+
+    expect(reply.status).toBe(400)
+    expect(await reply.json()).toMatchObject({
+      jsonrpc: '2.0',
+      error: { code: -32000, message: expect.stringContaining('Unsupported protocol version') }
+    })
     await connection.close()
   })
 })
