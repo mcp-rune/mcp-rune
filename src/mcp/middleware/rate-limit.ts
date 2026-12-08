@@ -11,9 +11,13 @@
  *   other. Every client of one user shares the count, so the limit sits well
  *   above what interactive use across several clients reaches (ADR 0019);
  * - every other request counts against its address, `ADDRESS_LIMIT` per
- *   window: the metadata, OAuth and status routes, extensions, and a request
- *   to `/mcp` without an active token. A caller cannot escape the address
- *   limit by sending a different invalid token each time.
+ *   window: the metadata and OAuth routes, `/cache-stats`, extensions, and a
+ *   request to `/mcp` without an active token. A caller cannot escape the
+ *   address limit by sending a different invalid token each time.
+ *
+ * The paths in `unlimitedPaths` are outside the limiter: `HttpServer` names
+ * its health route, so an orchestrator's probe never shares a count with
+ * the clients behind its address.
  *
  * The address limit is shared by everything one address sends
  * unauthenticated, every client behind one NAT included. Behind a reverse
@@ -39,9 +43,18 @@ export const PRINCIPAL_LIMIT = 1000
 /** Requests one address may make per window without an authenticated principal. */
 export const ADDRESS_LIMIT = 1000
 
-export function createRateLimitMiddleware(): RateLimitRequestHandler {
+export interface RateLimitOptions {
+  /** Request paths, path prefix included, that are never counted or limited. */
+  unlimitedPaths?: readonly string[]
+}
+
+export function createRateLimitMiddleware({
+  unlimitedPaths = []
+}: RateLimitOptions = {}): RateLimitRequestHandler {
+  const unlimited = new Set(unlimitedPaths)
   return rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
+    skip: (req: Request) => unlimited.has(req.path),
     limit: (req: Request) =>
       (req as AuthenticatedMcpRequest).principal ? PRINCIPAL_LIMIT : ADDRESS_LIMIT,
     standardHeaders: 'draft-7',

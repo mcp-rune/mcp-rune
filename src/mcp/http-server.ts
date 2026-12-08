@@ -4,7 +4,7 @@
  * Handles HTTP concerns (Express, CORS, rate limiting) while delegating
  * MCP server creation to an injected factory.
  *
- * Every route is rate limited, after authentication: a request with an
+ * Every route but `/health` is rate limited, after authentication: a request with an
  * active token counts against its principal, any other against its address
  * (see `src/mcp/middleware/rate-limit.ts`). A stateful session answers only
  * the principal that opened it.
@@ -207,7 +207,7 @@ export class HttpServer {
     )
 
     this.app.all(this._mcpPaths(), createMcpAuthenticationMiddleware({ oauth: this.oauth }))
-    this.app.use(createRateLimitMiddleware())
+    this.app.use(createRateLimitMiddleware({ unlimitedPaths: [`${this.pathPrefix}/health`] }))
 
     // Body parsers with size limits to prevent DoS via large payloads
     // 100kb should be sufficient for MCP JSON-RPC requests

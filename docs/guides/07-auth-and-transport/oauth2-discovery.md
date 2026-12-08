@@ -8,7 +8,7 @@ Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAut
 
 - Exposes RFC 9728 Protected Resource Metadata, whose `authorization_servers` names the upstream authorization server's issuer, as declared in the metadata discovered at `oauth.authServerUrl`.
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server, accepting a token only when it was issued for this resource by the advertised issuer (see [Token validation](#token-validation)).
-- Rate limits every route after authentication, and binds each stateful session to the principal that opened it (see [Rate limiting and sessions](#rate-limiting-and-sessions)).
+- Rate limits every route but the health route after authentication, and binds each stateful session to the principal that opened it (see [Rate limiting and sessions](#rate-limiting-and-sessions)).
 - Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
 
 It does not present itself as the authorization server. A client fetches the authorization server's metadata (RFC 8414, or OpenID Connect Discovery) from the issuer itself, checks that the `issuer` in it equals the identifier it built the URL from, and authorizes, exchanges its code and registers there, sending the `resource` parameter (RFC 8707) and PKCE (RFC 7636) as the MCP authorization specification requires of it. The MCP server serves no authorization server metadata of its own.
@@ -179,12 +179,17 @@ Introspection results are cached for 60 seconds, a refusal included, so a client
 
 ## Rate limiting and sessions
 
-Every route `HttpServer` serves is rate limited, the Protected Resource Metadata, OAuth, health and extension routes as well as `/mcp`, and the limiter runs after authentication:
+Every route `HttpServer` serves but the health route is rate limited, the Protected Resource Metadata, OAuth, cache-stats and extension routes as well as `/mcp`, and the limiter runs after authentication:
 
 - a request on `/mcp` with an active token counts against the principal its introspection names: its `sub`, else its `client_id`. A principal may make 1000 requests per 15-minute window, whatever token, client or address it uses, so the users behind one NAT do not share a limit, and every client of one user, and every token it refreshes to, spends one count. An interactive session costs its tool calls plus a few requests of its own (initialize, the initialized notification, the stream, the termination);
 - every other request counts against its address, which may make 1000 requests per window: the unauthenticated routes, and a request to `/mcp` without an active token. Requests carrying different invalid tokens from one address share that one limit.
 
-A limited request is answered `429 Too Many Requests` with a JSON-RPC error body, and every response carries the `RateLimit` and `RateLimit-Policy` headers (IETF draft 7). The address limit is the larger because everything one address sends unauthenticated shares it, health probes included: keep probes well under it. Behind a reverse proxy, every request's address is the proxy's unless Express trusts it; set `httpServer.app.set('trust proxy', 1)` (or the hop count or proxy addresses of your deployment) so the address is the client's.
+A limited request is answered `429 Too Many Requests` with a JSON-RPC error body and a `Retry-After` header giving the seconds until the window ends, and every limited route's response carries the `RateLimit` and `RateLimit-Policy` headers (IETF draft 7). The health route, `GET /health`, is outside the limiter, so an orchestrator's probe keeps answering whatever else its address sends.
+
+What this accepts:
+
+- **An address at its limit gets `429` in place of a `401` challenge or a metadata document until the window ends.** A client behind it sees no `WWW-Authenticate` on `/mcp` and cannot fetch Protected Resource Metadata, so it cannot start authorization until `Retry-After` has passed. A request with an active token is counted against its principal, not the address, and is still served.
+- **Behind a reverse proxy, every caller shares one address unless Express trusts the proxy.** Every request's address is the proxy's, so all unauthenticated traffic spends one count. Set `httpServer.app.set('trust proxy', 1)` (or the hop count or proxy addresses of your deployment) so the address is the client's.
 
 The stateful Streamable HTTP transport keeps a session per client. A session answers only the principal that opened it: a request naming a session another principal opened is answered `404 Not Found`, on `POST`, `GET` and `DELETE` alike, as is a request naming a session that does not exist or has ended. The 404 says nothing about whether the session exists, and the transport specification asks a client that gets one to open a new session. A request on its own session with a new token for the same principal, after a refresh, is served, and the session uses the new token from then on. A `GET` or `DELETE` without an `Mcp-Session-Id` header is answered `400`.
 
@@ -268,7 +273,7 @@ The `scope` parameter holds the scopes the requested operation declares, or, for
 | `src/mcp/middleware/oauth-router.ts` | Express router with the Protected Resource Metadata and remaining OAuth routes + `buildResourceMetadataUrl` / `sendUnauthorized` helpers |
 | `src/mcp/http-server.ts` | HTTP server entry point; mounts the OAuth router and the `/mcp` auth middleware, and takes the `scopes` option |
 | `src/mcp/middleware/mcp-auth.ts` | Introspects the bearer token on `/mcp` and resolves its principal, then answers 401 or 403, judging its scopes against the requested operation's |
-| `src/mcp/middleware/rate-limit.ts` | The one limiter every route passes, keyed on the principal or the address |
+| `src/mcp/middleware/rate-limit.ts` | The one limiter every route but the health route passes, keyed on the principal or the address |
 | `src/mcp/middleware/mcp-handler.ts` | Stateful sessions, each answering only the principal that opened it |
 | `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
 | `src/oauth2/scopes.ts` | Scope parsing, implications and the missing-scope comparison |

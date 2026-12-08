@@ -85,6 +85,25 @@ function registeredRoutes({ httpServer, pathPrefix }: ServedOAuthHttpServer): [s
   return routes
 }
 
+/** Routes deliberately outside the limiter: an orchestrator's probe must not share a count it can exhaust. */
+const UNLIMITED_ROUTES = new Set(['GET /health', 'GET /bookshelf/health'])
+
+/** Spend the address limit of the test's address with requests no principal is behind. */
+async function exhaustAddressLimit(): Promise<void> {
+  await send(ADDRESS_LIMIT, (i) => listTools(`forged-token-${i}`))
+}
+
+async function request(method: string, url: string): Promise<Response> {
+  const reply = await fetch(url, {
+    method,
+    redirect: 'manual',
+    headers: { 'content-type': 'application/json' },
+    ...(method !== 'GET' && { body: '{}' })
+  })
+  await reply.body?.cancel()
+  return reply
+}
+
 const shelves: HttpExtension = {
   register: ({ router }) => {
     router.get('/shelves', (_req, res) => {
@@ -174,18 +193,12 @@ describe('rate limiting on the HTTP transport', () => {
     expect(remaining(reply)).toBe(PRINCIPAL_LIMIT - 1)
   })
 
-  it('every registered route answers through the rate limiter', async () => {
+  it('every registered route but the health route answers through the rate limiter', async () => {
     const limited: Record<string, boolean> = {}
     for (const pathPrefix of ['', '/bookshelf']) {
       served = await serveOAuthHttpServer({ pathPrefix, extensions: { shelves } })
       for (const [method, path] of registeredRoutes(served)) {
-        const reply = await fetch(`${served.origin}${path}`, {
-          method,
-          redirect: 'manual',
-          headers: { 'content-type': 'application/json' },
-          ...(method !== 'GET' && { body: '{}' })
-        })
-        await reply.body?.cancel()
+        const reply = await request(method, `${served.origin}${path}`)
         limited[`${method} ${path}`] = reply.headers.has('ratelimit-policy')
       }
       await served.close()
@@ -200,10 +213,39 @@ describe('rate limiting on the HTTP transport', () => {
         'POST /oauth/register',
         'GET /shelves',
         'POST /mcp',
+        'GET /bookshelf/health',
         'POST /bookshelf/mcp',
         'POST /bookshelf'
       ])
     )
-    expect(limited).toEqual(Object.fromEntries(Object.keys(limited).map((route) => [route, true])))
+    expect(limited).toEqual(
+      Object.fromEntries(Object.keys(limited).map((route) => [route, !UNLIMITED_ROUTES.has(route)]))
+    )
+  })
+
+  it('an address at its limit still gets 200 from the health route', async () => {
+    served = await serveOAuthHttpServer()
+    await exhaustAddressLimit()
+
+    const reply = await request('GET', `${served.baseUrl}/health`)
+
+    expect(reply.status).toBe(200)
+  })
+
+  it('an address at its limit is answered 429 with Retry-After on every other route', async () => {
+    served = await serveOAuthHttpServer({ extensions: { shelves } })
+    await exhaustAddressLimit()
+
+    const answers: Record<string, [number, boolean]> = {}
+    for (const [method, path] of registeredRoutes(served)) {
+      if (UNLIMITED_ROUTES.has(`${method} ${path}`)) continue
+      const reply = await request(method, `${served.origin}${path}`)
+      answers[`${method} ${path}`] = [reply.status, Number(reply.headers.get('retry-after')) > 0]
+    }
+
+    expect(Object.keys(answers)).toContain('POST /mcp')
+    expect(answers).toEqual(
+      Object.fromEntries(Object.keys(answers).map((route) => [route, [429, true]]))
+    )
   })
 })
