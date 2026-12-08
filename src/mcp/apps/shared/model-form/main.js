@@ -29,6 +29,7 @@ export async function initModelFormApp() {
   let recordId = null // populated in update mode
   let hiddenValues = {} // server-side prefill not rendered as fields
   let parentContext = null // { parentModel, parentId, label } when nested
+  let openedWith = null // field values an edit opened with
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -67,6 +68,7 @@ export async function initModelFormApp() {
       prefillForm(data.defaults || data)
       updateSubmitGate()
     }
+    openedWith = formMode === 'update' ? readFields() : null
   }
 
   await app.connect()
@@ -575,11 +577,31 @@ export async function initModelFormApp() {
 
   // ─── Form Data Collection ────────────────────────────────────────────────
 
+  const isEmpty = (val) => val === null || val === false || (Array.isArray(val) && !val.length)
+
   /**
-   * Collect all form data as a plain object, filtering empty values
+   * The fields to submit. A create sends the fields the user filled; an edit
+   * sends every field whose value differs from what the form opened with, a
+   * cleared one as `null`, which the update tool passes through to the
+   * backend to clear the attribute.
    * @returns {Object} Form data
    */
   function collectFormData() {
+    const values = readFields()
+    const data = {}
+    for (const [name, val] of Object.entries(values)) {
+      const changed = openedWith && JSON.stringify(val) !== JSON.stringify(openedWith[name] ?? null)
+      if (openedWith ? changed : !isEmpty(val)) data[name] = val
+    }
+    return data
+  }
+
+  /**
+   * Every visible field's current value: `null` when empty, a boolean for a
+   * checkbox, an array for a multiselect or checkbox group.
+   * @returns {Object}
+   */
+  function readFields() {
     if (!formSchema) return {}
 
     const data = {}
@@ -599,12 +621,12 @@ export async function initModelFormApp() {
             const val = field.type === 'multiselect' ? Number(cb.value) : cb.value
             checked.push(isNaN(val) ? cb.value : val)
           }
-          if (checked.length > 0) data[field.name] = checked
+          data[field.name] = checked
           break
         }
         case 'checkbox': {
           const el = document.getElementById(field.name)
-          if (el?.checked) data[field.name] = true
+          if (el) data[field.name] = el.checked
           break
         }
         case 'file':
@@ -614,7 +636,10 @@ export async function initModelFormApp() {
           const el = document.getElementById(field.name)
           if (!el) break
           const val = el.value.trim()
-          if (val === '') break
+          if (val === '') {
+            data[field.name] = null
+            break
+          }
 
           // Route through the bidirectional kind descriptor when the field's
           // model kind is known. Falls back to the legacy number/text coercion
@@ -719,8 +744,9 @@ export async function initModelFormApp() {
     // should already disable the button, but a hidden-via-visibleWhen field
     // can sneak through if the user re-shows it without input).
     if (formSchema) {
+      const values = readFields()
       const requiredFields = formSchema.fields.filter((f) => f.required)
-      const missing = requiredFields.filter((f) => !fields[f.name])
+      const missing = requiredFields.filter((f) => f.name in values && isEmpty(values[f.name]))
       if (missing.length > 0) {
         for (const f of missing) {
           showFieldError(f.name, `${f.label} is required`)

@@ -275,6 +275,59 @@ describe('saving an edit', () => {
     )
   })
 
+  async function openEdit(server: Server, recordId: string) {
+    const opened = await open(server, 'edit_model_app', { model: 'book', record_id: recordId })
+    expect(await opened.screen.findByRole('heading', { name: 'Edit Book' })).toBeTruthy()
+    const title = opened.screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement
+    await waitFor(() => expect(title.value).not.toBe(''), { container: opened.view.document.body })
+    return opened
+  }
+
+  async function save({ view, screen }: { view: MountedView; screen: ReturnType<typeof within> }) {
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+    await view.waitForToolCall('update_model')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book updated'), {
+      container: view.document.body
+    })
+  }
+
+  it('saving an edit stores every field the form changed, a cleared field as empty', async () => {
+    const server = await startServer()
+    const { view, screen } = await openEdit(server, '1')
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Dune Messiah' }
+    })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Author' }), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'completed' }
+    })
+    fireEvent.input(screen.getByRole('spinbutton', { name: 'Rating' }), { target: { value: '5' } })
+    fireEvent.input(screen.getByRole('textbox', { name: 'Notes' }), {
+      target: { value: 'Arrakis' }
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: /Available/ }))
+    await save({ view, screen })
+
+    const stored = await server.store.find('book', '1')
+    expect(stored.title).toBe('Dune Messiah')
+    expect(stored.author).toBeNull()
+    expect(stored.status).toBe('completed')
+    expect(stored.rating).toBe(5)
+    expect(stored.notes).toBe('Arrakis')
+    expect(stored.available).toBe(false)
+  })
+
+  it('checking a box the record stored unchecked stores true', async () => {
+    const server = await startServer()
+    const { view, screen } = await openEdit(server, '2')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Available/ }))
+    await save({ view, screen })
+
+    expect((await server.store.find('book', '2')).available).toBe(true)
+  })
+
   it('a record edited in the form shows its new values in the list', async () => {
     const server = await startServer()
     await editTitle(server, '1', 'Dune Messiah')
@@ -282,6 +335,28 @@ describe('saving an edit', () => {
     expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
     expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
+  })
+})
+
+describe('saving a new record', () => {
+  it('a create stores only the fields the user filled', async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+    expect(await screen.findByRole('heading', { name: 'Create Books' })).toBeTruthy()
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Neuromancer' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+    await view.waitForToolCall('create_model')
+
+    await waitFor(
+      async () => {
+        const { records } = (await server.store.list('book')) as { records: unknown[] }
+        expect(records).toEqual([{ id: expect.anything(), title: 'Neuromancer' }])
+      },
+      { container: view.document.body }
+    )
   })
 })
 
