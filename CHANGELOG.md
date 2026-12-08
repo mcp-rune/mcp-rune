@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Tools, prompts and apps declare the OAuth scopes they require** (#413, ADR 0019): `static requiredScopes` on `BaseTool` and `BasePrompt`, `requiredScopes` on `AppDefinition`, each defaulting to none. `HttpServer` takes a `scopes` option naming the registries that hold them and an `implications` map, followed transitively, by which a broader scope satisfies narrower ones. `ScopeEnforcement` and `ScopeImplications` are exported from `@mcp-rune/mcp-rune/server`.
+
+### Changed
+
+- **BREAKING: `HttpServer` refuses a token lacking an operation's scopes** (#413, ADR 0019). With `scopes` set in OAuth mode, a `tools/call` or `prompts/get` whose token does not hold every scope the tool, app or prompt declares gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`, naming every required scope and `resource_metadata`. A server that declares scopes starts refusing tokens that were accepted before; an operation that declares none stays callable by any valid token. Passing `scopes` in token mode throws at construction.
+- **The 401 challenge on `/mcp` carries `scope`** (#413): the scopes the requested operation declares, or `scopes_supported` for one that declares none.
+- **BREAKING: Protected Resource Metadata `scopes_supported` never lists `offline_access`** (#413), and no challenge carries it. A client relying on `scopes_supported` to obtain a refresh token must request `offline_access` from the authorization server itself.
+
 ## [0.107.1] - 2026-12-08
 
 A security patch release (epic #403): no dependency in the locked tree or in a fresh install carries a high or critical advisory, and `HttpServer` validates `Origin`.

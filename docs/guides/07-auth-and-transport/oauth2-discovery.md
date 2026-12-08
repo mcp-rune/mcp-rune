@@ -9,6 +9,7 @@ Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAut
 - Exposes RFC 9728 Protected Resource Metadata so clients can discover the authorization server.
 - **Proxies** authorization-server metadata (RFC 8414), Dynamic Client Registration (RFC 7591), authorize/token endpoints (RFC 6749), and forwards PKCE (RFC 7636) and resource indicators (RFC 8707) parameters transparently to an upstream authorization server.
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server.
+- Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
 
 The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server; the MCP server is a thin, spec-compliant façade.
 
@@ -22,7 +23,8 @@ The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` c
 | RFC 8414 | OAuth 2.0 Authorization Server Metadata | `GET /.well-known/oauth-authorization-server`, `GET /.well-known/openid-configuration` | `src/mcp/middleware/oauth-router.ts` — server metadata, openid alias |
 | RFC 8707 | Resource Indicators for OAuth 2.0 | `resource` query/body param forwarded on authorize + token | `src/oauth2/service.ts` |
 | RFC 9728 | OAuth 2.0 Protected Resource Metadata | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | `src/mcp/middleware/oauth-router.ts` — both forms share one handler |
-| MCP Authorization spec 2025-06-18 | MCP-specific framing of the above | `WWW-Authenticate` on `/mcp` with `resource_metadata` parameter | `src/mcp/middleware/oauth-router.ts` — `sendUnauthorized()` |
+| RFC 6750 | Bearer Token Usage | `WWW-Authenticate` on `/mcp`: `scope` on 401, `error="insufficient_scope"` on 403 | `src/mcp/middleware/oauth-router.ts` — `sendUnauthorized()`, `sendInsufficientScope()` |
+| MCP Authorization spec 2026-07-28 | MCP-specific framing of the above | `WWW-Authenticate` on `/mcp` with `resource_metadata` and `scope` parameters | `src/mcp/middleware/mcp-auth.ts`, `src/mcp/scope-enforcement.ts` |
 
 ## End-to-End Discovery Flow
 
@@ -138,25 +140,87 @@ location = /.well-known/oauth-protected-resource/my-mcp-server/mcp {
 
 For the root-mount case (`pathPrefix` empty / unset), nothing changes: mcp-rune serves both PRM forms itself.
 
+## Scopes
+
+A tool, prompt or app declares the OAuth scopes a token must hold to use it, next to its definition:
+
+- a tool: `static requiredScopes = ['tasks:write']` on its `BaseTool` subclass;
+- a prompt: `static requiredScopes = ['books:read']` on its `BasePrompt` subclass;
+- an app: `requiredScopes: ['books:read']` on its `AppDefinition`.
+
+Nothing is enforced until `HttpServer`, in OAuth mode, is handed the registries that hold those definitions through its `scopes` option, with the implications the authorization server's scopes follow:
+
+```ts file=examples/oauth2-discovery-01.ts
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
+
+new HttpServer({
+  port: 4100,
+  oauth,
+  mcp: mcpConfig,
+  scopes: {
+    toolRegistry,
+    promptRegistry,
+    appRegistry,
+    implications: { 'tasks:write': ['tasks:read'] }
+  }
+}).start()
+```
+
+```js file=examples/oauth2-discovery-01.js
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
+new HttpServer({
+  port: 4100,
+  oauth,
+  mcp: mcpConfig,
+  scopes: {
+    toolRegistry,
+    promptRegistry,
+    appRegistry,
+    implications: { 'tasks:write': ['tasks:read'] }
+  }
+}).start()
+```
+
+The server then reads the JSON-RPC body of every request on `/mcp`. A `tools/call` needs the scopes of the named tool or app, a `prompts/get` or a `completion/complete` whose reference names a prompt those of that prompt. Every other method the server answers needs none: the session handshake (`initialize`, `ping`), the catalogues (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`), and `resources/read`, which serves an app's static UI bundle while its records arrive through the guarded `tools/call`; do not serve guarded content as a resource. A token holding every required scope, directly or through an implication, is served; an operation that declares no scope is callable by any valid token. Implications are followed transitively: with `{ 'tasks:admin': ['tasks:write'], 'tasks:write': ['tasks:read'] }`, a `tasks:admin` token satisfies a tool that requires `tasks:read`. Passing `scopes` without `oauth` throws at construction: token mode has no per-request token to judge.
+
+A prompt's scopes guard its content on every route that hands it out, not only `prompts/get`. A tool whose call reads a prompt requires that prompt's scopes as well as its own: the bundled form-strategy tools add the scopes of the prompt they are asked for by name or by model. A tool of your own that hands out another operation's content states what a call requires by overriding `static requiredScopesFor(args, registries)` on its `BaseTool` subclass; the default returns `requiredScopes`.
+
+A token's scopes are read from the `scope` member of the authorization server's introspection response (RFC 7662), which that RFC makes optional: scope enforcement requires the authorization server to return it. A token whose introspection response omits `scope` holds no scope, so it is refused every scoped operation with `403 insufficient_scope`, and step-up cannot clear that refusal; it still calls every operation that declares none.
+
+A valid token that lacks a required scope is refused, naming every scope the operation requires so a client can request them all in one step-up authorization:
+
+```
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Bearer error="insufficient_scope", scope="projects:write tasks:write", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"
+Content-Type: application/json
+
+{ "error": "insufficient_scope", "error_description": "This operation requires the scopes: projects:write tasks:write." }
+```
+
+Protected Resource Metadata lists in `scopes_supported` the minimal set basic use needs: the scopes of `oauth.scopes`, never `offline_access`, which governs refresh-token issuance between the client and the authorization server and grants nothing on this resource. A client that has no challenge to go by requests that set, and reaches an operation needing more by step-up after a 403. Keep `oauth.scopes` to what every session needs, and declare the rest on the operations that need it. The design and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+
 ## Unauthorized Response Contract
 
 Every request to `/mcp` without a valid bearer token receives:
 
 ```
 HTTP/1.1 401 Unauthorized
-WWW-Authenticate: Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"
+WWW-Authenticate: Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="tasks:write"
 Content-Type: application/json
 
 { "error": "unauthorized", "error_description": "Authentication required. See WWW-Authenticate header for authorization server details." }
 ```
 
-This matches MCP spec 2025-06-18 (`§ Authorization`) and RFC 9728 §5.1. The `resource_metadata` URL is always the §3.1 path-inserted form.
+The `scope` parameter holds the scopes the requested operation declares, or, for an operation that declares none (such as `initialize`), the `scopes_supported` set; it is left out when both are empty and never holds `offline_access`. This matches the MCP authorization specification and RFC 9728 §5.1. The `resource_metadata` URL is always the §3.1 path-inserted form.
 
 ## Related Files
 
 | File | Role |
 | --- | --- |
 | `src/mcp/middleware/oauth-router.ts` | Express router with all OAuth routes + `buildResourceMetadataUrl` / `sendUnauthorized` helpers |
-| `src/mcp/http-server.ts` | HTTP server entry point; mounts the OAuth router and invokes `sendUnauthorized` on unauthenticated `/mcp` requests |
+| `src/mcp/http-server.ts` | HTTP server entry point; mounts the OAuth router and the `/mcp` auth middleware, and takes the `scopes` option |
+| `src/mcp/middleware/mcp-auth.ts` | Introspects the bearer token on `/mcp` and judges its scopes against the requested operation's |
+| `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
+| `src/oauth2/scopes.ts` | Scope parsing, implications and the missing-scope comparison |
 | `src/oauth2/service.ts` | OAuth client logic: token introspection, client-credentials grant, resource indicator handling |
 | `__tests__/lib/mcp/middleware/oauth-router.spec.ts` | Route-level unit tests, including RFC 9728 §3.1 coverage |

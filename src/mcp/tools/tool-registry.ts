@@ -66,6 +66,7 @@ import * as tracing from '#src/runtime/tracing.js'
 
 import type { DomainRegistry } from '../domain/registry.js'
 import type { PromptRegistry } from '../prompts/prompt-registry.js'
+import type { ScopeRegistries } from '../scope-enforcement.js'
 import type { ServerContext, ToolDependencies, ToolHandlerExtra, ToolLogger } from './base-tool.js'
 import type { BaseTool } from './base-tool.js'
 import { errorInterceptor, loggingInterceptor } from './interceptors.js'
@@ -101,6 +102,8 @@ const SENTINEL_MODEL_SERVICE: ModelService = (() => {
  * - `requiresVectorStorage` — skip registration when vector storage is unavailable.
  * - `requiresDomainRegistry` — skip registration when no `domainRegistry` was passed.
  * - `requiresPromptRegistry` — skip registration when no `promptRegistry` was passed.
+ * - `requiredScopes` — OAuth scopes `HttpServer` requires of a token calling the tool.
+ * - `requiredScopesFor(args, registries)` — the scopes one call requires; defaults to `requiredScopes`.
  *
  * All are declared on `BaseTool` with safe defaults; family bases
  * (`BaseFormStrategyTool`, `BaseAnalysisTool`, `BaseOperationsTool`,
@@ -113,6 +116,8 @@ export interface ToolClass {
   readonly requiresAnalysisStorage: boolean
   readonly requiresDomainRegistry: boolean
   readonly requiresPromptRegistry: boolean
+  readonly requiredScopes: readonly string[]
+  requiredScopesFor(args: Record<string, unknown>, registries: ScopeRegistries): readonly string[]
 }
 
 /** Map of tool names to tool class constructors */
@@ -518,6 +523,19 @@ export class ToolRegistry {
    */
   get models(): ModelsRegistry {
     return this._models
+  }
+
+  /**
+   * The OAuth scopes a call of the named tool requires (its
+   * `static requiredScopesFor`), or none for a tool this registry does not
+   * hold. Read by `HttpServer`'s scope enforcement.
+   */
+  getRequiredScopes(
+    toolName: string,
+    args: Record<string, unknown> = {},
+    registries: ScopeRegistries = {}
+  ): readonly string[] {
+    return this._toolClasses[toolName]?.requiredScopesFor(args, registries) ?? []
   }
 
   private _getEnabledTools(): Set<string> {

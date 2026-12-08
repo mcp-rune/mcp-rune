@@ -46,6 +46,12 @@ export interface AppDefinition {
   resourceUri?: string
   toolName?: string
   needsAuth?: boolean
+  /**
+   * OAuth scopes a token must hold to call this app's tool, e.g. `['books:read']`.
+   * Enforced by `HttpServer` when its `scopes` option is given this app's
+   * registry (see `src/mcp/scope-enforcement.ts`). Default: none.
+   */
+  requiredScopes?: readonly string[]
   visibility?: string[]
   name: string
   description: string

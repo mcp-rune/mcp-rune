@@ -6,7 +6,10 @@
  *
  * - **OAuth mode**: extracts the Bearer token, introspects it, and rejects
  *   inactive tokens with a 401 carrying `WWW-Authenticate` (via
- *   `sendUnauthorized` from oauth-router).
+ *   `sendUnauthorized` from oauth-router). With `scopes` set, it also judges
+ *   the token's scopes against those the requested operation declares and
+ *   refuses a shortfall with `403 insufficient_scope`; the 401 challenge
+ *   names the operation's scopes, or the basic set when it declares none.
  * - **Token mode**: no per-request auth; attaches the static token that
  *   was configured at startup.
  *
@@ -22,10 +25,13 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 
+import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
+import { requiredScopesForRequest } from '#src/mcp/scope-enforcement.js'
+import { missingScopes, parseScope, resourceScopes } from '#src/oauth2/scopes.js'
 import type { OAuthService } from '#src/oauth2/service.js'
 import * as logger from '#src/runtime/logger.js'
 
-import { extractBearerToken, sendUnauthorized } from './oauth-router.js'
+import { extractBearerToken, sendInsufficientScope, sendUnauthorized } from './oauth-router.js'
 
 export interface McpAuthOptions {
   oauth: OAuthService | null
@@ -34,6 +40,8 @@ export interface McpAuthOptions {
   /** Public base URL — passed to `sendUnauthorized` for the WWW-Authenticate header. */
   baseUrl: string
   serviceName: string
+  /** Scope enforcement (OAuth mode only); see `src/mcp/scope-enforcement.ts`. */
+  scopes?: ScopeEnforcement
 }
 
 /** Request augmented by this middleware. */
@@ -46,8 +54,11 @@ export function createMcpAuthMiddleware({
   oauth,
   accessToken,
   baseUrl,
-  serviceName
+  serviceName,
+  scopes = {}
 }: McpAuthOptions): RequestHandler {
+  const basicScopes = resourceScopes(parseScope(oauth?.scopes))
+
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (req.query.access_token) {
       res.status(400).json({
@@ -61,6 +72,8 @@ export function createMcpAuthMiddleware({
     const authReq = req as AuthenticatedMcpRequest
 
     if (oauth) {
+      const requiredScopes = requiredScopesForRequest(scopes, req.body)
+      const challengeScopes = requiredScopes.length > 0 ? requiredScopes : basicScopes
       const bearerToken = extractBearerToken(req)
       if (!bearerToken) {
         logger.info('No Bearer token in request', {
@@ -68,7 +81,7 @@ export function createMcpAuthMiddleware({
           method: req.method,
           requestId: authReq.requestId
         })
-        sendUnauthorized(req, res, baseUrl)
+        sendUnauthorized(req, res, baseUrl, challengeScopes)
         return
       }
 
@@ -79,7 +92,23 @@ export function createMcpAuthMiddleware({
           method: req.method,
           requestId: authReq.requestId
         })
-        sendUnauthorized(req, res, baseUrl)
+        sendUnauthorized(req, res, baseUrl, challengeScopes)
+        return
+      }
+
+      const missing = missingScopes(
+        parseScope(introspection.scope),
+        requiredScopes,
+        scopes.implications
+      )
+      if (missing.length > 0) {
+        logger.info('Token lacks the scopes the operation requires', {
+          service: serviceName,
+          method: req.method,
+          requestId: authReq.requestId,
+          missingScopes: missing
+        })
+        sendInsufficientScope(req, res, baseUrl, requiredScopes)
         return
       }
 
