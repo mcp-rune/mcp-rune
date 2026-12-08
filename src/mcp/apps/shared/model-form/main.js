@@ -713,6 +713,9 @@ export async function initModelFormApp() {
   // ─── Status & Errors ─────────────────────────────────────────────────────
 
   const statusBar = document.getElementById('status-bar')
+  for (const type of ['input', 'change']) {
+    document.getElementById('model-form').addEventListener(type, () => clearStatus(statusBar))
+  }
 
   function clearFieldErrors() {
     const form = document.getElementById('model-form')

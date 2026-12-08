@@ -362,6 +362,19 @@ describe('saving an edit', () => {
     expect((await server.store.find('book', '3')).status).toBe('unread')
   })
 
+  it('editing a field after a save clears the save message', async () => {
+    const server = await startServer()
+    const opened = await openEdit(server, '1')
+    const title = opened.screen.getByRole('textbox', { name: /Title/ })
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    await save(opened)
+    fireEvent.input(title, { target: { value: '' } })
+
+    expect((await server.store.find('book', '1')).title).toBe('Dune Messiah')
+    expect(opened.screen.queryByText('Book updated')).toBeNull()
+  })
+
   it('a record edited in the form shows its new values in the list', async () => {
     const server = await startServer()
     await editTitle(server, '1', 'Dune Messiah')
