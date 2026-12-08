@@ -2,8 +2,9 @@
  * The protocol vocabulary the framework owns.
  *
  * Every type a public subpath exports for tool results, their content, tool
- * annotations, the notifications a tool sends and the server handle is
- * declared here, in the framework's own terms, and imports nothing. The
+ * annotations, the notifications a tool sends, the server handle and the
+ * transports it connects to is declared here, in the framework's own terms,
+ * and imports nothing but Node's own types. The
  * protocol seam (`./index.ts`) maps each one onto the MCP SDK's type, and the
  * compiler checks that mapping there, so an SDK change that breaks it fails
  * the build in the seam rather than in a deployer's code.
@@ -12,6 +13,8 @@
  * speaks puts on the wire, so a literal a deployer writes against the SDK's
  * types type-checks against these unchanged.
  */
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 /** Hints for the client about who a piece of content is for and how much it matters. */
 export interface ContentAnnotations {
@@ -159,6 +162,13 @@ export interface ProtocolTransport {
   start(): Promise<void>
   send(message: unknown): Promise<void>
   close(): Promise<void>
+}
+
+/** The transport of one Streamable HTTP session, as `HttpServer` holds it. */
+export interface HttpSessionTransport extends ProtocolTransport {
+  readonly sessionId?: string
+  onclose?: () => void
+  handleRequest(req: IncomingMessage, res: ServerResponse, parsedBody?: unknown): Promise<void>
 }
 
 /**

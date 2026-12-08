@@ -36,6 +36,7 @@ import {
   RESOURCE_MIME_TYPE
 } from '@modelcontextprotocol/ext-apps/server'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
 import type {
@@ -55,6 +56,7 @@ import type {
   CompletionRequest,
   CompletionResult,
   ConnectedClient,
+  HttpSessionTransport,
   McpServerHandle,
   PromptContent,
   PromptListing,
@@ -231,3 +233,4 @@ type _ToolAnnotationsFitTheSdk = Fits<ToolAnnotations, SdkToolAnnotations>
 type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotations>
 type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
 type _SdkServerFitsTheHandle = Fits<McpServer, McpServerHandle>
+type _SdkHttpTransportFitsTheFramework = Fits<StreamableHTTPServerTransport, HttpSessionTransport>

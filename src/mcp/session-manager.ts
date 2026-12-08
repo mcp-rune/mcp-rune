@@ -8,12 +8,14 @@
  * without tearing the session down.
  */
 
-import type { StreamableHTTPServerTransport } from '#src/mcp/protocol/index.js'
-import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import type {
+  HttpSessionTransport,
+  McpServerHandle
+} from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 
 export interface SessionEntry {
-  transport: StreamableHTTPServerTransport
+  transport: HttpSessionTransport
   server: McpServerHandle | null
   accessToken: string | null | undefined
   /** The principal that opened the session; absent in token mode. */
