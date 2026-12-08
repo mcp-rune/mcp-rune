@@ -39,8 +39,11 @@ npm test
 # Watch mode (re-runs on file changes)
 npm run test:watch
 
-# Coverage report (thresholds: 80% statements, 73% branches)
+# The suite with coverage; fails below the thresholds in vitest.config.js
 npm run test:coverage
+
+# The official MCP conformance suite against a started server
+npm run test:conformance
 
 # Lint and format
 npm run lint
@@ -86,4 +89,4 @@ Add the scaffolded server to your `claude_desktop_config.json`:
 - **Database:** PostgreSQL
 - **Apps:** Vite (build only)
 - **Testing:** Vitest
-- **CI:** GitHub Actions
+- **CI:** GitHub Actions: on pushes to `master` and on tags, the same gates as `npm run verify:release`, coverage thresholds and the conformance suite included
