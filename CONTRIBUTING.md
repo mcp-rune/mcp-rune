@@ -45,7 +45,7 @@ npm run format        # Prettier
 
 Tests use [Vitest](https://vitest.dev/) with `describe`/`it`/`expect` and `vi.mock`/`vi.hoisted` for mocking. Tests live in `__tests__/` mirroring the `src/` structure. Tests are TypeScript (`.spec.ts`) with vitest globals enabled — no need to import `describe`/`it`/`expect`/`vi` explicitly.
 
-Coverage thresholds are enforced by `npm run test:coverage`, in CI and in `npm run verify:release`. The thresholds in `vitest.config.js` are the project's one stated bar, set about a point under what the suite measures: raise them when coverage grows, and never lower them to make a change pass.
+Coverage thresholds are enforced by `npm run test:coverage`, in CI and in `npm run verify:release`. The thresholds in `vitest.config.js` are the project's one stated bar, set below what the suite measures: raise them when coverage grows, and never lower them to make a change pass.
 
 Two kinds of test exercise the protocol on the wire rather than through mocks:
 

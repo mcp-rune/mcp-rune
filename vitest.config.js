@@ -31,8 +31,8 @@ export default defineConfig({
         'src/mcp/prompts/tools/index.ts',
         'src/oauth2-ref/**'
       ],
-      // The project's one coverage bar, about a point under what the suite
-      // measures; raise it as coverage grows, never lower it to pass.
+      // The project's one coverage bar, set below what the suite measures
+      // so an unrelated change does not trip it; raise it as coverage grows, never lower it to pass.
       thresholds: {
         statements: 85,
         branches: 78,
