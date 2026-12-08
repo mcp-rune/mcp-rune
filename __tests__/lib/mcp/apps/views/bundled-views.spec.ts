@@ -458,8 +458,25 @@ describe('reading tool results', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
   const HELPER = path.join(APPS_DIR, 'shared', 'app-init.js')
   const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
-  const DIRECT_READ = /\.(content|isError)\b/
-  const FUNCTION_START = /\bfunction\s+(\w+)\s*\(/
+  const DIRECT_READ = /\.(?:content|isError)\b/g
+  const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
+  const ALLOWED_START = new RegExp(
+    `\\bfunction\\s+(?:${[...ALLOWED_READERS].join('|')})\\s*\\(`,
+    'g'
+  )
+
+  /** The character ranges of the allowed readers' bodies, from their opening brace to its match. */
+  function allowedBodies(source: string): Array<[number, number]> {
+    return [...source.matchAll(ALLOWED_START)].map((match) => {
+      const open = source.indexOf('{', match.index)
+      let depth = 0
+      for (let i = open; i < source.length; i++) {
+        if (source[i] === '{') depth++
+        if (source[i] === '}' && --depth === 0) return [open, i] as [number, number]
+      }
+      return [open, source.length] as [number, number]
+    })
+  }
 
   function viewSources(): string[] {
     return fs
@@ -480,15 +497,16 @@ describe('reading tool results', () => {
     const sources = viewSources()
     const directReads: string[] = []
     for (const file of sources) {
-      let enclosing: string | undefined
-      fs.readFileSync(file, 'utf8')
-        .split('\n')
-        .forEach((line, index) => {
-          enclosing = line.match(FUNCTION_START)?.[1] ?? enclosing
-          if (DIRECT_READ.test(line) && !ALLOWED_READERS.has(enclosing ?? '')) {
-            directReads.push(`${path.relative(APPS_DIR, file)}:${index + 1}: ${line.trim()}`)
-          }
-        })
+      const source = fs.readFileSync(file, 'utf8')
+      const allowed = allowedBodies(source)
+      const reads = [...source.matchAll(DIRECT_READ), ...source.matchAll(DESTRUCTURED_READ)]
+      for (const { index } of reads) {
+        if (allowed.some(([start, end]) => index > start && index < end)) continue
+        const line = source.slice(0, index).split('\n').length
+        directReads.push(
+          `${path.relative(APPS_DIR, file)}:${line}: ${source.split('\n')[line - 1].trim()}`
+        )
+      }
     }
 
     expect(sources.length).toBeGreaterThan(0)
