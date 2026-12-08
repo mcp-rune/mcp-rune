@@ -67,7 +67,13 @@ class TaskPrompt extends BasePrompt {
   static override requiredScopes = ['tasks:write']
   static override formStrategy = 'hybrid' as const
   static override fieldDefinitions = {
-    title: { type: 'string' as const, required: true, description: 'Task title' }
+    title: { type: 'string' as const, required: true, description: 'Task title' },
+    status: {
+      type: 'string' as const,
+      description: 'Task status',
+      enumValues: ['todo', 'done'],
+      completion: { enabled: true }
+    }
   }
   override get promptContent(): string {
     return 'Ask for the task title, then its due date.'
@@ -312,6 +318,32 @@ describe('scope enforcement on the HTTP transport', () => {
     await expect(client.callTool({ name: tool, arguments: args })).rejects.toThrow(
       /insufficient_scope/
     )
+    await client.close()
+  })
+
+  it("a token lacking a prompt's scope cannot read that prompt through completion/complete", async () => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:read'))
+
+    await expect(
+      client.complete({
+        ref: { type: 'ref/prompt', name: 'task_prompt' },
+        argument: { name: 'status', value: '' }
+      })
+    ).rejects.toThrow(/insufficient_scope/)
+    await client.close()
+  })
+
+  it("a token holding a prompt's scope completes that prompt's fields", async () => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:write'))
+
+    const result = await client.complete({
+      ref: { type: 'ref/prompt', name: 'task_prompt' },
+      argument: { name: 'status', value: '' }
+    })
+
+    expect(result.completion.values).toEqual(['todo', 'done'])
     await client.close()
   })
 

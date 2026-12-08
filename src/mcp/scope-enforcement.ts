@@ -24,7 +24,8 @@
  *
  * The server then reads the JSON-RPC body of each request on `/mcp`: a
  * `tools/call` needs the scopes of the named tool or app, a `prompts/get`
- * those of the named prompt, and every other method none. A request whose
+ * or a `completion/complete` of a prompt those of the named prompt, and
+ * every other method none. A request whose
  * token lacks them is refused with `403 insufficient_scope`; an operation
  * that declares no scope is callable by any valid token. See ADR 0019.
  *
@@ -60,7 +61,7 @@ export type ScopeRegistries = Pick<ScopeEnforcement, 'promptRegistry' | 'appRegi
 
 interface JsonRpcMessage {
   method?: unknown
-  params?: { name?: unknown; arguments?: unknown }
+  params?: { name?: unknown; arguments?: unknown; ref?: { type?: unknown; name?: unknown } }
 }
 
 export function requiredScopesForRequest(enforcement: ScopeEnforcement, body: unknown): string[] {
@@ -72,11 +73,12 @@ function requiredScopesFor(
   { toolRegistry, promptRegistry, appRegistry }: ScopeEnforcement,
   message: JsonRpcMessage | null
 ): readonly string[] {
-  const name = message?.params?.name
-  if (typeof name !== 'string') return []
+  const params = message?.params
+  const name = params?.name
 
   switch (message?.method) {
     case 'tools/call':
+      if (typeof name !== 'string') return []
       return [
         ...(toolRegistry?.getRequiredScopes(name, callArguments(message), {
           promptRegistry,
@@ -85,10 +87,21 @@ function requiredScopesFor(
         ...(appRegistry?.getApp(name)?.requiredScopes ?? [])
       ]
     case 'prompts/get':
-      return promptRegistry?.getPromptClass(name)?.requiredScopes ?? []
+      return typeof name === 'string' ? promptScopes(promptRegistry, name) : []
+    case 'completion/complete':
+      return params?.ref?.type === 'ref/prompt' && typeof params.ref.name === 'string'
+        ? promptScopes(promptRegistry, params.ref.name)
+        : []
     default:
       return []
   }
+}
+
+function promptScopes(
+  promptRegistry: ScopeEnforcement['promptRegistry'],
+  name: string
+): readonly string[] {
+  return promptRegistry?.getPromptClass(name)?.requiredScopes ?? []
 }
 
 function callArguments(message: JsonRpcMessage | null): Record<string, unknown> {
