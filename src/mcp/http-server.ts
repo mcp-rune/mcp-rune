@@ -233,7 +233,6 @@ export class HttpServer {
     if (this.oauth) {
       const oauthRouter = createOAuthRouter({
         oauth: this.oauth,
-        baseUrl: this.baseUrl,
         mcpName: this.mcp.name,
         serveProtectedResourceMetadata: this.pathPrefix === ''
       })

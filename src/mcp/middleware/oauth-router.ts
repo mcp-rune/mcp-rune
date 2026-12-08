@@ -1,32 +1,26 @@
 /**
  * OAuth Router
  *
- * Express router that handles all OAuth-related routes for MCP servers.
- * The MCP server acts as an OAuth 2.0 Resource Server and proxies
- * Authorization Server metadata + Dynamic Client Registration to an upstream
- * authorization server. See `docs/oauth2-discovery-flow.md` for the full flow.
- *
- * RFC map:
- * - RFC 6749  OAuth 2.0 Authorization Framework     -> /oauth/authorize, /oauth/token
- * - RFC 7591  Dynamic Client Registration (DCR)     -> /oauth/register
- * - RFC 7636  PKCE                                  -> forwarded on authorize/token
- * - RFC 8414  Authorization Server Metadata         -> /.well-known/oauth-authorization-server
- * - RFC 8707  Resource Indicators                   -> forwarded as `resource` param
- * - RFC 9728  Protected Resource Metadata           -> /.well-known/oauth-protected-resource[/mcp]
+ * Express router for the OAuth routes of an MCP server acting as an OAuth 2.0
+ * resource server. Its Protected Resource Metadata names the upstream
+ * authorization server (`oauth.authServerUrl`) as the issuer in
+ * `authorization_servers`; clients fetch its metadata from it directly, and
+ * this router serves no authorization server metadata of its own. See `docs/guides/07-auth-and-transport/oauth2-discovery.md` and
+ * ADR 0019.
  *
  * Routes:
  * - GET  /.well-known/oauth-protected-resource      - RFC 9728 metadata (origin-only form)
  * - GET  /.well-known/oauth-protected-resource/mcp  - RFC 9728 path-inserted form (canonical)
- * - GET  /.well-known/oauth-authorization-server    - Authorization server metadata (proxy, RFC 8414)
- * - GET  /.well-known/openid-configuration          - OpenID configuration (alias)
  * - GET  /oauth/callback                            - OAuth callback landing page
- * - GET  /oauth/authorize                           - Redirect to authorization server (RFC 6749)
- * - POST /oauth/token                               - Proxy token requests (RFC 6749)
- * - POST /oauth/register                            - Proxy DCR (RFC 7591)
+ * - GET  /oauth/authorize                           - Redirect to the authorization server (RFC 6749), binding `resource` (RFC 8707)
+ * - POST /oauth/token                               - Proxy token requests (RFC 6749), binding `resource` (RFC 8707)
+ * - POST /oauth/register                            - Proxy Dynamic Client Registration (RFC 7591), deprecated
  * - POST /mcp/m2m/token                             - Machine-to-machine token endpoint
  *
- * CIMD (Client ID Metadata Document) was previously served here. It is now an
- * opt-in extension — see `src/extensions/cimd/` and `docs/guides/extensions.md`.
+ * No metadata advertises `/oauth/authorize`, `/oauth/token` or `/oauth/register`:
+ * they serve clients configured with them by hand. A Client ID Metadata
+ * Document for a client hosted on this server's origin is the opt-in `cimd`
+ * extension (`src/extensions/cimd.ts`).
  */
 
 import { URLSearchParams } from 'node:url'
@@ -135,7 +129,6 @@ export function sendInsufficientScope(
 
 interface OAuthRouterConfig {
   oauth: OAuthService
-  baseUrl: string
   mcpName: string
   /**
    * Whether this router should serve the RFC 9728 Protected Resource Metadata
@@ -159,7 +152,6 @@ interface OAuthRouterConfig {
  */
 export function createOAuthRouter({
   oauth,
-  baseUrl,
   mcpName,
   serveProtectedResourceMetadata = true
 }: OAuthRouterConfig): Router {
@@ -172,9 +164,6 @@ export function createOAuthRouter({
   }
 
   const router = Router()
-
-  // Extract origin from baseUrl for authorization_servers
-  const origin = new URL(baseUrl).origin
 
   const canonicalResourceUri = oauth.resourceUri
 
@@ -215,94 +204,13 @@ export function createOAuthRouter({
       })
       res.json({
         resource: canonicalResourceUri,
-        authorization_servers: [origin],
+        authorization_servers: [oauth.authServerUrl],
         scopes_supported: scopesSupported
       })
     }
     router.get('/.well-known/oauth-protected-resource', protectedResourceHandler)
     router.get('/.well-known/oauth-protected-resource/mcp', protectedResourceHandler)
   }
-
-  /**
-   * Proxy for OAuth 2.0 Authorization Server Metadata
-   *
-   * Fetches metadata from authorization server and rewrites OAuth endpoint URLs
-   * to point to this MCP server.
-   */
-  router.get(
-    '/.well-known/oauth-authorization-server',
-    asyncHandler(async (_req: Request, res: Response) => {
-      try {
-        const response = await axios.get(
-          `${oauth.authServerUrl}/.well-known/oauth-authorization-server`
-        )
-
-        // Rewrite OAuth endpoint URLs to point to this MCP server
-        const metadata = { ...response.data } as Record<string, unknown>
-        const mcpOAuthBase = `${baseUrl}/oauth`
-
-        metadata.authorization_endpoint = `${mcpOAuthBase}/authorize`
-        metadata.token_endpoint = `${mcpOAuthBase}/token`
-        metadata.registration_endpoint = `${mcpOAuthBase}/register`
-
-        // Keep other endpoints pointing to authorization server if they exist
-        if (metadata.revocation_endpoint) {
-          metadata.revocation_endpoint = `${oauth.authServerUrl}/oauth/revoke`
-        }
-        if (metadata.introspection_endpoint) {
-          metadata.introspection_endpoint = `${oauth.authServerUrl}/oauth/introspect`
-        }
-
-        res.json(metadata)
-      } catch (err) {
-        const error = err as Error
-        logger.error('Failed to fetch authorization server metadata', {
-          service: mcpName,
-          error: error.message
-        })
-        res.status(502).json({
-          error: 'Failed to fetch authorization server metadata'
-        })
-      }
-    })
-  )
-
-  // OpenID configuration - Claude Desktop looks for this
-  router.get(
-    '/.well-known/openid-configuration',
-    asyncHandler(async (_req: Request, res: Response) => {
-      try {
-        const response = await axios.get(
-          `${oauth.authServerUrl}/.well-known/oauth-authorization-server`
-        )
-
-        const metadata = { ...response.data } as Record<string, unknown>
-        const mcpOAuthBase = `${baseUrl}/oauth`
-
-        metadata.authorization_endpoint = `${mcpOAuthBase}/authorize`
-        metadata.token_endpoint = `${mcpOAuthBase}/token`
-        metadata.registration_endpoint = `${mcpOAuthBase}/register`
-
-        if (metadata.revocation_endpoint) {
-          metadata.revocation_endpoint = `${oauth.authServerUrl}/oauth/revoke`
-        }
-        if (metadata.introspection_endpoint) {
-          metadata.introspection_endpoint = `${oauth.authServerUrl}/oauth/introspect`
-        }
-
-        res.json(metadata)
-      } catch (err) {
-        const error = err as Error
-        logger.error('Failed to fetch authorization server metadata', {
-          service: mcpName,
-          error: error.message
-        })
-        res.status(502).json({
-          error: 'Failed to fetch authorization server metadata'
-        })
-      }
-    })
-  )
 
   /** OAuth2 callback - landing page after authorization server authentication */
   router.get(
@@ -426,10 +334,19 @@ export function createOAuthRouter({
   /**
    * OAuth2 Dynamic Client Registration (DCR) - Proxy to authorization server
    * RFC 7591: OAuth 2.0 Dynamic Client Registration Protocol
+   *
+   * Deprecated by MCP authorization specification revision 2026-07-28 in
+   * favour of Client ID Metadata Documents and pre-registration. See ADR 0019
+   * for the condition that reopens removing this route.
    */
   router.post(
     '/oauth/register',
     asyncHandler(async (req: Request, res: Response) => {
+      logger.warn(
+        'Dynamic Client Registration through /oauth/register is deprecated: ' +
+          'register the client with the authorization server, or use a Client ID Metadata Document',
+        { service: mcpName, clientName: (req.body as Record<string, unknown>)?.client_name }
+      )
       try {
         const response = await axios.post(`${oauth.authServerUrl}/oauth/register`, req.body, {
           headers: {

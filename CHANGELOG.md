@@ -17,6 +17,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **BREAKING: `HttpServer` refuses a token lacking an operation's scopes** (#413, ADR 0019). With `scopes` set in OAuth mode, a `tools/call` or `prompts/get` whose token does not hold every scope the tool, app or prompt declares gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`, naming every required scope and `resource_metadata`. A server that declares scopes starts refusing tokens that were accepted before; an operation that declares none stays callable by any valid token. Passing `scopes` in token mode throws at construction.
 - **The 401 challenge on `/mcp` carries `scope`** (#413): the scopes the requested operation declares, or `scopes_supported` for one that declares none.
 - **BREAKING: Protected Resource Metadata `scopes_supported` never lists `offline_access`** (#413), and no challenge carries it. A client relying on `scopes_supported` to obtain a refresh token must request `offline_access` from the authorization server itself.
+- **BREAKING: the server stops presenting itself as the authorization server** (#414, ADR 0019). Protected Resource Metadata names `oauth.authServerUrl` in `authorization_servers` instead of the MCP server's own origin, and `GET /.well-known/oauth-authorization-server` and `GET /.well-known/openid-configuration` are no longer served: they returned the upstream metadata with the upstream `issuer` at a different URL, which a client that validates the issuer must reject. Clients now discover, authorize, exchange codes and register at the authorization server itself. A deployer must set `oauth.authServerUrl` to the authorization server's issuer at a URL clients can reach, make sure each client holds a `client_id` there (pre-registered, or a Client ID Metadata Document URL), and, behind a path prefix, name that issuer in the Protected Resource Metadata its reverse proxy serves.
+
+### Deprecated
+
+- **Dynamic Client Registration through `POST /oauth/register`** (#414, ADR 0019). The route still forwards to the authorization server and logs a deprecation warning on every request; no metadata advertises it. The MCP authorization specification deprecates Dynamic Client Registration and keeps it until at least 2027-07-28, when its removal here is reconsidered. Register clients with the authorization server ahead of time, or have them use Client ID Metadata Documents.
+
+### Docs
+
+- **The auth guide presents pre-registration and Client ID Metadata Documents** (#414) as the ways a client obtains a `client_id`, and the `cimd` extension's purpose is stated: a Client ID Metadata Document on the MCP server's origin, for an OAuth client the deployer operates there, not how MCP clients register.
 
 ### Fixed
 

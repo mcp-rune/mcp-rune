@@ -206,7 +206,6 @@ describe('lib/mcp/http-server', () => {
     it('should register OAuth router', () => {
       expect(createOAuthRouter).toHaveBeenCalledWith({
         oauth: mockOauth,
-        baseUrl: 'http://localhost:3000',
         mcpName: 'test-mcp',
         serveProtectedResourceMetadata: true
       })

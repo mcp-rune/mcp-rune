@@ -1,0 +1,181 @@
+/**
+ * Authorization server discovery through the HTTP transport
+ *
+ * The server is an OAuth resource server, not an authorization server: its
+ * Protected Resource Metadata names the upstream issuer in
+ * `authorization_servers`, and every authorization server metadata document a
+ * client reaches while discovering it carries an `issuer` equal to the
+ * identifier the client built the well-known URL from (RFC 8414 §3.3). Without
+ * this, the server named its own origin and served the upstream's metadata
+ * there, so a client that validates the issuer had to reject it.
+ *
+ * Dynamic Client Registration is deprecated in the MCP authorization
+ * specification; the registration proxy still forwards a request and logs
+ * the deprecation.
+ *
+ * These tests run a real `HttpServer` and an in-process authorization server
+ * stub on HTTP listeners.
+ */
+
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import * as client from 'openid-client'
+
+import { HttpServer } from '#src/mcp/http-server.js'
+import { createServer } from '#src/mcp/server-factory.js'
+import { OAuthService } from '#src/oauth2/service.js'
+
+import {
+  type AuthorizationServerStub,
+  startAuthorizationServerStub
+} from '../../__fixtures__/authorization-server-stub.js'
+
+interface Served {
+  baseUrl: string
+  authServer: AuthorizationServerStub
+}
+
+let served: Served | null = null
+let mcpListener: http.Server | null = null
+
+async function serve(): Promise<Served> {
+  mcpListener = await new Promise<http.Server>((resolve) => {
+    const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const baseUrl = `http://127.0.0.1:${(mcpListener.address() as AddressInfo).port}`
+  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+
+  const httpServer = new HttpServer({
+    port: 0,
+    baseUrl,
+    oauth: new OAuthService({
+      authServerUrl: authServer.url,
+      clientId: 'bookshelf-server',
+      clientSecret: 'secret',
+      redirectUri: `${baseUrl}/oauth/callback`,
+      scopes: 'books:read'
+    }),
+    mcp: {
+      name: 'bookshelf',
+      createServer: ({ sessionId, transport, getAccessToken }) =>
+        createServer({ name: 'bookshelf', version: '1.0.0', sessionId, transport, getAccessToken })
+    }
+  })
+  mcpListener.on('request', httpServer.app)
+
+  served = { baseUrl, authServer }
+  return served
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  mcpListener?.closeAllConnections()
+  await new Promise<void>((resolve) =>
+    mcpListener ? mcpListener.close(() => resolve()) : resolve()
+  )
+  await served?.authServer.close()
+  mcpListener = null
+  served = null
+})
+
+/** Follow the 401 challenge on `/mcp` to the Protected Resource Metadata, as a client does. */
+async function discoverProtectedResource(
+  baseUrl: string
+): Promise<{ authorization_servers: string[] }> {
+  const challenge = await fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+  })
+  const resourceMetadata = /resource_metadata="([^"]+)"/.exec(
+    challenge.headers.get('www-authenticate') ?? ''
+  )![1]!
+  return (await fetch(resourceMetadata)).json()
+}
+
+/**
+ * The well-known URLs the MCP authorization specification has a client try
+ * for an issuer: RFC 8414 path insertion, then OpenID Connect Discovery with
+ * path insertion and with path appending.
+ */
+function metadataUrlsFor(issuer: string): string[] {
+  const { origin, pathname } = new URL(issuer)
+  const path = pathname === '/' ? '' : pathname
+  return [
+    `${origin}/.well-known/oauth-authorization-server${path}`,
+    `${origin}/.well-known/openid-configuration${path}`,
+    ...(path ? [`${origin}${path}/.well-known/openid-configuration`] : [])
+  ]
+}
+
+describe('authorization server discovery on the HTTP transport', () => {
+  it('the issuer in served authorization server metadata equals the URL it was discovered from', async () => {
+    const { baseUrl } = await serve()
+    const { authorization_servers } = await discoverProtectedResource(baseUrl)
+    // A client predating Protected Resource Metadata takes the MCP server's
+    // origin for the issuer, so the documents served there are judged too.
+    const issuers = [...new Set([...authorization_servers, new URL(baseUrl).origin])]
+
+    const discovered: { issuer: string; url: string; served: string }[] = []
+    for (const issuer of issuers) {
+      for (const url of metadataUrlsFor(issuer)) {
+        const reply = await fetch(url)
+        if (reply.ok) discovered.push({ issuer, url, served: (await reply.json()).issuer })
+      }
+    }
+
+    expect(discovered.length).toBeGreaterThan(0)
+    expect(discovered.map(({ url, served }) => ({ url, issuer: served }))).toEqual(
+      discovered.map(({ url, issuer }) => ({ url, issuer }))
+    )
+  })
+
+  it('authorization_servers names an issuer whose metadata a client can fetch and verify', async () => {
+    const { baseUrl, authServer } = await serve()
+    const { authorization_servers } = await discoverProtectedResource(baseUrl)
+
+    const config = await client.discovery(
+      new URL(authorization_servers[0]!),
+      'bookshelf-client',
+      undefined,
+      client.None(),
+      { algorithm: 'oauth2', execute: [client.allowInsecureRequests] }
+    )
+    const metadata = config.serverMetadata()
+
+    expect(authorization_servers).toEqual([authServer.url])
+    expect(metadata.issuer).toBe(authorization_servers[0])
+    expect(metadata.authorization_endpoint).toBe(`${authServer.url}/oauth/authorize`)
+    expect(metadata.token_endpoint).toBe(`${authServer.url}/oauth/token`)
+    expect(metadata.code_challenge_methods_supported).toContain('S256')
+  })
+
+  it('a registration request through the proxy succeeds and is logged as deprecated', async () => {
+    const { baseUrl } = await serve()
+    const logged: string[] = []
+    // The logger writes to the console's stderr stream, which the test runner
+    // substitutes for process.stderr.
+    const stderr = (console as unknown as { _stderr: NodeJS.WritableStream })._stderr
+    vi.spyOn(stderr, 'write').mockImplementation((chunk: unknown) => {
+      logged.push(String(chunk))
+      return true
+    })
+
+    const reply = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'bookshelf-client',
+        redirect_uris: ['http://127.0.0.1:3000/callback'],
+        token_endpoint_auth_method: 'none'
+      })
+    })
+    const registered = await reply.json()
+
+    expect(reply.status).toBe(201)
+    expect(registered).toMatchObject({ client_name: 'bookshelf-client' })
+    expect(registered.client_id).toEqual(expect.any(String))
+    expect(logged.filter((line) => /WARN/i.test(line) && /deprecated/i.test(line))).toHaveLength(1)
+  })
+})

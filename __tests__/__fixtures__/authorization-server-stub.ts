@@ -1,8 +1,9 @@
 /**
  * An in-process OAuth authorization server on a real HTTP listener, for
  * integration tests of the resource server. It serves discovery metadata, an
- * authorization endpoint that approves at once, a token endpoint, and RFC 7662
- * introspection; every token it issues is bound to `resource`.
+ * authorization endpoint that approves at once, a token endpoint, RFC 7591
+ * registration and RFC 7662 introspection; every token it issues is bound to
+ * `resource`.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -43,6 +44,7 @@ export async function startAuthorizationServerStub(
     authorization_endpoint: `${url}/oauth/authorize`,
     token_endpoint: `${url}/oauth/token`,
     introspection_endpoint: `${url}/oauth/introspect`,
+    registration_endpoint: `${url}/oauth/register`,
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code'],
     code_challenge_methods_supported: ['S256'],
@@ -78,6 +80,10 @@ export async function startAuthorizationServerStub(
       expires_in: 3600,
       scope: grant.scope
     })
+  })
+
+  app.post('/oauth/register', (req, res) => {
+    res.status(201).json({ ...req.body, client_id: randomUUID() })
   })
 
   app.post('/oauth/introspect', (req, res) => {

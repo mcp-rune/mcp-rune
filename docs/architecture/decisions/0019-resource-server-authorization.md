@@ -1,8 +1,8 @@
-# 0019. The HTTP server authorizes each MCP operation by the scopes it declares
+# 0019. The HTTP server is an OAuth resource server: it judges each operation's scopes and leaves authorization to the upstream issuer
 
 - Status: Accepted
 - Date: 2026-12-08
-- Related: #404, #413
+- Related: #404, #413, #414
 
 ## Context
 
@@ -12,7 +12,15 @@ Revision 2026-07-28 of the MCP authorization specification asks a server acting 
 
 Three questions had to be settled: where an operation's requirement is declared, where it is judged, and how a broader scope satisfies a narrower one.
 
+The same revision settles how a client finds and validates the authorization server. Protected Resource Metadata (RFC 9728) names it in `authorization_servers`; the client builds the RFC 8414 or OpenID Connect Discovery URL from that issuer identifier, and must reject a metadata document whose `issuer` is not identical to it (RFC 8414 §3.3). Before redirecting, the client records that issuer, and compares the `iss` the authorization response carries against it (RFC 9207). The specification asks nothing of a resource server beyond its own metadata and token validation.
+
+`createOAuthRouter` (`src/mcp/middleware/oauth-router.ts`) named the MCP server's own origin in `authorization_servers` and proxied the upstream metadata at that origin, with the endpoints rewritten to its own `/oauth/*` routes but the upstream `issuer` kept. A client that validates the issuer had to reject the document it was sent to; one that did not was steered through a proxy whose `iss` it could never match.
+
+The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of Client ID Metadata Documents and pre-registration. Under the specification's feature lifecycle policy it stays, as an optional fallback, for at least twelve months after the revision: until 2027-07-28. The server proxied registration at `POST /oauth/register`, and shipped an opt-in `cimd` extension (`src/extensions/cimd.ts`) whose purpose was stated as a testing convenience.
+
 ## Decision
+
+### Scopes
 
 **Each tool, prompt and app declares the scopes it requires; `HttpServer` judges them before the request reaches the MCP transport; a deployer-supplied implication map lets a broader scope satisfy narrower ones.**
 
@@ -26,7 +34,33 @@ Three questions had to be settled: where an operation's requirement is declared,
 - **Implications are an explicit map, followed transitively**: `{ 'tasks:admin': ['tasks:write'], 'tasks:write': ['tasks:read'] }` lets a `tasks:admin` token call a tool requiring `tasks:read`. The comparison lives in `src/oauth2/scopes.ts`.
 - **`scopes_supported` is `oauth.scopes` without `offline_access`.** `offline_access` governs refresh-token issuance between client and authorization server and grants nothing on this resource, so it is never advertised, never put in a challenge, and never required, even if an operation declares it.
 
+### Authorization server discovery
+
+**Protected Resource Metadata names the upstream issuer, and the server serves no authorization server metadata of its own.**
+
+- `authorization_servers` is `[oauth.authServerUrl]`. That value is already the issuer: `OAuthService` discovers the authorization server from it with `openid-client`, which rejects metadata whose `issuer` differs, so the resource server and its clients validate against one identifier.
+- `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` are not served. Whatever authorization server metadata a client reaches while discovering this server carries an `issuer` equal to the identifier it built the URL from; an integration test discovers it as a client does, from the 401 challenge, and judges every document it reaches, the MCP server's own origin included.
+- A client authorizes, exchanges its code and registers at the issuer's own endpoints, sending `resource` and PKCE itself, as the specification requires of every client.
+- `GET /oauth/authorize` and `POST /oauth/token` stay, binding `resource` for a client configured with them by hand; no metadata advertises them.
+
+### Client registration
+
+**Pre-registration and Client ID Metadata Documents are what the guides present; Dynamic Client Registration is deprecated, and its proxy stays and logs the deprecation.**
+
+- `POST /oauth/register` forwards the request and logs a warning naming the deprecation each time it is used. No metadata advertises it.
+- **Removal reopens on 2027-07-28**, the earliest date the specification's feature lifecycle allows Dynamic Client Registration to be removed, and is done once a published revision of the specification has removed it. Until then a client configured with the route keeps working.
+- The `cimd` extension stays, with its purpose stated in its module and in the extensions guide: it serves a Client ID Metadata Document on the MCP server's origin, an identity for an OAuth client the deployer operates there. Nothing in the framework reads it, and it is not how MCP clients register, since each hosts its own document. It is kept because it is a published export with a use the specification allows; removing it would break deployers for no gain in compliance.
+- This repository scaffolds no client registration defaults; the guides are where pre-registration and Client ID Metadata Documents are presented.
+
 ## Options considered
+
+**Keep a proxy that is a consistent issuer** (serve the metadata at the MCP origin with `issuer` rewritten to that origin) — rejected. The upstream authorization server still puts its own identifier in the `iss` of every authorization response (RFC 9207) and in every token, so a client that records the proxy as the issuer rejects the response, and the server would claim to be an authorization server it is not. Making it consistent means the proxy re-issuing responses as its own, that is, becoming an authorization server, which the specification does not ask of a resource server.
+
+**Redirect the MCP origin's well-known URLs to the upstream metadata** — rejected. The document reached carries the upstream issuer, not the identifier the client built the URL from, so a validating client rejects it all the same.
+
+**Remove the registration proxy now** — rejected. The specification keeps Dynamic Client Registration until at least 2027-07-28, and a client configured with the route would break with nothing gained before then.
+
+**Remove the `cimd` extension** — rejected: it has no in-tree consumer, but it is a published export with a use the specification allows.
 
 **Implication by naming convention** (a prefix such as `tasks` implying `tasks:read`, or `:write` implying `:read`) — rejected. The scope vocabulary belongs to the authorization server, and a resource server that infers hierarchy from names imposes a scheme the authorization server may not follow, silently granting what was never meant.
 
@@ -51,3 +85,6 @@ Three questions had to be settled: where an operation's requirement is declared,
 - An app's UI resource (`resources/read`) is not guarded: it is the app's static bundle, the same for every token, and the scope guards the app's tool call, which is where data is read or written. A deployer who serves record data or other guarded content as a resource, or through a resource template, must not rely on scope enforcement for it until `resources/read` is guarded.
 - `resources/list` and `resources/templates/list`, like the other catalogues, are not guarded.
 - Revisit when the SDK's server transport can carry an HTTP status from inside a handler, which would let judgement move next to the operation without losing the `403`.
+- A client that discovered the authorization server through the MCP server's origin, or registered through it, now discovers the upstream issuer and must hold a `client_id` there; the specification already requires a client to re-register when `authorization_servers` changes. A breaking change, flagged in the CHANGELOG.
+- `oauth.authServerUrl` is advertised to clients, so it must be the issuer at a URL they can reach, not an address internal to the deployment.
+- A deployment behind a path prefix serves Protected Resource Metadata from its reverse proxy, and names the upstream issuer in it.

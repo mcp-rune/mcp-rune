@@ -6,22 +6,25 @@ This document describes the OAuth 2.0 flow implemented by servers built on mcp-r
 
 Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAuth enabled acts as an **OAuth 2.0 Resource Server**. It:
 
-- Exposes RFC 9728 Protected Resource Metadata so clients can discover the authorization server.
-- **Proxies** authorization-server metadata (RFC 8414), Dynamic Client Registration (RFC 7591), authorize/token endpoints (RFC 6749), and forwards PKCE (RFC 7636) and resource indicators (RFC 8707) parameters transparently to an upstream authorization server.
+- Exposes RFC 9728 Protected Resource Metadata, whose `authorization_servers` names the upstream authorization server's issuer (`oauth.authServerUrl`).
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server.
 - Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
 
-The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server; the MCP server is a thin, spec-compliant façade.
+It does not present itself as the authorization server. A client fetches the authorization server's metadata (RFC 8414, or OpenID Connect Discovery) from the issuer itself, checks that the `issuer` in it equals the identifier it built the URL from, and authorizes, exchanges its code and registers there, sending the `resource` parameter (RFC 8707) and PKCE (RFC 7636) as the MCP authorization specification requires of it. The MCP server serves no authorization server metadata of its own.
+
+The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server.
+
+`oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients: it is what Protected Resource Metadata advertises, and `OAuthService` already discovers the authorization server from it and rejects metadata whose `issuer` differs. The design and the alternative weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
 
 ## RFC Map
 
 | RFC | Title | Route(s) exposed | Implementation |
 | --- | --- | --- | --- |
-| RFC 6749 | The OAuth 2.0 Authorization Framework | `GET /oauth/authorize`, `POST /oauth/token` | `src/mcp/middleware/oauth-router.ts` — authorize handler, token proxy |
-| RFC 7591 | OAuth 2.0 Dynamic Client Registration Protocol (DCR) | `POST /oauth/register` | `src/mcp/middleware/oauth-router.ts` |
-| RFC 7636 | Proof Key for Code Exchange (PKCE) | Forwarded through `/oauth/authorize` and `/oauth/token` | Client provides `code_challenge`/`code_verifier`; parameters pass through unchanged |
-| RFC 8414 | OAuth 2.0 Authorization Server Metadata | `GET /.well-known/oauth-authorization-server`, `GET /.well-known/openid-configuration` | `src/mcp/middleware/oauth-router.ts` — server metadata, openid alias |
-| RFC 8707 | Resource Indicators for OAuth 2.0 | `resource` query/body param forwarded on authorize + token | `src/oauth2/service.ts` |
+| RFC 6749 | The OAuth 2.0 Authorization Framework | `GET /oauth/authorize`, `POST /oauth/token` (not advertised; for clients configured with them) | `src/mcp/middleware/oauth-router.ts` — authorize redirect, token proxy |
+| RFC 7591 | OAuth 2.0 Dynamic Client Registration Protocol (DCR) | `POST /oauth/register` (deprecated, not advertised) | `src/mcp/middleware/oauth-router.ts` — see [Client registration](#client-registration) |
+| RFC 7636 | Proof Key for Code Exchange (PKCE) | Between client and authorization server | The client sends `code_challenge`/`code_verifier` to the authorization server |
+| RFC 8414 | OAuth 2.0 Authorization Server Metadata | None: served by the authorization server at its issuer | The issuer is named in `authorization_servers` |
+| RFC 8707 | Resource Indicators for OAuth 2.0 | `resource` bound on `/oauth/authorize` and `/oauth/token`; audience checked at introspection | `src/mcp/middleware/oauth-router.ts`, `src/oauth2/service.ts` |
 | RFC 9728 | OAuth 2.0 Protected Resource Metadata | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | `src/mcp/middleware/oauth-router.ts` — both forms share one handler |
 | RFC 6750 | Bearer Token Usage | `WWW-Authenticate` on `/mcp`: `scope` on 401, `error="insufficient_scope"` on 403 | `src/mcp/middleware/oauth-router.ts` — `sendUnauthorized()`, `sendInsufficientScope()` |
 | MCP Authorization spec 2026-07-28 | MCP-specific framing of the above | `WWW-Authenticate` on `/mcp` with `resource_metadata` and `scope` parameters | `src/mcp/middleware/mcp-auth.ts`, `src/mcp/scope-enforcement.ts` |
@@ -31,48 +34,45 @@ The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` c
 <!-- illustration: oauth2-discovery-flow#flow -->
 
 ```
-Client                                    MCP Server                         Auth Server
-──────                                    ──────────                         ───────────
-  │  POST /mcp (no token)                    │                                  │
-  │ ───────────────────────────────────────▶ │                                  │
-  │                  401 Unauthorized        │                                  │
-  │  WWW-Authenticate: Bearer                │                                  │
-  │    resource_metadata=                    │                                  │
-  │      "…/.well-known/oauth-protected-     │                                  │
-  │       resource/mcp"        (RFC 9728 §3.1)                                  │
-  │ ◀─────────────────────────────────────── │                                  │
-  │                                          │                                  │
-  │  GET /.well-known/oauth-protected-       │                                  │
-  │      resource/mcp           (RFC 9728 §3.1)                                 │
-  │ ───────────────────────────────────────▶ │                                  │
-  │  { resource, authorization_servers }     │                                  │
-  │ ◀─────────────────────────────────────── │                                  │
-  │                                          │                                  │
-  │  GET /.well-known/oauth-authorization-   │                                  │
-  │      server                   (RFC 8414) │                                  │
-  │ ───────────────────────────────────────▶ │ ── fetch upstream ─────────────▶ │
-  │  { endpoints rewritten to MCP server }   │ ◀─────────────────────────────── │
-  │ ◀─────────────────────────────────────── │                                  │
-  │                                          │                                  │
-  │  POST /oauth/register         (RFC 7591 — DCR, proxied)                     │
-  │ ───────────────────────────────────────▶ │ ─────────── proxied ───────────▶ │
-  │  { client_id, client_secret }            │ ◀─────────────────────────────── │
-  │ ◀─────────────────────────────────────── │                                  │
-  │                                          │                                  │
-  │  GET /oauth/authorize         (RFC 6749 + RFC 7636 PKCE + RFC 8707 resource)│
-  │ ───────────────────────────────────────▶ │ ─── 302 redirect ──────────────▶ │
-  │                                          │                                  │
-  │  (user authenticates on auth server; auth server redirects back to          │
-  │   MCP server's /oauth/callback with auth code)                              │
-  │                                          │                                  │
-  │  POST /oauth/token            (RFC 6749 + PKCE + resource indicator)        │
-  │ ───────────────────────────────────────▶ │ ─────────── proxied ───────────▶ │
-  │  { access_token, refresh_token }         │ ◀─────────────────────────────── │
-  │ ◀─────────────────────────────────────── │                                  │
-  │                                          │                                  │
-  │  POST /mcp + Authorization: Bearer …     │                                  │
-  │ ───────────────────────────────────────▶ │ ─── introspect (cached) ───────▶ │
-  │  Session created, MCP tools served       │ ◀─────────────────────────────── │
+Client                                    MCP Server                         Auth Server (issuer)
+------                                    ----------                         --------------------
+  |  POST /mcp (no token)                    |                                  |
+  | ---------------------------------------> |                                  |
+  |                  401 Unauthorized        |                                  |
+  |  WWW-Authenticate: Bearer                |                                  |
+  |    resource_metadata=                    |                                  |
+  |      ".../.well-known/oauth-protected-   |                                  |
+  |       resource/mcp"        (RFC 9728 §3.1)                                  |
+  | <--------------------------------------- |                                  |
+  |                                          |                                  |
+  |  GET /.well-known/oauth-protected-       |                                  |
+  |      resource/mcp           (RFC 9728 §3.1)                                 |
+  | ---------------------------------------> |                                  |
+  |  { resource,                             |                                  |
+  |    authorization_servers: [issuer] }     |                                  |
+  | <--------------------------------------- |                                  |
+  |                                          |                                  |
+  |  GET {issuer}/.well-known/oauth-authorization-server         (RFC 8414)     |
+  | --------------------------------------------------------------------------> |
+  |  { issuer, authorization_endpoint, token_endpoint, ... }                    |
+  |  issuer == the identifier the URL was built from    <-- checked by client   |
+  | <-------------------------------------------------------------------------- |
+  |                                          |                                  |
+  |  client_id: pre-registered, or the URL of the client's own                  |
+  |  Client ID Metadata Document (DCR at the issuer only as a fallback)         |
+  |                                          |                                  |
+  |  GET authorization_endpoint   (RFC 6749 + RFC 7636 PKCE + RFC 8707 resource)|
+  | --------------------------------------------------------------------------> |
+  |  (user authenticates; redirect to the client with code and iss)             |
+  |                                          |                                  |
+  |  POST token_endpoint          (code_verifier + resource)                    |
+  | --------------------------------------------------------------------------> |
+  |  { access_token, refresh_token }                                            |
+  | <-------------------------------------------------------------------------- |
+  |                                          |                                  |
+  |  POST /mcp + Authorization: Bearer ...   |                                  |
+  | ---------------------------------------> | --- introspect (cached) -------> |
+  |  Session created, MCP tools served       | <------------------------------- |
 ```
 
 ## RFC 9728 §3.1 Path-Insertion and the "Why Two Routes?" Quirk
@@ -134,11 +134,27 @@ Minimal nginx snippet to serve the PRM JSON at the origin root:
 location = /.well-known/oauth-protected-resource/my-mcp-server/mcp {
     default_type application/json;
     add_header Access-Control-Allow-Origin *;
-    return 200 '{"resource":"https://example.com/my-mcp-server/mcp","authorization_servers":["https://example.com"]}';
+    return 200 '{"resource":"https://example.com/my-mcp-server/mcp","authorization_servers":["https://auth.example.com"]}';
 }
 ```
 
+`authorization_servers` holds the same value as `oauth.authServerUrl`: the authorization server's issuer, never the MCP server's origin.
+
 For the root-mount case (`pathPrefix` empty / unset), nothing changes: mcp-rune serves both PRM forms itself.
+
+## Client registration
+
+A client needs a `client_id` at the authorization server before it authorizes. The MCP authorization specification (revision 2026-07-28) names three ways, in the order a client should try them:
+
+1. **Pre-registration.** The client is registered with the authorization server ahead of time, and is configured with its `client_id` (and secret, for a confidential client). Use this for clients you operate or know in advance.
+2. **Client ID Metadata Documents.** The client uses an HTTPS URL as its `client_id`; the URL serves a JSON document naming the client and its `redirect_uris`, which the authorization server fetches and validates. Use this for clients with no prior relationship to your authorization server, when that server advertises `client_id_metadata_document_supported`.
+3. **Dynamic Client Registration (RFC 7591)**, deprecated: a fallback for authorization servers that support neither.
+
+All three happen between the client and the authorization server; the MCP server takes no part. Configure your authorization server to accept pre-registered clients and Client ID Metadata Documents.
+
+`POST /oauth/register` still forwards a registration request to the authorization server, and logs a deprecation warning each time it is used. No metadata advertises it, so only a client configured with that URL reaches it. It stays while the specification keeps Dynamic Client Registration, at least until 2027-07-28; [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) states the condition for removing it.
+
+The opt-in `cimd` extension is not part of client registration for MCP clients: an MCP client hosts its own metadata document. The extension serves a Client ID Metadata Document on the MCP server's own origin, for an OAuth client whose identity belongs there. See [Extensions (HTTP)](../10-extensions/extensions-http.md#the-built-in-cimd-extension).
 
 ## Scopes
 
@@ -217,7 +233,7 @@ The `scope` parameter holds the scopes the requested operation declares, or, for
 
 | File | Role |
 | --- | --- |
-| `src/mcp/middleware/oauth-router.ts` | Express router with all OAuth routes + `buildResourceMetadataUrl` / `sendUnauthorized` helpers |
+| `src/mcp/middleware/oauth-router.ts` | Express router with the Protected Resource Metadata and remaining OAuth routes + `buildResourceMetadataUrl` / `sendUnauthorized` helpers |
 | `src/mcp/http-server.ts` | HTTP server entry point; mounts the OAuth router and the `/mcp` auth middleware, and takes the `scopes` option |
 | `src/mcp/middleware/mcp-auth.ts` | Introspects the bearer token on `/mcp` and judges its scopes against the requested operation's |
 | `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
