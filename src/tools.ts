@@ -61,11 +61,17 @@ export type {
 export { ToolRegistry } from './mcp/tools/tool-registry.js'
 export type {
   AudioContent,
+  BlobResourceContents,
+  ContentAnnotations,
   EmbeddedResource,
+  Icon,
   ImageContent,
+  LoggingLevel,
+  LoggingMessageNotification,
   ProgressNotification,
   ResourceLink,
   TextContent,
+  TextResourceContents,
   ToolAnnotations,
   ToolContent,
   ToolNotification,

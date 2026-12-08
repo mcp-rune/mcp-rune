@@ -4,7 +4,9 @@
  * Every type a public subpath exports for tool results, their content, tool
  * annotations, the notifications a tool sends, the server handle and the
  * transports it connects to is declared here, in the framework's own terms,
- * and imports nothing but Node's own types. The
+ * and imports nothing but Node's own types. Each type declared here is
+ * exported by name from a public subpath; a type only the seam's own
+ * functions take is declared in the seam. The
  * protocol seam (`./index.ts`) maps each one onto the MCP SDK's type, and the
  * compiler checks that mapping there, so an SDK change that breaks it fails
  * the build in the seam rather than in a deployer's code.
@@ -171,14 +173,6 @@ export interface HttpSessionTransport extends ProtocolTransport {
   handleRequest(req: IncomingMessage, res: ServerResponse, parsedBody?: unknown): Promise<void>
 }
 
-/** How `createHttpSessionTransport` opens a Streamable HTTP session. */
-export interface HttpSessionTransportOptions {
-  /** Returns the id of the session the client's initialization opens. */
-  sessionIdGenerator: () => string
-  /** Called with that id once the session is open. */
-  onsessioninitialized?: (sessionId: string) => void | Promise<void>
-}
-
 /**
  * A server built by `createServer`, holding the registries' tools, prompts
  * and apps, ready to be connected to one client's transport. `HttpServer`
@@ -192,38 +186,4 @@ export interface HttpSessionTransportOptions {
 export interface McpServerHandle {
   connect(transport: ProtocolTransport): Promise<void>
   close(): Promise<void>
-}
-
-/** The fields of a `prompts/list` entry the framework fills. */
-export interface PromptListing {
-  name: string
-  description?: string
-  [key: string]: unknown
-}
-
-/** What `prompts/get` returns for one prompt. */
-export interface PromptContent {
-  description?: string
-  messages: unknown[]
-}
-
-/** The parameters of a `completion/complete` request. */
-export interface CompletionRequest {
-  ref?: { type?: string; name?: string; uri?: string }
-  argument?: { name?: string; value?: string }
-}
-
-export type CompletionResult = {
-  completion: { values: string[]; total?: number; hasMore?: boolean }
-}
-
-/** What a client said about itself when it initialized a session. */
-export interface ConnectedClient {
-  name?: string
-  version?: string
-  capabilities?: {
-    sampling?: object
-    roots?: { listChanged?: boolean }
-    experimental?: Record<string, object>
-  }
 }

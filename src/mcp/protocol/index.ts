@@ -13,7 +13,8 @@
  *
  * What may pass through: the framework-owned types of
  * `./protocol-definitions.ts`, which public modules import from that file and
- * never from here. The transports are built by factories that take and return
+ * never from here, and the types of this module's handler and option
+ * parameters, declared below, which no public module names. The transports are built by factories that take and return
  * those types, so no module outside this one names an SDK class or its
  * options. No SDK type is re-exported, so none can reach a public
  * declaration; the compile-time checks at the foot of this file prove each
@@ -61,19 +62,55 @@ import {
 import type { ZodTypeAny } from 'zod'
 
 import type {
-  CompletionRequest,
-  CompletionResult,
-  ConnectedClient,
   HttpSessionTransport,
-  HttpSessionTransportOptions,
   McpServerHandle,
-  PromptContent,
-  PromptListing,
   ProtocolTransport,
   ToolAnnotations,
   ToolNotification,
   ToolResult
 } from './protocol-definitions.js'
+
+/** How `createHttpSessionTransport` opens a Streamable HTTP session. */
+export interface HttpSessionTransportOptions {
+  /** Returns the id of the session the client's initialization opens. */
+  sessionIdGenerator: () => string
+  /** Called with that id once the session is open. */
+  onsessioninitialized?: (sessionId: string) => void | Promise<void>
+}
+
+/** The fields of a `prompts/list` entry the framework fills. */
+export interface PromptListing {
+  name: string
+  description?: string
+  [key: string]: unknown
+}
+
+/** What `prompts/get` returns for one prompt. */
+export interface PromptContent {
+  description?: string
+  messages: unknown[]
+}
+
+/** The parameters of a `completion/complete` request. */
+export interface CompletionRequest {
+  ref?: { type?: string; name?: string; uri?: string }
+  argument?: { name?: string; value?: string }
+}
+
+export type CompletionResult = {
+  completion: { values: string[]; total?: number; hasMore?: boolean }
+}
+
+/** What a client said about itself when it initialized a session. */
+export interface ConnectedClient {
+  name?: string
+  version?: string
+  capabilities?: {
+    sampling?: object
+    roots?: { listChanged?: boolean }
+    experimental?: Record<string, object>
+  }
+}
 
 /** The MIME type of an MCP App's `ui://` resource. */
 export const APP_RESOURCE_MIME_TYPE: string = RESOURCE_MIME_TYPE

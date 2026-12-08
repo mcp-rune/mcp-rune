@@ -24,6 +24,11 @@
  * public module the moment one re-exports or names it. An inferred shape the
  * compiler inlines leaves no specifier at all; the lint rule requiring
  * explicit types on every seam export covers that.
+ *
+ * Every type the definitions file declares is exported by name from a public
+ * subpath, so a deployer can name each type a public signature carries.
+ * `HttpServer.sessions` held a transport type no subpath exported, leaving a
+ * helper that named the SDK's transport class nothing to move to.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -33,6 +38,8 @@ import path from 'node:path'
 import ts from 'typescript'
 
 const PROTOCOL_SCOPE = '@modelcontextprotocol/'
+const SOURCE_ROOT = path.resolve('src')
+const DEFINITIONS = path.join(SOURCE_ROOT, 'mcp', 'protocol', 'protocol-definitions.ts')
 
 interface PackageJson {
   exports: Record<string, { types: string }>
@@ -134,6 +141,33 @@ function walkPublicDeclarations(outDir: string): {
   return { reached: [...reachedVia.keys()], protocolReferences }
 }
 
+function exportedNames(checker: ts.TypeChecker, sourceFile: ts.SourceFile): ts.Symbol[] {
+  const moduleSymbol = checker.getSymbolAtLocation(sourceFile)
+  return moduleSymbol ? checker.getExportsOfModule(moduleSymbol) : []
+}
+
+function definitionsExportedPublicly(program: ts.Program): {
+  declared: string[]
+  exported: string[]
+} {
+  const checker = program.getTypeChecker()
+  const definitions = program.getSourceFile(DEFINITIONS)!
+  const declared = exportedNames(checker, definitions).map((symbol) => symbol.name)
+
+  const exported = new Set<string>()
+  for (const entry of publicTypesEntries()) {
+    const source = program.getSourceFile(path.join(SOURCE_ROOT, entry.replace(/\.d\.ts$/, '.ts')))!
+    for (const symbol of exportedNames(checker, source)) {
+      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+      const declaredInDefinitions = target.declarations?.some(
+        (declaration) => path.resolve(declaration.getSourceFile().fileName) === DEFINITIONS
+      )
+      if (declaredInDefinitions) exported.add(target.name)
+    }
+  }
+  return { declared: declared.sort(), exported: [...exported].sort() }
+}
+
 describe('lint/public-types', () => {
   let outDir: string
   let program: ts.Program
@@ -175,5 +209,12 @@ describe('lint/public-types', () => {
     expect(
       specifiersIn(seamDeclaration).filter((specifier) => specifier.startsWith(PROTOCOL_SCOPE))
     ).toEqual([])
+  })
+
+  it('every type the definitions file declares is exported by name from a public subpath', () => {
+    const { declared, exported } = definitionsExportedPublicly(program)
+
+    expect(declared.length).toBeGreaterThan(0)
+    expect(declared.filter((name) => !exported.includes(name))).toEqual([])
   })
 })
