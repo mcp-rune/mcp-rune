@@ -16,6 +16,9 @@ export const DISCOVERY_TIMEOUT_MS = 5_000
 /** How long a failed discovery is remembered before a caller triggers the next one. */
 export const DISCOVERY_RETRY_AFTER_MS = 30_000
 
+/** The longest upstream `Retry-After` a refused introspection passes on. */
+export const INTROSPECTION_RETRY_AFTER_MAX_MS = 300_000
+
 /** How long an introspection result is cached, at most. */
 export const INTROSPECTION_CACHE_TTL_MS = 60_000
 
@@ -131,10 +134,33 @@ function hasExpired({ exp }: client.IntrospectionResponse): boolean {
   return typeof exp === 'number' && exp * 1000 <= Date.now()
 }
 
-function httpStatusOf(err: unknown): number | undefined {
-  const { status, cause } = err as { status?: unknown; cause?: unknown }
-  if (typeof status === 'number') return status
-  return cause instanceof Response ? cause.status : undefined
+function responseOf(err: unknown): Response | undefined {
+  const { response, cause } = err as { response?: unknown; cause?: unknown }
+  if (response instanceof Response) return response
+  return cause instanceof Response ? cause : undefined
+}
+
+function retryAfterMs(response: Response): number | undefined {
+  const value = response.headers.get('retry-after')?.trim() ?? ''
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+  return ms > 0 ? Math.min(ms, INTROSPECTION_RETRY_AFTER_MAX_MS) : undefined
+}
+
+function introspectionUnavailable(err: unknown): AuthorizationServerUnavailableError {
+  const response = responseOf(err)
+  if (response && !response.ok) {
+    const code = (err as { error?: unknown }).error
+    const credentials =
+      response.status === 401 || code === 'invalid_client'
+        ? `: the authorization server refused this server's client credentials`
+        : ''
+    logger.error(
+      `Token introspection refused with HTTP ${response.status}${code ? ` ${String(code)}` : ''}${credentials}`,
+      { service: 'oauth2', status: response.status, error: code }
+    )
+  }
+  const wait = response && retryAfterMs(response)
+  return new AuthorizationServerUnavailableError(wait ?? DISCOVERY_RETRY_AFTER_MS, err)
 }
 
 /**
@@ -641,9 +667,10 @@ export class OAuthService {
    * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
    * result without `iss` is judged by its audience alone (ADR 0019).
    *
-   * An introspection the authorization server refuses with a 4xx is
-   * inactive. One it cannot answer, by a network failure, a timeout or any
-   * other status, throws `AuthorizationServerUnavailableError` with
+   * Only an introspection response decides the token. Anything else, a
+   * network failure, a timeout or any non-success status, throws
+   * `AuthorizationServerUnavailableError` with the upstream's `Retry-After`,
+   * at most `INTROSPECTION_RETRY_AFTER_MAX_MS`, or else
    * `DISCOVERY_RETRY_AFTER_MS`; the failure is neither cached nor
    * remembered, so the next request introspects again.
    *
@@ -735,16 +762,7 @@ export class OAuthService {
 
       return result
     } catch (err) {
-      const status = httpStatusOf(err)
-      if (status === undefined || status < 400 || status >= 500) {
-        throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
-      }
-      logger.error('Token introspection refused', {
-        service: 'oauth2',
-        status,
-        error: (err as Error).message
-      })
-      return { active: false } as client.IntrospectionResponse
+      throw introspectionUnavailable(err)
     }
   }
 
