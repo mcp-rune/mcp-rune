@@ -8,9 +8,9 @@
  * reads the views' sources instead, so a tool called on a path no test clicks
  * is still checked.
  *
- * Every server here is the documented minimal configuration: the data layer is
- * configured on the tool registry only, and the default apps reach it through
- * `createServer`.
+ * Every server here is the documented minimal configuration: the shipped
+ * in-memory data layer, from `createInMemoryDataLayer`, is configured on the
+ * tool registry only, and the default apps reach it through `createServer`.
  */
 
 import fs from 'node:fs'
@@ -25,9 +25,9 @@ import type { ApiClient } from '#src/core/api-client.js'
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
 import { createWorkflowPanelApp } from '#src/mcp/apps/workflow-panel-app/index.js'
-import type { ModelRequestOptions, PaginationParams } from '#src/mcp/data-layer/data-layer.js'
+import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { StubFixtures } from '#src/mcp/data-layer/stub.js'
-import { InMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
+import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
 import { InMemoryDomainAdapter } from '#src/mcp/domain/adapters/index.js'
 import { DomainRegistry } from '#src/mcp/domain/registry.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
@@ -86,40 +86,9 @@ beforeAll(assertEveryBundleBuilt)
 
 const unusedApiClient = () => ({}) as ApiClient
 
-/**
- * The in-memory data layer, plus the two reads a REST backend serves and the
- * stub does not: a record by URL (`GET books/1`, how the edit app loads its
- * record) and a filter by a list of ids (how the selection app loads its rows).
- */
-class Backend extends InMemoryDataLayer {
-  override async dispatch(
-    method: string,
-    url: string,
-    payload?: Record<string, unknown>,
-    params?: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const [, endpoint, id] = url.match(/^([^/]+)\/([^/]+)$/) ?? []
-    const model = Object.entries(MODELS).find(([, m]) => m.api.endpoint === endpoint)?.[0]
-    if (method.toUpperCase() === 'GET' && model) return { data: await this.find(model, id) }
-    return super.dispatch(method, url, payload, params)
-  }
-
-  override async list(
-    model: string,
-    filters?: Record<string, unknown>,
-    pagination?: PaginationParams,
-    options?: ModelRequestOptions
-  ): Promise<Record<string, unknown>> {
-    const ids = filters?.id
-    if (!Array.isArray(ids)) return super.list(model, filters, pagination, options)
-    const records = await Promise.all(ids.map((id) => this.find(model, String(id))))
-    return { records, pagination: { page: 1, per_page: records.length, total: records.length } }
-  }
-}
-
 interface Server {
   client: Client
-  store: Backend
+  store: DataLayer
 }
 
 async function startServer({
@@ -129,12 +98,13 @@ async function startServer({
   fixtures?: StubFixtures
   workflowPanel?: boolean
 } = {}): Promise<Server> {
-  const store = new Backend({ models: MODELS, fixtures: structuredClone(fixtures) })
+  const dataLayer = createInMemoryDataLayer({ fixtures: structuredClone(fixtures) })
+  const store = dataLayer({ models: MODELS })
   const toolRegistry = new ToolRegistry({
     toolClasses: DATA_TOOL_CLASSES,
     models: MODELS,
     serverContext: { name: 'Bookshelf' },
-    dataLayer: () => store,
+    dataLayer,
     createApiClient: unusedApiClient
   })
   const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
@@ -454,12 +424,11 @@ describe('tool visibility', () => {
    * tools of the center-of-control extension.
    */
   async function startServerWithEveryTool(): Promise<Client> {
-    const store = new Backend({ models: MODELS, fixtures: structuredClone(BOOKS) })
     const toolRegistry = new ToolRegistry({
       toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
       models: MODELS,
       serverContext: { name: 'Bookshelf' },
-      dataLayer: () => store,
+      dataLayer: createInMemoryDataLayer({ fixtures: structuredClone(BOOKS) }),
       createApiClient: unusedApiClient,
       domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
     })

@@ -70,6 +70,17 @@ describe('lib/core/data-layer-stub', () => {
       expect(result.records).toHaveLength(2)
       expect(result.records.map((r) => r.id)).toEqual(['1', '3'])
     })
+
+    it('a filter given a list of values matches a record holding any of them', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1' }, '2': { id: '2' }, '3': { id: 3 } } }
+      })
+
+      const result = await layer.listNormalized('book', { id: ['1', '3'] })
+
+      expect(result.records.map((r) => r.id)).toEqual(['1', 3])
+    })
   })
 
   describe('searchNormalized', () => {
@@ -129,6 +140,15 @@ describe('lib/core/data-layer-stub', () => {
       expect(Array.isArray(result.data)).toBe(true)
       expect(result.data as unknown[]).toHaveLength(3)
       expect(result.meta).toMatchObject({ page: 2, per_page: 3, total: 7 })
+    })
+
+    it('GET on a record URL returns that record as { data }', async () => {
+      const layer = new InMemoryDataLayer({
+        models: makeModels(),
+        fixtures: { book: { '1': { id: '1', title: 'A' } } }
+      })
+
+      expect(await layer.dispatch('GET', 'books/1')).toEqual({ data: { id: '1', title: 'A' } })
     })
 
     it('GET on an unknown endpoint returns {}', async () => {

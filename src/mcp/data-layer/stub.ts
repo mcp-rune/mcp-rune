@@ -14,7 +14,8 @@
  *
  * What it is *not*:
  *   - A general-purpose mock database. There is no SQL, no transactions,
- *     no relational integrity, no querying beyond exact-match filters.
+ *     no relational integrity, no querying beyond exact-match filters
+ *     (an array value matches any of its elements).
  *     If you need those, write a real adapter — that is the point of
  *     the seam.
  *   - A drop-in replacement for `ModelService` in production. The
@@ -152,7 +153,9 @@ export class InMemoryDataLayer implements DataLayer {
     let records = Array.from(this._bucket(model).values())
     if (filters) {
       records = records.filter((r) =>
-        Object.entries(filters).every(([k, v]) => v === undefined || r[k] === v)
+        Object.entries(filters).every(([k, v]) =>
+          Array.isArray(v) ? v.map(String).includes(String(r[k])) : v === undefined || r[k] === v
+        )
       )
     }
     const page = pagination?.page ?? 1
@@ -264,10 +267,10 @@ export class InMemoryDataLayer implements DataLayer {
   }
 
   /**
-   * Read-side dispatch is implemented so `analysis_ingest` (which uses
-   * `dispatch('GET', endpoint, …, { page, per_page })` for unfiltered
-   * pagination) works against the stub. The returned envelope mirrors
-   * what the default JSON:API convention expects from a real backend:
+   * Read-side dispatch answers the two GETs the default apps and
+   * `analysis_ingest` make: `GET {endpoint}/{id}` returns `{ data: record }`
+   * (how show and edit load a record), and `GET {endpoint}` with
+   * `{ page, per_page }` returns
    * `{ data: [...records], meta: { page, per_page, total, total_pages } }`.
    *
    * Writes (POST/PATCH/PUT/DELETE) and unknown URLs fall through to `{}`.
@@ -282,6 +285,10 @@ export class InMemoryDataLayer implements DataLayer {
     params?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     if (method?.toUpperCase() !== 'GET') return {}
+
+    const [, endpoint, recordId] = url.match(/^(.+)\/([^/]+)$/) ?? []
+    const recordModel = endpoint ? this._modelByEndpoint(endpoint) : null
+    if (recordModel && recordId) return { data: await this.find(recordModel, recordId) }
 
     const modelName = this._modelByEndpoint(url)
     if (!modelName) return {}
