@@ -12,6 +12,8 @@ import type { NextFunction, Request, Response } from 'express'
 
 import * as logger from '#src/runtime/logger.js'
 
+import { parseAllowedOrigins } from './origin-check.js'
+
 export interface CorsOptions {
   /** Comma-separated allow-list. Trimmed and split internally. */
   corsOrigins: string | undefined
@@ -25,7 +27,7 @@ export function createCorsMiddleware({
   isProduction,
   serviceName
 }: CorsOptions): (req: Request, res: Response, next: NextFunction) => void {
-  const corsOriginsList = corsOrigins ? corsOrigins.split(',').map((o) => o.trim()) : undefined
+  const corsOriginsList = parseAllowedOrigins(corsOrigins)
 
   let corsOriginConfig: string[] | boolean | undefined
   if (corsOriginsList) {
