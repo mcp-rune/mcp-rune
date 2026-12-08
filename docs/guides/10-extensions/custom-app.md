@@ -42,6 +42,7 @@ interface AppDefinition {
   toolInputSchema?: Record<string, unknown> // Zod-flavored input schema
   needsAuth?: boolean // requires an authenticated request
   visibility?: string[] // optional visibility filter
+  searchGroups?: string[] // search groups the handler searches; the ToolRegistry must route each
   annotations?: {
     // MCP tool annotations
     readOnlyHint?: boolean
@@ -75,6 +76,7 @@ interface AppDefinition {
  * @property {Object} [toolInputSchema] Zod-flavored input schema
  * @property {boolean} [needsAuth]      requires an authenticated request
  * @property {string[]} [visibility]    optional visibility filter
+ * @property {string[]} [searchGroups]  search groups the handler searches; the ToolRegistry must route each
  * @property {AppAnnotations} [annotations]
  * @property {(args: Object, context: Object) => Promise<ToolResult>} [handleToolCall]
  * @property {() => string} [getHtml]   HTML for the iframe
@@ -82,6 +84,8 @@ interface AppDefinition {
 ```
 
 Every field is optional except `name` and `description`. What you populate determines which category your app falls into.
+
+A handler that searches a group through `context.dataLayer.groupSearchNormalized` names that group in `searchGroups`. The group is routed by the `ToolRegistry`'s `searchGroups`, so declare it there; start-up validation in `createServer` checks every group an app names against them and refuses the configuration, naming the group, when one is missing.
 
 The three categories form a simple decision tree:
 

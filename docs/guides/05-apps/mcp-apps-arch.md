@@ -801,6 +801,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` from the server's `ToolRegistry`, built per call from the session token |
 | `requiredScopes` | `string[]` | No | OAuth scopes a token must hold to call the tool, enforced by `HttpServer` when its `scopes` option names this registry; default none |
 | `visibility` | `string[]` | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM |
+| `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
 | `toolDescription` | `string` | No | Tool description for the LLM |
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
 | `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
