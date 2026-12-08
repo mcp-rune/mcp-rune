@@ -2,14 +2,19 @@
  * Optional packages load only when the consumer configures what needs them.
  *
  * The tracing, error-tracking and Postgres packages are optional peers: a
- * consumer who configures none of them does not install them, so importing an
- * entry point must not load them. Every optional package is mocked here with a
- * factory that records the load; an entry point that reaches one through a
- * static import anywhere in its import graph records it. Without this, one
- * value import of `@sentry/node` or `pg` in any module an entry point reaches
- * breaks every install that left the package out, and only a packed install
- * would notice.
+ * consumer who configures none of them does not install them, so importing a
+ * published subpath must not load them. The subpaths are read from
+ * `package.json` `exports`, so a new subpath is guarded without being listed
+ * here. Every optional package is mocked with a factory that records the load;
+ * a subpath that reaches one through a static import anywhere in its import
+ * graph records it. A subpath that needs an optional package for its value is
+ * a named exception with the packages it may load. Without this, one value
+ * import of `@sentry/node` or `pg` in any module a subpath reaches breaks every
+ * install that left the package out, and only a packed install would notice.
  */
+
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 const OBSERVABILITY_PACKAGES = [
   '@sentry/node',
@@ -19,6 +24,20 @@ const OBSERVABILITY_PACKAGES = [
 ]
 
 const OPTIONAL_PACKAGES = [...OBSERVABILITY_PACKAGES, 'pg']
+
+const ALLOWED_OPTIONAL_PACKAGES: Record<string, string[]> = {}
+
+const repoRoot = path.resolve(import.meta.dirname, '../../..')
+
+const packageExports: Record<string, { import: string }> = JSON.parse(
+  readFileSync(path.join(repoRoot, 'package.json'), 'utf8')
+).exports
+
+const sourceOf = (subpath: string) =>
+  path.join(
+    repoRoot,
+    packageExports[subpath].import.replace(/^\.\/dist\//, 'src/').replace(/\.js$/, '.ts')
+  )
 
 const loaded: string[] = []
 
@@ -36,25 +55,21 @@ describe('optional dependencies', () => {
     }
   })
 
-  it('importing the server entry point with no observability configured loads no tracing or error-tracking package', async () => {
-    await import('#src/server.js')
+  it.each(Object.keys(packageExports))(
+    'importing the %s subpath loads no optional package it is not allowed',
+    async (subpath) => {
+      await import(sourceOf(subpath))
 
-    expect(observabilityLoaded()).toEqual([])
-  })
-
-  it.each([
-    ['tools', () => import('#src/tools.js')],
-    ['runtime', () => import('#src/runtime.js')],
-    ['OAuth', () => import('#src/oauth2.js')],
-    ['root', () => import('#src/index.js')]
-  ])(
-    'importing the %s entry point with no observability configured loads no tracing or error-tracking package',
-    async (_name, importEntryPoint) => {
-      await importEntryPoint()
-
-      expect(observabilityLoaded()).toEqual([])
+      const allowed = ALLOWED_OPTIONAL_PACKAGES[subpath] ?? []
+      expect(loaded.filter((name) => !allowed.includes(name))).toEqual([])
     }
   )
+
+  it('every subpath allowed an optional package is still published', () => {
+    expect(Object.keys(packageExports)).toEqual(
+      expect.arrayContaining(Object.keys(ALLOWED_OPTIONAL_PACKAGES))
+    )
+  })
 
   it('starting tracing and error tracking without their keys loads neither package', async () => {
     const { tracing, errorTracking } = await import('#src/runtime.js')
@@ -63,18 +78,5 @@ describe('optional dependencies', () => {
     expect(await errorTracking.initErrorTracking({ serviceName: 'bookshelf' })).toBe(false)
 
     expect(observabilityLoaded()).toEqual([])
-  })
-
-  it.each([
-    ['server', () => import('#src/server.js')],
-    ['tools', () => import('#src/tools.js')],
-    ['runtime', () => import('#src/runtime.js')],
-    ['OAuth', () => import('#src/oauth2.js')],
-    ['db', () => import('#src/db.js')],
-    ['pgvector', () => import('#src/runtime/integrations/pgvector/index.js')]
-  ])('importing the %s entry point loads no pg', async (_name, importEntryPoint) => {
-    await importEntryPoint()
-
-    expect(loaded).not.toContain('pg')
   })
 })
