@@ -335,6 +335,56 @@ describe('tool visibility', () => {
   })
 })
 
+/**
+ * A view that reads a result's `content` or `isError` itself skips what
+ * `readToolResult` does for every view: a failure, an empty result and an
+ * unreadable one are shown, and a success clears an earlier error. The two
+ * functions allowed to read a result directly need what the helper does not
+ * return: the form's per-field validation errors, and the workflow
+ * instructions the panel forwards to the model context.
+ */
+describe('reading tool results', () => {
+  const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
+  const HELPER = path.join(APPS_DIR, 'shared', 'app-init.js')
+  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
+  const DIRECT_READ = /\.(content|isError)\b/
+  const FUNCTION_START = /\bfunction\s+(\w+)\s*\(/
+
+  function viewSources(): string[] {
+    return fs
+      .readdirSync(APPS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'dist')
+      .map((entry) => path.join(APPS_DIR, entry.name, entry.name === 'shared' ? '' : 'ui'))
+      .filter((root) => fs.existsSync(root))
+      .flatMap((root) =>
+        fs
+          .readdirSync(root, { withFileTypes: true, recursive: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+          .map((entry) => path.join(entry.parentPath, entry.name))
+      )
+      .filter((file) => file !== HELPER)
+  }
+
+  it('every tool result a bundled view receives is read through readToolResult', () => {
+    const sources = viewSources()
+    const directReads: string[] = []
+    for (const file of sources) {
+      let enclosing: string | undefined
+      fs.readFileSync(file, 'utf8')
+        .split('\n')
+        .forEach((line, index) => {
+          enclosing = line.match(FUNCTION_START)?.[1] ?? enclosing
+          if (DIRECT_READ.test(line) && !ALLOWED_READERS.has(enclosing ?? '')) {
+            directReads.push(`${path.relative(APPS_DIR, file)}:${index + 1}: ${line.trim()}`)
+          }
+        })
+    }
+
+    expect(sources.length).toBeGreaterThan(0)
+    expect(directReads).toEqual([])
+  })
+})
+
 describe('opening a record from the list', () => {
   it('a row click whose edit call fails shows the failure', async () => {
     const server = await startServer()
