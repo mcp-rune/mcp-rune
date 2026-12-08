@@ -1,8 +1,9 @@
 /**
  * Shared `SearchService` factory.
  *
- * The two registry composition roots (`ToolRegistry`, `AppRegistry`)
- * construct one `SearchService` per authenticated request and hide it
+ * The registry composition root (`ToolRegistry`, whose `DataLayer` tools
+ * and apps share) constructs one `SearchService` per authenticated request
+ * and hides it
  * behind `SearchEnabledDataLayer` — projection code only ever sees the
  * `*Normalized` methods on the `DataLayer` seam. Keeping the construction
  * in one place means future changes to the `SearchService` constructor

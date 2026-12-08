@@ -129,14 +129,13 @@ export default [
     }
   },
   // Boot-time validators run before any layer factory is constructed, and the
-  // two registry composition roots legitimately construct the default
+  // tool registry is the composition root that constructs the default
   // `ModelService` adapter — both are exempt from the abstraction guards.
   {
     files: [
       'src/mcp/apps/lib/app-form-validator.ts',
       'src/mcp/prompts/prompt-validator.ts',
-      'src/mcp/tools/tool-registry.ts',
-      'src/mcp/apps/lib/registry.ts'
+      'src/mcp/tools/tool-registry.ts'
     ],
     rules: {
       'no-restricted-imports': 'off'

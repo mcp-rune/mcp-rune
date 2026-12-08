@@ -14,6 +14,8 @@
  *
  * MCP Apps (tools + resources) are registered via @modelcontextprotocol/ext-apps
  * helpers which use the high-level McpServer API for native capability management.
+ * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
+ * data layer configured on the `ToolRegistry` serves tools and apps alike.
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -145,7 +147,11 @@ export function createServer({
 
   if (appRegistry) {
     const selectionStore = new SelectionStore()
-    appRegistry.registerTools(mcpServer, { getAccessToken, selectionStore, extraContext })
+    appRegistry.registerTools(mcpServer, {
+      createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
+      selectionStore,
+      extraContext
+    })
     appRegistry.registerResources(mcpServer)
   }
 

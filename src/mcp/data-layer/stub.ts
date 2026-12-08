@@ -399,7 +399,7 @@ export class InMemoryDataLayer implements DataLayer {
 
 /**
  * Convenience factory matching the `DataLayerFactory` signature so the
- * stub can slot into `ToolRegistry`/`AppRegistry` directly:
+ * stub can slot into `ToolRegistry` directly (apps share its data layer):
  *
  *   new ToolRegistry({ dataLayer: createInMemoryDataLayer({ fixtures }), ... })
  *

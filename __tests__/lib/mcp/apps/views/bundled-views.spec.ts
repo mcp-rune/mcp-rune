@@ -8,12 +8,9 @@
  * reads the views' sources instead, so a tool called on a path no test clicks
  * is still checked.
  *
- * A test whose last assertion runs inside `failsToday` states a rule the views
- * break today, reproduced with nothing faked. Everything before it is a
- * precondition that holds today, such as the view rendering its heading, and
- * every bundle is checked built and fresh before any test runs, so a harness
- * error fails the run instead of passing as the expected failure. The fix
- * makes `failsToday` fail until its assertion is moved out of it.
+ * Every server here is the documented minimal configuration: the data layer is
+ * configured on the tool registry only, and the default apps reach it through
+ * `createServer`.
  */
 
 import fs from 'node:fs'
@@ -87,23 +84,6 @@ configureLogging({ level: 'error' })
 
 beforeAll(assertEveryBundleBuilt)
 
-const EXPECTED_FAILURES = ['AssertionError', 'TestingLibraryElementError']
-
-/**
- * Run the assertion of a rule the views break today. Only an assertion or
- * query failing inside it is the expected failure; any other error is
- * rethrown, and an assertion that passes fails the test.
- */
-async function failsToday(assertion: () => Promise<unknown>): Promise<void> {
-  try {
-    await assertion()
-  } catch (error) {
-    if (error instanceof Error && EXPECTED_FAILURES.includes(error.name)) return
-    throw error
-  }
-  throw new Error('This rule holds now: move its assertion out of failsToday.')
-}
-
 const unusedApiClient = () => ({}) as ApiClient
 
 /**
@@ -142,38 +122,22 @@ interface Server {
   store: Backend
 }
 
-/**
- * `appDataAccess: 'wired'` hands the app registry the data layer together with
- * the API client options its data access needs today; `'minimal'` is the
- * documented minimal configuration, where only the tool registry gets one.
- */
 async function startServer({
   fixtures = BOOKS,
-  appDataAccess = 'wired',
   workflowPanel = false
 }: {
   fixtures?: StubFixtures
-  appDataAccess?: 'wired' | 'minimal'
   workflowPanel?: boolean
 } = {}): Promise<Server> {
   const store = new Backend({ models: MODELS, fixtures: structuredClone(fixtures) })
-  const dataLayer = () => store
   const toolRegistry = new ToolRegistry({
     toolClasses: DATA_TOOL_CLASSES,
     models: MODELS,
     serverContext: { name: 'Bookshelf' },
-    dataLayer,
+    dataLayer: () => store,
     createApiClient: unusedApiClient
   })
-  const appRegistry = createDefaultAppRegistry({
-    modelClasses: MODELS,
-    namespace: 'bookshelf',
-    ...(appDataAccess === 'wired' && {
-      dataLayer,
-      apiUrl: 'https://backend.test',
-      createApiClient: unusedApiClient
-    })
-  })
+  const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
   if (workflowPanel) {
     for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
       appRegistry.registerApp(app)
@@ -412,12 +376,52 @@ describe('saving a new record', () => {
 
 describe('data access for the default apps', () => {
   it('a server configured with models and a data layer shows records in the list view', async () => {
-    const server = await startServer({ appDataAccess: 'minimal' })
+    const server = await startServer()
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
     expect(await screen.findByRole('heading', { name: 'Books' })).toBeTruthy()
 
-    await failsToday(() => screen.findByRole('cell', { name: 'Dune' }))
+    expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()
   })
+
+  type Screen = ReturnType<typeof within>
+
+  /** Every default app that reads records, opened on a stored book, with where it shows that book. */
+  const READING_APPS: Array<
+    [string, Record<string, unknown>, (screen: Screen) => Promise<unknown>]
+  > = [
+    ['find_model_app', { model: 'book' }, (screen) => screen.findByRole('cell', { name: 'Dune' })],
+    [
+      'show_model_app',
+      { model: 'book', ids: ['1'] },
+      (screen) => screen.findByText('Frank Herbert')
+    ],
+    ['pick_model_app', { model: 'book', query: 'dune' }, (screen) => screen.findByText('Dune')],
+    ['multi_pick_model_app', { model: 'book' }, (screen) => screen.findByText('Dune')],
+    [
+      'edit_model_app',
+      { model: 'book', record_id: '1' },
+      (screen) => screen.findByDisplayValue('Dune')
+    ],
+    [
+      'view_selection_app',
+      { model: 'book' },
+      (screen) => screen.findByRole('cell', { name: 'Dune' })
+    ]
+  ]
+
+  it.each(READING_APPS)(
+    'under the minimal configuration, %s shows the stored records',
+    async (toolName, args, findDune) => {
+      const server = await startServer()
+      await server.client.callTool({
+        name: 'add_to_selection',
+        arguments: { model: 'book', ids: ['1'] }
+      })
+      const { screen } = await open(server, toolName, args)
+
+      expect(await findDune(screen)).toBeTruthy()
+    }
+  )
 })
 
 describe('tool visibility', () => {
@@ -451,20 +455,15 @@ describe('tool visibility', () => {
    */
   async function startServerWithEveryTool(): Promise<Client> {
     const store = new Backend({ models: MODELS, fixtures: structuredClone(BOOKS) })
-    const dataLayer = () => store
     const toolRegistry = new ToolRegistry({
       toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
       models: MODELS,
       serverContext: { name: 'Bookshelf' },
-      dataLayer,
+      dataLayer: () => store,
       createApiClient: unusedApiClient,
       domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
     })
-    const appRegistry = createDefaultAppRegistry({
-      modelClasses: MODELS,
-      namespace: 'bookshelf',
-      dataLayer
-    })
+    const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
     for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
       appRegistry.registerApp(app)
     }

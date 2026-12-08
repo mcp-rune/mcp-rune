@@ -8,8 +8,8 @@
  * nested-only collection now live behind `DataLayer.searchNormalized`.
  *
  * The handler never imports `SearchService` directly; everything goes
- * through the `DataLayer` seam, which `AppRegistry` wraps with
- * `SearchEnabledDataLayer` to add text-search routing transparently.
+ * through the `DataLayer` seam, which `ToolRegistry.createDataLayer` wraps
+ * with `SearchEnabledDataLayer` to add text-search routing transparently.
  *
  * Build: npm run build:apps:find-model-app
  */

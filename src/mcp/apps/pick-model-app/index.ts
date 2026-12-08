@@ -54,7 +54,7 @@ interface AutocompletePickerOptions {
   modelClasses: Record<string, AppModelClass>
   /**
    * The registry-level `SearchGroup` declarations — the same objects passed
-   * to `ToolRegistry` / `AppRegistry` config. The picker consumes their
+   * to the `ToolRegistry`'s `searchGroups`. The picker consumes their
    * presentation half (`label`, `description`, `typeField`, `models`);
    * routing stays behind `dataLayer.groupSearchNormalized`.
    */

@@ -56,14 +56,11 @@ describe('AppRegistry logging', () => {
 
     it('logs error and returns isError response on auth failure', async () => {
       const app = makeApp({ needsAuth: true })
-      const mockGetAccessToken = vi.fn(async () => {
+      const createDataLayer = vi.fn(async () => {
         throw new Error('Token expired')
       })
-      const registry = new AppRegistry([app], {
-        apiUrl: 'http://api.test',
-        createApiClient: vi.fn()
-      })
-      registry.registerTools({}, { getAccessToken: mockGetAccessToken })
+      const registry = new AppRegistry([app])
+      registry.registerTools({}, { createDataLayer })
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       const result = await handler({})
@@ -118,16 +115,13 @@ describe('AppRegistry logging', () => {
 
     it('includes httpStatus in error meta when available', async () => {
       const app = makeApp({ needsAuth: true })
-      const mockGetAccessToken = vi.fn(async () => {
+      const createDataLayer = vi.fn(async () => {
         const err = new Error('Unauthorized')
         err.response = { status: 401 }
         throw err
       })
-      const registry = new AppRegistry([app], {
-        apiUrl: 'http://api.test',
-        createApiClient: vi.fn()
-      })
-      registry.registerTools({}, { getAccessToken: mockGetAccessToken })
+      const registry = new AppRegistry([app])
+      registry.registerTools({}, { createDataLayer })
 
       const handler = mockRegisterAppTool.mock.calls[0][3]
       await handler({})
