@@ -9,10 +9,14 @@
  * the SDK's `CallToolResult` and `createServer` returned the SDK's
  * `McpServer`.
  *
- * The guard walks the built declarations in `dist` from each `types` entry
- * of package.json's `exports`, following relative and `#src/` specifiers, as
- * TypeScript's import scanner reports them (static, type-only and
- * `import()` type references alike).
+ * The guard emits the project's declarations itself, with the compiler
+ * options of tsconfig.json, into a temporary directory and with the
+ * incremental cache off, so it judges the sources as they are and never a
+ * `dist` or a build cache left by an earlier build. It walks that output from
+ * each `types` entry of package.json's `exports`, remapped from `dist` into
+ * the temporary directory, following relative and `#src/` specifiers, as
+ * TypeScript's import scanner reports them (static, type-only and `import()`
+ * type references alike).
  *
  * The seam's own declaration file is read too, whether or not a public
  * declaration reaches it: a seam export whose type the compiler infers from
@@ -22,21 +26,55 @@
  * explicit types on every seam export covers that.
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import ts from 'typescript'
 
 const PROTOCOL_SCOPE = '@modelcontextprotocol/'
-const SEAM_DECLARATION = path.join('dist', 'mcp', 'protocol', 'index.d.ts')
 
 interface PackageJson {
   exports: Record<string, { types: string }>
 }
 
-function publicEntries(): string[] {
+function publicTypesEntries(): string[] {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as PackageJson
-  return Object.values(pkg.exports).map((entry) => path.normalize(entry.types))
+  return Object.values(pkg.exports).map((entry) => path.relative('dist', entry.types))
+}
+
+function createProject(outDir: string): ts.Program {
+  const config = ts.getParsedCommandLineOfConfigFile('tsconfig.json', undefined, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+    }
+  })!
+  return ts.createProgram(config.fileNames, {
+    ...config.options,
+    outDir,
+    declaration: true,
+    emitDeclarationOnly: true,
+    declarationMap: false,
+    sourceMap: false,
+    noEmit: false,
+    incremental: false,
+    composite: false,
+    tsBuildInfoFile: undefined
+  })
+}
+
+function emitDeclarations(program: ts.Program): void {
+  const { emitSkipped, diagnostics } = program.emit()
+  if (emitSkipped) {
+    throw new Error(
+      ts.formatDiagnostics(diagnostics, {
+        getCanonicalFileName: (fileName) => fileName,
+        getCurrentDirectory: () => process.cwd(),
+        getNewLine: () => '\n'
+      })
+    )
+  }
 }
 
 function specifiersIn(declarationFile: string): string[] {
@@ -50,29 +88,33 @@ function specifiersIn(declarationFile: string): string[] {
   ]
 }
 
-function resolveDeclaration(fromFile: string, specifier: string): string | undefined {
-  let target: string
-  if (specifier.startsWith('#src/')) target = path.join('dist', specifier.slice('#src/'.length))
-  else if (specifier.startsWith('.')) target = path.join(path.dirname(fromFile), specifier)
-  else return undefined
-
-  const stem = target.replace(/\.js$/, '')
-  return [`${stem}.d.ts`, path.join(stem, 'index.d.ts')].find((candidate) => existsSync(candidate))
-}
-
-function sourceOf(declarationFile: string): string {
-  return path.join('src', path.relative('dist', declarationFile).replace(/\.d\.ts$/, '.ts'))
-}
-
 interface Reference {
   declaration: string
   specifier: string
   via: string[]
 }
 
-function walkPublicDeclarations(): { reached: string[]; protocolReferences: Reference[] } {
+function walkPublicDeclarations(outDir: string): {
+  reached: string[]
+  protocolReferences: Reference[]
+} {
+  const resolveDeclaration = (fromFile: string, specifier: string): string | undefined => {
+    let target: string
+    if (specifier.startsWith('#src/')) target = path.join(outDir, specifier.slice('#src/'.length))
+    else if (specifier.startsWith('.')) target = path.join(path.dirname(fromFile), specifier)
+    else return undefined
+
+    const stem = target.replace(/\.js$/, '')
+    return [`${stem}.d.ts`, path.join(stem, 'index.d.ts')].find((candidate) =>
+      existsSync(candidate)
+    )
+  }
+
   const reachedVia = new Map<string, string[]>()
-  const queue = publicEntries().map((entry) => ({ file: entry, via: [entry] }))
+  const queue = publicTypesEntries().map((entry) => ({
+    file: path.join(outDir, entry),
+    via: [entry]
+  }))
   const protocolReferences: Reference[] = []
 
   while (queue.length > 0) {
@@ -80,31 +122,44 @@ function walkPublicDeclarations(): { reached: string[]; protocolReferences: Refe
     if (reachedVia.has(file)) continue
     reachedVia.set(file, via)
     for (const specifier of specifiersIn(file)) {
+      const declaration = path.relative(outDir, file)
       if (specifier.startsWith(PROTOCOL_SCOPE)) {
-        protocolReferences.push({ declaration: file, specifier, via })
+        protocolReferences.push({ declaration, specifier, via })
         continue
       }
       const next = resolveDeclaration(file, specifier)
-      if (next) queue.push({ file: next, via: [...via, next] })
+      if (next) queue.push({ file: next, via: [...via, path.relative(outDir, next)] })
     }
   }
   return { reached: [...reachedVia.keys()], protocolReferences }
 }
 
 describe('lint/public-types', () => {
+  let outDir: string
+  let program: ts.Program
+
+  beforeAll(() => {
+    outDir = mkdtempSync(path.join(os.tmpdir(), 'mcp-rune-public-types-'))
+    try {
+      program = createProject(outDir)
+      emitDeclarations(program)
+    } catch (error) {
+      rmSync(outDir, { recursive: true, force: true })
+      throw error
+    }
+  }, 120_000)
+
+  afterAll(() => {
+    if (outDir) rmSync(outDir, { recursive: true, force: true })
+  })
+
   it('no public subpath exports a type declared by the MCP SDK', () => {
-    const missing = publicEntries().filter((entry) => !existsSync(entry))
-    expect(missing, 'run `npm run build` first').toEqual([])
+    const missing = publicTypesEntries().filter((entry) => !existsSync(path.join(outDir, entry)))
+    expect(missing, 'a `types` entry the declaration emit does not produce').toEqual([])
 
-    const { reached, protocolReferences } = walkPublicDeclarations()
+    const { reached, protocolReferences } = walkPublicDeclarations(outDir)
 
-    const stale = reached.filter((declaration) => {
-      const source = sourceOf(declaration)
-      return existsSync(source) && statSync(source).mtimeMs > statSync(declaration).mtimeMs
-    })
-    expect(stale, 'declarations older than their sources: run `npm run build`').toEqual([])
-
-    expect(reached.length).toBeGreaterThan(publicEntries().length)
+    expect(reached.length).toBeGreaterThan(publicTypesEntries().length)
     expect(
       protocolReferences.map(
         ({ declaration, specifier, via }) =>
@@ -114,15 +169,11 @@ describe('lint/public-types', () => {
   })
 
   it("the protocol seam's declarations name no SDK package", () => {
-    expect(existsSync(SEAM_DECLARATION), 'run `npm run build` first').toBe(true)
-    const source = sourceOf(SEAM_DECLARATION)
-    expect(
-      statSync(source).mtimeMs <= statSync(SEAM_DECLARATION).mtimeMs,
-      'the seam declaration is older than its source: run `npm run build`'
-    ).toBe(true)
+    const seamDeclaration = path.join(outDir, 'mcp', 'protocol', 'index.d.ts')
+    expect(existsSync(seamDeclaration)).toBe(true)
 
     expect(
-      specifiersIn(SEAM_DECLARATION).filter((specifier) => specifier.startsWith(PROTOCOL_SCOPE))
+      specifiersIn(seamDeclaration).filter((specifier) => specifier.startsWith(PROTOCOL_SCOPE))
     ).toEqual([])
   })
 })
