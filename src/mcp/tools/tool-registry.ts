@@ -526,6 +526,11 @@ export class ToolRegistry {
     return this._models
   }
 
+  /** Names of the search groups this registry's data layer routes. */
+  get searchGroupNames(): string[] {
+    return Object.keys(this._searchGroups)
+  }
+
   /**
    * The OAuth scopes a call of the named tool requires (its
    * `static requiredScopesFor`), or none for a tool this registry does not

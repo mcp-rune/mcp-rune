@@ -52,6 +52,12 @@ export interface AppDefinition {
    */
   requiredScopes?: readonly string[]
   visibility?: string[]
+  /**
+   * Names of the search groups this app's tool searches through
+   * `dataLayer.groupSearchNormalized`. `createServer` refuses to start unless
+   * the `ToolRegistry`'s `searchGroups` routes each one.
+   */
+  searchGroups?: readonly string[]
   name: string
   description: string
   toolDescription?: string
@@ -235,6 +241,15 @@ export class AppRegistry {
     }
     this._apps.set(app.toolName, app)
     return this
+  }
+
+  /** The search groups each app searches, keyed by its tool name. */
+  getSearchGroups(): Record<string, readonly string[]> {
+    const groups: Record<string, readonly string[]> = {}
+    for (const [toolName, app] of this._apps) {
+      if (app.searchGroups?.length) groups[toolName] = app.searchGroups
+    }
+    return groups
   }
 
   /** Look up a registered app by tool name. */

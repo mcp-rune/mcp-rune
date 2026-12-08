@@ -134,6 +134,7 @@ export function createPickModelApp({
     resourceUri,
     toolName: 'pick_model_app',
     needsAuth: true,
+    searchGroups: groupNames,
     name: 'Pick Record',
     description: 'Type-ahead search to find and select records',
 
