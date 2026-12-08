@@ -1,0 +1,181 @@
+/**
+ * Discovery of the authorization server while it is down or hanging
+ *
+ * Every Protected Resource Metadata request and every authenticated `/mcp`
+ * request needs the discovered authorization server. While it cannot be
+ * discovered, concurrent callers share one discovery, a failure is
+ * remembered for the period `Retry-After` reports, and a hanging server
+ * fails discovery after a short timeout. Without this, each request made its
+ * own upstream fetch and a hanging upstream held every request open for the
+ * HTTP client's 30-second default.
+ *
+ * These tests run a real `HttpServer` in front of an authorization server on
+ * an HTTP listener whose availability the test controls.
+ */
+
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { setTimeout as realDelay } from 'node:timers/promises'
+
+import { HttpServer } from '#src/mcp/http-server.js'
+import { createServer } from '#src/mcp/server-factory.js'
+import { DISCOVERY_TIMEOUT_MS, OAuthService } from '#src/oauth2/service.js'
+
+type Availability = 'down' | 'hanging' | 'up'
+
+interface Upstream {
+  url: string
+  availability: Availability
+  /** Discovery requests received. */
+  fetches: number
+  /** Resolves on the next discovery request received. */
+  nextFetch(): Promise<void>
+}
+
+const listeners: http.Server[] = []
+
+async function listen(handler?: http.RequestListener): Promise<string> {
+  const server = await new Promise<http.Server>((resolve) => {
+    const s = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(s))
+  })
+  listeners.push(server)
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+async function startUpstream(): Promise<Upstream> {
+  let onFetch: () => void = () => {}
+  const upstream: Upstream = {
+    url: '',
+    availability: 'down',
+    fetches: 0,
+    nextFetch: () => new Promise<void>((resolve) => (onFetch = resolve))
+  }
+  upstream.url = await listen((req, res) => {
+    upstream.fetches++
+    onFetch()
+    if (upstream.availability === 'hanging') return
+    if (upstream.availability === 'down') {
+      res.writeHead(502).end('bad gateway')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        issuer: upstream.url,
+        authorization_endpoint: `${upstream.url}/oauth/authorize`,
+        token_endpoint: `${upstream.url}/oauth/token`,
+        introspection_endpoint: `${upstream.url}/oauth/introspect`,
+        response_types_supported: ['code']
+      })
+    )
+  })
+  return upstream
+}
+
+async function serve(): Promise<{ baseUrl: string; upstream: Upstream }> {
+  const upstream = await startUpstream()
+  const mcpListener = await new Promise<http.Server>((resolve) => {
+    const s = http.createServer().listen(0, '127.0.0.1', () => resolve(s))
+  })
+  listeners.push(mcpListener)
+  const baseUrl = `http://127.0.0.1:${(mcpListener.address() as AddressInfo).port}`
+  const httpServer = new HttpServer({
+    port: 0,
+    baseUrl,
+    oauth: new OAuthService({
+      authServerUrl: upstream.url,
+      clientId: 'bookshelf-server',
+      clientSecret: 'secret',
+      redirectUri: `${baseUrl}/oauth/callback`,
+      scopes: 'books:read'
+    }),
+    mcp: {
+      name: 'bookshelf',
+      createServer: ({ sessionId, transport, getAccessToken }) =>
+        createServer({ name: 'bookshelf', version: '1.0.0', sessionId, transport, getAccessToken })
+    }
+  })
+  mcpListener.on('request', httpServer.app)
+  return { baseUrl, upstream }
+}
+
+const protectedResourceMetadata = (baseUrl: string): Promise<Response> =>
+  fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+afterEach(async () => {
+  vi.useRealTimers()
+  for (const server of listeners.splice(0)) {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+describe('authorization server discovery while the authorization server is unavailable', () => {
+  it('concurrent metadata requests while the authorization server is down share one discovery fetch', async () => {
+    const { baseUrl, upstream } = await serve()
+
+    const replies = await Promise.all(
+      Array.from({ length: 50 }, () => protectedResourceMetadata(baseUrl))
+    )
+
+    expect(replies.map((reply) => reply.status)).toEqual(Array(50).fill(503))
+    expect(upstream.fetches).toBe(1)
+  })
+
+  it('a hanging authorization server answers 503 once the discovery timeout elapses', async () => {
+    const { baseUrl, upstream } = await serve()
+    upstream.availability = 'hanging'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const fetched = upstream.nextFetch()
+    const reply = protectedResourceMetadata(baseUrl).then((r) => r.status)
+    await fetched
+    const settledBy = (ms: number) =>
+      Promise.race([reply, realDelay(ms).then(() => 'pending' as const)])
+
+    await vi.advanceTimersByTimeAsync(DISCOVERY_TIMEOUT_MS - 1)
+    expect(await settledBy(100)).toBe('pending')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await settledBy(2000)).toBe(503)
+  })
+
+  it('a recovered authorization server is discovered again once the Retry-After period has passed', async () => {
+    const { baseUrl, upstream } = await serve()
+    vi.useFakeTimers({ toFake: ['Date'] })
+
+    const failed = await protectedResourceMetadata(baseUrl)
+    const retryAfterSeconds = Number(failed.headers.get('retry-after'))
+    upstream.availability = 'up'
+    const remembered = await protectedResourceMetadata(baseUrl)
+    vi.setSystemTime(Date.now() + retryAfterSeconds * 1000)
+    const recovered = await protectedResourceMetadata(baseUrl)
+
+    expect(failed.status).toBe(503)
+    expect(retryAfterSeconds).toBeGreaterThan(0)
+    expect(remembered.status).toBe(503)
+    expect(Number(remembered.headers.get('retry-after'))).toBeLessThanOrEqual(retryAfterSeconds)
+    expect(recovered.status).toBe(200)
+    expect((await recovered.json()).authorization_servers).toEqual([upstream.url])
+    expect(upstream.fetches).toBe(2)
+  })
+
+  it('an authenticated /mcp request answers 503 temporarily_unavailable while the authorization server cannot be discovered', async () => {
+    const { baseUrl } = await serve()
+
+    const reply = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer some-token',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    })
+
+    expect(reply.status).toBe(503)
+    expect(Number(reply.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(await reply.json()).toEqual({
+      error: 'temporarily_unavailable',
+      error_description: 'The authorization server could not be discovered.'
+    })
+  })
+})

@@ -32,7 +32,7 @@ import { Router } from 'express'
 
 import { oauthAxios as axios } from '#src/oauth2/oauth-axios.js'
 import { parseScope, resourceScopes } from '#src/oauth2/scopes.js'
-import type { OAuthService } from '#src/oauth2/service.js'
+import { AuthorizationServerUnavailableError, type OAuthService } from '#src/oauth2/service.js'
 import * as logger from '#src/runtime/logger.js'
 
 /** Escape HTML special characters to prevent XSS attacks */
@@ -103,6 +103,21 @@ export function sendUnauthorized(
     error: 'unauthorized',
     error_description:
       'Authentication required. See WWW-Authenticate header for authorization server details.'
+  })
+}
+
+/**
+ * Send HTTP 503 while the authorization server cannot be discovered, with
+ * `Retry-After` set to when the next discovery attempt is allowed.
+ */
+export function sendAuthorizationServerUnavailable(
+  res: Response,
+  err: AuthorizationServerUnavailableError
+): void {
+  res.setHeader('Retry-After', String(err.retryAfterSeconds))
+  res.status(503).json({
+    error: 'temporarily_unavailable',
+    error_description: 'The authorization server could not be discovered.'
   })
 }
 
@@ -212,18 +227,15 @@ export function createOAuthRouter({
       try {
         issuer = (await oauth.getConfig()).serverMetadata().issuer
       } catch (err) {
+        if (!(err instanceof AuthorizationServerUnavailableError)) throw err
         logger.error(
           'Protected resource metadata unavailable: authorization server not discovered',
           {
             service: mcpName,
-            error: (err as Error).message
+            error: err.message
           }
         )
-        res.setHeader('Retry-After', '30')
-        res.status(503).json({
-          error: 'temporarily_unavailable',
-          error_description: 'The authorization server could not be discovered.'
-        })
+        sendAuthorizationServerUnavailable(res, err)
         return
       }
       res.json({

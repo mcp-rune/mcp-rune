@@ -9,6 +9,12 @@ import * as logger from '#src/runtime/logger.js'
 
 import * as tokenStore from './token-store.js'
 
+/** How long discovery of the authorization server may take before it counts as failed. */
+export const DISCOVERY_TIMEOUT_MS = 5_000
+
+/** How long a failed discovery is remembered before a caller triggers the next one. */
+export const DISCOVERY_RETRY_AFTER_MS = 30_000
+
 interface IntrospectionCacheEntry {
   result: client.IntrospectionResponse
   timestamp: number
@@ -77,6 +83,21 @@ export class AudienceMismatchError extends Error {
 }
 
 /**
+ * Thrown while the authorization server cannot be discovered, carrying how
+ * long until the next discovery attempt.
+ */
+export class AuthorizationServerUnavailableError extends Error {
+  readonly retryAfterSeconds: number
+
+  constructor(retryAfterMs: number, cause?: unknown) {
+    const detail = cause instanceof Error ? `: ${cause.message}` : ''
+    super(`The authorization server could not be discovered${detail}`, { cause })
+    this.name = 'AuthorizationServerUnavailableError'
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
+  }
+}
+
+/**
  * OAuth2 Service - Handles OAuth2/OpenID Connect flows for an MCP server
  *
  * Each MCP server should create its own instance with its specific
@@ -97,6 +118,8 @@ export class OAuthService {
   resourceUri: string | null
   config: client.Configuration | null
 
+  private _discovery: Promise<client.Configuration> | null = null
+  private _discoveryRetryAt: number | null = null
   private _isInsecure: boolean
   private _introspectionCache: Map<string, IntrospectionCacheEntry>
   private _introspectionCacheTTL: number
@@ -165,26 +188,53 @@ export class OAuthService {
   /**
    * Get or create the OpenID Connect client configuration
    * Uses discovery to automatically fetch server metadata
+   *
+   * Concurrent callers share one discovery. A discovery that fails or takes
+   * longer than `DISCOVERY_TIMEOUT_MS` is remembered for
+   * `DISCOVERY_RETRY_AFTER_MS`, during which every caller gets an
+   * `AuthorizationServerUnavailableError` without reaching the authorization
+   * server.
    */
   async getConfig(): Promise<client.Configuration> {
     if (this.config) {
       return this.config
     }
+    if (this._discoveryRetryAt !== null && Date.now() < this._discoveryRetryAt) {
+      throw new AuthorizationServerUnavailableError(this._discoveryRetryAt - Date.now())
+    }
+    this._discovery ??= this._discover().finally(() => {
+      this._discovery = null
+    })
+    return this._discovery
+  }
 
+  private async _discover(): Promise<client.Configuration> {
     logger.info('Discovering OpenID Connect configuration', {
       service: 'oauth2',
       issuer: this.authServerUrl,
       allowInsecure: this._isInsecure
     })
 
-    try {
-      this.config = await client.discovery(
-        new URL(this.authServerUrl),
-        this.clientId,
-        this.clientSecret,
-        undefined, // Use default client authentication method
-        { execute: this._getExecuteOptions() }
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`discovery timed out after ${DISCOVERY_TIMEOUT_MS} ms`)),
+        DISCOVERY_TIMEOUT_MS
       )
+    })
+
+    try {
+      this.config = await Promise.race([
+        client.discovery(
+          new URL(this.authServerUrl),
+          this.clientId,
+          this.clientSecret,
+          undefined, // Use default client authentication method
+          { execute: this._getExecuteOptions() }
+        ),
+        timeout
+      ])
+      this._discoveryRetryAt = null
 
       logger.info('OpenID Connect configuration discovered', {
         service: 'oauth2',
@@ -193,11 +243,14 @@ export class OAuthService {
 
       return this.config
     } catch (err) {
+      this._discoveryRetryAt = Date.now() + DISCOVERY_RETRY_AFTER_MS
       logger.error('Failed to discover OpenID Connect configuration', {
         service: 'oauth2',
         error: (err as Error).message
       })
-      throw err
+      throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
+    } finally {
+      clearTimeout(timer)
     }
   }
 
