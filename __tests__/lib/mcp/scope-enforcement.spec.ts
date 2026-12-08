@@ -246,6 +246,33 @@ describe('scope enforcement on the HTTP transport', () => {
     await client.close()
   })
 
+  it('a token whose introspection response omits scope is refused a scoped operation with 403 insufficient_scope', async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const reply = await postRpc(
+      baseUrl,
+      'tools/call',
+      { name: 'list_tasks', arguments: {} },
+      authServer.issueToken()
+    )
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="tasks:read", ` +
+        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
+    )
+  })
+
+  it('a token whose introspection response omits scope still calls an operation that declares none', async () => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken())
+
+    const result = await client.callTool({ name: 'list_tags', arguments: {} })
+
+    expect(result.content).toEqual([{ type: 'text', text: 'list_tags done' }])
+    await client.close()
+  })
+
   it("a prompt's declared scope guards prompts/get", async () => {
     const { baseUrl, authServer } = await serve()
 

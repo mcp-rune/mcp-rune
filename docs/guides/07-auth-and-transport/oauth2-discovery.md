@@ -183,6 +183,8 @@ new HttpServer({
 
 The server then reads the JSON-RPC body of every request on `/mcp`. A `tools/call` needs the scopes of the named tool or app, a `prompts/get` those of the named prompt, and every other method none. A token holding every required scope, directly or through an implication, is served; an operation that declares no scope is callable by any valid token. Implications are followed transitively: with `{ 'tasks:admin': ['tasks:write'], 'tasks:write': ['tasks:read'] }`, a `tasks:admin` token satisfies a tool that requires `tasks:read`. Passing `scopes` without `oauth` throws at construction: token mode has no per-request token to judge.
 
+A token's scopes are read from the `scope` member of the authorization server's introspection response (RFC 7662), which that RFC makes optional: scope enforcement requires the authorization server to return it. A token whose introspection response omits `scope` holds no scope, so it is refused every scoped operation with `403 insufficient_scope`, and step-up cannot clear that refusal; it still calls every operation that declares none.
+
 A valid token that lacks a required scope is refused, naming every scope the operation requires so a client can request them all in one step-up authorization:
 
 ```

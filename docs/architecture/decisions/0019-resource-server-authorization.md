@@ -41,6 +41,7 @@ Three questions had to be settled: where an operation's requirement is declared,
 ## Consequences
 
 - A server that declares scopes and passes `scopes` starts refusing tokens that lack them: a breaking change for deployers who add declarations, flagged in the CHANGELOG.
+- Scope enforcement requires the authorization server to return `scope` in its introspection response, which RFC 7662 makes optional. A token whose response omits it holds no scope: it is refused every scoped operation with `403 insufficient_scope`, which step-up cannot clear, and still calls every operation that declares none.
 - `tools/list` and `prompts/list` still show operations a token cannot call; filtering lists by scope is not part of this decision.
 - Built-in tools and apps declare no scopes. A deployer guards one by subclassing a tool (`static override requiredScopes`) or re-registering an app with `requiredScopes` set.
 - An app's UI resource (`resources/read`) is not guarded; the scope guards the app's tool call, which is where data is read or written.

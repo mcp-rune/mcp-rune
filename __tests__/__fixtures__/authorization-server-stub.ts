@@ -13,15 +13,15 @@ import express from 'express'
 
 export interface AuthorizationServerStub {
   url: string
-  /** Mint an active access token carrying `scope`, as if a client had obtained it. */
-  issueToken(scope: string): string
+  /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
+  issueToken(scope?: string): string
   close(): Promise<void>
 }
 
 export async function startAuthorizationServerStub(
   resource: string
 ): Promise<AuthorizationServerStub> {
-  const tokens = new Map<string, { scope: string }>()
+  const tokens = new Map<string, { scope?: string }>()
   const codes = new Map<string, { scope: string }>()
   const app = express()
   app.use(express.urlencoded({ extended: true }))
@@ -32,7 +32,7 @@ export async function startAuthorizationServerStub(
   })
   const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
 
-  const issueToken = (scope: string): string => {
+  const issueToken = (scope?: string): string => {
     const token = randomUUID()
     tokens.set(token, { scope })
     return token
@@ -82,7 +82,11 @@ export async function startAuthorizationServerStub(
 
   app.post('/oauth/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
-    res.json(token ? { active: true, scope: token.scope, aud: resource } : { active: false })
+    res.json(
+      token
+        ? { active: true, ...(token.scope !== undefined && { scope: token.scope }), aud: resource }
+        : { active: false }
+    )
   })
 
   return {
