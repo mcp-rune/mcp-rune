@@ -145,6 +145,14 @@ await tracing.initTracing({ publicKey: 'pk-lf-test', secretKey: 'sk-lf-test' })`
   })
 })
 
+/**
+ * The packed package installed with the observability packages its start-up
+ * errors name.
+ *
+ * Contract: once installed, each initialiser loads its package and reports it
+ * started. It does not show that spans are exported when tracing and error
+ * tracking are both enabled: nothing here receives a span or an event.
+ */
 describe('the packed package installed with the observability packages its errors name', () => {
   let dir: string
 
@@ -174,7 +182,7 @@ describe('the packed package installed with the observability packages its error
     )
   })
 
-  it('starts tracing and error tracking once they are installed', () => {
+  it('each initialiser loads its installed package and reports started', () => {
     const run = runNode(
       dir,
       `import { errorTracking, tracing } from '@mcp-rune/mcp-rune/runtime'
