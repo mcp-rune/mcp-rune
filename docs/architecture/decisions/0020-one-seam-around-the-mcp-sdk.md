@@ -34,7 +34,12 @@ The SDK's 2.x line is a different set of packages (`server`, `core`, `node` and 
 
 ## Consequences
 
-- `createServer` returns an `McpServerHandle`, and code that used SDK methods on it (`registerTool`, `server.setRequestHandler`) no longer type-checks; registering through `ToolRegistry` and `AppRegistry` is the supported path. The CHANGELOG states what a consumer changes.
-- `ToolHandlerExtra.sendNotification` takes a progress or a log-message notification, the two a tool sends during its call.
+- Each capability the public types stop exposing has a supported way or none, for a stated reason:
+  - The handle's own registration methods: tools through `ToolRegistry`, an app's tool and resource through `AppRegistry.registerApp`, prompts through the `promptRegistry` passed to `createServer`. Other resources have none; the framework does not model resources beyond apps.
+  - The handle's notification methods: during a tool call, `sendNotification` on the call's `ToolHandlerExtra` (an interceptor's `ctx.extra`; `sendProgress` in a `BaseTool`). Outside a tool call, none: the framework holds no channel to a client beyond the requests it answers.
+  - Other notifications from a tool: `ToolHandlerExtra.sendNotification` takes a progress or a log-message notification, the two a tool sends during its call. A list-change notification has none: a session's tools, prompts and resources are fixed when its server is built.
+  - A session entry's transport `onerror`: none; the framework does not report transport errors per session. Its server's `isConnected()`: `httpServer.sessions.has(sessionId)`, since an entry stays in `sessions` only while its session is open. A session entry's server is an `McpServerHandle`.
+  - A deployer who needs the SDK's own methods builds its own SDK `McpServer`, registers the registries on it and returns it from the `createServer` option of `HttpServer` or `StdioServer`; that code is written against SDK 1.x and moves with the SDK.
+- Casting the handle or a session's transport to the SDK's class works only because the object behind it is the SDK's today. It is outside the supported API and breaks when the migration changes what stands behind the handle.
 - `PromptRegistry.getPrompt` builds messages the framework does not model; the seam passes them to the SDK as built, the one conversion it does not check.
 - Revisit when #407 is planned: if the 2.x line splits the server across objects, the handle becomes a framework class owned by the seam.
