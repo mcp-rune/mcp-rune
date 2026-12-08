@@ -8,11 +8,22 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { ScopeRegistries } from '#src/mcp/scope-enforcement.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import { BaseFormStrategyTool } from './base-form-strategy-tool.js'
 
 export class GetPromptGuideTool extends BaseFormStrategyTool {
+  /** A call hands out the content of the prompt `guide_name` names, so it requires that prompt's scopes. */
+  static override requiredScopesFor(
+    args: Record<string, unknown>,
+    { promptRegistry }: ScopeRegistries
+  ): readonly string[] {
+    const name = args.guide_name
+    const promptClass = typeof name === 'string' ? promptRegistry?.getPromptClass(name) : null
+    return [...this.requiredScopes, ...(promptClass?.requiredScopes ?? [])]
+  }
+
   get name(): string {
     return 'get_prompt_guide'
   }

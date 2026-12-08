@@ -14,6 +14,7 @@ import { defaultFormSummaryRenderer } from '#src/mcp/prompts/form-strategies/def
 import type { FormSummaryRenderer } from '#src/mcp/prompts/form-strategies/form-strategy-definitions.js'
 import { getFormStrategy } from '#src/mcp/prompts/form-strategies/index.js'
 import type { FormStrategyType, PromptClassLike } from '#src/mcp/prompts/prompt-definitions.js'
+import type { ScopeRegistries } from '#src/mcp/scope-enforcement.js'
 import type { ToolDependencies } from '#src/mcp/tools/base-tool.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import type { ToolAnnotations, ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -46,6 +47,17 @@ export class BaseFormStrategyTool extends BaseTool {
    * tool instantiations.
    */
   readonly summaryRenderer: FormSummaryRenderer
+
+  /** A call reads the prompt bound to `model`, so it requires that prompt's scopes. */
+  static override requiredScopesFor(
+    args: Record<string, unknown>,
+    { promptRegistry }: ScopeRegistries
+  ): readonly string[] {
+    const model = args.model
+    const promptClass =
+      typeof model === 'string' ? promptRegistry?.getPromptClassByModel?.(model) : null
+    return [...this.requiredScopes, ...(promptClass?.requiredScopes ?? [])]
+  }
 
   constructor(dependencies: ToolDependencies = {}) {
     super(dependencies)

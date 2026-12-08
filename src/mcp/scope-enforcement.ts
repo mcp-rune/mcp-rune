@@ -27,6 +27,14 @@
  * those of the named prompt, and every other method none. A request whose
  * token lacks them is refused with `403 insufficient_scope`; an operation
  * that declares no scope is callable by any valid token. See ADR 0019.
+ *
+ * A prompt's scopes guard its content on every route that hands it out. A
+ * tool whose call reads another operation's content states what that call
+ * requires by overriding `static requiredScopesFor(args, registries)` on its
+ * `BaseTool` subclass, which this module asks with the call's arguments and
+ * the registries above: `get_prompt_guide` adds the scopes of the prompt
+ * `guide_name` names, and `validate_form` and `get_form_summary` those of the
+ * prompt bound to `model`.
  */
 
 import type { ScopeImplications } from '#src/oauth2/scopes.js'
@@ -37,19 +45,22 @@ import type { PromptRegistry } from './prompts/prompt-registry.js'
 import type { ToolRegistry } from './tools/tool-registry.js'
 
 export interface ScopeEnforcement {
-  /** Tools whose `static requiredScopes` guard `tools/call`. */
+  /** Tools whose `static requiredScopesFor` guard `tools/call`. */
   toolRegistry?: Pick<ToolRegistry, 'getRequiredScopes'>
-  /** Prompts whose `static requiredScopes` guard `prompts/get`. */
-  promptRegistry?: Pick<PromptRegistry, 'getPromptClass'>
+  /** Prompts whose `static requiredScopes` guard `prompts/get` and every tool that reads them. */
+  promptRegistry?: Pick<PromptRegistry, 'getPromptClass' | 'getPromptClassByModel'>
   /** Apps whose `requiredScopes` guard a `tools/call` of their tool. */
   appRegistry?: Pick<AppRegistry, 'getApp'>
   /** Each broader scope mapped to the narrower scopes it satisfies; followed transitively. */
   implications?: ScopeImplications
 }
 
+/** The registries a tool's `static requiredScopesFor` reads to resolve what a call reaches. */
+export type ScopeRegistries = Pick<ScopeEnforcement, 'promptRegistry' | 'appRegistry'>
+
 interface JsonRpcMessage {
   method?: unknown
-  params?: { name?: unknown }
+  params?: { name?: unknown; arguments?: unknown }
 }
 
 export function requiredScopesForRequest(enforcement: ScopeEnforcement, body: unknown): string[] {
@@ -67,7 +78,10 @@ function requiredScopesFor(
   switch (message?.method) {
     case 'tools/call':
       return [
-        ...(toolRegistry?.getRequiredScopes(name) ?? []),
+        ...(toolRegistry?.getRequiredScopes(name, callArguments(message), {
+          promptRegistry,
+          appRegistry
+        }) ?? []),
         ...(appRegistry?.getApp(name)?.requiredScopes ?? [])
       ]
     case 'prompts/get':
@@ -75,4 +89,9 @@ function requiredScopesFor(
     default:
       return []
   }
+}
+
+function callArguments(message: JsonRpcMessage | null): Record<string, unknown> {
+  const args = message?.params?.arguments
+  return typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
 }

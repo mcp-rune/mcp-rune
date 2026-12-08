@@ -20,6 +20,7 @@ import { ApiRequestError } from '../data-layer/errors.js'
 import type { DomainRegistry } from '../domain/registry.js'
 import type { FormSummaryRenderer } from '../prompts/form-strategies/form-strategy-definitions.js'
 import type { PromptRegistry } from '../prompts/prompt-registry.js'
+import type { ScopeRegistries } from '../scope-enforcement.js'
 
 // ============================================================================
 // Types
@@ -166,6 +167,19 @@ export class BaseTool {
    * token may call the tool.
    */
   static requiredScopes: readonly string[] = []
+
+  /**
+   * The OAuth scopes one call of this tool requires, given its arguments and
+   * the registries scope enforcement holds. Default: `requiredScopes`. A tool
+   * whose call hands out a prompt's or app's content overrides it to add that
+   * operation's scopes, so the content is guarded on this route too.
+   */
+  static requiredScopesFor(
+    _args: Record<string, unknown>,
+    _registries: ScopeRegistries
+  ): readonly string[] {
+    return this.requiredScopes
+  }
 
   /**
    * MCP tool annotation defaults for this tool family. Subclasses override

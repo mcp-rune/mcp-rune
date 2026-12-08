@@ -11,6 +11,10 @@
  *
  * These tests run a real `HttpServer` and an in-process authorization server
  * stub on HTTP listeners, with the MCP SDK client where a session is needed.
+ *
+ * A prompt's scopes guard its content on every route that hands it out, not
+ * only `prompts/get`: the bundled form-strategy tools read a prompt by name or
+ * by model, and without that any valid token read a guarded prompt through them.
  */
 
 import http from 'node:http'
@@ -29,6 +33,7 @@ import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
+import { FORM_STRATEGY_TOOL_CLASSES } from '#src/mcp/tools/form-strategies/index.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
@@ -60,11 +65,23 @@ function taskTool(name: string, requiredScopes: readonly string[]): typeof BaseT
 
 class TaskPrompt extends BasePrompt {
   static override requiredScopes = ['tasks:write']
+  static override formStrategy = 'hybrid' as const
+  static override fieldDefinitions = {
+    title: { type: 'string' as const, required: true, description: 'Task title' }
+  }
+  override get promptContent(): string {
+    return 'Ask for the task title, then its due date.'
+  }
 }
+
+const promptRegistry = new BasePromptRegistry()
+promptRegistry.register('task_prompt', TaskPrompt, { description: 'Create a task', model: 'task' })
 
 const toolRegistry = new ToolRegistry({
   models: {},
+  promptRegistry,
   toolClasses: {
+    ...FORM_STRATEGY_TOOL_CLASSES,
     add_task: taskTool('add_task', ['tasks:write']),
     list_tasks: taskTool('list_tasks', ['tasks:read']),
     archive_project: taskTool('archive_project', ['projects:write', 'tasks:write']),
@@ -72,9 +89,6 @@ const toolRegistry = new ToolRegistry({
     sync_tasks: taskTool('sync_tasks', ['tasks:read', 'offline_access'])
   }
 })
-
-const promptRegistry = new BasePromptRegistry()
-promptRegistry.register('task_prompt', TaskPrompt, { description: 'Create a task' })
 
 const appRegistry = new AppRegistry([
   {
@@ -285,6 +299,35 @@ describe('scope enforcement on the HTTP transport', () => {
 
     expect(reply.status).toBe(403)
     expect(reply.headers.get('www-authenticate')).toContain('scope="tasks:write"')
+  })
+
+  it.each([
+    ['get_prompt_guide', { guide_name: 'task_prompt' }],
+    ['validate_form', { model: 'task', fields: {} }],
+    ['get_form_summary', { model: 'task', fields: { title: 'Pay rent' } }]
+  ])("a token lacking a prompt's scope cannot read that prompt through %s", async (tool, args) => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:read'))
+
+    await expect(client.callTool({ name: tool, arguments: args })).rejects.toThrow(
+      /insufficient_scope/
+    )
+    await client.close()
+  })
+
+  it("a token holding a prompt's scope reads that prompt through get_prompt_guide", async () => {
+    const { baseUrl, authServer } = await serve()
+    const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:write'))
+
+    const result = await client.callTool({
+      name: 'get_prompt_guide',
+      arguments: { guide_name: 'task_prompt' }
+    })
+
+    expect(result.content).toEqual([
+      { type: 'text', text: expect.stringContaining('Ask for the task title') }
+    ])
+    await client.close()
   })
 
   it("an app's declared scope guards a call of its tool", async () => {
