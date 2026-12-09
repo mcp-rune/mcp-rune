@@ -11,6 +11,7 @@ import type { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import type { ToolFlowExtensionMap } from '#src/mcp/extensions/tool-flow.js'
 import type { HttpExtensionMap } from '#src/mcp/extensions/types.js'
 import { HttpServer } from '#src/mcp/http-server.js'
+import type { CacheHint } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { OAuthService } from '#src/oauth2/service.js'
@@ -36,7 +37,8 @@ export async function serveOAuthHttpServer({
   extensions,
   toolRegistry = () => new ToolRegistry({ models: {}, toolClasses: {} }),
   appRegistry,
-  toolFlowExtensions
+  toolFlowExtensions,
+  cache
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -45,6 +47,8 @@ export async function serveOAuthHttpServer({
   /** The apps every request is served; none by default. */
   appRegistry?: AppRegistry
   toolFlowExtensions?: ToolFlowExtensionMap
+  /** The cache hints every request's server is built with; the framework's defaults when absent. */
+  cache?: CacheHint
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -74,7 +78,8 @@ export async function serveOAuthHttpServer({
           ...options,
           toolRegistry: tools,
           appRegistry,
-          toolFlowExtensions
+          toolFlowExtensions,
+          ...(cache && { cache })
         })
     },
     extensions
@@ -117,7 +122,8 @@ export const MODERN_REVISION = '2026-07-28'
 /**
  * POST one revision 2026-07-28 request: the per-request envelope in `_meta`,
  * and the `MCP-Protocol-Version`, `Mcp-Method` and, for a named operation,
- * `Mcp-Name` headers that must agree with it. `headers` are sent over them.
+ * `Mcp-Name` headers that must agree with it (the tool's or prompt's name, or
+ * the resource's URI). `headers` are sent over them.
  */
 export function postModernRpc(
   url: string,
@@ -125,7 +131,8 @@ export function postModernRpc(
   params: Record<string, unknown>,
   headers: Record<string, string> = {}
 ): Promise<Response> {
-  const name = typeof params.name === 'string' ? params.name : undefined
+  const named = params.name ?? params.uri
+  const name = typeof named === 'string' ? named : undefined
   return postRpc(
     url,
     method,

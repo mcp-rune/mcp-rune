@@ -1,6 +1,8 @@
 // mcp-rune/server — transport and server factory
 export { HttpServer } from './mcp/http-server.js'
 export type {
+  CacheHint,
+  CacheScope,
   ClientIdentity,
   McpServerHandle,
   McpServerRequest,

@@ -15,7 +15,7 @@ import { z } from 'zod'
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
-import type { McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
+import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
@@ -131,11 +131,15 @@ const appRegistry = new AppRegistry([
   }
 ])
 
-export function createBookshelfServer(options: McpServerRequest): ReturnType<typeof createServer> {
+export function createBookshelfServer(
+  options: McpServerRequest,
+  cache?: CacheHint
+): ReturnType<typeof createServer> {
   return createServer({
     name: SERVER_NAME,
     version: '1.0.0',
     ...options,
+    ...(cache && { cache }),
     toolRegistry,
     promptRegistry,
     appRegistry

@@ -47,6 +47,7 @@ import {
 import { toNodeHandler } from '@modelcontextprotocol/node'
 import {
   type AuthInfo,
+  type CacheHint as SdkCacheHint,
   type CallToolResult,
   CLIENT_INFO_META_KEY,
   createMcpHandler,
@@ -54,6 +55,7 @@ import {
   type Implementation,
   type McpRequestContext,
   McpServer,
+  type PromptMessage as SdkPromptMessage,
   ProtocolError,
   ProtocolErrorCode,
   type ServerContext,
@@ -64,8 +66,11 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { z, type ZodTypeAny } from 'zod'
 
 import type {
+  CacheHint,
+  CacheScope,
   ClientIdentity,
   McpServerHandle,
+  PromptMessage,
   ProtocolEra,
   ProtocolTransport,
   ToolAnnotations,
@@ -158,17 +163,42 @@ export interface AppToolRegistration {
 
 export interface AppResourceRegistration {
   description?: string
+  /** How long, and by whom, a 2026-07-28 client may reuse what `resources/read` returns. */
+  cache: { ttlMs: number; scope: CacheScope }
 }
 
 export type AppResourceContents = {
   contents: Array<{ uri: string; mimeType: string; text: string }>
 }
 
+/** How long a cacheable result stays fresh when the deployer names no lifetime: five minutes. */
+export const DEFAULT_CACHE_TTL_MS: number = 5 * 60 * 1000
+
+/** The methods whose result the `lists` hint of `createProtocolServer` applies to. */
+const LIST_METHODS = [
+  'server/discover',
+  'tools/list',
+  'prompts/list',
+  'resources/list',
+  'resources/templates/list'
+] as const
+
 const builtServers = new WeakSet<McpServerHandle>()
 
-/** Build a server with no tools, prompts or resources registered yet. */
-export function createProtocolServer(info: { name: string; version: string }): McpServerHandle {
-  const server = new McpServer(info)
+/**
+ * Build a server with no tools, prompts or resources registered yet. On a
+ * 2026-07-28 request, `server/discover` and the lists carry `lists`, whose
+ * absent fields take five minutes and `private`; a 2025-11-25 result carries
+ * no cache fields. An invalid `ttlMs` throws a `RangeError`.
+ */
+export function createProtocolServer(
+  info: { name: string; version: string },
+  lists: CacheHint = {}
+): McpServerHandle {
+  const hint = { ttlMs: lists.ttlMs ?? DEFAULT_CACHE_TTL_MS, cacheScope: lists.scope ?? 'private' }
+  const server = new McpServer(info, {
+    cacheHints: Object.fromEntries(LIST_METHODS.map((method) => [method, hint]))
+  })
   builtServers.add(server)
   return server
 }
@@ -366,7 +396,12 @@ export function registerAppResource(
   registration: AppResourceRegistration,
   read: () => AppResourceContents
 ): void {
-  registerAppsResource(sdkServer(server), name, uri, registration, read)
+  const { cache, ...metadata } = registration
+  const cacheHint: SdkCacheHint = { ttlMs: cache.ttlMs, cacheScope: cache.scope }
+  // The Apps helper passes its config on to `registerResource` as given, which
+  // takes the hint; its own config type does not name the field.
+  const config = { ...metadata, cacheHint }
+  registerAppsResource(sdkServer(server), name, uri, config, read)
 }
 
 /**
@@ -435,6 +470,7 @@ type _SdkToolResultFitsTheFramework = Fits<
   CallToolResult & { structuredContent?: Record<string, unknown> },
   ToolResult
 >
+type _PromptMessageFitsTheSdk = Fits<PromptMessage, SdkPromptMessage>
 type _ToolAnnotationsFitTheSdk = Fits<ToolAnnotations, SdkToolAnnotations>
 type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotations>
 type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
@@ -443,3 +479,4 @@ type _SdkStdioTransportFitsTheFramework = Fits<StdioServerTransport, ProtocolTra
 type _ProtocolEraFitsTheSdk = Fits<ProtocolEra, McpRequestContext['era']>
 type _SdkEraFitsTheFramework = Fits<McpRequestContext['era'], ProtocolEra>
 type _SdkClientInfoFitsTheFramework = Fits<Implementation, ClientIdentity>
+type _CacheScopeFitsTheSdk = Fits<CacheScope, NonNullable<SdkCacheHint['cacheScope']>>
