@@ -18,7 +18,10 @@
  *
  * The registry holds the selection store, built once with it and handed to
  * every app tool as `context.selectionStore`, beside the caller's
- * `context.principal`, which `createServer` passes to `registerTools`.
+ * `context.principal`. Over HTTP the principal is the one the request
+ * authenticated as, read from the request scope, so no `createServer`
+ * callback can drop it; elsewhere it is the `principal` passed to
+ * `registerTools`.
  * Selections therefore outlive the server build that stored them. A deployer
  * running several nodes passes a `SelectionStore` over shared storage as the
  * `selectionStore` option; see `selection-store.ts` for the rules it keeps.
@@ -43,6 +46,7 @@ import {
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
+import { getPrincipal } from '#src/runtime/request-context.js'
 
 import { InMemorySelectionStore, type SelectionStore } from './selection-store.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
@@ -170,8 +174,9 @@ interface RegisterToolsOptions {
   createDataLayer?: () => Promise<DataLayer>
   /**
    * The caller the stores partition by, handed to apps as
-   * `context.principal`: the introspection's principal in OAuth mode, absent
-   * in token mode and over stdio.
+   * `context.principal` when the request scope names none: the principal an
+   * HTTP request authenticated as always wins. Absent in token mode and over
+   * stdio, where one caller is served.
    */
   principal?: string
   /**
@@ -324,7 +329,7 @@ export class AppRegistry {
               ...(extraContext ?? {}),
               formSubmitMode: this._formSubmitMode,
               selectionStore: this._selectionStore,
-              principal
+              principal: getPrincipal() ?? principal
             }
 
             context.modelLayer = this._modelLayer

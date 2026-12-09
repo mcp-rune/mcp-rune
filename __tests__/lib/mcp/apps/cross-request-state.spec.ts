@@ -15,7 +15,10 @@
  *
  * These tests run a real `HttpServer` in OAuth mode with the in-process
  * authorization server stub; each connection opens its own session, so its
- * own server build, and each token names its principal.
+ * own server build, and each token names its principal. The server's
+ * `createServer` callback forwards only `sessionId`, `transport` and
+ * `getAccessToken`, the shape a deployer wrote before the stores were
+ * partitioned: the principal reaches the stores from the request itself.
  */
 
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
@@ -101,6 +104,19 @@ describe('selections across requests', () => {
 
     expect(isError).toBe(false)
     expect(body.selection).toMatchObject({ selectionId, model: 'book', ids: ['1', '2'] })
+  })
+
+  it("two principals behind a createServer callback that forwards nothing never see each other's selection", async () => {
+    await serve()
+    const ada = await connectAs('ada')
+    const selectionId = await selectBooks(ada, ['secret-1'])
+
+    const grace = await connectAs('grace')
+    const listed = await grace('get_selection', {})
+    await grace('clear_selection', {})
+
+    expect(listed.body.selections).toEqual([])
+    expect((await ada('get_selection', { selectionId })).body.selection.ids).toEqual(['secret-1'])
   })
 
   it('a selection handle presented by another principal is not found', async () => {

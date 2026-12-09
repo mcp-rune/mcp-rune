@@ -13,6 +13,11 @@
  * entry, giving free distributed-tracing correlation in Loki/Grafana
  * without call-site changes.
  *
+ * `principal` is the caller an active token names, which the request-id
+ * middleware binds from what the authentication step resolved. The app stores
+ * partition by it (`getPrincipal()`), so it reaches every tool call of the
+ * request whatever a deployer's `createServer` callback forwards.
+ *
  * `upstream` is a mutable accumulator: outbound HTTP interceptors call
  * `addUpstreamDuration(ms)` after each upstream call completes, and the
  * inbound request-logger middleware reads it on `res.finish` to render
@@ -29,6 +34,8 @@ export interface UpstreamAccumulator {
 export interface RequestContext {
   requestId: string
   upstream: UpstreamAccumulator
+  /** The caller an active token names; absent in token mode and for an unauthenticated request. */
+  principal?: string
 }
 
 export const requestContext = new AsyncLocalStorage<RequestContext>()
@@ -36,6 +43,11 @@ export const requestContext = new AsyncLocalStorage<RequestContext>()
 /** Returns the current request's ID, or `undefined` outside a request scope. */
 export function getRequestId(): string | undefined {
   return requestContext.getStore()?.requestId
+}
+
+/** Returns the authenticated principal of the current request, or `undefined` when there is none. */
+export function getPrincipal(): string | undefined {
+  return requestContext.getStore()?.principal
 }
 
 /** Returns the current request's upstream accumulator, or `undefined` outside a request scope. */

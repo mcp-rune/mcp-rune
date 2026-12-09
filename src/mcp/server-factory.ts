@@ -59,8 +59,10 @@ interface CreateServerConfig {
   getAccessToken: () => Promise<string>
   /**
    * The caller the app stores partition selections and collected form data
-   * by: the introspection's principal in OAuth mode, which `HttpServer`
-   * passes; absent in token mode and over stdio, where one caller is served.
+   * by, for a transport that authenticates callers itself. `HttpServer` needs
+   * none: the principal a request authenticated as is bound to the request
+   * scope and wins over this one. Absent in token mode and over stdio, where
+   * one caller is served.
    */
   principal?: string
   /**

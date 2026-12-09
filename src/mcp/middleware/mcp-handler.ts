@@ -50,7 +50,6 @@ export interface McpHandlerConfig {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
-    principal?: string
   }) => McpServerHandle
 }
 
@@ -178,8 +177,7 @@ async function handlePost(
       const mcpServer = createMcpServer({
         sessionId: newSessionId,
         transport: 'streamable-http',
-        getAccessToken,
-        ...(authReq.principal !== undefined && { principal: authReq.principal })
+        getAccessToken
       })
       await mcpServer.connect(transport)
 

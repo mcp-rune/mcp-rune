@@ -67,11 +67,13 @@ export async function serveOAuthHttpServer({
     }),
     mcp: {
       name: 'bookshelf',
-      createServer: (request) =>
+      createServer: ({ sessionId, transport, getAccessToken }) =>
         createServer({
           name: 'bookshelf',
           version: '1.0.0',
-          ...request,
+          sessionId,
+          transport,
+          getAccessToken,
           toolRegistry: tools,
           appRegistry,
           toolFlowExtensions
