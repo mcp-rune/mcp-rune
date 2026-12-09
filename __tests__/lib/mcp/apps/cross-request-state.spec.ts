@@ -3,8 +3,8 @@
  *
  * A selection a view stores and the form data the Center-of-Control flow
  * collects are read by a later tool call, which may reach another server
- * build than the one that stored them: today another session, once the
- * transport builds a server per request, another request. So the stores live
+ * build than the one that stored them, since the transport builds a server
+ * per request. So the stores live
  * once per process, outside `createServer`; an entry is addressed by the
  * handle its store minted, and is partitioned by the principal that stored
  * it, so a handle presented by anyone else is not found.
@@ -14,11 +14,10 @@
  * every caller's selections.
  *
  * These tests run a real `HttpServer` in OAuth mode with the in-process
- * authorization server stub; each connection opens its own session, so its
- * own server build, and each token names its principal. The server's
- * `createServer` callback forwards only `sessionId`, `transport` and
- * `getAccessToken`, the shape a deployer wrote before the stores were
- * partitioned: the principal reaches the stores from the request itself.
+ * authorization server stub; every request gets its own server build, and
+ * each token names its principal, or, without a subject, its client. The
+ * server's `createServer` callback forwards no principal: it reaches the
+ * stores from the request itself.
  */
 
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
@@ -70,10 +69,19 @@ async function serve(apps: AppRegistry = appRegistry(), withCenterOfControl = fa
   return served
 }
 
-/** A new session, so a new server build, for the principal `sub`. */
+/** A new client for the principal `sub`, each of whose requests gets its own server build. */
 async function connectAs(sub: string) {
+  return connectWithToken(served!.authServer.issueToken('books:read', { sub }))
+}
+
+/** A new client of the OAuth client `client_id`, with a token whose introspection names no subject. */
+async function connectAsClient(client_id: string) {
+  return connectWithToken(served!.authServer.issueToken('books:read', { sub: null, client_id }))
+}
+
+async function connectWithToken(token: string) {
   const connection = await connectOverHttp(`${served!.baseUrl}/mcp`, {
-    headers: { Authorization: `Bearer ${served!.authServer.issueToken('books:read', { sub })}` }
+    headers: { Authorization: `Bearer ${token}` }
   })
   connections.push(connection)
   const client = connection.client
@@ -130,6 +138,19 @@ describe('selections across requests', () => {
     expect(read.isError).toBe(true)
     expect(read.body.error).toMatch(/not found/)
     expect(listed.body.selections).toEqual([])
+  })
+
+  it('a token whose introspection carries no subject is identified by its client', async () => {
+    await serve()
+    const selectionId = await selectBooks(await connectAsClient('shared-client'), ['1'])
+
+    const sameClient = await connectAsClient('shared-client')
+    const otherClient = await connectAsClient('other-client')
+
+    expect((await sameClient('get_selection', { selectionId })).body.selection.ids).toEqual(['1'])
+    expect((await otherClient('get_selection', { selectionId })).body.code).toBe(
+      'selection_not_found'
+    )
   })
 
   it('two selections of the same model by one principal are kept apart', async () => {
