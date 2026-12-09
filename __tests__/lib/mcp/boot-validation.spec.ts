@@ -16,7 +16,11 @@ vi.mock('#src/mcp/schema/validate-registries.js', async (importOriginal) => {
   }
 })
 
+import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
+import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import type { ToolFlowExtension } from '#src/mcp/extensions/tool-flow.js'
 import { HttpServer } from '#src/mcp/http-server.js'
+import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import type * as ValidateRegistriesModule from '#src/mcp/schema/validate-registries.js'
 
 import type { ApiClient } from '../../../src/core/api-client.js'
@@ -60,8 +64,11 @@ function serverConfig(overrides: Record<string, unknown> = {}) {
 }
 
 describe('lib/mcp/boot-validation', () => {
-  it('registries are validated once per process, not once per request', async () => {
-    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+  /** Serves `callback` over HTTP and sends it `requests` legacy `tools/list` requests. */
+  async function listTools(
+    callback: (options: McpServerRequest) => McpServerHandle,
+    requests: number
+  ): Promise<void> {
     const listener = await new Promise<http.Server>((resolve) => {
       const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
     })
@@ -69,15 +76,11 @@ describe('lib/mcp/boot-validation', () => {
     const httpServer = new HttpServer({
       port: 0,
       accessToken: 'token',
-      mcp: {
-        name: 'boot-validation-probe',
-        createServer: (options) => createServer(serverConfig({ ...options, toolRegistry }))
-      }
+      mcp: { name: 'boot-validation-probe', createServer: callback }
     })
     listener.on('request', httpServer.app)
-    validationRuns.count = 0
     try {
-      for (let id = 1; id <= 3; id++) {
+      for (let id = 1; id <= requests; id++) {
         const reply = await fetch(url, {
           method: 'POST',
           headers: {
@@ -93,8 +96,51 @@ describe('lib/mcp/boot-validation', () => {
       listener.closeAllConnections()
       await new Promise<void>((resolve) => listener.close(() => resolve()))
     }
+  }
+
+  it('registries are validated once per process, not once per request', async () => {
+    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+    validationRuns.count = 0
+
+    await listTools((options) => createServer(serverConfig({ ...options, toolRegistry })), 3)
 
     expect(validationRuns.count).toBe(1)
+  })
+
+  it('a tool-flow extension map written inside the per-request callback is registered and validated once, however many requests build a server', async () => {
+    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+    const appRegistry = new AppRegistry([])
+    let registrations = 0
+    // A new map and a new extension instance on every request, the worst a callback can do.
+    const auditExtension = (): ToolFlowExtension => ({
+      register: (ctx) => {
+        registrations++
+        ctx.registerTool({
+          toolName: 'audit_app',
+          name: 'Audit',
+          description: 'Audits a book',
+          handleToolCall: async () => ({ content: [{ type: 'text', text: 'audited' }] })
+        } as AppDefinition)
+      }
+    })
+    validationRuns.count = 0
+
+    await listTools(
+      (options) =>
+        createServer(
+          serverConfig({
+            ...options,
+            toolRegistry,
+            appRegistry,
+            toolFlowExtensions: { audit: auditExtension() }
+          })
+        ),
+      30
+    )
+
+    expect(registrations).toBe(1)
+    expect(validationRuns.count).toBe(1)
+    expect(appRegistry.getToolNames()).toEqual(['audit_app'])
   })
 
   describe('createServer', () => {

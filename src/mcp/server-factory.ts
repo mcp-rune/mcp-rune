@@ -119,20 +119,42 @@ function unroutedSearchGroups(
   )
 }
 
-interface PreparedRegistries {
-  promptRegistry: PromptRegistry | undefined
-  appRegistry: AppRegistry | undefined
-  toolFlowExtensions: ToolFlowExtensionMap | undefined
-  validate: CreateServerConfig['validate']
-  extraContext: Record<string, unknown>
-}
-
-const preparedRegistries = new WeakMap<ToolRegistry, PreparedRegistries[]>()
+const NO_REGISTRY = {}
 
 /**
- * Validate a set of registries and apply its tool-flow extensions, once: the
- * context the extensions provide is remembered for every later build of the
- * same set. A refused set is not remembered, so it is refused on every build.
+ * The context each prepared set of registries' tool-flow extensions
+ * provided, found by the registries themselves, then by the validation policy
+ * and the extensions' names. The registries are built once, at the
+ * composition root, and are held weakly; the extension map is often written
+ * inside the per-request callback, so its identity and its values' are never
+ * part of the key, and a request can add no entry.
+ */
+const preparedRegistries = new WeakMap<
+  ToolRegistry,
+  WeakMap<object, WeakMap<object, Map<string, Record<string, unknown>>>>
+>()
+
+function preparedEntries(
+  toolRegistry: ToolRegistry,
+  promptRegistry: PromptRegistry | undefined,
+  appRegistry: AppRegistry | undefined
+): Map<string, Record<string, unknown>> {
+  const byPrompts = preparedRegistries.get(toolRegistry) ?? new WeakMap()
+  preparedRegistries.set(toolRegistry, byPrompts)
+  const byApps = byPrompts.get(promptRegistry ?? NO_REGISTRY) ?? new WeakMap()
+  byPrompts.set(promptRegistry ?? NO_REGISTRY, byApps)
+  const entries = byApps.get(appRegistry ?? NO_REGISTRY) ?? new Map()
+  byApps.set(appRegistry ?? NO_REGISTRY, entries)
+  return entries
+}
+
+/**
+ * Validate a set of registries and apply its tool-flow extensions, once per
+ * process: the context the extensions provide is remembered for every later
+ * build of the same registries with extensions of the same names, whatever
+ * map object or extension instances a later build is handed, so an
+ * extension's `register` runs once. A refused set is not remembered, so it is
+ * refused on every build.
  */
 function prepareRegistries(
   config: Pick<
@@ -141,15 +163,10 @@ function prepareRegistries(
   >
 ): Record<string, unknown> {
   const { name, toolRegistry, promptRegistry, appRegistry, toolFlowExtensions, validate } = config
-  const prepared = preparedRegistries.get(toolRegistry) ?? []
-  const known = prepared.find(
-    (entry) =>
-      entry.promptRegistry === promptRegistry &&
-      entry.appRegistry === appRegistry &&
-      entry.toolFlowExtensions === toolFlowExtensions &&
-      entry.validate === validate
-  )
-  if (known) return known.extraContext
+  const entries = preparedEntries(toolRegistry, promptRegistry, appRegistry)
+  const key = JSON.stringify([validate ?? 'throw', Object.keys(toolFlowExtensions ?? {})])
+  const known = entries.get(key)
+  if (known) return known
 
   validateOnce(config)
   const extraContext: Record<string, unknown> = {}
@@ -163,8 +180,7 @@ function prepareRegistries(
     applyToolFlowExtensions(toolFlowExtensions, appRegistry, extraContext, name)
   }
 
-  prepared.push({ promptRegistry, appRegistry, toolFlowExtensions, validate, extraContext })
-  preparedRegistries.set(toolRegistry, prepared)
+  entries.set(key, extraContext)
   return extraContext
 }
 
