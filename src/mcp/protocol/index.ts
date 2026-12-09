@@ -422,20 +422,29 @@ export function setListPromptsHandler(
 }
 
 /**
- * Answer `prompts/get`. A prompt `isKnownPrompt` does not recognise is
- * refused with invalid params before `handler` runs. The messages a prompt
- * builds go to the client as built; the framework does not model their shape.
+ * Answer `prompts/get`. A prompt `isKnownPrompt` does not recognise, or a
+ * request lacking a required argument `missingArguments` names, is refused
+ * with invalid params before `handler` runs. The messages a prompt builds go
+ * to the client as built; the framework does not model their shape.
  */
 export function setGetPromptHandler(
   server: McpServerHandle,
   handler: (params: { name: string; arguments?: Record<string, string> }) => Promise<PromptContent>,
-  isKnownPrompt: (name: string) => boolean
+  isKnownPrompt: (name: string) => boolean,
+  missingArguments: (name: string, args?: Record<string, string>) => string[] = () => []
 ): void {
   sdkServer(server).server.setRequestHandler('prompts/get', async (request) => {
     if (!isKnownPrompt(request.params.name)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         `Prompt "${request.params.name}" not found`
+      )
+    }
+    const missing = missingArguments(request.params.name, request.params.arguments)
+    if (missing.length > 0) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Prompt "${request.params.name}" is missing required arguments: ${missing.join(', ')}`
       )
     }
     return (await handler(request.params)) as GetPromptResult

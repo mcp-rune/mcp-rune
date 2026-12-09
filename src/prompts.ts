@@ -21,6 +21,7 @@ export type {
   FieldValidation,
   FormSchemaFieldDefinition,
   FormStrategyType,
+  PromptArgument,
   PromptClassLike,
   PromptContent,
   PromptFieldDefinition,

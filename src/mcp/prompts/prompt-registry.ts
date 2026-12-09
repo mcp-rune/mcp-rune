@@ -20,6 +20,7 @@
 import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
 
 import type { BasePrompt } from '../prompts/base-prompt.js'
+import type { PromptArgument } from './prompt-definitions.js'
 
 /**
  * Handle for a prompt — the class itself, carrying both its constructor and
@@ -34,6 +35,8 @@ export interface PromptDefinition {
   name: string
   description?: string
   required?: boolean
+  /** The arguments `prompts/get` takes; absent when the prompt declares none. */
+  arguments?: PromptArgument[]
   [key: string]: unknown
 }
 
@@ -108,6 +111,27 @@ export interface RegisterOptions {
 
 const BUILT_IN_OWNER = '<built-in>'
 
+/** The arguments `promptClass` declares, of `args`; every one of `args` when it declares none. */
+function declaredArguments(
+  promptClass: PromptClass,
+  args: Record<string, string>
+): Record<string, string> {
+  const declared = promptClass.arguments ?? []
+  if (declared.length === 0) return args
+  const names = new Set(declared.map((argument) => argument.name))
+  return Object.fromEntries(Object.entries(args).filter(([name]) => names.has(name)))
+}
+
+/** The required arguments `promptClass` declares that `args` lacks. */
+export function missingRequiredArguments(
+  promptClass: PromptClass,
+  args: Record<string, string> = {}
+): string[] {
+  return (promptClass.arguments ?? [])
+    .filter((argument) => argument.required && args[argument.name] === undefined)
+    .map((argument) => argument.name)
+}
+
 interface RegistryEntry {
   promptClass: PromptClass
   description?: string
@@ -173,6 +197,8 @@ export class BasePromptRegistry implements PromptRegistry {
       const def: PromptDefinition = { name }
       if (entry.description !== undefined) def.description = entry.description
       if (entry.required !== undefined) def.required = entry.required
+      const declared = entry.promptClass.arguments ?? []
+      if (declared.length > 0) def.arguments = declared.map((argument) => ({ ...argument }))
       return def
     })
   }
@@ -182,7 +208,7 @@ export class BasePromptRegistry implements PromptRegistry {
     if (!entry) {
       throw new Error(`Prompt "${name}" not found in registry.`)
     }
-    const instance = new entry.promptClass(args)
+    const instance = new entry.promptClass(declaredArguments(entry.promptClass, args))
     const content = instance.promptContent
     return {
       description: instance.description ?? entry.description ?? '',

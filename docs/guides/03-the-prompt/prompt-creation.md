@@ -307,19 +307,24 @@ Stateless prompts:
 
 ## Arguments and rich content
 
-A prompt is built for one `prompts/get` request, with the request's arguments in `this.args`. `promptContent` returns a string, sent as one user text message, or the messages themselves, when the prompt returns an image, an embedded resource or several messages:
+A prompt declares the arguments it takes in `static arguments`, each with a `name`, a `description` and whether it is `required`, and `prompts/list` lists them so a client can ask for them. It is built for one `prompts/get` request, with the request's arguments in `this.args`. A request missing a required argument is refused with invalid params (`-32602`) before the prompt is built, and an argument the prompt does not declare is ignored; a prompt that declares no arguments receives every argument sent. `promptContent` returns a string, sent as one user text message, or the messages themselves, when the prompt returns an image, an embedded resource or several messages:
 
 ```ts file=src/prompts/cover-prompt.ts
 import { BasePrompt, type PromptMessage } from '@mcp-rune/mcp-rune/prompts'
 
 export class CoverPrompt extends BasePrompt {
+  static override arguments = [
+    { name: 'title', description: "The book's title", required: true },
+    { name: 'chapterUri', description: 'The chapter to read the cover from', required: true }
+  ]
+
   override get promptContent(): PromptMessage[] {
     return [
       {
         role: 'user',
         content: {
           type: 'resource',
-          resource: { uri: this.args.chapterUri ?? '', mimeType: 'text/plain', text: 'Chapter one' }
+          resource: { uri: this.args.chapterUri, mimeType: 'text/plain', text: 'Chapter one' }
         }
       },
       { role: 'user', content: { type: 'text', text: `Suggest a cover for "${this.args.title}".` } }
@@ -332,13 +337,18 @@ export class CoverPrompt extends BasePrompt {
 import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
 
 export class CoverPrompt extends BasePrompt {
+  static arguments = [
+    { name: 'title', description: "The book's title", required: true },
+    { name: 'chapterUri', description: 'The chapter to read the cover from', required: true }
+  ]
+
   get promptContent() {
     return [
       {
         role: 'user',
         content: {
           type: 'resource',
-          resource: { uri: this.args.chapterUri ?? '', mimeType: 'text/plain', text: 'Chapter one' }
+          resource: { uri: this.args.chapterUri, mimeType: 'text/plain', text: 'Chapter one' }
         }
       },
       { role: 'user', content: { type: 'text', text: `Suggest a cover for "${this.args.title}".` } }
@@ -385,7 +395,7 @@ promptRegistry.register('create_activity', ActivityPrompt, {
 
 ## Testing Prompts
 
-Test files should verify sections architecture. One caveat on `static arguments`: it is a deployer convention — `BasePromptRegistry.getDefinitions()` surfaces only `name`, `description`, and `required`, so argument declarations reach MCP `prompts/list` only if your registry adds them.
+Test files should verify sections architecture. `BasePromptRegistry.getDefinitions()` lists a prompt's `static arguments` in `prompts/list`; a registry you write yourself lists them only if it adds them.
 
 ```js file=src/arg-names.js
 describe('ActivityPrompt', () => {

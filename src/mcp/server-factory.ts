@@ -29,7 +29,7 @@ import type {
   ToolFlowExtensionContext,
   ToolFlowExtensionMap
 } from '#src/mcp/extensions/tool-flow.js'
-import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import { missingRequiredArguments, type PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import {
   createProtocolServer,
   declareLoggingCapability,
@@ -334,7 +334,11 @@ export function createServer({
         })
         return promptRegistry.getPrompt(promptName, args)
       },
-      (promptName) => promptRegistry.getPromptClass(promptName) !== null
+      (promptName) => promptRegistry.getPromptClass(promptName) !== null,
+      (promptName, args) => {
+        const promptClass = promptRegistry.getPromptClass(promptName)
+        return promptClass ? missingRequiredArguments(promptClass, args) : []
+      }
     )
   }
 

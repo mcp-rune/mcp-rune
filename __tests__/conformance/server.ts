@@ -157,12 +157,19 @@ class SimplePrompt extends BasePrompt {
 }
 
 class PromptWithArguments extends BasePrompt {
+  static override arguments = [
+    { name: 'arg1', description: 'First test argument', required: true },
+    { name: 'arg2', description: 'Second test argument', required: true }
+  ]
   override get promptContent(): string {
     return `Prompt with arguments: arg1='${this.args.arg1}', arg2='${this.args.arg2}'`
   }
 }
 
 class PromptWithEmbeddedResource extends BasePrompt {
+  static override arguments = [
+    { name: 'resourceUri', description: 'URI of the resource to embed', required: true }
+  ]
   override get promptContent(): PromptMessage[] {
     return [
       {
@@ -170,7 +177,7 @@ class PromptWithEmbeddedResource extends BasePrompt {
         content: {
           type: 'resource',
           resource: {
-            uri: this.args.resourceUri ?? '',
+            uri: this.args.resourceUri!,
             mimeType: 'text/plain',
             text: 'Embedded resource content for testing.'
           }

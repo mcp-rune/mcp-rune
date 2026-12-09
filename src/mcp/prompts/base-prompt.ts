@@ -29,11 +29,20 @@ import type {
   FormSchema,
   FormSchemaFieldDefinition,
   FormStrategyType,
+  PromptArgument,
   PromptFieldDefinition,
   Section
 } from './prompt-definitions.js'
 
 export class BasePrompt {
+  /**
+   * The arguments `prompts/get` takes, listed by `prompts/list`. A request
+   * missing a required one is refused with invalid params before the prompt
+   * is built; an argument not declared here is ignored. A prompt that
+   * declares none receives every argument sent.
+   */
+  static arguments: readonly PromptArgument[] = []
+
   /** The arguments the prompt was requested with, by name; empty when none were given. */
   readonly args: Record<string, string>
 
