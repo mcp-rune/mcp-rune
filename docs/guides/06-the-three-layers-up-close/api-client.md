@@ -45,7 +45,7 @@ The lifecycle is per-request — never reuse a client across users:
               └──────────────────────────────┘
 ```
 
-The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The implementation can be axios, fetch, gRPC bridge, or an in-memory stub for tests. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent sessions.
+The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The implementation can be axios, fetch, gRPC bridge, or an in-memory stub for tests. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent callers.
 
 ## Table of Contents
 
@@ -334,7 +334,7 @@ The factory closes over `apiUrl` and `tenant` at startup; the token rotates per 
 
 ## Composing with `OAuthService`
 
-When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md) — you don't fetch it yourself in the factory. `HttpServer` hands your `mcp.createServer` factory a per-session `getAccessToken` callback; pass it straight through to `ToolRegistry.registerTools`:
+When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md) — you don't fetch it yourself in the factory. `HttpServer` calls your `mcp.createServer` factory once per request, with a `getAccessToken` callback that returns that request's own token; pass it straight through to `ToolRegistry.registerTools`:
 
 ```ts file=src/oauth.ts
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
@@ -355,7 +355,7 @@ const httpServer = new HttpServer({
   oauth,
   mcp: {
     name: 'bookshelf',
-    createServer: ({ sessionId, transport, getAccessToken }) => {
+    createServer: ({ getAccessToken }) => {
       const mcpServer = createMcpServer(/* … */)
       toolRegistry.registerTools(mcpServer, { getAccessToken })
       return mcpServer
@@ -381,7 +381,7 @@ const httpServer = new HttpServer({
   oauth,
   mcp: {
     name: 'bookshelf',
-    createServer: ({ sessionId, transport, getAccessToken }) => {
+    createServer: ({ getAccessToken }) => {
       const mcpServer = createMcpServer(/* … */)
       toolRegistry.registerTools(mcpServer, { getAccessToken })
       return mcpServer

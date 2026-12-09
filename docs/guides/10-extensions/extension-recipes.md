@@ -282,21 +282,19 @@ For human-in-the-loop flows ("collect → review → confirm → submit"), opt i
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-// Built once, at the composition root, outside the per-session callback.
+// Built once, at the composition root, outside the per-request callback.
 const centerOfControl = centerOfControlExtension()
 
 const mcp = {
   name: 'my-mcp',
-  createServer: ({ sessionId, transport, getAccessToken }) =>
+  createServer: (request) =>
     createServer({
       name: 'my-mcp',
       version: '1.0.0',
-      sessionId,
-      transport,
+      ...request,
       toolRegistry,
       appRegistry,
-      toolFlowExtensions: { centerOfControl },
-      getAccessToken
+      toolFlowExtensions: { centerOfControl }
     })
 }
 ```
@@ -305,21 +303,19 @@ const mcp = {
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-// Built once, at the composition root, outside the per-session callback.
+// Built once, at the composition root, outside the per-request callback.
 const centerOfControl = centerOfControlExtension()
 
 const mcp = {
   name: 'my-mcp',
-  createServer: ({ sessionId, transport, getAccessToken }) =>
+  createServer: (request) =>
     createServer({
       name: 'my-mcp',
       version: '1.0.0',
-      sessionId,
-      transport,
+      ...request,
       toolRegistry,
       appRegistry,
-      toolFlowExtensions: { centerOfControl },
-      getAccessToken
+      toolFlowExtensions: { centerOfControl }
     })
 }
 ```
