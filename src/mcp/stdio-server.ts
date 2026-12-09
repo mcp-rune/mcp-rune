@@ -65,14 +65,14 @@ export class StdioServer {
   async start(): Promise<void> {
     logger.info(`${this.mcp.name} (stdio) starting`, { service: this.mcp.name })
 
-    const getAccessToken = this.getAccessToken.bind(this)
-    await this.mcp
-      .createServer({ transport: 'stdio', era: 'modern', client: {}, getAccessToken })
-      .close()
+    const request = {
+      transport: 'stdio',
+      sessionId: undefined as never,
+      getAccessToken: this.getAccessToken.bind(this)
+    }
+    await this.mcp.createServer({ ...request, era: 'modern', client: {} }).close()
 
-    serveStdioConnection(({ era, client }) =>
-      this.mcp.createServer({ transport: 'stdio', era, client, getAccessToken })
-    )
+    serveStdioConnection(({ era, client }) => this.mcp.createServer({ ...request, era, client }))
 
     logger.info(`${this.mcp.name} (stdio) running`, { service: this.mcp.name })
   }

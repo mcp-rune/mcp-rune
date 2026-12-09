@@ -65,6 +65,12 @@ interface CreateServerConfig {
   era?: ProtocolEra
   /** The client the request names, for the log, error-tracking and tracing context. */
   client?: ClientIdentity
+  /**
+   * @deprecated There is no session: ignored, and always `undefined` in the
+   * request `HttpServer` and `StdioServer` hand their `createServer` option.
+   * Removed once the published scaffolder no longer passes it.
+   */
+  sessionId?: string
   toolRegistry: ToolRegistry
   promptRegistry?: PromptRegistry
   appRegistry?: AppRegistry

@@ -45,6 +45,7 @@ The framework's own state follows that rule. The selection store is held by the 
 ## Consequences
 
 - The seam's handshake- and session-shaped exports, `onClientInitialized`, `createHttpSessionTransport` and `createStdioTransport` (ADR 0020), are gone; the client identity each request carries and the per-request entries replace them. `HttpServer.sessions`, `SessionManager`, `SessionEntry` and `HttpSessionTransport` are removed, and the `/health` route no longer reports active sessions.
+- `sessionId` stays, deprecated, on the callback's request (always `undefined`, typed `never`) and on `createServer`'s options (ignored), so projects from the published scaffolder still compile; it goes once the scaffolder no longer generates it and the docs' pinned `runeCli` is bumped.
 - Cache hints (`ttlMs`, `cacheScope`) are the SDK's defaults until the framework sets them, and a tool's input request is not yet served; both follow in later changes under epic #407.
 - `server/discover` and `subscriptions/listen` are classified for scope enforcement, `initialize` and `ping` stay classified for 2025 traffic, the removed methods stay unhandled and unclassified, and the rate limiter's keys do not change (ADR 0019).
 - A deployer that keeps state between calls stores it by principal and hands the client a handle; a deployment running several processes behind a load balancer shares that store between them.

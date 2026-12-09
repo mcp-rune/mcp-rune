@@ -177,6 +177,7 @@ export class HttpServer {
     this.mcpHandler = createHttpRequestHandler(({ era, client, auth }) =>
       this.mcp.createServer({
         transport: 'streamable-http',
+        sessionId: undefined as never,
         era,
         client,
         ...(auth?.principal !== undefined && { principal: auth.principal }),
@@ -401,6 +402,7 @@ export class HttpServer {
   private async _buildOnce(): Promise<void> {
     const server = this.mcp.createServer({
       transport: 'streamable-http',
+      sessionId: undefined as never,
       era: 'modern',
       client: {},
       getAccessToken: async () => {

@@ -36,6 +36,7 @@ import { z, type ZodTypeAny } from 'zod'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import type { McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
+import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { type ApiClientFactory, ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -494,6 +495,52 @@ describe('one endpoint for both revisions over Streamable HTTP', () => {
       exit.mockRestore()
     }
   })
+})
+
+it('a createServer callback written for the session-shaped request still serves, with no session id', async () => {
+  const seen: unknown[] = []
+  // The callback every published scaffolder generates, typed as it types it.
+  const mcpConfig = {
+    name: SERVER_NAME,
+    createServer({
+      sessionId,
+      transport,
+      getAccessToken
+    }: {
+      sessionId: string
+      transport: string
+      getAccessToken: () => Promise<string>
+    }) {
+      seen.push(sessionId)
+      return createServer({
+        name: SERVER_NAME,
+        version: '1.0.0',
+        sessionId,
+        transport,
+        getAccessToken,
+        toolRegistry: new ToolRegistry({ models: {}, toolClasses: { who_am_i: WhoAmITool } })
+      })
+    }
+  }
+  listener = await new Promise<http.Server>((resolve) => {
+    const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const baseUrl = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
+  listener.on(
+    'request',
+    new HttpServer({ port: 0, baseUrl, accessToken: 'bookshelf-token', mcp: mcpConfig }).app
+  )
+  const connection = await connectOverHttp(`${baseUrl}/mcp`, { revision: MODERN_REVISION })
+  try {
+    const { tools } = await connection.client.listTools()
+
+    expect(tools.map((tool) => tool.name)).toEqual(['who_am_i'])
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((sessionId) => sessionId === undefined)).toBe(true)
+  } finally {
+    await connection.close()
+    await closeListener()
+  }
 })
 
 describe('stdio connections', () => {

@@ -191,6 +191,13 @@ export interface McpServerRequest {
   principal?: string
   /** Resolves the access token this request's tools reach the backend with. */
   getAccessToken: () => Promise<string>
+  /**
+   * @deprecated There is no session: always `undefined`, and `createServer`
+   * ignores it. Typed `never` so a callback written for the session-shaped
+   * request, as every published scaffolder generates, still compiles. Removed
+   * once the scaffolder no longer generates it.
+   */
+  sessionId: never
 }
 
 /**
