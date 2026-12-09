@@ -40,10 +40,12 @@ export type {
   SelectionStrategy
 } from './mcp/apps/lib/selection-store.js'
 export {
+  IDS_PER_SELECTION,
   InMemorySelectionStore,
   SELECTION_TTL_MS,
   SelectionMergeError,
-  SELECTIONS_PER_PRINCIPAL
+  SELECTIONS_PER_PRINCIPAL,
+  SelectionSizeError
 } from './mcp/apps/lib/selection-store.js'
 export { createSelectionTools } from './mcp/apps/lib/selection-tools.js'
 export { createMultiPickModelApp } from './mcp/apps/multi-pick-model-app/index.js'

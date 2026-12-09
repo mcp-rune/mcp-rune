@@ -10,6 +10,7 @@
  */
 
 import {
+  IDS_PER_SELECTION,
   InMemorySelectionStore,
   SELECTION_TTL_MS,
   SELECTIONS_PER_PRINCIPAL
@@ -143,6 +144,47 @@ describe('InMemorySelectionStore', () => {
       expect(await store.get(ADA, handles[0])).toBeUndefined()
       expect(await store.get(ADA, handles[1])).toMatchObject({ ids: ['1'] })
       expect(await store.list('grace')).toHaveLength(1)
+    })
+  })
+
+  describe('the IDs one selection holds', () => {
+    const idsFrom = (start: number, count: number) =>
+      Array.from({ length: count }, (_, i) => String(start + i))
+
+    it('an add past the bound is refused and leaves the selection as it was', async () => {
+      const { selectionId } = (await store.set(ADA, {
+        model: 'book',
+        mode: 'ids',
+        ids: idsFrom(0, IDS_PER_SELECTION - 1)
+      }))!
+
+      await expect(
+        store.set(ADA, {
+          selectionId,
+          model: 'book',
+          mode: 'ids',
+          ids: idsFrom(IDS_PER_SELECTION, 2),
+          strategy: 'add'
+        })
+      ).rejects.toThrow(`at most ${IDS_PER_SELECTION} IDs`)
+      expect((await store.get(ADA, selectionId))!.ids).toHaveLength(IDS_PER_SELECTION - 1)
+    })
+
+    it('a selection of more IDs than the bound is refused', async () => {
+      await expect(
+        store.set(ADA, { model: 'book', mode: 'ids', ids: idsFrom(0, IDS_PER_SELECTION + 1) })
+      ).rejects.toThrow(/Select the records as a filter/)
+      expect(await store.list(ADA)).toEqual([])
+    })
+
+    it('a selection may hold exactly the bound', async () => {
+      const stored = await store.set(ADA, {
+        model: 'book',
+        mode: 'ids',
+        ids: idsFrom(0, IDS_PER_SELECTION)
+      })
+
+      expect(stored!.ids).toHaveLength(IDS_PER_SELECTION)
     })
   })
 

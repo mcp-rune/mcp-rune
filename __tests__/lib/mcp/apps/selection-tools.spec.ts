@@ -1,4 +1,7 @@
-import { InMemorySelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
+import {
+  IDS_PER_SELECTION,
+  InMemorySelectionStore
+} from '../../../../src/mcp/apps/lib/selection-store.js'
 import { createSelectionTools } from '../../../../src/mcp/apps/lib/selection-tools.js'
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
@@ -257,6 +260,23 @@ describe('createSelectionTools', () => {
 
       expect(parsed.selection).toMatchObject({ model: 'activity', ids: ['3'] })
       expect(await selectionStore.list(principal)).toHaveLength(1)
+    })
+
+    it('answers an add past the bound on one selection as an error result naming it', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: Array.from({ length: IDS_PER_SELECTION }, (_, i) => String(i))
+      })
+
+      const result = await addTool.handleToolCall(
+        { selectionId, model: 'activity', ids: ['one-more'] },
+        { selectionStore, principal }
+      )
+
+      expect(result.isError).toBe(true)
+      expect(parse(result).error).toMatch(`at most ${IDS_PER_SELECTION} IDs`)
     })
 
     it('returns error when the selection is filter-mode', async () => {

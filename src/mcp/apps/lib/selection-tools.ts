@@ -38,7 +38,13 @@ import { z } from 'zod'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext } from './app-shared-entities.js'
-import { type SelectionEntry, type SelectionInput, SelectionMergeError } from './selection-store.js'
+import {
+  IDS_PER_SELECTION,
+  type SelectionEntry,
+  type SelectionInput,
+  SelectionMergeError,
+  SelectionSizeError
+} from './selection-store.js'
 
 interface AppToolDefinition {
   resourceUri?: string
@@ -90,7 +96,9 @@ async function storeSelection(
     const selection = await selectionStore!.set(principal, input)
     return selection ?? notFound(input.selectionId)
   } catch (err) {
-    if (err instanceof SelectionMergeError) return errorResult(err.message)
+    if (err instanceof SelectionMergeError || err instanceof SelectionSizeError) {
+      return errorResult(err.message)
+    }
     throw err
   }
 }
@@ -390,7 +398,7 @@ export function createSharedSelectionTools(
         )
       }
 
-      const perPage = Math.max(existing.total || 1, 1)
+      const perPage = Math.min(Math.max(existing.total || 1, 1), IDS_PER_SELECTION + 1)
       const result = await dataLayer.searchNormalized(model, undefined, existing.filters, {
         page: 1,
         perPage

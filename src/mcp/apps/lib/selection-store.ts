@@ -13,7 +13,8 @@
  * `selectionStore` option of `AppRegistry` (or `createDefaultAppRegistry`),
  * keeping the same rules: handles of 128 random bits, one partition per
  * principal, entries dropped `SELECTION_TTL_MS` after their last write and
- * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first.
+ * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first, and no selection holding
+ * more than `IDS_PER_SELECTION` IDs.
  *
  * Each `set()` call accepts a `strategy`:
  *   - `'replace'` (default): store the selection under a new handle, or over
@@ -30,6 +31,13 @@ export const SELECTION_TTL_MS = 30 * 60 * 1000
 
 /** How many selections one principal holds; storing one more drops the oldest. */
 export const SELECTIONS_PER_PRINCIPAL = 100
+
+/**
+ * How many IDs one selection holds. A write that would leave more is refused
+ * with `SelectionSizeError` and leaves the selection as it was; a larger set
+ * of records is selected as a filter.
+ */
+export const IDS_PER_SELECTION = 10_000
 
 export interface SelectionEntry {
   selectionId: string
@@ -61,6 +69,16 @@ export class SelectionMergeError extends Error {
   }
 }
 
+export class SelectionSizeError extends Error {
+  constructor(count: number) {
+    super(
+      `A selection holds at most ${IDS_PER_SELECTION} IDs; this one would hold ${count}. ` +
+        'Select the records as a filter instead.'
+    )
+    this.name = 'SelectionSizeError'
+  }
+}
+
 /**
  * Every method takes the caller's principal (`undefined` in token mode and
  * over stdio) and answers only from that principal's selections.
@@ -69,7 +87,9 @@ export interface SelectionStore {
   /**
    * Stores a selection and answers it with its `selectionId`; `undefined`
    * when `input.selectionId` names no selection of the principal. Rejects
-   * with `SelectionMergeError` when an `'add'` cannot be merged.
+   * with `SelectionMergeError` when an `'add'` cannot be merged, and with
+   * `SelectionSizeError` when the selection would hold more than
+   * `IDS_PER_SELECTION` IDs.
    */
   set(principal: string | undefined, input: SelectionInput): Promise<SelectionEntry | undefined>
   get(principal: string | undefined, selectionId: string): Promise<SelectionEntry | undefined>
@@ -104,6 +124,7 @@ export class InMemorySelectionStore implements SelectionStore {
     const existing = selectionId ? this._entries.get(principal, selectionId) : undefined
     if (selectionId && !existing) return undefined
     const handle = selectionId ?? mintHandle()
+    if ((ids?.length ?? 0) > IDS_PER_SELECTION) throw new SelectionSizeError(ids!.length)
 
     if (strategy === 'add') {
       if (mode !== 'ids') {
@@ -127,6 +148,7 @@ export class InMemorySelectionStore implements SelectionStore {
       }
       const union = new Set<string>(existing?.ids ?? [])
       for (const id of ids ?? []) union.add(String(id))
+      if (union.size > IDS_PER_SELECTION) throw new SelectionSizeError(union.size)
       return this._put(principal, {
         selectionId: handle,
         model,
