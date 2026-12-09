@@ -257,8 +257,8 @@ function buildFlowFigure() {
   })
   body += authToClient(574)
 
-  // ===== Phase 6 — Authenticated session ===============================
-  body += phaseBand(598, 'AUTHENTICATED SESSION', 368, 184)
+  // ===== Phase 6 — Authenticated requests ===============================
+  body += phaseBand(598, 'AUTHENTICATED REQUESTS', 368, 184)
 
   body += text(midX, 620, 'POST /mcp + Authorization: Bearer', {
     size: 11,
@@ -273,8 +273,8 @@ function buildFlowFigure() {
   })
   body += mcpProxiedAuth(628)
 
-  // Final teal reply — session created.
-  body += text(midX, 652, 'Session created · MCP tools served', {
+  // Final teal reply — each request judged.
+  body += text(midX, 652, 'Each request judged · MCP tools served', {
     size: 11,
     fill: colors.teal,
     anchor: 'middle'

@@ -40,9 +40,9 @@ export async function serveOAuthHttpServer({
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
-  /** The tools every session serves, given the authorization server behind it; none by default. */
+  /** The tools every request is served, given the authorization server behind it; none by default. */
   toolRegistry?: (authServer: AuthorizationServerStub) => ToolRegistry
-  /** The apps every session serves; none by default. */
+  /** The apps every request is served; none by default. */
   appRegistry?: AppRegistry
   toolFlowExtensions?: ToolFlowExtensionMap
 } = {}): Promise<ServedOAuthHttpServer> {
@@ -67,13 +67,11 @@ export async function serveOAuthHttpServer({
     }),
     mcp: {
       name: 'bookshelf',
-      createServer: ({ sessionId, transport, getAccessToken }) =>
+      createServer: (options) =>
         createServer({
           name: 'bookshelf',
           version: '1.0.0',
-          sessionId,
-          transport,
-          getAccessToken,
+          ...options,
           toolRegistry: tools,
           appRegistry,
           toolFlowExtensions
@@ -112,6 +110,53 @@ export function postRpc(
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
   })
+}
+
+export const MODERN_REVISION = '2026-07-28'
+
+/**
+ * POST one revision 2026-07-28 request: the per-request envelope in `_meta`,
+ * and the `MCP-Protocol-Version`, `Mcp-Method` and, for a named operation,
+ * `Mcp-Name` headers that must agree with it. `headers` are sent over them.
+ */
+export function postModernRpc(
+  url: string,
+  method: string,
+  params: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Promise<Response> {
+  const name = typeof params.name === 'string' ? params.name : undefined
+  return postRpc(
+    url,
+    method,
+    {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': MODERN_REVISION,
+        'io.modelcontextprotocol/clientInfo': { name: 'curl', version: '8.0.0' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+        ...(params._meta as Record<string, unknown> | undefined)
+      }
+    },
+    {
+      'mcp-protocol-version': MODERN_REVISION,
+      'mcp-method': method,
+      ...(name !== undefined && { 'mcp-name': name }),
+      ...headers
+    }
+  )
+}
+
+/** The JSON-RPC messages of a reply, whether it came as a JSON body or an SSE stream. */
+export async function rpcMessages(reply: Response): Promise<Array<Record<string, unknown>>> {
+  const text = await reply.text()
+  if (!reply.headers.get('content-type')?.includes('text/event-stream')) {
+    return [JSON.parse(text)].flat()
+  }
+  return text
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => JSON.parse(line.slice('data:'.length)))
 }
 
 export function bearer(token: string): Record<string, string> {

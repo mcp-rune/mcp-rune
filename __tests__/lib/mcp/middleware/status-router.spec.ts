@@ -19,43 +19,21 @@ describe('lib/mcp/middleware/status-router', () => {
   })
 
   describe('/health', () => {
-    it('returns ok with service, transport, and activeSessions', () => {
-      const router = createStatusRouter({
-        serviceName: 'svc',
-        getActiveSessions: () => 0
-      })
+    it('returns ok with service and transport', () => {
+      const router = createStatusRouter({ serviceName: 'svc' })
 
       findRouteHandler(router, 'get', '/health')({}, mockRes)
 
       expect(mockRes.json).toHaveBeenCalledWith({
         status: 'ok',
         service: 'svc',
-        transport: 'streamable-http',
-        activeSessions: 0
+        transport: 'streamable-http'
       })
-    })
-
-    it('reads active session count live via getActiveSessions', () => {
-      let count = 0
-      const router = createStatusRouter({
-        serviceName: 'svc',
-        getActiveSessions: () => count
-      })
-      const handler = findRouteHandler(router, 'get', '/health')
-
-      count = 3
-      handler({}, mockRes)
-      expect(mockRes.json.mock.calls[0][0].activeSessions).toBe(3)
-
-      count = 7
-      handler({}, mockRes)
-      expect(mockRes.json.mock.calls[1][0].activeSessions).toBe(7)
     })
 
     it('includes promptCache when the prompt registry exposes getStats', () => {
       const router = createStatusRouter({
         serviceName: 'svc',
-        getActiveSessions: () => 0,
         promptRegistry: { getStats: () => ({ hits: 5, misses: 2 }) }
       })
 
@@ -69,7 +47,6 @@ describe('lib/mcp/middleware/status-router', () => {
     it('omits promptCache when the registry has no getStats', () => {
       const router = createStatusRouter({
         serviceName: 'svc',
-        getActiveSessions: () => 0,
         promptRegistry: {}
       })
 
@@ -84,7 +61,6 @@ describe('lib/mcp/middleware/status-router', () => {
     it('returns service + cache when getStats is available', () => {
       const router = createStatusRouter({
         serviceName: 'svc',
-        getActiveSessions: () => 0,
         promptRegistry: { getStats: () => ({ size: 12 }) }
       })
 
@@ -94,10 +70,7 @@ describe('lib/mcp/middleware/status-router', () => {
     })
 
     it('is not registered at all when getStats is absent', () => {
-      const router = createStatusRouter({
-        serviceName: 'svc',
-        getActiveSessions: () => 0
-      })
+      const router = createStatusRouter({ serviceName: 'svc' })
 
       expect(() => findRouteHandler(router, 'get', '/cache-stats')).toThrow(/Route not found/)
     })

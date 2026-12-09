@@ -114,8 +114,10 @@ export interface ToolFlowExtension {
    */
   requires?: ToolFlowExtensionCapability[]
   /**
-   * Apply the extension to the host. Called on every MCP server build,
-   * before app tools are registered on the underlying `McpServer`. Must be
+   * Apply the extension to the host. Called once per set of registries,
+   * on the first server build, before app tools are registered on the
+   * underlying `McpServer`; later builds of the same registries with an
+   * extension of the same name reuse what it provided. Must be
    * synchronous — `createServer` registers app tools immediately after, so a
    * tool added after an `await` would reach the McpServer too late. Do async
    * setup before `createServer` and pass the results in via the extension's

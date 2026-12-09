@@ -135,7 +135,7 @@ promptRegistry.register('test_simple_prompt', SimplePrompt, {
 
 const toolRegistry = new ToolRegistry({ models: {}, promptRegistry, toolClasses })
 
-new HttpServer({
+await new HttpServer({
   port: Number(process.env.PORT),
   accessToken: 'conformance-token',
   mcp: {

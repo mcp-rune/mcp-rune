@@ -2,10 +2,7 @@
 const { mockUnderlyingServer, MockMcpServer, mockErrorTracking, mockTracing } = vi.hoisted(() => {
   const underlyingServer = {
     setRequestHandler: vi.fn(),
-    registerCapabilities: vi.fn(),
-    oninitialized: undefined as (() => void) | undefined,
-    getClientVersion: vi.fn(),
-    getClientCapabilities: vi.fn()
+    registerCapabilities: vi.fn()
   }
   const MockMcpServerFn = vi.fn(function () {
     this.server = underlyingServer
@@ -56,7 +53,7 @@ vi.mock('#src/mcp/forms/form-handlers.js', () => ({
 import { McpServer } from '@modelcontextprotocol/server'
 
 import { createServer } from '../../../src/mcp/server-factory.js'
-import * as logger from '../../../src/runtime/logger.js'
+import { requestContext } from '../../../src/runtime/request-context.js'
 
 describe('lib/mcp/server-factory', () => {
   let mockToolRegistry
@@ -65,7 +62,6 @@ describe('lib/mcp/server-factory', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUnderlyingServer.oninitialized = undefined
 
     mockToolRegistry = {
       registerTools: vi.fn(),
@@ -91,7 +87,6 @@ describe('lib/mcp/server-factory', () => {
       createServer({
         name: 'test-server',
         version: '1.0.0',
-        sessionId: 'test-session-1',
         transport: 'stdio',
         toolRegistry: mockToolRegistry,
         getAccessToken: mockGetAccessToken
@@ -104,7 +99,6 @@ describe('lib/mcp/server-factory', () => {
       createServer({
         name: 'test-server',
         version: '1.0.0',
-        sessionId: 'test-session-1',
         transport: 'stdio',
         toolRegistry: mockToolRegistry,
         getAccessToken: mockGetAccessToken
@@ -122,7 +116,6 @@ describe('lib/mcp/server-factory', () => {
       const result = createServer({
         name: 'test-server',
         version: '1.0.0',
-        sessionId: 'test-session-1',
         transport: 'stdio',
         toolRegistry: mockToolRegistry,
         getAccessToken: mockGetAccessToken
@@ -350,140 +343,89 @@ describe('lib/mcp/server-factory', () => {
     })
   })
 
-  describe('oninitialized hook', () => {
-    it('should set oninitialized callback on the underlying server', () => {
-      createServer({
-        name: 'test-server',
-        version: '1.0.0',
-        sessionId: 'test-session-1',
-        transport: 'stdio',
-        toolRegistry: mockToolRegistry,
-        getAccessToken: mockGetAccessToken
-      })
-
-      expect(mockUnderlyingServer.oninitialized).toBeTypeOf('function')
-    })
-
-    it('should log client info and enrich context when client connects', () => {
-      mockUnderlyingServer.getClientVersion.mockReturnValue({
-        name: 'claude-code',
-        version: '1.2.3'
-      })
-      mockUnderlyingServer.getClientCapabilities.mockReturnValue({
-        sampling: {},
-        roots: { listChanged: true }
-      })
-
-      createServer({
-        name: 'test-server',
-        version: '1.0.0',
-        sessionId: 'session-abc',
-        transport: 'stdio',
-        toolRegistry: mockToolRegistry,
-        getAccessToken: mockGetAccessToken
-      })
-
-      // Trigger the oninitialized hook
-      mockUnderlyingServer.oninitialized!()
-
-      expect(logger.info).toHaveBeenCalledWith(
-        'Client connected',
-        expect.objectContaining({
-          service: 'test-server',
-          sessionId: 'session-abc',
-          clientName: 'claude-code',
-          clientVersion: '1.2.3',
-          transport: 'stdio',
-          capabilities: {
-            sampling: true,
-            roots: true,
-            rootsListChanged: true,
-            experimental: []
-          }
+  describe('client identity per request', () => {
+    it('the client a request names reaches the log context', () => {
+      requestContext.run({ requestId: 'req-1', upstream: { totalMs: 0, calls: 0 } }, () =>
+        createServer({
+          name: 'test-server',
+          version: '1.0.0',
+          transport: 'streamable-http',
+          era: 'modern',
+          client: { name: 'claude-code', version: '1.2.3' },
+          toolRegistry: mockToolRegistry,
+          getAccessToken: mockGetAccessToken
         })
       )
 
+      expect(mockToolRegistry.registerTools).toHaveBeenCalledWith(
+        expect.any(Object),
+        expect.objectContaining({
+          logContext: {
+            service: 'test-server',
+            transport: 'streamable-http',
+            era: 'modern',
+            clientName: 'claude-code',
+            clientVersion: '1.2.3'
+          }
+        })
+      )
       expect(mockErrorTracking.setMcpClientContext).toHaveBeenCalledWith({
         name: 'claude-code',
         version: '1.2.3',
-        transport: 'stdio'
+        transport: 'streamable-http'
       })
-
       expect(mockTracing.setSessionContext).toHaveBeenCalledWith({
-        sessionId: 'session-abc',
         metadata: {
-          transport: 'stdio',
+          transport: 'streamable-http',
+          era: 'modern',
           clientName: 'claude-code',
-          clientVersion: '1.2.3'
+          clientVersion: '1.2.3',
+          requestId: 'req-1'
         }
       })
     })
 
-    it('should default to unknown when client version is not available', () => {
-      mockUnderlyingServer.getClientVersion.mockReturnValue(undefined)
-      mockUnderlyingServer.getClientCapabilities.mockReturnValue(undefined)
-
+    it('a request that names no client is logged as an unknown client', () => {
       createServer({
         name: 'test-server',
         version: '1.0.0',
-        sessionId: 'session-xyz',
-        transport: 'streamable-http',
-        toolRegistry: mockToolRegistry,
-        getAccessToken: mockGetAccessToken
-      })
-
-      mockUnderlyingServer.oninitialized!()
-
-      expect(logger.info).toHaveBeenCalledWith(
-        'Client connected',
-        expect.objectContaining({
-          clientName: 'unknown',
-          clientVersion: 'unknown',
-          transport: 'streamable-http',
-          capabilities: {
-            sampling: false,
-            roots: false,
-            rootsListChanged: false,
-            experimental: []
-          }
-        })
-      )
-
-      expect(mockErrorTracking.setMcpClientContext).toHaveBeenCalledWith({
-        name: 'unknown',
-        version: 'unknown',
-        transport: 'streamable-http'
-      })
-    })
-
-    it('should include experimental capability keys', () => {
-      mockUnderlyingServer.getClientVersion.mockReturnValue({
-        name: 'opencode',
-        version: '0.5.0'
-      })
-      mockUnderlyingServer.getClientCapabilities.mockReturnValue({
-        experimental: { tasks: {}, streaming: {} }
-      })
-
-      createServer({
-        name: 'test-server',
-        version: '1.0.0',
-        sessionId: 'session-exp',
         transport: 'stdio',
         toolRegistry: mockToolRegistry,
         getAccessToken: mockGetAccessToken
       })
 
-      mockUnderlyingServer.oninitialized!()
-
-      expect(logger.info).toHaveBeenCalledWith(
-        'Client connected',
+      expect(mockToolRegistry.registerTools).toHaveBeenCalledWith(
+        expect.any(Object),
         expect.objectContaining({
-          capabilities: expect.objectContaining({
-            experimental: ['tasks', 'streaming']
+          logContext: expect.objectContaining({
+            era: 'legacy',
+            clientName: 'unknown',
+            clientVersion: 'unknown'
           })
         })
       )
+      expect(mockErrorTracking.setMcpClientContext).toHaveBeenCalledWith({
+        name: 'unknown',
+        version: 'unknown',
+        transport: 'stdio'
+      })
+    })
+
+    it('a server built for a 2026-07-28 request declares logging, and one built for 2025-11-25 does not', () => {
+      const build = (era: 'legacy' | 'modern') =>
+        createServer({
+          name: 'test-server',
+          version: '1.0.0',
+          transport: 'streamable-http',
+          era,
+          toolRegistry: mockToolRegistry,
+          getAccessToken: mockGetAccessToken
+        })
+
+      build('legacy')
+      expect(mockUnderlyingServer.registerCapabilities).not.toHaveBeenCalledWith({ logging: {} })
+      build('modern')
+      expect(mockUnderlyingServer.registerCapabilities).toHaveBeenCalledWith({ logging: {} })
     })
   })
 

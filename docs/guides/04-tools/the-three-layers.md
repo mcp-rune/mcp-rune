@@ -65,7 +65,7 @@ export interface ToolDependencies {
 
 ## `DataLayer` — backend I/O
 
-**Lifetime:** constructed per authenticated request. Carries the session's access token (when applicable). The same instance threads through every tool invocation in that request.
+**Lifetime:** constructed per authenticated request. Carries the request's access token (when applicable). The same instance threads through every tool invocation in that request.
 
 **Surface:**
 

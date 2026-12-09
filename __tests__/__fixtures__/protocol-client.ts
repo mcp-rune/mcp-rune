@@ -1,9 +1,11 @@
 /**
  * The MCP SDK's own client, connected over the wire, for the protocol
  * handshake tests. The only file those tests import the SDK through, so the
- * SDK's packages and module paths can move without touching the tests. The
- * client runs in its default mode, which opens with the `initialize`
- * handshake of revision 2025-11-25.
+ * SDK's packages and module paths can move without touching the tests. By
+ * default the client runs in its default mode, which opens with the
+ * `initialize` handshake of revision 2025-11-25; given a `revision`, it is
+ * pinned to it, as a client negotiating revision 2026-07-28 is, and never
+ * falls back.
  *
  * Every message the server sends back is recorded, so a test can read what
  * the handshake negotiated without relying on a client getter.
@@ -37,10 +39,12 @@ export interface Connection {
   notificationsReceived(method: string): unknown[]
   /** The `result` of the server's reply to `initialize`. */
   initializeResult(): Record<string, unknown>
-  /** The session id the server issued; Streamable HTTP only. */
+  /** Every result the server sent back, in order. */
+  resultsReceived(): Array<Record<string, unknown>>
+  /** The revision the client and the server agreed on. */
+  negotiatedRevision(): string | undefined
+  /** The session id the server issued, if any; Streamable HTTP only. */
   sessionId?: string
-  /** Asks the server to end the session; Streamable HTTP only. */
-  terminateSession?: () => Promise<void>
   /**
    * Ends the child's stdin, as a host does when it disconnects, and resolves
    * whether the child exited on its own within `withinMs`, before any signal
@@ -89,6 +93,14 @@ function initializeResultIn(replies: unknown[]): Record<string, unknown> {
   return reply.result
 }
 
+function resultsIn(replies: unknown[]): Array<Record<string, unknown>> {
+  return replies.flatMap((message) =>
+    typeof message === 'object' && message !== null && 'result' in message
+      ? [(message as { result: Record<string, unknown> }).result]
+      : []
+  )
+}
+
 function progressReporter(client: Client): Connection['callToolReportingProgress'] {
   return async (name, args) => {
     const progress: ToolProgress[] = []
@@ -103,34 +115,48 @@ function progressReporter(client: Client): Connection['callToolReportingProgress
   }
 }
 
-function newClient(): Client {
-  return new Client({ name: 'bookshelf-client', version: '1.0.0' })
+export interface ConnectOptions {
+  /** Pins the client to this revision; omitted, the client opens with `initialize`. */
+  revision?: string
+  /** The name the client gives itself. */
+  clientName?: string
+}
+
+function newClient({ revision, clientName = 'bookshelf-client' }: ConnectOptions): Client {
+  return new Client(
+    { name: clientName, version: '1.0.0' },
+    revision ? { versionNegotiation: { mode: { pin: revision } } } : {}
+  )
 }
 
 /** Connects to `mcpUrl`, sending `headers`, such as a bearer token, on every request. */
 export async function connectOverHttp(
   mcpUrl: string,
-  { headers }: { headers?: Record<string, string> } = {}
+  { headers, ...options }: ConnectOptions & { headers?: Record<string, string> } = {}
 ): Promise<Connection> {
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
     requestInit: { headers }
   })
   const replies = recordReplies(transport)
-  const client = newClient()
+  const client = newClient(options)
   await client.connect(transport)
   return {
     client,
     callToolReportingProgress: progressReporter(client),
     notificationsReceived: (method) => notificationsIn(replies, method),
     initializeResult: () => initializeResultIn(replies),
+    resultsReceived: () => resultsIn(replies),
+    negotiatedRevision: () => client.getNegotiatedProtocolVersion(),
     sessionId: transport.sessionId,
-    terminateSession: () => transport.terminateSession(),
     close: () => client.close()
   }
 }
 
 /** Spawns `script` from the framework's sources and connects over its stdin and stdout. */
-export async function connectOverStdio(script: string): Promise<Connection> {
+export async function connectOverStdio(
+  script: string,
+  options: ConnectOptions = {}
+): Promise<Connection> {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['--import', SOURCE_LOADER, script],
@@ -138,7 +164,7 @@ export async function connectOverStdio(script: string): Promise<Connection> {
     stderr: 'inherit'
   })
   const replies = recordReplies(transport)
-  const client = newClient()
+  const client = newClient(options)
   await client.connect(transport)
   const child = (transport as unknown as { _process: ChildProcess })._process
   return {
@@ -146,6 +172,8 @@ export async function connectOverStdio(script: string): Promise<Connection> {
     callToolReportingProgress: progressReporter(client),
     notificationsReceived: (method) => notificationsIn(replies, method),
     initializeResult: () => initializeResultIn(replies),
+    resultsReceived: () => resultsIn(replies),
+    negotiatedRevision: () => client.getNegotiatedProtocolVersion(),
     endInput: async (withinMs) => {
       const exited = once(child, 'exit').then(() => true)
       child.stdin!.end()

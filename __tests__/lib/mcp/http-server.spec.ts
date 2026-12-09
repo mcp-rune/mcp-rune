@@ -1,7 +1,5 @@
 // Define mocks using vi.hoisted()
 const {
-  mockTransport,
-  MockStreamableHTTPServerTransport,
   mockLogger,
   mockRequestIdMiddleware,
   mockRequestLoggerMiddleware,
@@ -9,23 +7,7 @@ const {
   mockExtractBearerToken,
   mockSendUnauthorized
 } = vi.hoisted(() => {
-  const transport = {
-    handleRequest: vi.fn(),
-    close: vi.fn(),
-    sessionId: null
-  }
-
-  // Use a function expression (not arrow) so it can be used as a constructor
-  const MockTransportFn = vi.fn(function (config) {
-    const t = { ...transport, onclose: null }
-    // Store config for later use in tests
-    t._config = config
-    return t
-  })
-
   return {
-    mockTransport: transport,
-    MockStreamableHTTPServerTransport: MockTransportFn,
     mockLogger: {
       debug: vi.fn(),
       info: vi.fn(),
@@ -51,10 +33,6 @@ const {
 })
 
 // Mock dependencies
-vi.mock('@modelcontextprotocol/node', () => ({
-  NodeStreamableHTTPServerTransport: MockStreamableHTTPServerTransport
-}))
-
 vi.mock('#src/runtime/logger.js', () => mockLogger)
 
 vi.mock('../../../src/mcp/middleware/request-id.js', () => ({
@@ -83,7 +61,7 @@ import { HttpServer } from '../../../src/mcp/http-server.js'
 import { createOAuthRouter } from '../../../src/mcp/middleware/oauth-router.js'
 import { createRequestIdMiddleware } from '../../../src/mcp/middleware/request-id.js'
 import { createRequestLoggerMiddleware } from '../../../src/mcp/middleware/request-logger.js'
-import { SessionManager } from '../../../src/mcp/session-manager.js'
+import { SchemaValidationError } from '../../../src/mcp/schema/schema-validation-error.js'
 
 describe('lib/mcp/http-server', () => {
   let server
@@ -93,9 +71,6 @@ describe('lib/mcp/http-server', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    MockStreamableHTTPServerTransport.mockClear()
-    mockTransport.handleRequest.mockClear()
-    mockTransport.close.mockClear()
 
     mockMcpServer = {
       connect: vi.fn(),
@@ -157,11 +132,6 @@ describe('lib/mcp/http-server', () => {
 
     it('should default path prefix to empty string', () => {
       expect(server.pathPrefix).toBe('')
-    })
-
-    it('should initialize empty sessions map', () => {
-      expect(server.sessions).toBeInstanceOf(SessionManager)
-      expect(server.sessions.size).toBe(0)
     })
 
     it('should setup middleware', () => {
@@ -274,42 +244,28 @@ describe('lib/mcp/http-server', () => {
   })
 
   // _handleHealth + _handleCacheStats moved to __tests__/lib/mcp/middleware/status-router.spec.ts
-  // _handleMcp logic moved to __tests__/lib/mcp/middleware/mcp-handler.spec.ts
   // Auth logic moved to __tests__/lib/mcp/middleware/mcp-auth.spec.ts
 
-  describe('_handleLegacySse', () => {
-    it('should return 410 Gone with deprecation message', () => {
-      const mockRes = {
-        status: vi.fn().mockReturnThis(),
-        json: vi.fn()
-      }
-
-      server._handleLegacySse({}, mockRes)
-
-      expect(mockRes.status).toHaveBeenCalledWith(410)
-      expect(mockRes.json).toHaveBeenCalledWith({
-        error: 'SSE transport deprecated',
-        message: 'Please use Streamable HTTP transport at /mcp endpoint',
-        spec: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports'
-      })
-    })
-  })
-
   describe('start', () => {
-    it('should start HTTP server on configured port', async () => {
+    async function fakeListen() {
       const { EventEmitter } = await import('node:events')
       const fakeServer = new EventEmitter() as EventEmitter & { close: () => void }
       fakeServer.close = vi.fn()
-
       // start() subscribes to 'listening' / 'error' on the returned server
       // rather than passing a callback to listen().
       const mockListen = vi.fn(() => fakeServer)
       server.app.listen = mockListen as unknown as typeof server.app.listen
+      return { fakeServer, mockListen }
+    }
 
-      server.start()
+    it('should start HTTP server on configured port', async () => {
+      const { fakeServer, mockListen } = await fakeListen()
+
+      const started = server.start()
+      await vi.waitFor(() => expect(mockListen).toHaveBeenCalledWith(3000))
       fakeServer.emit('listening')
+      await started
 
-      expect(mockListen).toHaveBeenCalledWith(3000)
       expect(logger.info).toHaveBeenCalledWith(
         'test-mcp (Streamable HTTP, oauth) started',
         expect.objectContaining({
@@ -321,18 +277,27 @@ describe('lib/mcp/http-server', () => {
       )
     })
 
+    it('a refused configuration stops the HTTP server before it listens', async () => {
+      const { mockListen } = await fakeListen()
+      const refusal = new SchemaValidationError({
+        errors: [{ level: 'error', scope: 'model', message: 'Book declares no attributes' }],
+        warnings: []
+      } as unknown as ConstructorParameters<typeof SchemaValidationError>[0])
+      mockMcp.createServer.mockImplementation(() => {
+        throw refusal
+      })
+
+      await expect(server.start()).rejects.toBe(refusal)
+
+      expect(mockListen).not.toHaveBeenCalled()
+    })
+
     it('should log ERROR and exit when listen fails (EADDRINUSE)', async () => {
-      const { EventEmitter } = await import('node:events')
-      const fakeServer = new EventEmitter() as EventEmitter & { close: () => void }
-      fakeServer.close = vi.fn()
-
-      // Return the emitter without invoking the success callback — simulates
-      // bind starting, then failing asynchronously.
-      server.app.listen = vi.fn(() => fakeServer) as unknown as typeof server.app.listen
-
+      const { fakeServer, mockListen } = await fakeListen()
       const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never)
 
-      server.start()
+      void server.start()
+      await vi.waitFor(() => expect(mockListen).toHaveBeenCalled())
 
       const err = Object.assign(new Error('listen EADDRINUSE: address already in use :::3000'), {
         code: 'EADDRINUSE',
@@ -358,51 +323,32 @@ describe('lib/mcp/http-server', () => {
   })
 
   describe('_shutdown', () => {
-    it('should close all MCP sessions', async () => {
-      const mockSession1 = { server: { close: vi.fn() }, transport: {} }
-      const mockSession2 = { server: { close: vi.fn() }, transport: {} }
-
-      server.sessions.set('session-1', mockSession1)
-      server.sessions.set('session-2', mockSession2)
-
-      // Mock httpServer
+    it('closes the MCP endpoint and the listener, then exits', async () => {
+      const close = vi.spyOn(server.mcpHandler, 'close')
       server.httpServer = { close: vi.fn() }
-
-      // Mock process.exit to prevent actual exit
       const mockExit = vi.spyOn(process, 'exit').mockImplementation(() => {})
 
       await server._shutdown()
 
-      expect(mockSession1.server.close).toHaveBeenCalled()
-      expect(mockSession2.server.close).toHaveBeenCalled()
+      expect(close).toHaveBeenCalled()
       expect(server.httpServer.close).toHaveBeenCalled()
       expect(mockExit).toHaveBeenCalledWith(0)
 
       mockExit.mockRestore()
     })
 
-    it('should handle errors during session close', async () => {
-      const mockSession = {
-        server: {
-          close: vi.fn().mockRejectedValue(new Error('Close failed'))
-        },
-        transport: {}
-      }
-
-      server.sessions.set('failing-session', mockSession)
+    it('a failure closing the MCP endpoint is logged and shutdown goes on', async () => {
+      vi.spyOn(server.mcpHandler, 'close').mockRejectedValue(new Error('Close failed'))
       server.httpServer = { close: vi.fn() }
-
       const mockExit = vi.spyOn(process, 'exit').mockImplementation(() => {})
 
       await server._shutdown()
 
       expect(logger.error).toHaveBeenCalledWith(
-        'Error closing session',
-        expect.objectContaining({
-          sessionId: 'failing-session',
-          error: 'Close failed'
-        })
+        'Error closing the MCP endpoint',
+        expect.objectContaining({ error: 'Close failed' })
       )
+      expect(mockExit).toHaveBeenCalledWith(0)
 
       mockExit.mockRestore()
     })

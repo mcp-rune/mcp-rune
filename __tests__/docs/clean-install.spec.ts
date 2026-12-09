@@ -60,15 +60,13 @@ await new StdioServer({
   accessToken: 'demo-token',
   mcp: {
     name: 'bookshelf',
-    createServer: ({ sessionId, transport, getAccessToken }) =>
+    createServer: (request) =>
       createServer({
         name: 'bookshelf',
         version: '0.0.0',
-        sessionId,
-        transport,
+        ...request,
         toolRegistry,
-        promptRegistry,
-        getAccessToken
+        promptRegistry
       })
   }
 }).start()

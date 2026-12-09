@@ -18,6 +18,10 @@
  * partition by it (`getPrincipal()`), so it reaches every tool call of the
  * request whatever a deployer's `createServer` callback forwards.
  *
+ * `traceAttributes` are what the server built for the request names it by in
+ * traces, set when that server is built, so two overlapping requests never
+ * trace under each other's client or request id.
+ *
  * `upstream` is a mutable accumulator: outbound HTTP interceptors call
  * `addUpstreamDuration(ms)` after each upstream call completes, and the
  * inbound request-logger middleware reads it on `res.finish` to render
@@ -36,6 +40,8 @@ export interface RequestContext {
   upstream: UpstreamAccumulator
   /** The caller an active token names; absent in token mode and for an unauthenticated request. */
   principal?: string
+  /** The attributes the request's traces carry: its client, revision and request id. */
+  traceAttributes?: { sessionId?: string; metadata?: Record<string, string> }
 }
 
 export const requestContext = new AsyncLocalStorage<RequestContext>()

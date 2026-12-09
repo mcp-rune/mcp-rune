@@ -148,7 +148,7 @@ export interface ToolHandlerExtra {
 export class BaseTool {
   /**
    * Whether this tool needs an authenticated `dataLayer`. When true, the
-   * registry resolves the session's access token, constructs a `dataLayer`,
+   * registry resolves the request's access token, constructs a `dataLayer`,
    * and passes it into the tool constructor. When false, the tool is
    * instantiated without a `dataLayer`; calling `requireDataLayer()` would
    * throw. Default: `true` (safe default — opting in is the dangerous case).

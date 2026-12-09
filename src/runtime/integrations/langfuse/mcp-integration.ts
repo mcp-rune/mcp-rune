@@ -14,6 +14,7 @@
 import type * as LangfuseTracing from '@langfuse/tracing'
 
 import * as logger from '../../logger.js'
+import { requestContext } from '../../request-context.js'
 import { sanitizeToolArgs } from '../../sanitizers.js'
 
 interface TraceContext {
@@ -105,8 +106,9 @@ function observeWithSessionContext<T>(
     ? [name, callback, options]
     : [name, callback]
 
-  if (sessionAttributes) {
-    return propagateAttributes(sessionAttributes, () =>
+  const attributes = requestContext.getStore()?.traceAttributes ?? sessionAttributes
+  if (attributes) {
+    return propagateAttributes(attributes, () =>
       (startActiveObservation as (...a: unknown[]) => Promise<T>)(...args)
     )
   }
@@ -285,11 +287,12 @@ export async function tracePromptGeneration<T>(
 }
 
 /**
- * Set session context for trace grouping
+ * Set the attributes traces are grouped by
  *
- * Stores session-level attributes in module state. These attributes are
- * applied per-trace via `propagateAttributes` wrapping (since propagateAttributes
- * is scoped to its callback).
+ * Inside a request scope they are stored on that request, so they reach only
+ * its own traces; outside one, such as a stdio connection, in module state.
+ * They are applied per trace via `propagateAttributes` wrapping (since
+ * propagateAttributes is scoped to its callback).
  */
 export function setSessionContext(ctx: {
   sessionId?: string
@@ -302,7 +305,9 @@ export function setSessionContext(ctx: {
     if (ctx.sessionId) attributes.sessionId = ctx.sessionId
     if (ctx.metadata) attributes.metadata = ctx.metadata
 
-    sessionAttributes = attributes
+    const request = requestContext.getStore()
+    if (request) request.traceAttributes = attributes
+    else sessionAttributes = attributes
   } catch (error) {
     logger.warn('Failed to set session context', {
       service: 'langfuse',

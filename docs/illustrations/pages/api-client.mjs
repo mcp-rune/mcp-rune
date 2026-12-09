@@ -8,8 +8,8 @@
 import { colors, text, rect, svg } from '../illus.mjs'
 
 // Build the per-request API client lifecycle pipeline. Two top boxes
-// (incoming request + per-session OAuthService) fold into a sessionId
-// pill, then drop through getValidAccessToken → createApiClient →
+// (incoming request + the token it authenticated with) fold into one
+// request, then drop through getAccessToken → createApiClient →
 // the tool/app handler that uses the per-request ApiClient.
 function buildLifecycleFigure() {
   const width = 560
@@ -17,14 +17,14 @@ function buildLifecycleFigure() {
 
   const altText =
     'Per-request API client lifecycle: an incoming MCP tool request ' +
-    'and the per-session OAuthService combine via sessionId into ' +
-    'getValidAccessToken, which yields a token; createApiClient builds ' +
+    'and the token it authenticated with combine into one request, whose ' +
+    'getAccessToken yields that token; createApiClient builds ' +
     'an ApiClient that lives for one request; the tool or app handler ' +
     'then calls apiClient.get/post.'
 
   let body = ''
 
-  // ----- Top row: incoming request + OAuthService ---------------------
+  // ----- Top row: incoming request + its token ------------------------
   // Incoming MCP tool request (left).
   body += rect(44, 50, 212, 60, {
     radius: 9,
@@ -34,41 +34,41 @@ function buildLifecycleFigure() {
   body += text(60, 78, 'Incoming MCP', { size: 12.5, fill: colors.ink })
   body += text(60, 96, 'tool request', { size: 12.5, fill: colors.inkMuted })
 
-  // OAuthService, per session (right).
+  // The token the request authenticated with (right).
   body += rect(304, 50, 212, 60, {
     radius: 9,
     fill: colors.panel,
     stroke: colors.panelStroke
   })
-  body += text(320, 78, 'OAuthService', { size: 12.5, fill: colors.ink })
-  body += text(320, 96, '(per session)', { size: 12.5, fill: colors.inkMuted })
+  body += text(320, 78, 'Its access token', { size: 12.5, fill: colors.ink })
+  body += text(320, 96, '(bearer, or env on stdio)', { size: 12.5, fill: colors.inkMuted })
 
-  // ----- Junction: the two top boxes fold into a sessionId pill -------
+  // ----- Junction: the two top boxes fold into a request pill ---------
   // Inverted-U path joining the two boxes' bottoms above the pill.
   body += `<path d="M150 110 V134 H410 V110" fill="none" stroke="${colors.lineSoft}" stroke-width="1.25"></path>`
   body += rect(236, 122, 88, 20, { radius: 10, fill: colors.frame })
-  body += text(280, 136, 'sessionId', {
+  body += text(280, 136, 'request', {
     size: 10.5,
     fill: colors.inkMuted,
     anchor: 'middle'
   })
-  // Drop arrow from the sessionId pill into getValidAccessToken.
+  // Drop arrow from the request pill into getAccessToken.
   body += `<path d="M280 134 V160" fill="none" stroke="${colors.accent}" stroke-width="1.75"></path>`
   body += `<path d="M274 156 L280 168 L286 156 Z" fill="${colors.accent}"></path>`
 
-  // ----- getValidAccessToken panel ------------------------------------
+  // ----- getAccessToken panel ------------------------------------------
   body += rect(120, 170, 320, 84, {
     radius: 9,
     fill: colors.panel,
     stroke: colors.panelStroke
   })
   body += rect(120, 170, 3, 84, { radius: 1.5, fill: colors.accent })
-  body += text(142, 198, 'getValidAccessToken(sessionId)', {
+  body += text(142, 198, 'getAccessToken()', {
     size: 12.5,
     fill: colors.accentSoft
   })
-  body += text(142, 220, '→ token', { size: 12, fill: colors.ink })
-  body += text(142, 240, 'auto-refresh · 5 min expiry buffer', {
+  body += text(142, 220, "→ this request's token", { size: 12, fill: colors.ink })
+  body += text(142, 240, "never another caller's", {
     size: 11,
     fill: colors.inkMuted
   })

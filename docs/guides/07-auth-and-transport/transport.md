@@ -9,7 +9,7 @@ Use `StdioServer` for local development (the host process spawns mcp-rune as a c
 ```ts file=examples/transport-01.ts
 import { StdioServer } from '@mcp-rune/mcp-rune/server'
 
-new StdioServer({
+await new StdioServer({
   accessToken: process.env.ACCESS_TOKEN,
   mcp: mcpConfig
 }).start()
@@ -17,7 +17,7 @@ new StdioServer({
 
 ```js file=examples/transport-01.js
 import { StdioServer } from '@mcp-rune/mcp-rune/server'
-new StdioServer({
+await new StdioServer({
   accessToken: process.env.ACCESS_TOKEN,
   mcp: mcpConfig
 }).start()
@@ -28,7 +28,7 @@ Use `HttpServer` for remote, multi-user deployments protected by OAuth:
 ```ts file=examples/transport-02.ts
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
-new HttpServer({
+await new HttpServer({
   port: 4100,
   oauth,
   mcp: mcpConfig
@@ -37,7 +37,7 @@ new HttpServer({
 
 ```js file=examples/transport-02.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
-new HttpServer({
+await new HttpServer({
   port: 4100,
   oauth,
   mcp: mcpConfig
@@ -48,9 +48,42 @@ Both servers accept the same `mcp` configuration. Tool/prompt/app registries are
 
 See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story attached to `HttpServer`.
 
-### Rate limits and sessions
+### One endpoint, both revisions, no session
 
-`HttpServer` rate limits every route it serves but `/health`, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes). A limited request is answered `429` with `Retry-After`, so an address at its limit gets no `401` challenge and no metadata until the window ends. A stateful session answers only the principal that opened it, and a request naming an unknown session, or another principal's, is answered `404`. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app`, or every caller shares the proxy's address and one count. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-sessions) has the details.
+`HttpServer` answers MCP at `/mcp` (and at the base path under a `pathPrefix`). The one endpoint serves protocol revision 2026-07-28 and revision 2025-11-25, judged per request:
+
+- A request carrying the 2026-07-28 envelope in `_meta` is served on the modern path. Its `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`, `prompts/get` and `resources/read`, `Mcp-Name` headers must agree with the body, or it is refused with `400` and `-32020`. `server/discover` names the server's capabilities and the revision such a request may claim, every result carries `resultType`, and `subscriptions/listen` opens a stream that is acknowledged and closed gracefully when the server shuts down.
+- Any other request is served as revision 2025-11-25, statelessly: a client's `initialize` is answered, and every later request is answered on its own, with no session id issued.
+- `GET` and `DELETE` on the endpoint are answered `405`, and an `Mcp-Session-Id` header is ignored. The retired SSE endpoint, `/sse`, is not served.
+
+`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback returning that request's token. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
+
+```ts file=examples/transport-05.ts
+import { createServer } from '@mcp-rune/mcp-rune/server'
+
+const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request) =>
+    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+}
+```
+
+```js file=examples/transport-05.js
+import { createServer } from '@mcp-rune/mcp-rune/server'
+const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request) =>
+    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+}
+```
+
+Validation and tool-flow extensions run once per set of registries, not per request, and `start()` builds one server before it listens, so a configuration boot validation refuses rejects `start()` and the process never listens. Nothing a server keeps outlives its request: state that must, such as an app's selection, is held by the process, partitioned by principal and reached through a handle the client passes back ([ADR 0021](../../architecture/decisions/0021-transport.md)). A deployment running several processes behind a load balancer shares that store between them.
+
+A tool's log message reaches a 2026-07-28 client only when its request names a log level in `_meta`; a 2025-11-25 server declares no `logging` capability.
+
+### Rate limits
+
+`HttpServer` rate limits every route it serves but `/health`, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes). A limited request is answered `429` with `Retry-After`, so an address at its limit gets no `401` challenge and no metadata until the window ends. Every request is authenticated, rate limited and scope-checked on its own. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app`, or every caller shares the proxy's address and one count. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-requests) has the details.
 
 ### Allowed origins
 

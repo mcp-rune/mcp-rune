@@ -105,9 +105,10 @@ export async function tracePromptGeneration<T>(
 }
 
 /**
- * Set session context for trace grouping
+ * Set the attributes traces are grouped by
  *
- * Call when a session is established to tag all subsequent traces.
+ * Inside a request scope they tag only that request's traces; outside one,
+ * every later trace.
  */
 export function setSessionContext(ctx: SessionContext): void {
   integration.setSessionContext(ctx)

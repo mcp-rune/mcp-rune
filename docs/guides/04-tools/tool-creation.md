@@ -155,7 +155,7 @@ There is no category enum. Each tool class declares what it needs through four s
 
 | Flag | Default on `BaseTool` | Effect |
 | --- | --- | --- |
-| `requiresAuth` | `true` | When `true`, `ToolRegistry` resolves the session's access token and constructs a fresh `DataLayer` per invocation. When `false`, the tool is instantiated without one — calling `requireDataLayer()` throws. |
+| `requiresAuth` | `true` | When `true`, `ToolRegistry` resolves the request's access token and constructs a fresh `DataLayer` per invocation. When `false`, the tool is instantiated without one — calling `requireDataLayer()` throws. |
 | `requiresVectorStorage` | `false` | When `true`, the tool is skipped at registration unless the registry was configured with `vectorStorageEnabled: true`. Gates the **core** `tool_memories` feature (the operations family). |
 | `requiresAnalysisStorage` | `false` | When `true`, the tool is skipped unless the registry was configured with `analysisStorageEnabled: true`. Gates the **analysis** tables (the analysis family), independent of `vectorStorageEnabled` (ADR 0016). |
 | `requiresDomainRegistry` | `false` | When `true`, the tool is skipped at registration unless a `domainRegistry` was passed to the registry. |

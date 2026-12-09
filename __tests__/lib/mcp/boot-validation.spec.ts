@@ -1,4 +1,27 @@
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+
+const { validationRuns } = vi.hoisted(() => ({ validationRuns: { count: 0 } }))
+
+vi.mock('#src/mcp/schema/validate-registries.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ValidateRegistriesModule>()
+  return {
+    ...actual,
+    validateRegistries: (...args: Parameters<typeof actual.validateRegistries>) => {
+      validationRuns.count++
+      return actual.validateRegistries(...args)
+    }
+  }
+})
+
+import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
+import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import type { ToolFlowExtension } from '#src/mcp/extensions/tool-flow.js'
+import { HttpServer } from '#src/mcp/http-server.js'
+import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
+import type * as ValidateRegistriesModule from '#src/mcp/schema/validate-registries.js'
 
 import type { ApiClient } from '../../../src/core/api-client.js'
 import { createDefaultAppRegistry } from '../../../src/mcp/apps/lib/create-default-registry.js'
@@ -34,7 +57,6 @@ function serverConfig(overrides: Record<string, unknown> = {}) {
   return {
     name: 'boot-validation-probe',
     version: '0.0.0',
-    sessionId: 'test',
     transport: 'stdio',
     getAccessToken: async () => 'token',
     ...overrides
@@ -42,6 +64,85 @@ function serverConfig(overrides: Record<string, unknown> = {}) {
 }
 
 describe('lib/mcp/boot-validation', () => {
+  /** Serves `callback` over HTTP and sends it `requests` legacy `tools/list` requests. */
+  async function listTools(
+    callback: (options: McpServerRequest) => McpServerHandle,
+    requests: number
+  ): Promise<void> {
+    const listener = await new Promise<http.Server>((resolve) => {
+      const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+    })
+    const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/mcp`
+    const httpServer = new HttpServer({
+      port: 0,
+      accessToken: 'token',
+      mcp: { name: 'boot-validation-probe', createServer: callback }
+    })
+    listener.on('request', httpServer.app)
+    try {
+      for (let id = 1; id <= requests; id++) {
+        const reply = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-11-25'
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} })
+        })
+        expect(reply.status).toBe(200)
+      }
+    } finally {
+      listener.closeAllConnections()
+      await new Promise<void>((resolve) => listener.close(() => resolve()))
+    }
+  }
+
+  it('registries are validated once per process, not once per request', async () => {
+    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+    validationRuns.count = 0
+
+    await listTools((options) => createServer(serverConfig({ ...options, toolRegistry })), 3)
+
+    expect(validationRuns.count).toBe(1)
+  })
+
+  it('a tool-flow extension map written inside the per-request callback is registered and validated once, however many requests build a server', async () => {
+    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+    const appRegistry = new AppRegistry([])
+    let registrations = 0
+    // A new map and a new extension instance on every request, the worst a callback can do.
+    const auditExtension = (): ToolFlowExtension => ({
+      register: (ctx) => {
+        registrations++
+        ctx.registerTool({
+          toolName: 'audit_app',
+          name: 'Audit',
+          description: 'Audits a book',
+          handleToolCall: async () => ({ content: [{ type: 'text', text: 'audited' }] })
+        } as AppDefinition)
+      }
+    })
+    validationRuns.count = 0
+
+    await listTools(
+      (options) =>
+        createServer(
+          serverConfig({
+            ...options,
+            toolRegistry,
+            appRegistry,
+            toolFlowExtensions: { audit: auditExtension() }
+          })
+        ),
+      30
+    )
+
+    expect(registrations).toBe(1)
+    expect(validationRuns.count).toBe(1)
+    expect(appRegistry.getToolNames()).toEqual(['audit_app'])
+  })
+
   describe('createServer', () => {
     it('throws SchemaValidationError for declaration errors by default', () => {
       const toolRegistry = new ToolRegistry({ toolClasses: {}, models: badModels })

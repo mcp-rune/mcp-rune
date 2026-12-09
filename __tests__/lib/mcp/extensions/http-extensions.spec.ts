@@ -8,8 +8,6 @@
  */
 
 const {
-  mockTransport,
-  MockStreamableHTTPServerTransport,
   mockLogger,
   mockRequestIdMiddleware,
   mockRequestLoggerMiddleware,
@@ -17,10 +15,6 @@ const {
   mockExtractBearerToken,
   mockSendUnauthorized
 } = vi.hoisted(() => ({
-  mockTransport: { handleRequest: vi.fn(), close: vi.fn(), sessionId: null },
-  MockStreamableHTTPServerTransport: vi.fn(function () {
-    return { handleRequest: vi.fn(), close: vi.fn(), onclose: null, sessionId: null }
-  }),
   mockLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   mockRequestIdMiddleware: vi.fn(() => (req, res, next) => {
     req.requestId = 'test-request-id'
@@ -32,9 +26,6 @@ const {
   mockSendUnauthorized: vi.fn()
 }))
 
-vi.mock('@modelcontextprotocol/node', () => ({
-  NodeStreamableHTTPServerTransport: MockStreamableHTTPServerTransport
-}))
 vi.mock('#src/runtime/logger.js', () => mockLogger)
 vi.mock('../../../../src/mcp/middleware/request-id.js', () => ({
   createRequestIdMiddleware: mockRequestIdMiddleware
@@ -303,7 +294,6 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
   })
 
   // Suppress unused-import noise from the vi.hoisted helpers.
-  void mockTransport
   void mockExtractBearerToken
   void mockSendUnauthorized
 })

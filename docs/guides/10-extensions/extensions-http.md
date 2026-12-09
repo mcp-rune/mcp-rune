@@ -102,7 +102,7 @@ interface HttpExtensionContext {
 What the context deliberately does **not** expose:
 
 - The raw Express `app`. Extensions get a fresh `Router` they own; they cannot mutate global middleware, error handlers, or body parsers.
-- The MCP server instance or session store. Those are per-session concerns; HTTP extensions are server-lifetime.
+- The MCP server instance. One is built per request; HTTP extensions are server-lifetime.
 - Direct access to other extensions' state.
 
 This narrowing is deliberate. It is the framework's contract: extensions can break their own routes, but they cannot break the host.
