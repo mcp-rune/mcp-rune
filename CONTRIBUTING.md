@@ -50,7 +50,7 @@ Coverage thresholds are enforced by `npm run test:coverage`, in CI and in `npm r
 Two kinds of test exercise the protocol on the wire rather than through mocks:
 
 - `__tests__/lib/mcp/protocol-handshake.spec.ts` drives a server built from the framework's registries with the MCP SDK's own client, pinned to revision 2026-07-28 and in its default 2025-11-25 mode, over Streamable HTTP and over stdio (a child process spoken to over its pipes). It reaches the SDK only through `__tests__/__fixtures__/protocol-client.ts`.
-- `npm run test:conformance` starts `__tests__/conformance/server.ts` and runs the official [`@modelcontextprotocol/conformance`](https://github.com/modelcontextprotocol/conformance) server scenarios of the protocol revision the framework speaks. `__tests__/conformance/baseline.yml` lists the scenarios expected to fail, each with its reason. A scenario failing outside the list fails the run, and so does a listed scenario that now passes: remove its entry in the change that fixes it.
+- `npm run test:conformance` starts `__tests__/conformance/server.ts` and runs the official [`@modelcontextprotocol/conformance`](https://github.com/modelcontextprotocol/conformance) server scenarios each protocol revision the framework serves requires, 2025-11-25 and 2026-07-28. `__tests__/conformance/baseline-<revision>.yml` lists the scenarios of that revision expected to fail, each with its reason. A scenario failing outside its revision's list fails the run, and so does a listed scenario that now passes: remove its entry in the change that fixes it.
 
 ## Pull Requests
 

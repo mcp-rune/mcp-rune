@@ -305,6 +305,50 @@ Stateless prompts:
 - No per-section validation
 - No mode selection (no sections to walk through)
 
+## Arguments and rich content
+
+A prompt is built for one `prompts/get` request, with the request's arguments in `this.args`. `promptContent` returns a string, sent as one user text message, or the messages themselves, when the prompt returns an image, an embedded resource or several messages:
+
+```ts file=src/prompts/cover-prompt.ts
+import { BasePrompt, type PromptMessage } from '@mcp-rune/mcp-rune/prompts'
+
+export class CoverPrompt extends BasePrompt {
+  override get promptContent(): PromptMessage[] {
+    return [
+      {
+        role: 'user',
+        content: {
+          type: 'resource',
+          resource: { uri: this.args.chapterUri ?? '', mimeType: 'text/plain', text: 'Chapter one' }
+        }
+      },
+      { role: 'user', content: { type: 'text', text: `Suggest a cover for "${this.args.title}".` } }
+    ]
+  }
+}
+```
+
+```js file=src/prompts/cover-prompt.js
+import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
+
+export class CoverPrompt extends BasePrompt {
+  get promptContent() {
+    return [
+      {
+        role: 'user',
+        content: {
+          type: 'resource',
+          resource: { uri: this.args.chapterUri ?? '', mimeType: 'text/plain', text: 'Chapter one' }
+        }
+      },
+      { role: 'user', content: { type: 'text', text: `Suggest a cover for "${this.args.title}".` } }
+    ]
+  }
+}
+```
+
+A message's content is one block of the kinds a tool result holds: text, an image, audio, a resource link or an embedded resource. Code that reads `promptContent` from a `BasePrompt` narrows it to a string or a message list first; `get_prompt_guide` renders a message list as the text of its text blocks.
+
 ## Registry Configuration
 
 Register prompts on a `BasePromptRegistry` via `register(name, promptClass, options)`:

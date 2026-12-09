@@ -81,6 +81,43 @@ Validation and tool-flow extensions run once per set of registries, not per requ
 
 A tool's log message reaches a 2026-07-28 client only when its request names a log level in `_meta`; a 2025-11-25 server declares no `logging` capability.
 
+### Cache hints
+
+A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists:
+
+```ts file=examples/transport-06.ts
+import { createServer } from '@mcp-rune/mcp-rune/server'
+
+const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request) =>
+    createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      ...request,
+      toolRegistry,
+      cache: { ttlMs: 60_000, scope: 'public' }
+    })
+}
+```
+
+```js file=examples/transport-06.js
+import { createServer } from '@mcp-rune/mcp-rune/server'
+const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request) =>
+    createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      ...request,
+      toolRegistry,
+      cache: { ttlMs: 60_000, scope: 'public' }
+    })
+}
+```
+
+An app's `ui://` view is its static bundle, the same for every caller, so `resources/read` of it is `public` for the same `ttlMs`, whatever `scope` says; an app's `getHtml` must not vary by caller. A 2025-11-25 result carries no cache fields.
+
 ### Rate limits
 
 `HttpServer` rate limits every route it serves but `/health`, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes). A limited request is answered `429` with `Retry-After`, so an address at its limit gets no `401` challenge and no metadata until the window ends. Every request is authenticated, rate limited and scope-checked on its own. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app`, or every caller shares the proxy's address and one count. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-requests) has the details.
