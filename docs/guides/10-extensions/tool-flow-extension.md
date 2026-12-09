@@ -115,22 +115,27 @@ interface ContextKey<T> {
 The user-facing config is a map keyed by an extension name:
 
 ```ts file=src/server.ts
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension
+}
+
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension(),
-    slackApproval: slackApprovalExtension
-  }
+  toolFlowExtensions
 })
 ```
 
 ```js file=src/server.js
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension
+}
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension(),
-    slackApproval: slackApprovalExtension
-  }
+  toolFlowExtensions
 })
 ```
 
@@ -352,20 +357,25 @@ Wire-up:
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
+// Built once, at the composition root: the extension holds the form-data store.
+const centerOfControl = centerOfControlExtension()
+
 createServer({
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension() }
+  toolFlowExtensions: { centerOfControl }
 })
 ```
 
 ```js file=examples/tool-flow-extension-guide-06.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
+// Built once, at the composition root: the extension holds the form-data store.
+const centerOfControl = centerOfControlExtension()
 createServer({
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension() }
+  toolFlowExtensions: { centerOfControl }
 })
 ```
 
@@ -515,28 +525,33 @@ export function slackApprovalExtension(config) {
 Wire-up:
 
 ```ts file=examples/tool-flow-extension-guide-08.ts
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension({
+    channel: '#approvals',
+    slackToken: process.env.SLACK_BOT_TOKEN!
+  })
+}
+
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension(),
-    slackApproval: slackApprovalExtension({
-      channel: '#approvals',
-      slackToken: process.env.SLACK_BOT_TOKEN!
-    })
-  }
+  toolFlowExtensions
 })
 ```
 
 ```js file=examples/tool-flow-extension-guide-08.js
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension({
+    channel: '#approvals',
+    slackToken: process.env.SLACK_BOT_TOKEN
+  })
+}
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension(),
-    slackApproval: slackApprovalExtension({
-      channel: '#approvals',
-      slackToken: process.env.SLACK_BOT_TOKEN
-    })
-  }
+  toolFlowExtensions
 })
 ```
 

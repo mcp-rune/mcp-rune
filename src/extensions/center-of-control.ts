@@ -34,9 +34,13 @@
  * import { createServer } from '@mcp-rune/mcp-rune/server'
  * import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
  *
+ * // Once, at the composition root, outside any per-session or per-request
+ * // callback: the extension holds the form-data store.
+ * const centerOfControl = centerOfControlExtension()
+ *
  * createServer({
  *   ...,
- *   toolFlowExtensions: { centerOfControl: centerOfControlExtension() }
+ *   toolFlowExtensions: { centerOfControl }
  * })
  * ```
  *

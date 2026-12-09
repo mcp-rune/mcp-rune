@@ -282,32 +282,46 @@ For human-in-the-loop flows ("collect → review → confirm → submit"), opt i
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-createServer({
+// Built once, at the composition root, outside the per-session callback.
+const centerOfControl = centerOfControlExtension()
+
+const mcp = {
   name: 'my-mcp',
-  version: '1.0.0',
-  sessionId,
-  transport,
-  toolRegistry,
-  appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
-  getAccessToken
-})
+  createServer: ({ sessionId, transport, getAccessToken }) =>
+    createServer({
+      name: 'my-mcp',
+      version: '1.0.0',
+      sessionId,
+      transport,
+      toolRegistry,
+      appRegistry,
+      toolFlowExtensions: { centerOfControl },
+      getAccessToken
+    })
+}
 ```
 
 ```js file=src/server-center-of-control.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-createServer({
+// Built once, at the composition root, outside the per-session callback.
+const centerOfControl = centerOfControlExtension()
+
+const mcp = {
   name: 'my-mcp',
-  version: '1.0.0',
-  sessionId,
-  transport,
-  toolRegistry,
-  appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
-  getAccessToken
-})
+  createServer: ({ sessionId, transport, getAccessToken }) =>
+    createServer({
+      name: 'my-mcp',
+      version: '1.0.0',
+      sessionId,
+      transport,
+      toolRegistry,
+      appRegistry,
+      toolFlowExtensions: { centerOfControl },
+      getAccessToken
+    })
+}
 ```
 
 The flow becomes: user fills the form → clicks Done → iframe calls `collect_form_data` → store stages the payload → LLM calls `get_form_data` to display a summary → LLM calls `create_model` / `update_model` on user confirmation.
