@@ -14,19 +14,19 @@
  * What may pass through: the framework-owned types of
  * `./protocol-definitions.ts`, which public modules import from that file and
  * never from here, and the types of this module's handler and option
- * parameters, declared below, which no public module names. The transports are built by factories that take and return
- * those types, so no module outside this one names an SDK class or its
- * options. No SDK type is re-exported, so none can reach a public
- * declaration; the compile-time checks at the foot of this file prove each
- * framework type fits the SDK type it stands for. The lint rule in `eslint.config.js` and the guard test
+ * parameters, declared below, which no public module names. The transports
+ * are built by factories that take and return those types, so no module
+ * outside this one names an SDK class or its options. No SDK type is
+ * re-exported, so none can reach a public declaration; the compile-time
+ * checks at the foot of this file prove each framework type fits the SDK
+ * type it stands for. The lint rule in `eslint.config.js` and the guard test
  * `only the protocol seam imports the MCP SDK packages` keep the SDK out of
  * every other file. The view bundles running in the host's iframe have their
  * own browser-side seam, `src/mcp/apps/shared/apps-client.js`.
  *
  * Moving to another SDK line changes this file: its imports, and the body of
- * each function. What it
- * exports keeps its signature, so the rest of the framework compiles
- * unchanged; where the SDK's types stop matching the framework's, the
+ * each function. What it exports keeps its signature, so the rest of the
+ * framework compiles unchanged; where the SDK's types stop matching the framework's, the
  * compiler fails here. Two exports are shaped by the initialize handshake
  * and the session of revision 2025-11-25, `onClientInitialized` and
  * `createHttpSessionTransport`: a revision without either leaves them

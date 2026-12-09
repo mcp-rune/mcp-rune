@@ -1,9 +1,9 @@
 /**
  * A bookshelf MCP server built only from the framework's own registries: a
  * tool that reads its arguments, a tool that fails, a tool that reports its
- * progress, a tool that sends a log message, a prompt and an app with
- * a `ui://` resource. The protocol handshake tests serve it over Streamable
- * HTTP in process and over stdio from a child process.
+ * progress, a tool that sends a log message, a prompt and an app with a
+ * `ui://` resource. The protocol handshake tests serve it over Streamable HTTP
+ * in process and over stdio from a child process.
  *
  * Imported by plain Node through `source-loader.mjs` as well as by Vitest, so
  * it uses only TypeScript syntax Node can strip.
