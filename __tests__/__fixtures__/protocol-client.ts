@@ -33,6 +33,8 @@ export interface Connection {
     name: string,
     args: Record<string, unknown>
   ): Promise<{ content: unknown; progress: ToolProgress[] }>
+  /** Every notification the server sent with `method`. */
+  notificationsReceived(method: string): unknown[]
   /** The `result` of the server's reply to `initialize`. */
   initializeResult(): Record<string, unknown>
   /** The session id the server issued; Streamable HTTP only. */
@@ -62,6 +64,16 @@ function recordReplies(transport: object): unknown[] {
     }
   })
   return replies
+}
+
+function notificationsIn(replies: unknown[], method: string): unknown[] {
+  return replies.filter(
+    (message) =>
+      typeof message === 'object' &&
+      message !== null &&
+      !('id' in message) &&
+      (message as { method?: unknown }).method === method
+  )
 }
 
 function initializeResultIn(replies: unknown[]): Record<string, unknown> {
@@ -109,6 +121,7 @@ export async function connectOverHttp(
   return {
     client,
     callToolReportingProgress: progressReporter(client),
+    notificationsReceived: (method) => notificationsIn(replies, method),
     initializeResult: () => initializeResultIn(replies),
     sessionId: transport.sessionId,
     terminateSession: () => transport.terminateSession(),
@@ -131,6 +144,7 @@ export async function connectOverStdio(script: string): Promise<Connection> {
   return {
     client,
     callToolReportingProgress: progressReporter(client),
+    notificationsReceived: (method) => notificationsIn(replies, method),
     initializeResult: () => initializeResultIn(replies),
     endInput: async (withinMs) => {
       const exited = once(child, 'exit').then(() => true)

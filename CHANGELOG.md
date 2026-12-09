@@ -36,7 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **BREAKING: a deployer's own server returned from the `createServer` option must be an `McpServer` from `@modelcontextprotocol/server` 2.x** (#433, ADR 0020). An SDK 1.x `McpServer` registers handlers in a shape the framework no longer writes. Move its import from `@modelcontextprotocol/sdk/server/mcp.js` to `@modelcontextprotocol/server`.
 - **BREAKING: a call to an unknown tool is refused with JSON-RPC `-32602` invalid params** (#433), as revision 2025-11-25 specifies, where it was answered with an error result (`isError: true`). A client that read that result as the answer now gets a protocol error.
 - **BREAKING: a request for an unknown prompt is refused with JSON-RPC `-32602` invalid params** (#433), as revision 2025-11-25 specifies, where it was answered `-32603` internal error.
-- **A tool's log message is sent through the request's own logger** (#433): `ToolHandlerExtra.sendNotification` with a `notifications/message` goes out as the SDK's request log, so a request that names no log level under revision 2026-07-28 gets none. Progress notifications go out unchanged.
+- **BREAKING: a tool's log message is dropped instead of failing the call** (#433). `ToolHandlerExtra.sendNotification` with a `notifications/message` resolves and sends nothing, in every revision, because the server declares no `logging` capability; it rejected with "Server does not support logging". A tool that caught the rejection to fall back to another channel no longer gets one. Progress notifications go out unchanged.
 
 ### Deprecated
 

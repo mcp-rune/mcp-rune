@@ -1,7 +1,7 @@
 /**
  * A bookshelf MCP server built only from the framework's own registries: a
  * tool that reads its arguments, a tool that fails, a tool that reports its
- * progress, a prompt and an app with
+ * progress, a tool that sends a log message, a prompt and an app with
  * a `ui://` resource. The protocol handshake tests serve it over Streamable
  * HTTP in process and over stdio from a child process.
  *
@@ -77,6 +77,26 @@ class ShelveBooksTool extends BaseTool {
   }
 }
 
+class NoteBookTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'note_book'
+  }
+  override get baseDescription(): string {
+    return 'Note a book, sending the note to the client as a log message'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return {}
+  }
+  override async execute(): Promise<ToolResult> {
+    await this._extra?.sendNotification?.({
+      method: 'notifications/message',
+      params: { level: 'info', data: 'Noted' }
+    })
+    return textResult('Noted')
+  }
+}
+
 class BookPrompt extends BasePrompt {
   override get promptContent(): string {
     return "Ask for the book's title, then its author."
@@ -89,7 +109,12 @@ promptRegistry.register('book_prompt', BookPrompt, { description: 'Add a book', 
 const toolRegistry = new ToolRegistry({
   models: {},
   promptRegistry,
-  toolClasses: { find_book: FindBookTool, rate_book: RateBookTool, shelve_books: ShelveBooksTool }
+  toolClasses: {
+    find_book: FindBookTool,
+    rate_book: RateBookTool,
+    shelve_books: ShelveBooksTool,
+    note_book: NoteBookTool
+  }
 })
 
 const appRegistry = new AppRegistry([

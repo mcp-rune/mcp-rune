@@ -192,8 +192,9 @@ function objectSchema(shape: Record<string, unknown> | undefined): z.ZodObject |
 
 /**
  * What a tool handler receives besides its arguments, read from the SDK's
- * request context. A log message goes through the context's own logger, which
- * drops it when a 2026-07-28 request named no log level.
+ * request context. A log message goes through the context's own logger,
+ * which sends nothing while the server declares no `logging` capability, so
+ * it reaches no client and the call goes on.
  */
 function toolCallExtra(ctx: ServerContext): ToolCallExtra {
   return {

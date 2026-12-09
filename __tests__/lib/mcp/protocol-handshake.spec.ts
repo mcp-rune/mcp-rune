@@ -8,7 +8,8 @@
  * calls a tool with arguments, receives a failing tool's error as a result,
  * lists and gets a prompt and reads an app's UI resource, and an unknown
  * tool or prompt is refused with invalid params, as revision 2025-11-25
- * specifies; over HTTP, a tool's progress reaches the client during its call,
+ * specifies, and a tool's log message is dropped, since the server declares
+ * no logging capability; over HTTP, a tool's progress reaches the client during its call,
  * a terminated session is refused, and over stdio the server exits on its own
  * once its host closes its input. In OAuth mode, concurrent sessions opened
  * with different tokens each reach the backend with their own caller's token.
@@ -124,6 +125,15 @@ describe.each(transports)('the MCP protocol over %s', (transport, connect) => {
       code: INVALID_PARAMS,
       message: expect.stringContaining('burn_book')
     })
+  })
+
+  it(`a tool's log message reaches no client, since the server declares no logging capability, over ${transport}`, async () => {
+    const result = await connection.client.callTool({ name: 'note_book', arguments: {} })
+
+    expect(result.content).toEqual([{ type: 'text', text: 'Noted' }])
+    expect(result.isError).toBeFalsy()
+    expect(connection.initializeResult()).not.toHaveProperty('capabilities.logging')
+    expect(connection.notificationsReceived('notifications/message')).toEqual([])
   })
 
   it(`a call with arguments that fail the tool's schema is answered as an error result over ${transport}`, async () => {
