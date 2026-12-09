@@ -685,6 +685,32 @@ describe('handing a selection to the model', () => {
     expect((await getSelection(server, first)).ids).toEqual(['2'])
   })
 
+  it('an Add refused for a filter-mode selection shows the refusal and stores no other selection', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book', per_page: 1 })
+    const [header, row] = await screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('link', { name: /Select all 2 results/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+    await view.waitForToolCall('select_find_records')
+    await waitFor(() => expect(view.modelContext).toHaveLength(1), {
+      container: view.document.body
+    })
+
+    fireEvent.click(within(row).getByRole('checkbox'))
+    fireEvent.click(within(row).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await view.waitForToolCall('select_find_records')
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/filter-mode/)
+    const listed = (await server.client.callTool({
+      name: 'get_selection',
+      arguments: {}
+    })) as CallToolResult
+    const { selections } = JSON.parse((listed.content[0] as { text: string }).text)
+    expect(selections).toEqual([expect.objectContaining({ mode: 'filter', total: 2 })])
+  })
+
   it("the selection view lists the caller's live selections and opens one by its handle", async () => {
     const server = await startServer()
     await selectBooks(server, ['1'])

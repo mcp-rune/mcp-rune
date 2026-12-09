@@ -25,8 +25,10 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * the selection tools.
  *
  * A send that names the selection it replaces or adds to (`args.selectionId`)
- * and fails is sent once more as a new selection, since the server forgets a
- * selection after a while of no writes.
+ * and is answered that the selection was not found is sent once more as a new
+ * selection, since the server forgets a selection after a while of no writes.
+ * Any other refusal, such as adding IDs to a filter-mode selection, is shown
+ * as the error it is.
  *
  * @param {Object} app - MCP App instance
  * @param {HTMLElement} statusBar - Status bar element
@@ -38,7 +40,7 @@ export async function storeSelection(app, statusBar, selectToolName, args) {
   let stored
   try {
     stored = await callSelectTool(app, statusBar, selectToolName, args)
-    if (stored.error && args.selectionId) {
+    if (stored.code === 'selection_not_found' && args.selectionId) {
       const { selectionId: _expired, ...fresh } = args
       stored = await callSelectTool(app, statusBar, selectToolName, fresh)
     }
@@ -62,8 +64,8 @@ export async function storeSelection(app, statusBar, selectToolName, args) {
 
 async function callSelectTool(app, statusBar, selectToolName, args) {
   const result = await app.callServerTool({ name: selectToolName, arguments: args })
-  const { data, error } = readToolResult(result, statusBar)
-  return { result, data, error }
+  const { data, error, code } = readToolResult(result, statusBar)
+  return { result, data, error, code }
 }
 
 // ─── Table Selection Factory ─────────────────────────────────────────────────

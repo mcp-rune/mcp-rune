@@ -58,18 +58,23 @@ export function showLoadError(statusBar, message, { title, container }) {
 /**
  * Read the JSON payload of a tool result. Returns `{ data }`, or `{ error }`
  * with the message to show when the call failed (`isError`), carried no text,
- * did not parse into an object, or answered with an `error` field. A readable
- * result clears an error the status bar still shows from an earlier one.
+ * did not parse into an object, or answered with an `error` field. A failed
+ * call whose payload names a `code` beside its `error` also returns that
+ * `code`, for a view that answers one failure differently from the others. A
+ * readable result clears an error the status bar still shows from an earlier
+ * one.
  */
 export function readToolResult(result, statusBar) {
-  const { data, error } = parseToolResult(result)
+  const { data, error, code } = parseToolResult(result)
   if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
-  return { data, error }
+  return code ? { data, error, code } : { data, error }
 }
 
 function parseToolResult(result) {
   const text = result?.content?.find((c) => c.type === 'text')?.text
-  if (result?.isError) return { error: errorMessageOf(text) || 'The tool call failed' }
+  if (result?.isError) {
+    return { error: errorMessageOf(text) || 'The tool call failed', code: errorCodeOf(text) }
+  }
   if (!text) return { error: 'The tool returned no data' }
   let data
   try {
@@ -82,6 +87,15 @@ function parseToolResult(result) {
   }
   if (data.error) return { error: errorMessageOf(JSON.stringify(data)) }
   return { data }
+}
+
+function errorCodeOf(text) {
+  try {
+    const code = JSON.parse(text)?.code
+    return typeof code === 'string' ? code : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function errorMessageOf(text) {

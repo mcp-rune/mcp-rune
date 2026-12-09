@@ -65,14 +65,18 @@ function noSelectionStore(): ToolResult {
   }
 }
 
-function errorResult(message: string): ToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true }
+function errorResult(message: string, code?: string): ToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify({ error: message, ...(code && { code }) }) }],
+    isError: true
+  }
 }
 
 function notFound(selectionId: unknown): ToolResult {
   return errorResult(
     `Selection ${String(selectionId)} was not found: it expired or was never stored for this caller. ` +
-      'Call get_selection without arguments to list the live selections.'
+      'Call get_selection without arguments to list the live selections.',
+    'selection_not_found'
   )
 }
 
