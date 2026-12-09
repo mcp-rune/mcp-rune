@@ -1,13 +1,14 @@
 /**
  * Central type definitions for the MCP search module.
  *
- * All search-related interfaces live here to avoid scattering types
- * across base-model, search-adapter, search-service, and api-conventions.
+ * The search interfaces live here to avoid scattering types across
+ * base-model, search-adapter, search-service, and api-conventions. The two
+ * that name a request shaper, `SearchGroup` and `SearchServiceOptions`, live
+ * in `search-service.ts` beside the service that consumes them, since the
+ * shapers import this file.
  */
 
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
-
-import type { SearchRequestShaper } from './request-shapers/default.js'
 
 // ============================================================================
 // Model search configuration (declared on model classes)
@@ -69,43 +70,6 @@ export interface SearchModelClass {
     [key: string]: unknown
   }
   [key: string]: unknown
-}
-
-/**
- * One multi-model search group: the routing half (`endpoint`, `modelsParam`,
- * `shaper`, `queryParam`, `expand`) drives `SearchService.groupSearch`; the
- * presentation half (`label`, `description`, `typeField`, `models`) drives
- * pickers that expose the group. One declaration serves both — registries
- * forward the same object to the data layer and to the picker apps.
- *
- * Group endpoints are namespace-exempt: declare them fully qualified
- * (including any API prefix), since a group spans models and has no single
- * model to resolve a namespace from.
- */
-export interface SearchGroup {
-  endpoint: string
-  modelsParam: string
-  shaper?: SearchRequestShaper
-  queryParam?: string
-  expand?: string[]
-  /** Display name pickers show for this group (falls back to the group key). */
-  label?: string
-  description?: string
-  /** Response field carrying each hit's type discriminator (pickers default to `type`). */
-  typeField?: string
-  /** Member model names — used by pickers for descriptions and type mapping. */
-  models?: string[]
-  [key: string]: unknown
-}
-
-/**
- * The registry-level search knobs. Declared once on `ToolRegistryConfig`
- * and threaded — typed end-to-end — into
- * `createSearchService`; nothing reads them out of an untyped context bag.
- */
-export interface SearchServiceOptions {
-  searchGroups?: Record<string, SearchGroup>
-  defaultShaper?: SearchRequestShaper
 }
 
 export type { NormalizedListResponse, PaginationInfo } from '#src/mcp/data-layer/types.js'

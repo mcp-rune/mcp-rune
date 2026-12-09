@@ -1,6 +1,7 @@
 // mcp-rune/api-conventions — convention base + built-in conventions for
 // shaping API request/response payloads (jsonApiConvention default,
 // custom conventions via subclassing BaseConvention).
+export type { FieldDefinition } from './mcp/data-layer/api-conventions/field-definition.js'
 export type {
   ErrorResponse,
   NormalizedListResponse,
@@ -11,4 +12,3 @@ export {
   defaultConvention,
   jsonApiConvention
 } from './mcp/data-layer/api-conventions/index.js'
-export type { FieldDefinition } from './mcp/model-layer/field-definition.js'

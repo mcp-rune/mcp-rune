@@ -1,4 +1,10 @@
-import type { Edge } from '#src/mcp/analysis-layer/edge-extraction.js'
+export interface Edge {
+  src_model: string
+  src_id: string
+  dst_model: string
+  dst_id: string
+  edge_type: string
+}
 
 export interface StoreEdgesParams {
   analysisId: string

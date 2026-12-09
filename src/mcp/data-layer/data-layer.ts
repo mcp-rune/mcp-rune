@@ -34,13 +34,8 @@
 
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/index.js'
 import type { EndpointResolver } from '#src/mcp/data-layer/model-service/endpoint-resolver.js'
-import type {
-  ModelRequestOptions,
-  PaginationParams
-} from '#src/mcp/data-layer/model-service/model-service.js'
 import type { NormalizedListResponse } from '#src/mcp/data-layer/types.js'
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
-import type { ToolLogger } from '#src/mcp/tools/base-tool.js'
 
 import type { ApiClient, RequestOptions } from '../../core/api-client.js'
 
@@ -48,11 +43,29 @@ export type {
   BaseConvention,
   EndpointResolver,
   ModelConfig,
-  ModelRequestOptions,
   ModelsRegistry,
   NormalizedListResponse,
-  PaginationParams,
   RequestOptions
+}
+
+/** Pagination parameters. */
+export interface PaginationParams {
+  page?: number
+  perPage?: number
+}
+
+/** Extended request options with parent path for nested operations. */
+export interface ModelRequestOptions extends RequestOptions {
+  /** Parent path for nested resource operations (e.g., 'titles/42/assets'). */
+  parentPath?: string
+}
+
+/** Logger interface expected by tools and by the data layer they call */
+export interface ToolLogger {
+  info(message: string, meta?: Record<string, unknown>): void
+  warn(message: string, meta?: Record<string, unknown>): void
+  error(message: string, meta?: Record<string, unknown>): void
+  debug(message: string, meta?: Record<string, unknown>): void
 }
 
 /**

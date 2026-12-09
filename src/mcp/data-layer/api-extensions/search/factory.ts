@@ -12,8 +12,8 @@
 
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 
+import type { SearchServiceOptions } from './search-service.js'
 import { SearchService } from './search-service.js'
-import type { SearchServiceOptions } from './types.js'
 
 /** Construct a `SearchService` bound to the given `DataLayer`. */
 export function createSearchService(

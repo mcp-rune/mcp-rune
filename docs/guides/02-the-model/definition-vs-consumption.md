@@ -50,7 +50,8 @@ The framework's own `eslint.config.js` declares:
       {
         group: [
           '**/analysis-layer/edge-extraction*',
-          '**/analysis-layer/graph-stratifiers*',
+          '**/runtime/embedding-text*',
+          '**/pgvector/graph-stratifiers*',
           '**/analysis-layer/multi-hop-fetch*'
         ],
         message:
@@ -79,7 +80,8 @@ The framework's own `eslint.config.js` declares:
       {
         group: [
           '**/analysis-layer/edge-extraction*',
-          '**/analysis-layer/graph-stratifiers*',
+          '**/runtime/embedding-text*',
+          '**/pgvector/graph-stratifiers*',
           '**/analysis-layer/multi-hop-fetch*'
         ],
         message:
@@ -113,6 +115,7 @@ The simple preset ships no eslint config. You don't need to repeat the guard bec
 
 - `base-model.ts` — the abstract class your models extend.
 - `model-definitions.ts` — the type definitions (`AttributeDefinition`, `AssociationConfig`, …) you write against.
+- `association-definitions.ts` — the association and completion declarations, which `model-definitions.ts` re-exports.
 - `kinds/` — the 17 built-in kind descriptors (`string.ts`, `enum.ts`, `datetime.ts`, …) covered earlier in this chapter.
 
 That's it. There is no logic in this folder that _reads_ a model: no derivation, no validation, no record transformation, no edge extraction. Everything that interprets a model lives one folder over, in `model-layer/`, `data-layer/`, or `analysis-layer/`.
@@ -127,7 +130,7 @@ When you write a new `Comment extends BaseModel`, you write one file in `models/
 
 ### 2. Reading framework code stays cheap
 
-When you want to know "how does derivation actually work for `promptSchema`?", you open `src/mcp/model-layer/schema-derivation.ts`. When you want to know "how is `belongsTo` declared?", you open `src/mcp/models/model-definitions.ts`. The two questions never overlap, so you never have to grep one folder while reading the other.
+When you want to know "how does derivation actually work for `promptSchema`?", you open `src/mcp/model-layer/schema-derivation.ts`. When you want to know "how is `belongsTo` declared?", you open `src/mcp/models/association-definitions.ts`. The two questions never overlap, so you never have to grep one folder while reading the other.
 
 ### 3. The boundary is enforced
 

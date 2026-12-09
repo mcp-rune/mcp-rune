@@ -1,4 +1,8 @@
+import path from 'node:path'
+
 import { ESLint } from 'eslint'
+
+import { LAYERS } from '../../eslint.config.js'
 
 /**
  * Regression test for the ModelLayer/AnalysisLayer abstraction guard in
@@ -23,7 +27,8 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/model-layer/schema-derivation.js', 'src/mcp/prompts/guard-fixture.ts'],
     ['#src/mcp/model-layer/validators.js', 'src/mcp/tools/data/guard-fixture.ts'],
     ['#src/mcp/analysis-layer/edge-extraction.js', 'src/mcp/tools/analysis/guard-fixture.ts'],
-    ['#src/mcp/analysis-layer/graph-stratifiers.js', 'src/mcp/tools/guard-fixture.ts'],
+    ['#src/runtime/integrations/pgvector/graph-stratifiers.js', 'src/mcp/tools/guard-fixture.ts'],
+    ['#src/runtime/embedding-text.js', 'src/mcp/apps/guard-fixture.ts'],
     [
       '#src/mcp/analysis-layer/multi-hop-fetch.js',
       'src/mcp/data-layer/api-extensions/search/guard-fixture.ts'
@@ -65,7 +70,7 @@ describe('lint/layer-guard', () => {
     ['#src/mcp/model-layer/validators.js', 'src/mcp/model-layer/model-layer.ts'],
     // The tool registry is the composition root that constructs the default adapter.
     ['#src/mcp/data-layer/model-service/model-service.js', 'src/mcp/tools/tool-registry.ts'],
-    // The search extension IS the seam implementation — not projection code.
+    // An api-extension composes the concrete adapters it extends.
     [
       '#src/mcp/data-layer/model-service/model-service.js',
       'src/mcp/data-layer/api-extensions/custom-actions/guard-fixture.ts'
@@ -77,5 +82,40 @@ describe('lint/layer-guard', () => {
   it.each(allowed)('allows %s at %s', async (specifier, filePath) => {
     const hits = await guardHits(`import { x } from '${specifier}'\nexport const y = x`, filePath)
     expect(hits).toEqual([])
+  })
+
+  // ESLint's flat config replaces a rule's options when a later block sets the
+  // same rule, so a per-file block that sets only the layer guard drops the
+  // abstraction guards its folder's block set.
+  describe('a file the layer table places apart from its folder', () => {
+    const tableFiles = (LAYERS as Array<{ paths: Array<string | { path: string }> }>)
+      .flatMap((layer) => layer.paths)
+      .map((entry) => (typeof entry === 'string' ? entry : entry.path))
+      .filter((entry) => /\.[cm]?[jt]s$/.test(entry))
+    const abstractionSpecimens = [
+      '#src/mcp/model-layer/validators.js',
+      '#src/mcp/analysis-layer/edge-extraction.js',
+      '#src/mcp/data-layer/model-service/model-service.js'
+    ]
+    const abstractionHits = async (specifier: string, filePath: string) =>
+      (await guardHits(`import { x } from '${specifier}'\nexport const y = x`, filePath)).filter(
+        (message) => !message.includes('LAYERS')
+      )
+
+    it('keeps every abstraction guard its folder carries', async () => {
+      const checked: string[] = []
+      for (const file of tableFiles) {
+        const sibling = path.posix.join(path.posix.dirname(file), 'guard-fixture.ts')
+        for (const specifier of abstractionSpecimens) {
+          const expected = await abstractionHits(specifier, sibling)
+          if (expected.length === 0) continue
+          checked.push(`${file} ${specifier}`)
+          expect(await abstractionHits(specifier, file), `${specifier} in ${file}`).toEqual(
+            expect.arrayContaining(expected)
+          )
+        }
+      }
+      expect(checked.length).toBeGreaterThan(0)
+    })
   })
 })

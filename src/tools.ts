@@ -12,6 +12,7 @@ export {
 } from './mcp/tools/analysis/index.js'
 export type {
   ServerContext,
+  ToolClass,
   ToolDependencies,
   ToolHandlerExtra,
   ToolLogger
@@ -54,7 +55,6 @@ export type { ToolContext, ToolHandler, ToolInterceptor } from './mcp/tools/tool
 export { wrapToolHandler } from './mcp/tools/tool-pipeline.js'
 export type {
   ApiClientFactory,
-  ToolClass,
   ToolClassMap,
   ToolRegistryConfig
 } from './mcp/tools/tool-registry.js'

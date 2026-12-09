@@ -27,7 +27,6 @@ import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
-import type { FormSubmitMode } from '../../extensions/tool-flow.js'
 import type { AppFormClass } from './app-form-entities.js'
 import {
   buildDefaultsFromModel,
@@ -37,6 +36,7 @@ import {
 import type { AppModelClass } from './app-shared-entities.js'
 import { bindAppForm } from './bind-app-form.js'
 import { createHtmlLoader } from './html-loader.js'
+import type { FormSubmitMode } from './registry.js'
 import type { AppDefinition } from './registry.js'
 
 interface PromptClassLike {

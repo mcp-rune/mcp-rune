@@ -66,9 +66,14 @@ import * as tracing from '#src/runtime/tracing.js'
 
 import type { DomainRegistry } from '../domain/registry.js'
 import type { PromptRegistry } from '../prompts/prompt-registry.js'
-import type { ScopeRegistries } from '../scope-enforcement.js'
-import type { ServerContext, ToolDependencies, ToolHandlerExtra, ToolLogger } from './base-tool.js'
-import type { BaseTool } from './base-tool.js'
+import type {
+  BaseTool,
+  ScopeRegistries,
+  ServerContext,
+  ToolClass,
+  ToolHandlerExtra,
+  ToolLogger
+} from './base-tool.js'
 import { errorInterceptor, loggingInterceptor } from './interceptors.js'
 import type { ToolInterceptor } from './tool-pipeline.js'
 import { wrapToolHandler } from './tool-pipeline.js'
@@ -95,30 +100,6 @@ const SENTINEL_MODEL_SERVICE: ModelService = (() => {
 // ============================================================================
 // Types
 // ============================================================================
-
-/**
- * A tool class constructor. Static metadata fields drive registry behavior:
- * - `requiresAuth` — whether to inject an authenticated `dataLayer` (default true on `BaseTool`).
- * - `requiresVectorStorage` — skip registration when vector storage is unavailable.
- * - `requiresDomainRegistry` — skip registration when no `domainRegistry` was passed.
- * - `requiresPromptRegistry` — skip registration when no `promptRegistry` was passed.
- * - `requiredScopes` — OAuth scopes `HttpServer` requires of a token calling the tool.
- * - `requiredScopesFor(args, registries)` — the scopes one call requires; defaults to `requiredScopes`.
- *
- * All are declared on `BaseTool` with safe defaults; family bases
- * (`BaseFormStrategyTool`, `BaseAnalysisTool`, `BaseOperationsTool`,
- * `BaseDomainTool`) override declaratively.
- */
-export interface ToolClass {
-  new (deps: ToolDependencies): BaseTool
-  readonly requiresAuth: boolean
-  readonly requiresVectorStorage: boolean
-  readonly requiresAnalysisStorage: boolean
-  readonly requiresDomainRegistry: boolean
-  readonly requiresPromptRegistry: boolean
-  readonly requiredScopes: readonly string[]
-  requiredScopesFor(args: Record<string, unknown>, registries: ScopeRegistries): readonly string[]
-}
 
 /** Map of tool names to tool class constructors */
 export type ToolClassMap = Record<string, ToolClass>

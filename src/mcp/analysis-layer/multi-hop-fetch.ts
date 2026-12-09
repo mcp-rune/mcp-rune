@@ -28,8 +28,9 @@
 
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import type { Edge } from '#src/runtime/vector-storage-definitions-ingested-edges.js'
 
-import { type Edge, extractEdgesFromRecord, type HopFollow } from './edge-extraction.js'
+import { extractEdgesFromRecord, type HopFollow } from './edge-extraction.js'
 
 export interface HopOptions {
   /** Maximum BFS depth. 0 = no hops, only edges at depth 0. */

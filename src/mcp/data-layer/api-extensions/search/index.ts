@@ -40,6 +40,7 @@ export { SearchRequestShaper } from './request-shapers/default.js'
 export type { RailsShaperConfig } from './request-shapers/rails.js'
 export { RailsSearchRequestShaper } from './request-shapers/rails.js'
 export { SearchEnabledDataLayer, withSearchEnabledDataLayer } from './search-enabled-data-layer.js'
+export type { SearchGroup, SearchServiceOptions } from './search-service.js'
 export { SearchService } from './search-service.js'
 export type {
   LookupConfig,
@@ -48,9 +49,7 @@ export type {
   PaginationInfo,
   QueryConfig,
   SearchConfig,
-  SearchGroup,
   SearchModelClass,
   SearchRequest,
-  SearchResult,
-  SearchServiceOptions
+  SearchResult
 } from './types.js'

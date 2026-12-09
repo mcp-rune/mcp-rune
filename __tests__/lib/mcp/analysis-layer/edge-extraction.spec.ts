@@ -1,8 +1,6 @@
-import {
-  buildEmbeddingText,
-  extractEdgesFromRecord
-} from '../../../../src/mcp/analysis-layer/edge-extraction.js'
+import { extractEdgesFromRecord } from '../../../../src/mcp/analysis-layer/edge-extraction.js'
 import type { AssociationConfig } from '../../../../src/mcp/data-layer/api-conventions/base-convention.js'
+import { buildEmbeddingText } from '../../../../src/runtime/embedding-text.js'
 
 describe('lib/mcp/analysis-layer/edge-extraction', () => {
   describe('extractEdgesFromRecord', () => {

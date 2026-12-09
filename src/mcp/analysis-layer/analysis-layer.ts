@@ -34,15 +34,13 @@
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { AssociationConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import type { ModelClassLike } from '#src/mcp/schema/types.js'
-
 import {
   buildEmbeddingText as buildEmbeddingTextImpl,
-  type Edge,
-  type EmbeddingTextOptions,
-  extractEdgesFromRecord,
-  type ExtractOptions,
-  type HopFollow
-} from './edge-extraction.js'
+  type EmbeddingTextOptions
+} from '#src/runtime/embedding-text.js'
+import type { Edge } from '#src/runtime/vector-storage-definitions-ingested-edges.js'
+
+import { extractEdgesFromRecord, type ExtractOptions, type HopFollow } from './edge-extraction.js'
 import { expandHops, type HopBatch, type HopOptions } from './multi-hop-fetch.js'
 
 export type { Edge, EmbeddingTextOptions, ExtractOptions, HopBatch, HopFollow, HopOptions }

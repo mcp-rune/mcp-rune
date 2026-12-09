@@ -16,7 +16,10 @@ import type { ApiClient, RequestOptions } from '#src/core/api-client.js'
 import type {
   DataLayer,
   FilterValidationResult,
-  NestedValidationResult
+  ModelRequestOptions,
+  NestedValidationResult,
+  PaginationParams,
+  ToolLogger
 } from '#src/mcp/data-layer/data-layer.js'
 import {
   checkFiltersAgainstAttributes,
@@ -28,7 +31,6 @@ import type { NormalizedListResponse } from '#src/mcp/data-layer/types.js'
 import type { AssociationConfig } from '#src/mcp/models/model-definitions.js'
 
 import type { ModelConfig, ModelsRegistry } from '../../models/model-definitions.js'
-import type { ToolLogger } from '../../tools/base-tool.js'
 import type { BaseConvention } from '../api-conventions/base-convention.js'
 import { defaultConvention, jsonApiConvention } from '../api-conventions/index.js'
 import { translateApiError } from '../errors.js'
@@ -53,18 +55,6 @@ export interface ModelServiceConfig {
   /** Custom endpoint resolver (optional — uses default if omitted). */
   endpointResolver?: EndpointResolver
   logger?: ToolLogger
-}
-
-/** Pagination parameters. */
-export interface PaginationParams {
-  page?: number
-  perPage?: number
-}
-
-/** Extended request options with parent path for nested operations. */
-export interface ModelRequestOptions extends RequestOptions {
-  /** Parent path for nested resource operations (e.g., 'titles/42/assets'). */
-  parentPath?: string
 }
 
 // ============================================================================

@@ -1,5 +1,5 @@
+export type { FormSubmitMode } from '../apps/lib/registry.js'
 export type {
-  FormSubmitMode,
   ToolFlowExtension,
   ToolFlowExtensionCapability,
   ToolFlowExtensionContext,

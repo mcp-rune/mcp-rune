@@ -249,7 +249,7 @@ export class SearchEnabledDataLayer implements DataLayer {
  * every registry hands out wrapped DataLayers.
  */
 import { createSearchService } from './factory.js'
-import type { SearchServiceOptions } from './types.js'
+import type { SearchServiceOptions } from './search-service.js'
 
 export function withSearchEnabledDataLayer(
   base: DataLayer,

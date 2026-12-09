@@ -1,10 +1,8 @@
 /**
- * Edge Extraction & Embedding Text — project a record into the two shapes
- * analysis_ingest needs, driven by the model's `static associations` and
- * `static attributes`.
+ * Edge Extraction — project a record into the typed edges analysis_ingest
+ * persists, driven by the model's `static associations`.
  *
  *   class Book extends BaseModel {
- *     static attributes   = { title: { type: 'string' }, summary: { type: 'string' } }
  *     static associations = {
  *       belongsTo: { author: { target_model: 'author' } },               // record.author_id → Edge { dst_model: 'author' }
  *       hasMany:   { tags:   { target_model: 'tag'    } }                // record.tag_ids   → Edge[]
@@ -16,25 +14,14 @@
  *        { src: book/1 → tag/2,    edge_type: 'hasMany:tags'    },
  *        { src: book/1 → tag/3,    edge_type: 'hasMany:tags'    }]
  *
- *   buildEmbeddingText({ id: 1, title: 'X', summary: 'A short novel' })
- *     → "summary: A short novel. title: X"   // string attrs only, sorted, *_id fields skipped
- *
- * Pure functions — no I/O. Consumed by the analysis ingest tool (persists
- * the edges into `ingested_edges`) and by the embedding pipeline (feeds the
- * text into the embedding model). Reached through
- * `analysisLayer.extractEdges(record)` and `analysisLayer.buildEmbeddingText(record)`
- * after PR2.
+ * Pure function — no I/O. Consumed by the analysis ingest tool, which
+ * persists the edges into `ingested_edges`, through
+ * `analysisLayer.extractEdges(record)`. The text a record is embedded as
+ * lives beside the store that embeds it, in `src/runtime/embedding-text.ts`.
  */
 
 import type { AssociationConfig } from '#src/mcp/models/model-definitions.js'
-
-export interface Edge {
-  src_model: string
-  src_id: string
-  dst_model: string
-  dst_id: string
-  edge_type: string
-}
+import type { Edge } from '#src/runtime/vector-storage-definitions-ingested-edges.js'
 
 export type HopFollow = 'declared' | 'declared+fk' | 'none'
 
@@ -126,46 +113,4 @@ export function extractEdgesFromRecord(
 
 function inferModelFromIdField(field: string): string {
   return field.slice(0, -3)
-}
-
-export interface EmbeddingTextOptions {
-  /** When provided, restrict to this field list. Otherwise all string-valued attributes. */
-  fields?: ReadonlyArray<string>
-  /** Cap on the rendered string. Default 512. */
-  maxLength?: number
-}
-
-/**
- * Deterministic textification of a record for embedding.
- *
- * Concatenates `${field}: ${value}` for each string-valued attribute, sorted
- * by field name. Excludes `id` and any `*_id` (not semantically meaningful as
- * text). Truncates at `maxLength` with " …" suffix.
- */
-export function buildEmbeddingText(
-  record: Record<string, unknown>,
-  options: EmbeddingTextOptions = {}
-): string {
-  const maxLength = options.maxLength ?? 512
-  const allowed = options.fields ? new Set(options.fields) : null
-
-  const parts: string[] = []
-  const keys = Object.keys(record).sort()
-  for (const key of keys) {
-    if (key === 'id') continue
-    if (key.endsWith('_id')) continue
-    if (allowed && !allowed.has(key)) continue
-    const value = record[key]
-    if (value == null) continue
-    if (typeof value === 'string') {
-      if (value.length === 0) continue
-      parts.push(`${key}: ${value}`)
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
-      parts.push(`${key}: ${String(value)}`)
-    }
-  }
-
-  const joined = parts.join('. ')
-  if (joined.length <= maxLength) return joined
-  return joined.slice(0, maxLength - 2) + ' …'
 }

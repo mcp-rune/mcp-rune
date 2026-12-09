@@ -10,13 +10,6 @@
 
 import type { Pool } from 'pg'
 
-import {
-  buildClusterStratifier,
-  buildConceptStratifier,
-  buildEdgeStratifier,
-  type ParamRef,
-  type StratifierFragment
-} from '#src/mcp/analysis-layer/graph-stratifiers.js'
 import type {
   AggregateQuery,
   DryRunResult,
@@ -31,6 +24,14 @@ import type {
   SessionDescriptor,
   SessionGraphInfo
 } from '#src/runtime/vector-storage-definitions-ingested-records.js'
+
+import {
+  buildClusterStratifier,
+  buildConceptStratifier,
+  buildEdgeStratifier,
+  type ParamRef,
+  type StratifierFragment
+} from './graph-stratifiers.js'
 
 interface IngestedRow {
   id: string

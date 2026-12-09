@@ -672,14 +672,15 @@ analysis_clear({ analysis_id: "library-audit-2026-05" })
 | `src/mcp/tools/analysis/base-analysis-tool.ts` | Category binding (`ANALYSIS`, `requiresVectorStorage`) |
 | `src/mcp/tools/analysis/stratifier-validator.ts` | Zod schemas + concept resolution for the sample-mode `stratifiers` parameter |
 | `src/mcp/analysis-layer/analysis-layer.ts` | Per-model-bound seam for analysis-domain operations (summary dispatch, edge projection) |
-| `src/mcp/analysis-layer/edge-extraction.ts` | Projects a record into typed edges + embedding text, driven by `static associations`/`attributes` |
+| `src/mcp/analysis-layer/edge-extraction.ts` | Projects a record into typed edges, driven by `static associations` |
 | `src/mcp/analysis-layer/multi-hop-fetch.ts` | BFS walk of declared `belongsTo` associations for hop-expanded ingestion |
-| `src/mcp/analysis-layer/graph-stratifiers.ts` | CTE builders for the concept / edge / cluster sample stratifiers |
 | `src/mcp/analysis-layer/summary-strategies/` | Strategy interface + 9 built-ins (5 field-level + 4 GraphRAG-aware) + registry |
+| `src/runtime/embedding-text.ts` | The deterministic text a record is embedded as, from its string-valued attributes |
 | `src/runtime/vector-storage.ts` | Vendor-agnostic facade — `initVectorStorage`, `isVectorStorageEnabled`, all store/query/clear entry points |
 | `src/runtime/integrations/pgvector/index.ts` | Pool injection, cleanup-on-boot |
 | `src/runtime/integrations/pgvector/analysis-memories.ts` | Findings table SQL (store, recall, clear, eviction) |
 | `src/runtime/integrations/pgvector/ingested-records.ts` | Raw-data table SQL (store, aggregate/filter/sample, semantic record ranking, stratification) |
+| `src/runtime/integrations/pgvector/graph-stratifiers.ts` | CTE builders for the concept / edge / cluster sample stratifiers |
 | `src/runtime/integrations/pgvector/ingested-edges.ts` | Edge table SQL (store, path-mode recursive CTE, eviction) |
 | `src/runtime/embeddings.ts` | Local `all-MiniLM-L6-v2` embeddings |
 | `src/db/migrations.ts` | Migration data (`feature: 'analysis'` for these tables) |

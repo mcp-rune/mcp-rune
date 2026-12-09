@@ -2,9 +2,9 @@
 // Built-in extensions live under `@mcp-rune/mcp-rune/extensions/<name>`
 // (e.g. `./extensions/cimd`, `./extensions/center-of-control`).
 // See docs/guides/extensions.md.
+export type { FormSubmitMode } from './mcp/apps/lib/registry.js'
 export type {
   ContextKey,
-  FormSubmitMode,
   ToolFlowExtension,
   ToolFlowExtensionCapability,
   ToolFlowExtensionContext,

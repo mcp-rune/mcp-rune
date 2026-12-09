@@ -1,5 +1,4 @@
-import { buildEmbeddingText } from '#src/mcp/analysis-layer/edge-extraction.js'
-
+import { buildEmbeddingText } from './embedding-text.js'
 import { embedBatch } from './embeddings.js'
 import { rerank } from './reranking.js'
 import type {
