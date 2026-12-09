@@ -92,7 +92,10 @@ describe('lib/mcp/server-factory', () => {
         getAccessToken: mockGetAccessToken
       })
 
-      expect(McpServer).toHaveBeenCalledWith({ name: 'test-server', version: '1.0.0' })
+      expect(McpServer).toHaveBeenCalledWith(
+        { name: 'test-server', version: '1.0.0' },
+        expect.any(Object)
+      )
     })
 
     it('should call toolRegistry.registerTools with mcpServer', () => {
@@ -144,7 +147,7 @@ describe('lib/mcp/server-factory', () => {
         expect.any(Object),
         expect.objectContaining({ createDataLayer: expect.any(Function) })
       )
-      expect(mockAppRegistry.registerResources).toHaveBeenCalledWith(expect.any(Object))
+      expect(mockAppRegistry.registerResources).toHaveBeenCalledWith(expect.any(Object), {})
     })
   })
 
