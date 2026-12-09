@@ -1,8 +1,9 @@
 /**
  * View Selection MCP App
  *
- * Visual surface for inspecting and managing the current `selectionStore`
- * contents. Two modes:
+ * Visual surface for inspecting and managing the caller's stored
+ * selections. Without a `selectionId` it lists every live selection; with
+ * one, it shows that selection in one of two modes:
  *
  *   - ids-mode selection → resolve the records via DataLayer and render
  *     them in a compact table with a per-row × that calls
@@ -26,18 +27,16 @@ import {
   generateListSchema,
   getAvailableColumnNames
 } from '#src/mcp/apps/lib/list-schema.js'
-import type { SelectionStore } from '#src/mcp/apps/lib/selection-store.js'
 import {
   createSelectionTools,
   createSharedSelectionTools
 } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
-import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
-import type { AppModelClass, ListSchema } from '../lib/app-shared-entities.js'
+import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
 
 const getHtml = createHtmlLoader('view-selection-app')
@@ -63,21 +62,21 @@ export function createViewSelectionApp({
     toolName: 'view_selection_app',
     needsAuth: true,
     name: 'View Selection',
-    description: 'Inspect and manage the current record selection for a model',
+    description: 'Inspect and manage stored record selections',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
 
     toolDescription:
       `Use this when the user wants to see what's currently selected, drop specific records, or convert a filter-based selection into explicit IDs. ` +
-      `Renders the in-session selection store for the chosen model: ids-mode as a removable table, filter-mode as chips with a Materialize action. ` +
-      `If no model is given, the app lists every active selection as a summary. ` +
+      `Renders the selection selectionId names: ids-mode as a removable table, filter-mode as chips with a Materialize action. ` +
+      `If no selectionId is given, the app lists every live selection as a summary. ` +
       `For programmatic access without UI, use get_selection. ` +
       `Available models: ${modelNames.join(', ')}. ` +
       `Available columns — ${columnInfo}.`,
 
     toolInputSchema: {
-      model: z
-        .enum(modelNames)
-        .describe('Model to inspect. Omit to summarize every selection.')
+      selectionId: z
+        .string()
+        .describe('The selection to inspect. Omit to summarize every selection.')
         .optional(),
       columns: z
         .array(z.string())
@@ -90,12 +89,9 @@ export function createViewSelectionApp({
       {
         dataLayer,
         modelLayer,
-        selectionStore
-      }: {
-        dataLayer?: DataLayer
-        modelLayer?: ModelLayerFactory
-        selectionStore?: SelectionStore
-      } = {}
+        selectionStore,
+        principal
+      }: AppToolContext & { modelLayer?: ModelLayerFactory } = {}
     ): Promise<ToolResult> {
       if (!selectionStore) {
         return {
@@ -106,18 +102,20 @@ export function createViewSelectionApp({
         }
       }
 
-      const model = args.model as string | undefined
+      const selectionId = args.selectionId as string | undefined
 
-      if (!model) {
-        const all = selectionStore.getAll()
-        const summary = Object.values(all).map((s) => ({
+      if (!selectionId) {
+        const summary = (await selectionStore.list(principal)).map((s) => ({
+          selectionId: s.selectionId,
           model: s.model,
           mode: s.mode,
           total: s.total,
           createdAt: s.createdAt
         }))
         const summaryText = `Currently ${summary.length} active selection(s): ${
-          summary.map((s) => `${s.model} (${s.mode}, ${s.total})`).join('; ') || 'none'
+          summary
+            .map((s) => `${s.model} (${s.mode}, ${s.total}, selectionId ${s.selectionId})`)
+            .join('; ') || 'none'
         }.`
         return {
           content: [
@@ -131,6 +129,19 @@ export function createViewSelectionApp({
         }
       }
 
+      const entry = await selectionStore.get(principal, selectionId)
+      if (!entry) {
+        const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify({ view: 'empty', selectionId }) },
+            { type: 'text', text }
+          ],
+          _meta: appResponseMeta(text)
+        }
+      }
+
+      const model = entry.model
       if (!modelClasses[model]) {
         return {
           content: [
@@ -155,26 +166,6 @@ export function createViewSelectionApp({
       schema.model = model
       const filterDefinitions = getSearchConfig(ModelClass)?.filters ?? {}
 
-      const entry = selectionStore.get(model)
-      if (!entry) {
-        const text = `No selection currently stored for "${model}". Use find_model_app to select records first.`
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                view: 'empty',
-                model,
-                schema,
-                filterDefinitions
-              })
-            },
-            { type: 'text', text }
-          ],
-          _meta: appResponseMeta(text)
-        }
-      }
-
       if (entry.mode === 'filter') {
         const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${
           Object.keys(entry.filters).length
@@ -185,6 +176,7 @@ export function createViewSelectionApp({
               type: 'text',
               text: JSON.stringify({
                 view: 'filter',
+                selectionId,
                 model,
                 schema,
                 filterDefinitions,
@@ -239,6 +231,7 @@ export function createViewSelectionApp({
             type: 'text',
             text: JSON.stringify({
               view: 'ids',
+              selectionId,
               model,
               schema,
               filterDefinitions,

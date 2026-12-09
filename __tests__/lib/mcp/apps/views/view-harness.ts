@@ -5,7 +5,8 @@
  * server serves as the app's `ui://` resource) loaded in a happy-dom iframe,
  * with the host side of the MCP Apps protocol played by the Apps package's own
  * `AppBridge`: the `ui/initialize` handshake, tool input, tool result, and the
- * `tools/call` requests the view makes back.
+ * `tools/call` requests the view makes back, and the `ui/update-model-context`
+ * requests through which a view hands the model what a tool answered it.
  *
  * Contract: `openApp` behaves like a host rendering an app tool — it finds the
  * tool's `_meta.ui.resourceUri` in `tools/list`, reads that resource from the
@@ -56,6 +57,8 @@ export interface MountedView {
   document: Document
   /** Every `tools/call` the view made, in order. */
   toolCalls: ToolCall[]
+  /** The text of every context update the view handed the model, in order. */
+  modelContext: string[]
   sendToolInput(args: Record<string, unknown>): Promise<void>
   sendToolResult(result: CallToolResult): Promise<void>
   /** Resolves with the view's next call to `name`, or rejects after the `waitFor` timeout. */
@@ -176,11 +179,22 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
   const view = iframe.contentWindow as unknown as Window
 
   const toolCalls: ToolCall[] = []
-  const bridge = new AppBridge(null, { name: 'view-harness', version: '1.0.0' }, {})
+  const modelContext: string[] = []
+  const bridge = new AppBridge(
+    null,
+    { name: 'view-harness', version: '1.0.0' },
+    { updateModelContext: { text: {} } }
+  )
   bridge.oncalltool = async (params) => {
     const call = { name: params.name, arguments: params.arguments ?? {} }
     toolCalls.push(call)
     return callTool(call)
+  }
+  bridge.onupdatemodelcontext = async ({ content }) => {
+    for (const block of content ?? []) {
+      if (block.type === 'text') modelContext.push(block.text)
+    }
+    return {}
   }
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve()
@@ -221,6 +235,7 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
   return {
     document: view.document as unknown as Document,
     toolCalls,
+    modelContext,
     async sendToolInput(args) {
       await bridge.sendToolInput({ arguments: args })
     },

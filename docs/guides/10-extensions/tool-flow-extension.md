@@ -4,7 +4,7 @@ A **`ToolFlowExtension`** is a sibling to [`HttpExtension`](./extensions-http.md
 
 - Register additional MCP App tools tied to an integration (review queues, approval flows, async notifiers).
 - Flip the `new_model_app` / `edit_model_app` `submitMode` from `'direct'` (write straight to the API) to `'collect'` (stage for review, then submit on confirmation).
-- Thread shared per-server state into every app tool handler without coupling each handler to the extension.
+- Thread shared state into every app tool handler without coupling each handler to the extension.
 
 The framework ships one — [`centerOfControlExtension`](../../../src/extensions/center-of-control.ts) — and exposes the seam so deployers can author their own.
 
@@ -87,7 +87,7 @@ interface ContextKey<T> {
 ```js file=src/extensions/tool-flow-extension.js
 /**
  * Extends the MCP tool surface and the per-app runtime context.
- * `register(ctx)` runs once at server creation.
+ * `register(ctx)` runs on every server build.
  *
  * @typedef {Object} ToolFlowExtension
  * @property {Array<'apps'>} [requires]
@@ -110,27 +110,32 @@ interface ContextKey<T> {
  */
 ```
 
-`register` runs **once at server creation**, before app tools are registered on the underlying `McpServer`, and **must be synchronous** — `createServer` throws if `register()` returns a Promise. Because app tools are registered immediately after, a tool added past an `await` would reach the `McpServer` too late; do any async setup before `createServer` and pass the results in through the extension's own options.
+`register` runs **on every server build**, before app tools are registered on the underlying `McpServer`, and **must be synchronous** — `createServer` throws if `register()` returns a Promise. Because app tools are registered immediately after, a tool added past an `await` would reach the `McpServer` too late; do any async setup before `createServer` and pass the results in through the extension's own options.
 
 The user-facing config is a map keyed by an extension name:
 
 ```ts file=src/server.ts
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension
+}
+
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension,
-    slackApproval: slackApprovalExtension
-  }
+  toolFlowExtensions
 })
 ```
 
 ```js file=src/server.js
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension
+}
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension,
-    slackApproval: slackApprovalExtension
-  }
+  toolFlowExtensions
 })
 ```
 
@@ -254,85 +259,94 @@ The framework's built-in extension — short enough to fit in 30 lines and a per
 
 ```ts file=src/apps/form-app.ts
 // src/extensions/center-of-control.ts
-import { AppFormDataStore } from '#src/mcp/apps/lib/app-form-data-store.js'
+import {
+  type AppFormDataStore,
+  InMemoryAppFormDataStore
+} from '#src/mcp/apps/lib/app-form-data-store.js'
 import { createAppFormDataTools } from '#src/mcp/apps/lib/app-form-data-tools.js'
 import { defineContextKey, type ToolFlowExtension } from '#src/mcp/extensions/tool-flow.js'
 
 export const FORM_DATA_STORE_KEY = defineContextKey<AppFormDataStore>('formDataStore')
 
-export const centerOfControlExtension: ToolFlowExtension = {
-  requires: ['apps'],
-  register(ctx) {
-    const formApp = ctx.getApp('new_model_app')
-    if (!formApp?.resourceUri || !formApp.getHtml) {
-      throw new Error(
-        'centerOfControlExtension: "new_model_app" app is required (resourceUri + getHtml)'
+// Called once, at the composition root: the store outlives every server build.
+export function centerOfControlExtension({
+  formDataStore = new InMemoryAppFormDataStore()
+}: { formDataStore?: AppFormDataStore } = {}): ToolFlowExtension {
+  return {
+    requires: ['apps'],
+    register(ctx) {
+      const formApp = ctx.getApp('new_model_app')
+      if (!formApp?.resourceUri || !formApp.getHtml) {
+        throw new Error(
+          'centerOfControlExtension: "new_model_app" app is required (resourceUri + getHtml)'
+        )
+      }
+
+      // 1. Derive the accepted model names from the form's z.enum schema.
+      const modelNames = extractModelNames(formApp.toolInputSchema as Record<string, unknown>)
+      if (modelNames.length === 0) {
+        throw new Error(
+          'centerOfControlExtension: could not derive model names from new_model_app.toolInputSchema'
+        )
+      }
+
+      // 2. Flip the submit mode.
+      ctx.setFormSubmitMode('collect')
+
+      // 3. Expose the process-wide store to other tools.
+      ctx.provideContext(FORM_DATA_STORE_KEY, formDataStore)
+
+      // 4. Register the collect_form_data + get_form_data tools, sharing the
+      //    same resourceUri/getHtml as the create-form app.
+      const formDataTools = createAppFormDataTools(
+        formApp.resourceUri,
+        modelNames as [string, ...string[]],
+        { getHtml: formApp.getHtml }
       )
+      for (const tool of formDataTools) ctx.registerTool(tool)
+
+      ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName, models: modelNames.length })
     }
-
-    // 1. Derive the accepted model names from the form's z.enum schema.
-    const modelNames = extractModelNames(formApp.toolInputSchema as Record<string, unknown>)
-    if (modelNames.length === 0) {
-      throw new Error(
-        'centerOfControlExtension: could not derive model names from new_model_app.toolInputSchema'
-      )
-    }
-
-    // 2. Flip the submit mode.
-    ctx.setFormSubmitMode('collect')
-
-    // 3. Spin up a per-server AppFormDataStore and expose it to other tools.
-    const store = new AppFormDataStore()
-    ctx.provideContext(FORM_DATA_STORE_KEY, store)
-
-    // 4. Register the collect_form_data + get_form_data tools, sharing the
-    //    same resourceUri/getHtml as the create-form app.
-    const formDataTools = createAppFormDataTools(
-      formApp.resourceUri,
-      modelNames as [string, ...string[]],
-      { getHtml: formApp.getHtml }
-    )
-    for (const tool of formDataTools) ctx.registerTool(tool)
-
-    ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName, models: modelNames.length })
   }
 }
 ```
 
 ```js file=src/apps/form-app.js
 // src/extensions/center-of-control.ts
-import { AppFormDataStore } from '#src/mcp/apps/lib/app-form-data-store.js'
+import { InMemoryAppFormDataStore } from '#src/mcp/apps/lib/app-form-data-store.js'
 import { createAppFormDataTools } from '#src/mcp/apps/lib/app-form-data-tools.js'
 import { defineContextKey } from '#src/mcp/extensions/tool-flow.js'
 export const FORM_DATA_STORE_KEY = defineContextKey('formDataStore')
-export const centerOfControlExtension = {
-  requires: ['apps'],
-  register(ctx) {
-    const formApp = ctx.getApp('new_model_app')
-    if (!formApp?.resourceUri || !formApp.getHtml) {
-      throw new Error(
-        'centerOfControlExtension: "new_model_app" app is required (resourceUri + getHtml)'
-      )
+// Called once, at the composition root: the store outlives every server build.
+export function centerOfControlExtension({ formDataStore = new InMemoryAppFormDataStore() } = {}) {
+  return {
+    requires: ['apps'],
+    register(ctx) {
+      const formApp = ctx.getApp('new_model_app')
+      if (!formApp?.resourceUri || !formApp.getHtml) {
+        throw new Error(
+          'centerOfControlExtension: "new_model_app" app is required (resourceUri + getHtml)'
+        )
+      }
+      // 1. Derive the accepted model names from the form's z.enum schema.
+      const modelNames = extractModelNames(formApp.toolInputSchema)
+      if (modelNames.length === 0) {
+        throw new Error(
+          'centerOfControlExtension: could not derive model names from new_model_app.toolInputSchema'
+        )
+      }
+      // 2. Flip the submit mode.
+      ctx.setFormSubmitMode('collect')
+      // 3. Expose the process-wide store to other tools.
+      ctx.provideContext(FORM_DATA_STORE_KEY, formDataStore)
+      // 4. Register the collect_form_data + get_form_data tools, sharing the
+      //    same resourceUri/getHtml as the create-form app.
+      const formDataTools = createAppFormDataTools(formApp.resourceUri, modelNames, {
+        getHtml: formApp.getHtml
+      })
+      for (const tool of formDataTools) ctx.registerTool(tool)
+      ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName, models: modelNames.length })
     }
-    // 1. Derive the accepted model names from the form's z.enum schema.
-    const modelNames = extractModelNames(formApp.toolInputSchema)
-    if (modelNames.length === 0) {
-      throw new Error(
-        'centerOfControlExtension: could not derive model names from new_model_app.toolInputSchema'
-      )
-    }
-    // 2. Flip the submit mode.
-    ctx.setFormSubmitMode('collect')
-    // 3. Spin up a per-server AppFormDataStore and expose it to other tools.
-    const store = new AppFormDataStore()
-    ctx.provideContext(FORM_DATA_STORE_KEY, store)
-    // 4. Register the collect_form_data + get_form_data tools, sharing the
-    //    same resourceUri/getHtml as the create-form app.
-    const formDataTools = createAppFormDataTools(formApp.resourceUri, modelNames, {
-      getHtml: formApp.getHtml
-    })
-    for (const tool of formDataTools) ctx.registerTool(tool)
-    ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName, models: modelNames.length })
   }
 }
 ```
@@ -343,20 +357,25 @@ Wire-up:
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
+// Built once, at the composition root: the extension holds the form-data store.
+const centerOfControl = centerOfControlExtension()
+
 createServer({
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension }
+  toolFlowExtensions: { centerOfControl }
 })
 ```
 
 ```js file=examples/tool-flow-extension-guide-06.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
+// Built once, at the composition root: the extension holds the form-data store.
+const centerOfControl = centerOfControlExtension()
 createServer({
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension }
+  toolFlowExtensions: { centerOfControl }
 })
 ```
 
@@ -506,28 +525,33 @@ export function slackApprovalExtension(config) {
 Wire-up:
 
 ```ts file=examples/tool-flow-extension-guide-08.ts
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension({
+    channel: '#approvals',
+    slackToken: process.env.SLACK_BOT_TOKEN!
+  })
+}
+
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension,
-    slackApproval: slackApprovalExtension({
-      channel: '#approvals',
-      slackToken: process.env.SLACK_BOT_TOKEN!
-    })
-  }
+  toolFlowExtensions
 })
 ```
 
 ```js file=examples/tool-flow-extension-guide-08.js
+// Built once, at the composition root; every server build shares them.
+const toolFlowExtensions = {
+  centerOfControl: centerOfControlExtension(),
+  slackApproval: slackApprovalExtension({
+    channel: '#approvals',
+    slackToken: process.env.SLACK_BOT_TOKEN
+  })
+}
 createServer({
   // …
-  toolFlowExtensions: {
-    centerOfControl: centerOfControlExtension,
-    slackApproval: slackApprovalExtension({
-      channel: '#approvals',
-      slackToken: process.env.SLACK_BOT_TOKEN
-    })
-  }
+  toolFlowExtensions
 })
 ```
 
@@ -542,7 +566,7 @@ The `context` argument to every app tool's `handleToolCall` is a flat key-value 
 Two rules:
 
 1. **Pick a unique key.** Convention is the extension name + a short noun (`approvalStore`, `slackQueue`). The framework doesn't enforce uniqueness — if two extensions stomp on the same key, last-write-wins.
-2. **Don't expose mutable state casually.** The context bag is shared across every handler in every session. If you provide a `Map`-backed store, the store IS shared state. Use it intentionally (Center-of-Control deliberately scopes its `FormDataStore` per session) or use per-call factories instead.
+2. **Build state once, and partition it by caller.** `register` runs on every server build, and a later request may reach another build, so state that must outlive one request is built with the extension, once at the composition root, and only provided from `register`. Every caller reaches it, so key each entry by `context.principal` and address it by a handle the store mints and the tools take as an argument. Center-of-Control's `AppFormDataStore` does both: `collect_form_data` answers a `formDataId`, and `get_form_data` finds it only for the principal that collected it.
 
 The pattern lets handlers stay framework-agnostic: a custom tool you wrote three months ago can read `context.approvalStore` today without knowing the Slack extension exists.
 

@@ -11,6 +11,8 @@
  *   API clients, OAuth flows) can read it via `getRequestId()` without
  *   threading it through every signature, and the logger format pipeline
  *   auto-injects it into every log entry for the request's lifetime.
+ * - Binds the principal the authentication step resolved, so the app stores
+ *   partition by it whatever a `createServer` callback forwards.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -30,7 +32,15 @@ export function createRequestIdMiddleware(): (
     ;(req as Request & { requestId: string }).requestId = requestId
     res.set('X-Request-ID', requestId)
 
-    requestContext.run({ requestId, upstream: { totalMs: 0, calls: 0 } }, next)
+    const { principal } = req as Request & { principal?: string }
+    requestContext.run(
+      {
+        requestId,
+        upstream: { totalMs: 0, calls: 0 },
+        ...(principal !== undefined && { principal })
+      },
+      next
+    )
   }
 }
 

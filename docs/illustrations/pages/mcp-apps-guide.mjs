@@ -242,7 +242,7 @@ function buildTreeFigure() {
 ├── show-model-app/             # Record detail view
 │   ├── index.ts
 │   └── ui/
-├── view-selection-app/         # Inspect + manage the in-session selection store
+├── view-selection-app/         # Inspect + manage the caller's stored selections
 │   ├── index.ts
 │   └── ui/
 ├── pick-model-app/             # Type-ahead picker (single-model or group)
@@ -256,7 +256,7 @@ function buildTreeFigure() {
 │   ├── list-schema.ts          # generateListSchema() — list/table schema
 │   ├── detail-schema.ts        # generateDetailSchema() — record detail schema
 │   ├── form-app-helpers.ts     # Shared helpers for new/edit form factories
-│   ├── selection-store.ts      # SelectionStore — session-scoped Map
+│   ├── selection-store.ts      # SelectionStore — per-principal entries by handle
 │   ├── selection-tools.ts      # createSelectionTools() — per-app selection
 │   ├── registry.ts             # AppRegistry + createAppRegistry
 │   └── …                       # types, helpers, formatters, etc.
@@ -357,18 +357,23 @@ function buildSelectionFigure() {
     labelFill: '#c9b8ff'
   })
   body += text(48, 292, 'SelectionStore', { size: 12, fill: colors.ink })
-  body += text(170, 292, 'session-scoped Map', {
+  body += text(170, 292, 'one per process · partitioned by principal · keyed by handle', {
     size: 10.5,
     fill: colors.inkDim
   })
-  body += text(64, 314, "activity → { mode:'ids', ids:['1','3'], total:2 }", {
+  body += text(64, 314, "ada · sel_7Qx… → { model:'activity', mode:'ids', ids:['1','3'] }", {
     size: 11,
     fill: colors.inkSoft
   })
-  body += text(64, 332, "contact  → { mode:'filter', filters:{ city:'NY' } }", {
-    size: 11,
-    fill: colors.inkSoft
-  })
+  body += text(
+    64,
+    332,
+    "ada · sel_k2P… → { model:'contact', mode:'filter', filters:{ city:'NY' } }",
+    {
+      size: 11,
+      fill: colors.inkSoft
+    }
+  )
   body += line(44, 348, 816, 348, { stroke: colors.line, dash: '2 4' })
 
   // Per-app tools row.
@@ -414,7 +419,7 @@ function buildSelectionFigure() {
   body += text(
     48,
     572,
-    "Calls get_selection({ model:'activity' })  →  { ids:['1','3'], total:2 }",
+    "Calls get_selection({ selectionId:'sel_7Qx…' })  →  { ids:['1','3'], total:2 }",
     { size: 11.5, fill: colors.inkSoft }
   )
   body += text(48, 596, 'Uses IDs for', { size: 11.5, fill: colors.inkMuted })
@@ -483,14 +488,14 @@ function buildSelflowFigure() {
         text(
           x + w / 2,
           y + 28,
-          'SelectionStore.set({ model, mode, ids, filters, total, strategy })',
+          'SelectionStore.set(principal, { selectionId?, model, mode, ids, … }) → selectionId',
           { size: 12, fill: colors.accentSoft, anchor: 'middle' }
         )
     },
     {
       height: 60,
       draw: (x, y, w) => {
-        let painted = text(x + 20, y + 26, 'App sends status message', {
+        let painted = text(x + 20, y + 26, 'App shows status, hands the selectionId to the model', {
           size: 12.5,
           fill: colors.ink
         })
@@ -508,10 +513,15 @@ function buildSelflowFigure() {
     {
       height: 58,
       draw: (x, y, _w) => {
-        let painted = text(x + 20, y + 26, 'LLM calls the shared selection tools', {
-          size: 12.5,
-          fill: colors.ink
-        })
+        let painted = text(
+          x + 20,
+          y + 26,
+          'LLM calls the shared selection tools with the selectionId',
+          {
+            size: 12.5,
+            fill: colors.ink
+          }
+        )
         painted += text(
           x + 20,
           y + 46,

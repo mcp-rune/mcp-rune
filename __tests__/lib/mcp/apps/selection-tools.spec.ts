@@ -1,4 +1,7 @@
-import { SelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
+import {
+  IDS_PER_SELECTION,
+  InMemorySelectionStore
+} from '../../../../src/mcp/apps/lib/selection-store.js'
 import { createSelectionTools } from '../../../../src/mcp/apps/lib/selection-tools.js'
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
@@ -6,6 +9,15 @@ import { createSelectionTools } from '../../../../src/mcp/apps/lib/selection-too
 const resourceUri = 'app://find-model-app'
 const modelNames = ['activity', 'contact', 'deal']
 const getHtml = () => '<html></html>'
+const principal = 'ada'
+
+function parse(result) {
+  return JSON.parse(result.content[0].text)
+}
+
+async function stored(selectionStore, input) {
+  return (await selectionStore.set(principal, input)).selectionId
+}
 
 describe('createSelectionTools', () => {
   let tools, selectTool, getSelectionTool, addTool, removeTool, clearTool, materializeTool
@@ -51,33 +63,61 @@ describe('createSelectionTools', () => {
       expect(selectTool.getHtml).toBe(getHtml)
     })
 
-    it('stores selection via selectionStore.set()', async () => {
-      const selectionStore = new SelectionStore()
+    it('stores the selection and answers its handle', async () => {
+      const selectionStore = new InMemorySelectionStore()
       const args = { model: 'activity', mode: 'ids', ids: ['1', '2'], total: 2 }
 
-      const result = await selectTool.handleToolCall(args, { selectionStore })
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = parse(await selectTool.handleToolCall(args, { selectionStore, principal }))
 
       expect(parsed.ok).toBe(true)
-      expect(parsed.selection).toMatchObject({
+      expect(parsed.selection).toMatchObject({ model: 'activity', mode: 'ids', ids: ['1', '2'] })
+      expect(parsed.message).toContain(parsed.selection.selectionId)
+      expect(await selectionStore.get(principal, parsed.selection.selectionId)).toBeDefined()
+    })
+
+    it('replaces the selection a handle names', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
         model: 'activity',
         mode: 'ids',
-        ids: ['1', '2'],
-        total: 2
+        ids: ['1']
       })
-      expect(selectionStore.get('activity')).toBeDefined()
+
+      const parsed = parse(
+        await selectTool.handleToolCall(
+          { selectionId, model: 'activity', mode: 'ids', ids: ['2'], total: 1 },
+          { selectionStore, principal }
+        )
+      )
+
+      expect(parsed.selection).toMatchObject({ selectionId, ids: ['2'] })
+    })
+
+    it('answers a handle the caller does not hold as not found', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: ['1']
+      })
+
+      const result = await selectTool.handleToolCall(
+        { selectionId, model: 'activity', mode: 'ids', ids: ['2'] },
+        { selectionStore, principal: 'grace' }
+      )
+
+      expect(result.isError).toBe(true)
+      expect(parse(result).error).toMatch(/not found/)
     })
 
     it('returns error when no selectionStore', async () => {
       const result = await selectTool.handleToolCall({ model: 'activity', mode: 'ids' })
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toBe('Selection store not available')
+      expect(parse(result).error).toBe('Selection store not available')
     })
 
     it('returns error when selectionStore is undefined in context', async () => {
       const result = await selectTool.handleToolCall({ model: 'activity', mode: 'ids' }, {})
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toBe('Selection store not available')
+      expect(parse(result).error).toBe('Selection store not available')
     })
   })
 
@@ -118,67 +158,69 @@ describe('createSelectionTools', () => {
       expect(getSelectionTool.resourceUri).toBeUndefined()
     })
 
-    it('returns selection for specific model', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-
-      const result = await getSelectionTool.handleToolCall(
-        { model: 'activity' },
-        { selectionStore }
-      )
-      const parsed = JSON.parse(result.content[0].text)
-
-      expect(parsed.selection).toMatchObject({
+    it('returns the selection a handle names', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
         model: 'activity',
+        mode: 'ids',
         ids: ['1'],
         total: 1
       })
+
+      const parsed = parse(
+        await getSelectionTool.handleToolCall({ selectionId }, { selectionStore, principal })
+      )
+
+      expect(parsed.selection).toMatchObject({ selectionId, model: 'activity', ids: ['1'] })
     })
 
-    it('returns null message for unknown model', async () => {
-      const selectionStore = new SelectionStore()
+    it('answers an unknown handle as not found', async () => {
+      const selectionStore = new InMemorySelectionStore()
 
-      const result = await getSelectionTool.handleToolCall({ model: 'unknown' }, { selectionStore })
-      const parsed = JSON.parse(result.content[0].text)
+      const result = await getSelectionTool.handleToolCall(
+        { selectionId: 'unknown' },
+        { selectionStore, principal }
+      )
 
-      expect(parsed.selection).toBeNull()
-      expect(parsed.message).toBe('No selection for unknown')
+      expect(result.isError).toBe(true)
+      expect(parse(result).error).toMatch(/Selection unknown was not found/)
     })
 
-    it('returns all selections when model omitted', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      selectionStore.set({ model: 'contact', mode: 'filter', filters: { city: 'NY' }, total: 5 })
+    it("lists the caller's live selections when the handle is omitted", async () => {
+      const selectionStore = new InMemorySelectionStore()
+      await stored(selectionStore, { model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
+      await stored(selectionStore, {
+        model: 'contact',
+        mode: 'filter',
+        filters: { city: 'NY' },
+        total: 5
+      })
+      await selectionStore.set('grace', { model: 'deal', mode: 'ids', ids: ['9'] })
 
-      const result = await getSelectionTool.handleToolCall({}, { selectionStore })
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = parse(await getSelectionTool.handleToolCall({}, { selectionStore, principal }))
 
       expect(parsed.count).toBe(2)
-      expect(parsed.selections.activity).toBeDefined()
-      expect(parsed.selections.contact).toBeDefined()
+      expect(parsed.selections.map((s) => s.model)).toEqual(['activity', 'contact'])
       expect(parsed.message).toBe('2 active selection(s)')
     })
 
-    it('returns empty message when no selections and model omitted', async () => {
-      const selectionStore = new SelectionStore()
+    it('returns empty message when no selections and the handle is omitted', async () => {
+      const selectionStore = new InMemorySelectionStore()
 
-      const result = await getSelectionTool.handleToolCall({}, { selectionStore })
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = parse(await getSelectionTool.handleToolCall({}, { selectionStore, principal }))
 
       expect(parsed.count).toBe(0)
       expect(parsed.message).toBe('No active selections')
     })
 
     it('returns error when no selectionStore', async () => {
-      const result = await getSelectionTool.handleToolCall({ model: 'activity' })
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toBe('Selection store not available')
+      const result = await getSelectionTool.handleToolCall({ selectionId: 'x' })
+      expect(parse(result).error).toBe('Selection store not available')
     })
 
     it('returns error when selectionStore is undefined in context', async () => {
       const result = await getSelectionTool.handleToolCall({}, {})
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toBe('Selection store not available')
+      expect(parse(result).error).toBe('Selection store not available')
     })
   })
 
@@ -187,36 +229,72 @@ describe('createSelectionTools', () => {
       expect(addTool.visibility).toEqual(['model'])
     })
 
-    it('unions ids with the existing selection', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1', '2'], total: 2 })
+    it('unions ids with the selection a handle names', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: ['1', '2']
+      })
 
-      const result = await addTool.handleToolCall(
-        { model: 'activity', ids: ['3'] },
-        { selectionStore }
+      const parsed = parse(
+        await addTool.handleToolCall(
+          { selectionId, model: 'activity', ids: ['3'] },
+          { selectionStore, principal }
+        )
       )
-      const parsed = JSON.parse(result.content[0].text)
 
       expect(parsed.ok).toBe(true)
-      expect(parsed.selection.ids.sort()).toEqual(['1', '2', '3'])
-      expect(parsed.selection.total).toBe(3)
+      expect(parsed.selection).toMatchObject({ selectionId, ids: ['1', '2', '3'], total: 3 })
     })
 
-    it('returns error when existing selection is filter-mode', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({
+    it('starts a new selection when the handle is omitted', async () => {
+      const selectionStore = new InMemorySelectionStore()
+
+      const parsed = parse(
+        await addTool.handleToolCall(
+          { model: 'activity', ids: ['3'] },
+          { selectionStore, principal }
+        )
+      )
+
+      expect(parsed.selection).toMatchObject({ model: 'activity', ids: ['3'] })
+      expect(await selectionStore.list(principal)).toHaveLength(1)
+    })
+
+    it('answers an add past the bound on one selection as an error result naming it', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: Array.from({ length: IDS_PER_SELECTION }, (_, i) => String(i))
+      })
+
+      const result = await addTool.handleToolCall(
+        { selectionId, model: 'activity', ids: ['one-more'] },
+        { selectionStore, principal }
+      )
+
+      expect(result.isError).toBe(true)
+      expect(parse(result).error).toMatch(`at most ${IDS_PER_SELECTION} IDs`)
+    })
+
+    it('returns error when the selection is filter-mode', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
         model: 'activity',
         mode: 'filter',
         filters: { status: 'open' },
         total: 5
       })
+
       const result = await addTool.handleToolCall(
-        { model: 'activity', ids: ['1'] },
-        { selectionStore }
+        { selectionId, model: 'activity', ids: ['1'] },
+        { selectionStore, principal }
       )
+
       expect(result.isError).toBe(true)
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toMatch(/filter-mode/i)
+      expect(parse(result).error).toMatch(/filter-mode/i)
     })
   })
 
@@ -226,32 +304,44 @@ describe('createSelectionTools', () => {
     })
 
     it('drops the given ids from the selection', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1', '2', '3'], total: 3 })
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: ['1', '2', '3']
+      })
 
-      const result = await removeTool.handleToolCall(
-        { model: 'activity', ids: ['2'] },
-        { selectionStore }
+      const parsed = parse(
+        await removeTool.handleToolCall({ selectionId, ids: ['2'] }, { selectionStore, principal })
       )
-      const parsed = JSON.parse(result.content[0].text)
 
       expect(parsed.ok).toBe(true)
-      expect(parsed.selection.ids).toEqual(['1', '3'])
-      expect(parsed.selection.total).toBe(2)
+      expect(parsed.selection).toMatchObject({ ids: ['1', '3'], total: 2 })
     })
 
-    it('returns null selection and clears entry when every id is removed', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
+    it('returns null selection and deletes it when every id is removed', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: ['1']
+      })
 
-      const result = await removeTool.handleToolCall(
-        { model: 'activity', ids: ['1'] },
-        { selectionStore }
+      const parsed = parse(
+        await removeTool.handleToolCall({ selectionId, ids: ['1'] }, { selectionStore, principal })
       )
-      const parsed = JSON.parse(result.content[0].text)
 
       expect(parsed.selection).toBeNull()
-      expect(selectionStore.get('activity')).toBeUndefined()
+      expect(await selectionStore.get(principal, selectionId)).toBeUndefined()
+    })
+
+    it('answers an unknown handle as not found', async () => {
+      const result = await removeTool.handleToolCall(
+        { selectionId: 'unknown', ids: ['1'] },
+        { selectionStore: new InMemorySelectionStore(), principal }
+      )
+
+      expect(result.isError).toBe(true)
     })
   })
 
@@ -260,23 +350,25 @@ describe('createSelectionTools', () => {
       expect(clearTool.visibility).toEqual(['model', 'app'])
     })
 
-    it('clears one model when model is provided', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      selectionStore.set({ model: 'contact', mode: 'ids', ids: ['2'], total: 1 })
+    it('deletes the selection a handle names', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const dropped = await stored(selectionStore, { model: 'activity', mode: 'ids', ids: ['1'] })
+      const kept = await stored(selectionStore, { model: 'contact', mode: 'ids', ids: ['2'] })
 
-      await clearTool.handleToolCall({ model: 'activity' }, { selectionStore })
-      expect(selectionStore.get('activity')).toBeUndefined()
-      expect(selectionStore.get('contact')).toBeDefined()
+      await clearTool.handleToolCall({ selectionId: dropped }, { selectionStore, principal })
+
+      expect(await selectionStore.get(principal, dropped)).toBeUndefined()
+      expect(await selectionStore.get(principal, kept)).toBeDefined()
     })
 
-    it('clears every selection when model is omitted', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      selectionStore.set({ model: 'contact', mode: 'ids', ids: ['2'], total: 1 })
+    it('deletes every selection of the caller when the handle is omitted', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      await stored(selectionStore, { model: 'activity', mode: 'ids', ids: ['1'] })
+      await stored(selectionStore, { model: 'contact', mode: 'ids', ids: ['2'] })
 
-      await clearTool.handleToolCall({}, { selectionStore })
-      expect(selectionStore.size).toBe(0)
+      await clearTool.handleToolCall({}, { selectionStore, principal })
+
+      expect(await selectionStore.list(principal)).toEqual([])
     })
   })
 
@@ -286,9 +378,9 @@ describe('createSelectionTools', () => {
       expect(materializeTool.needsAuth).toBe(true)
     })
 
-    it('replaces a filter-mode entry with the resolved ids', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({
+    it('rewrites a filter-mode selection as the resolved ids, under the same handle', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
         model: 'activity',
         mode: 'filter',
         filters: { status: 'open' },
@@ -304,21 +396,29 @@ describe('createSelectionTools', () => {
         }
       }
 
-      const result = await materializeTool.handleToolCall(
-        { model: 'activity' },
-        { selectionStore, dataLayer }
+      const parsed = parse(
+        await materializeTool.handleToolCall(
+          { selectionId },
+          { selectionStore, dataLayer, principal }
+        )
       )
-      const parsed = JSON.parse(result.content[0].text)
 
       expect(parsed.ok).toBe(true)
-      expect(parsed.selection.mode).toBe('ids')
-      expect(parsed.selection.ids).toEqual(['a1', 'a2'])
-      expect(parsed.selection.total).toBe(2)
+      expect(parsed.selection).toMatchObject({
+        selectionId,
+        mode: 'ids',
+        ids: ['a1', 'a2'],
+        total: 2
+      })
     })
 
     it('returns ids-mode selection unchanged with an explanatory message', async () => {
-      const selectionStore = new SelectionStore()
-      selectionStore.set({ model: 'activity', mode: 'ids', ids: ['x'], total: 1 })
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'ids',
+        ids: ['x']
+      })
 
       const dataLayer = {
         async searchNormalized() {
@@ -326,11 +426,12 @@ describe('createSelectionTools', () => {
         }
       }
 
-      const result = await materializeTool.handleToolCall(
-        { model: 'activity' },
-        { selectionStore, dataLayer }
+      const parsed = parse(
+        await materializeTool.handleToolCall(
+          { selectionId },
+          { selectionStore, dataLayer, principal }
+        )
       )
-      const parsed = JSON.parse(result.content[0].text)
 
       expect(parsed.ok).toBe(true)
       expect(parsed.selection.ids).toEqual(['x'])
@@ -338,7 +439,6 @@ describe('createSelectionTools', () => {
     })
 
     it('errors when no selection exists', async () => {
-      const selectionStore = new SelectionStore()
       const dataLayer = {
         async searchNormalized() {
           return { records: [], pagination: {} }
@@ -346,12 +446,12 @@ describe('createSelectionTools', () => {
       }
 
       const result = await materializeTool.handleToolCall(
-        { model: 'activity' },
-        { selectionStore, dataLayer }
+        { selectionId: 'unknown' },
+        { selectionStore: new InMemorySelectionStore(), dataLayer, principal }
       )
+
       expect(result.isError).toBe(true)
-      const parsed = JSON.parse(result.content[0].text)
-      expect(parsed.error).toMatch(/No selection/)
+      expect(parse(result).error).toMatch(/not found/)
     })
   })
 })

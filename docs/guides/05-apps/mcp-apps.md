@@ -75,7 +75,7 @@ MCP Server: handleToolCall() → fetches existing record via the DataLayer → r
 App renders pre-filled form → User edits → update_model with the record id
 ```
 
-Both flows submit directly by default (`submitMode: 'direct'` on the tool result). When a tool-flow extension flips the registry to `'collect'` (the built-in `centerOfControlExtension` does this), the form instead stages its data via `collect_form_data` and the LLM owns the review/confirm/submit handoff.
+Both flows submit directly by default (`submitMode: 'direct'` on the tool result). When a tool-flow extension flips the registry to `'collect'` (the built-in `centerOfControlExtension` does this), the form instead stages its data via `collect_form_data` and the LLM owns the review/confirm/submit handoff. `collect_form_data` answers a `formDataId`, which the form hands to the model's context; the model passes it to `get_form_data`, which finds it only for the principal that collected it, or lists that principal's collected forms when it is omitted.
 
 ### 3. Communication
 
@@ -302,7 +302,7 @@ src/mcp/apps/
 ├── show-model-app/             # Record detail view
 │   ├── index.ts
 │   └── ui/
-├── view-selection-app/         # Inspect + manage the in-session selection store
+├── view-selection-app/         # Inspect + manage the caller's stored selections
 │   ├── index.ts
 │   └── ui/
 ├── pick-model-app/             # Type-ahead picker (single-model or group)
@@ -326,7 +326,7 @@ src/mcp/apps/
 │   ├── synthesize-form-class.ts # default form class from model attributes
 │   ├── list-schema.ts          # generateListSchema() — list/table schema
 │   ├── detail-schema.ts        # generateDetailSchema() — record detail schema
-│   ├── selection-store.ts      # SelectionStore — session-scoped Map
+│   ├── selection-store.ts      # SelectionStore — per-principal entries by handle
 │   ├── selection-tools.ts      # createSelectionTools() — per-app selection
 │   └── …                       # form-data store/tools, validators, html-loader, helpers
 ├── shared/                     # Shared client-side JS/CSS for ui/ folders
@@ -376,7 +376,7 @@ Both bundles wrap the same `src/mcp/apps/shared/model-form/main.js` client modul
 
 Registry that manages app registrations. Key methods:
 
-- `registerTools(mcpServer, { createDataLayer, selectionStore, extraContext })` — Registers tool handlers with per-session context (a tool-flow extension's values, such as the form data store, arrive through `extraContext`)
+- `registerTools(mcpServer, { createDataLayer, principal, extraContext })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build.
 - `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time)
 - `registerApp(app)` — Adds one more `AppDefinition` after construction (e.g. a custom app)
 
@@ -868,6 +868,12 @@ Column inference (internal to `list-schema.ts`) excludes: `id`, fields with `pro
 
 MCP Apps that display record lists (`find_model_app`, `pick_model_app`, `multi_pick_model_app`) support **server-side selection** — users check records in the UI, the selection is stored on the MCP server, and the LLM can retrieve and manage it for follow-up operations. `view_selection_app` is the dedicated visual surface for inspecting, pruning, and clearing the store.
 
+A selection is read by a later request than the one that stored it, and that request may reach another server build, so the store lives once per process: the `AppRegistry` holds it. Each stored selection gets a `selectionId` — 128 random bits, base64url — that the server mints and every selection tool takes as an argument. The store is partitioned by the caller's principal (in OAuth mode the principal the request authenticated as, which `HttpServer` binds to the request scope whatever its `createServer` callback forwards; one partition in token mode and over stdio), so a `selectionId` presented by another principal is not found. A selection expires 30 minutes after its last write, and a principal holds at most 100, the oldest dropped first. One selection holds at most 10,000 IDs: a write that would leave more is answered as an error result saying so, and the selection stays as it was; a larger set is selected as a filter (`SELECTION_TTL_MS`, `SELECTIONS_PER_PRINCIPAL` and `IDS_PER_SELECTION` in `selection-store.ts`).
+
+The handle reaches the model through the view: the select tool answers the stored selection with its `selectionId`, and the view puts that result into the model's context (`ui/update-model-context`) when the host accepts it. A model that has no handle calls `get_selection` without arguments to list the live selections, each with its `selectionId`.
+
+To serve one client from several nodes, implement `SelectionStore` over shared storage, keeping those rules, and pass it as the `selectionStore` option of `AppRegistry` or `createDefaultAppRegistry`.
+
 ### Architecture
 
 <!-- illustration: mcp-apps-guide#selection -->
@@ -879,7 +885,7 @@ MCP Apps that display record lists (`find_model_app`, `pick_model_app`, `multi_p
 │                                                         │
 │  Click "Send (Replace)" or "Send (Add)" →               │
 │    callServerTool('select_find_records', {              │
-│      model: 'activity', mode: 'ids',                   │
+│      selectionId?, model: 'activity', mode: 'ids',     │
 │      ids: ['1', '3'], total: 2,                        │
 │      strategy: 'replace' // or 'add'                    │
 │    })                                                   │
@@ -888,9 +894,9 @@ MCP Apps that display record lists (`find_model_app`, `pick_model_app`, `multi_p
           ↕ MCP protocol
 ┌─ MCP Server ────────────────────────────────────────────┐
 │                                                         │
-│  SelectionStore (session-scoped Map)                    │
-│    activity → { mode: 'ids', ids: ['1','3'], total: 2 }│
-│    contact  → { mode: 'filter', filters: {city:'NY'} } │
+│  SelectionStore (one per process, by principal)         │
+│    ada · sel_7Qx… → { model: 'activity', ids: [1,3] }  │
+│    ada · sel_k2P… → { model: 'contact', mode: filter } │
 │                                                         │
 │  Per-app tools (visibility: ['app']):                   │
 │    select_find_records, select_view_records,            │
@@ -908,7 +914,7 @@ MCP Apps that display record lists (`find_model_app`, `pick_model_app`, `multi_p
           ↕
 ┌─ LLM ──────────────────────────────────────────────────┐
 │                                                         │
-│  Calls get_selection({ model: 'activity' })            │
+│  Calls get_selection({ selectionId: 'sel_7Qx…' })      │
 │  → { ids: ['1','3'], total: 2 }                        │
 │  → Uses IDs for bulk_action_models, update, export, …  │
 │                                                         │
@@ -926,15 +932,17 @@ User selects records in UI
 App calls select_*_records tool ──── visibility: ['app'] only
         │                            (LLM cannot call this)
         ▼
-SelectionStore.set({ model, mode, ids, filters, total, strategy })
+SelectionStore.set(principal, { selectionId?, model, mode, ids, filters, total, strategy })
+        │  → answers the selection with its selectionId
         │
         ▼
-App sends status message: "Selection saved: 2 Activities" (replace)
-                       or "Added 2 — total is now 5"      (add)
+App shows status: "Selection saved: 2 Activities" (replace)
+               or "Added 2 — total is now 5"      (add)
+and hands the tool result, with its selectionId, to the model's context
         │
         ▼
 LLM calls get_selection / add_to_selection / remove_from_selection
-        / clear_selection / materialize_selection
+        / clear_selection / materialize_selection with the selectionId
         ▼
 Returns stored selection → LLM uses for follow-up operations
 ```
@@ -948,10 +956,10 @@ Returns stored selection → LLM uses for follow-up operations
 
 ### Selection strategy: replace vs add
 
-The `select_*_records` schema includes an optional `strategy: 'replace' | 'add'` field that controls how a submission combines with any existing selection for the same model:
+The `select_*_records` schema includes an optional `selectionId` and an optional `strategy: 'replace' | 'add'` field that controls how a submission combines with the selection that `selectionId` names. Without a `selectionId`, the submission is stored as a new selection. A view passes the handle its previous send returned, so re-sending from one view updates one selection.
 
-- `strategy: 'replace'` (default) — overwrite the model's prior selection. Matches the find-model-app "Send (Replace)" button.
-- `strategy: 'add'` — union the submitted IDs with the existing ids-mode selection. Rejected (with `SelectionMergeError`) when either side is filter-mode, because a predicate plus an explicit ID list can't be merged losslessly. Matches the find-model-app "Send (Add)" button.
+- `strategy: 'replace'` (default) — overwrite the named selection. Matches the find-model-app "Send (Replace)" button.
+- `strategy: 'add'` — union the submitted IDs with the named ids-mode selection. Rejected (with `SelectionMergeError`) when either side is filter-mode, because a predicate plus an explicit ID list can't be merged losslessly. Matches the find-model-app "Send (Add)" button.
 
 The find-model-app UI hides the "Send (Add)" button when the selection escalates to filter-mode (via "Select all N results"), so the LLM never has to reason about an impossible merge.
 
@@ -961,11 +969,13 @@ Five model-visible tools let the LLM read and edit the selection store directly.
 
 | Tool | Schema | Behavior |
 | --- | --- | --- |
-| `get_selection` | `{ model? }` | Reads the stored selection for one model, or every model when `model` is omitted. |
-| `add_to_selection` | `{ model, ids: string[] }` | Unions IDs with the existing ids-mode selection. Errors when either side is filter-mode. |
-| `remove_from_selection` | `{ model, ids: string[] }` | Drops IDs from the ids-mode selection. No-op for filter-mode. Removing every remaining ID clears the entry. |
-| `clear_selection` | `{ model? }` | Clears one model when `model` is supplied, every model when omitted. |
-| `materialize_selection` | `{ model }` | For a filter-mode entry, calls `dataLayer.searchNormalized` with the stored filters and rewrites the entry as ids-mode. |
+| `get_selection` | `{ selectionId? }` | Reads the selection `selectionId` names, or lists every live selection of the caller when it is omitted. |
+| `add_to_selection` | `{ selectionId?, model, ids: string[] }` | Unions IDs with the named ids-mode selection, or starts a new one when `selectionId` is omitted. Errors when either side is filter-mode. |
+| `remove_from_selection` | `{ selectionId, ids: string[] }` | Drops IDs from the ids-mode selection. No-op for filter-mode. Removing every remaining ID deletes the selection. |
+| `clear_selection` | `{ selectionId? }` | Deletes the named selection, or every selection of the caller when omitted. |
+| `materialize_selection` | `{ selectionId }` | For a filter-mode selection, calls `dataLayer.searchNormalized` with the stored filters and rewrites it, under the same handle, as ids-mode. |
+
+A `selectionId` the caller does not hold — expired, cleared, or another principal's — is answered as an error result saying it was not found. `view_selection_app` takes the same optional `selectionId`: without it, it lists the caller's live selections; `show_model_app` takes it in place of `ids`.
 
 `materialize_selection` is the bridge between the two modes — once filter-mode is materialized, individual rows can be pruned with `remove_from_selection`. The implementation lives in `selection-tools.ts` and consumes only `dataLayer` and `selectionStore` from context; it never imports `SearchService`.
 
@@ -973,7 +983,7 @@ Five model-visible tools let the LLM read and edit the selection store directly.
 
 | File | Purpose |
 | --- | --- |
-| `src/mcp/apps/lib/selection-store.ts` | `SelectionStore` class — session-scoped Map with `set({ strategy })`, `removeIds` |
+| `src/mcp/apps/lib/selection-store.ts` | `SelectionStore` interface and its default, `InMemorySelectionStore`: entries per principal, by handle, with a time to live and a cap |
 | `src/mcp/apps/lib/selection-tools.ts` | `createSelectionTools()` + `createSharedSelectionTools()` factories |
 | `src/mcp/apps/find-model-app/index.ts` | Calls `createSelectionTools('select_find_records', …)` |
 | `src/mcp/apps/view-selection-app/index.ts` | Calls `createSelectionTools('select_view_records', …)` + reads selection store |

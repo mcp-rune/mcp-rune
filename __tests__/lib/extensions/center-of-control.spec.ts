@@ -97,14 +97,14 @@ describe('lib/mcp/apps/registry — tool-flow surface', () => {
 
 describe('lib/extensions/center-of-control', () => {
   it('declares "apps" as a required capability', () => {
-    expect(centerOfControlExtension.requires).toEqual(['apps'])
+    expect(centerOfControlExtension().requires).toEqual(['apps'])
   })
 
   it('flips formSubmitMode to "collect" and registers the form-data tools', async () => {
     const registry = new AppRegistry([makeFormApp()])
     const { ctx, extraContext } = buildContext(registry)
 
-    await centerOfControlExtension.register(ctx)
+    await centerOfControlExtension().register(ctx)
 
     expect(registry.getFormSubmitMode()).toBe('collect')
     expect(registry.getApp('collect_form_data')).toBeDefined()
@@ -117,7 +117,7 @@ describe('lib/extensions/center-of-control', () => {
     const registry = new AppRegistry([formApp])
     const { ctx } = buildContext(registry)
 
-    await centerOfControlExtension.register(ctx)
+    await centerOfControlExtension().register(ctx)
 
     const collectTool = registry.getApp('collect_form_data')!
     expect(collectTool.resourceUri).toBe(formApp.resourceUri)
@@ -128,14 +128,14 @@ describe('lib/extensions/center-of-control', () => {
     const registry = new AppRegistry()
     const { ctx } = buildContext(registry)
 
-    expect(() => centerOfControlExtension.register(ctx)).toThrow(/new_model_app.*app is required/)
+    expect(() => centerOfControlExtension().register(ctx)).toThrow(/new_model_app.*app is required/)
   })
 
   it('preserves the model enum from new_model_app on collect_form_data', async () => {
     const registry = new AppRegistry([makeFormApp()])
     const { ctx } = buildContext(registry)
 
-    await centerOfControlExtension.register(ctx)
+    await centerOfControlExtension().register(ctx)
 
     const collectTool = registry.getApp('collect_form_data')!
     const modelSchema = collectTool.toolInputSchema!.model as z.ZodEnum<['book', 'tag']>
@@ -208,5 +208,5 @@ describe('AppRegistry.registerTools — extension context wiring', () => {
 
 // Type-only smoke test: the public ToolFlowExtensionMap type accepts the
 // built-in extension under its conventional `centerOfControl` key.
-const _example: ToolFlowExtensionMap = { centerOfControl: centerOfControlExtension }
+const _example: ToolFlowExtensionMap = { centerOfControl: centerOfControlExtension() }
 void _example

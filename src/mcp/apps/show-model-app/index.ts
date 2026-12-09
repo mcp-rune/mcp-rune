@@ -6,7 +6,7 @@
  *
  * Supports three call patterns:
  *   show_model_app(model, ids: ['1','2','3'])  -- explicit IDs
- *   show_model_app(model)                      -- reads IDs from selection store
+ *   show_model_app(model, selectionId)         -- reads IDs from a stored selection
  *   show_model_app(model, ids: ['1'])          -- single record
  *
  * Build: npm run build:engineer:apps
@@ -21,9 +21,12 @@ import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
-import type { AppModelClass, DetailFieldDefinition } from '../lib/app-shared-entities.js'
+import type {
+  AppModelClass,
+  AppToolContext,
+  DetailFieldDefinition
+} from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
-import type { SelectionStore } from '../lib/selection-store.js'
 
 const MAX_RECORDS = 20
 const getHtml = createHtmlLoader('show-model-app')
@@ -119,7 +122,7 @@ export function createShowModelApp({
 
     toolDescription:
       `Use this when the user wants to view one or more specific records as detail cards in an interactive MCP App. ` +
-      `Pass explicit IDs, or omit ids to view the current selection from list/search apps. ` +
+      `Pass explicit IDs, or a selectionId a list/search app returned to view that selection. ` +
       `Renders an MCP App; the tool result contains a summary only — do not repeat record contents in your reply, and do NOT call find_records afterwards, the cards already display the data. ` +
       `For raw JSON suitable for programmatic processing, use find_records instead. ` +
       `Available models: ${modelNames.join(', ')}.`,
@@ -129,12 +132,16 @@ export function createShowModelApp({
       ids: z
         .array(z.string())
         .optional()
-        .describe('Record IDs to view. Omit to use current selection.')
+        .describe('Record IDs to view. Omit to view the selection selectionId names.'),
+      selectionId: z
+        .string()
+        .optional()
+        .describe('A stored selection to view, when ids are omitted')
     },
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { dataLayer, selectionStore }: { dataLayer?: DataLayer; selectionStore?: SelectionStore } = {}
+      { dataLayer, selectionStore, principal }: AppToolContext = {}
     ): Promise<ToolResult> {
       const { model } = args
       let ids = args.ids as string[] | undefined
@@ -152,10 +159,9 @@ export function createShowModelApp({
         }
       }
 
-      // Fall back to selection store when no explicit IDs
-      if (!ids || ids.length === 0) {
-        const selection = selectionStore?.get(model as string)
-        if (selection?.ids && selection.ids.length > 0) {
+      if ((!ids || ids.length === 0) && args.selectionId) {
+        const selection = await selectionStore?.get(principal, args.selectionId as string)
+        if (selection?.model === model && selection.ids.length > 0) {
           ids = selection.ids.map(String)
         }
       }
@@ -166,7 +172,9 @@ export function createShowModelApp({
             {
               type: 'text',
               text: JSON.stringify({
-                error: `No IDs provided and no selection found for ${model}.`
+                error: args.selectionId
+                  ? `Selection ${String(args.selectionId)} holds no ${model} IDs: it expired, was never stored for this caller, or is filter-mode.`
+                  : `No IDs provided for ${model}. Pass ids, or the selectionId of a stored selection.`
               })
             }
           ]

@@ -9,7 +9,14 @@
 
 import { App } from '../apps-client.js'
 
-import { initApp, showStatus, clearStatus, showLoadError, readToolResult } from '../app-init.js'
+import {
+  initApp,
+  showStatus,
+  clearStatus,
+  showLoadError,
+  readToolResult,
+  handResultToModel
+} from '../app-init.js'
 import { getKindRenderer } from '../kind-renderers.js'
 import '../kind-renderers.runtime.js'
 import { humanize } from '../helpers.js'
@@ -789,6 +796,7 @@ export async function initModelFormApp() {
           showStatus(statusBar, error, 'error')
           return
         }
+        await handResultToModel(app, result)
         const summary = `${label} form data collected — ready for review`
         showStatus(statusBar, summary, 'success')
         app.sendLog({ level: 'info', data: { type: 'completed', summary } })

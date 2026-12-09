@@ -15,6 +15,16 @@
  * `dataLayer` factory, `namespace`, `defaultConvention`, `apiExtensions`,
  * `searchGroups` and `defaultShaper` configure both. To back the apps with
  * a different adapter, configure it on the `ToolRegistry`.
+ *
+ * The registry holds the selection store, built once with it and handed to
+ * every app tool as `context.selectionStore`, beside the caller's
+ * `context.principal`. Over HTTP the principal is the one the request
+ * authenticated as, read from the request scope, so no `createServer`
+ * callback can drop it; elsewhere it is the `principal` passed to
+ * `registerTools`.
+ * Selections therefore outlive the server build that stored them. A deployer
+ * running several nodes passes a `SelectionStore` over shared storage as the
+ * `selectionStore` option; see `selection-store.ts` for the rules it keeps.
  */
 
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
@@ -36,8 +46,9 @@ import {
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
+import { getPrincipal } from '#src/runtime/request-context.js'
 
-import type { SelectionStore } from './selection-store.js'
+import { InMemorySelectionStore, type SelectionStore } from './selection-store.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
 /** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
@@ -145,6 +156,12 @@ interface RegistryOptions {
    * model attribute types are checked.
    */
   kinds?: Record<string, KindExtension>
+  /**
+   * Where the selection tools keep selections, for the life of the process.
+   * Defaults to an `InMemorySelectionStore`; pass one over shared storage
+   * when several nodes serve the same clients.
+   */
+  selectionStore?: SelectionStore
 }
 
 interface RegisterToolsOptions {
@@ -155,7 +172,13 @@ interface RegisterToolsOptions {
    * omitted, those apps run without `context.dataLayer`.
    */
   createDataLayer?: () => Promise<DataLayer>
-  selectionStore?: SelectionStore
+  /**
+   * The caller the stores partition by, handed to apps as
+   * `context.principal` when the request scope names none: the principal an
+   * HTTP request authenticated as always wins. Absent in token mode and over
+   * stdio, where one caller is served.
+   */
+  principal?: string
   /**
    * Extra context values to merge into every app tool handler's context
    * object. Populated by `ToolFlowExtension.provideContext(...)` and threaded
@@ -173,11 +196,13 @@ export class AppRegistry {
   private _themeOverrides?: ThemeOverrides
   private _kindRenderHints: Record<string, KindRenderHint> = {}
   private _formSubmitMode: FormSubmitMode = 'direct'
+  private _selectionStore: SelectionStore
 
   constructor(apps: AppDefinition[] = [], options: RegistryOptions = {}) {
     refuseToolRegistryOptions('AppRegistry', options)
-    const { models, headerIcon, themeOverrides, kinds } = options
+    const { models, headerIcon, themeOverrides, kinds, selectionStore } = options
     this._models = models ?? {}
+    this._selectionStore = selectionStore ?? new InMemorySelectionStore()
     this._headerIcon = headerIcon
     this._themeOverrides = themeOverrides
 
@@ -281,7 +306,7 @@ export class AppRegistry {
   registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
     assertServerHandle(mcpServer, 'AppRegistry.registerTools')
-    const { createDataLayer, selectionStore, extraContext } = options
+    const { createDataLayer, principal, extraContext } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
 
@@ -302,7 +327,9 @@ export class AppRegistry {
           try {
             const context: Record<string, unknown> = {
               ...(extraContext ?? {}),
-              formSubmitMode: this._formSubmitMode
+              formSubmitMode: this._formSubmitMode,
+              selectionStore: this._selectionStore,
+              principal: getPrincipal() ?? principal
             }
 
             context.modelLayer = this._modelLayer
@@ -311,10 +338,6 @@ export class AppRegistry {
               const dataLayer = await createDataLayer()
               context.dataLayer = dataLayer
               context.analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
-            }
-
-            if (selectionStore) {
-              context.selectionStore = selectionStore
             }
 
             return await app.handleToolCall!(args, context)

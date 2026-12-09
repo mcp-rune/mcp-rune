@@ -276,38 +276,52 @@ new HttpServer({
 
 ## Stage a write for human review before submitting to the API
 
-For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads a per-server `FormDataStore` into the app-tool context.
+For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it.
 
 ```ts file=src/server-center-of-control.ts
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-createServer({
+// Built once, at the composition root, outside the per-session callback.
+const centerOfControl = centerOfControlExtension()
+
+const mcp = {
   name: 'my-mcp',
-  version: '1.0.0',
-  sessionId,
-  transport,
-  toolRegistry,
-  appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension },
-  getAccessToken
-})
+  createServer: ({ sessionId, transport, getAccessToken }) =>
+    createServer({
+      name: 'my-mcp',
+      version: '1.0.0',
+      sessionId,
+      transport,
+      toolRegistry,
+      appRegistry,
+      toolFlowExtensions: { centerOfControl },
+      getAccessToken
+    })
+}
 ```
 
 ```js file=src/server-center-of-control.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-createServer({
+// Built once, at the composition root, outside the per-session callback.
+const centerOfControl = centerOfControlExtension()
+
+const mcp = {
   name: 'my-mcp',
-  version: '1.0.0',
-  sessionId,
-  transport,
-  toolRegistry,
-  appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension },
-  getAccessToken
-})
+  createServer: ({ sessionId, transport, getAccessToken }) =>
+    createServer({
+      name: 'my-mcp',
+      version: '1.0.0',
+      sessionId,
+      transport,
+      toolRegistry,
+      appRegistry,
+      toolFlowExtensions: { centerOfControl },
+      getAccessToken
+    })
+}
 ```
 
 The flow becomes: user fills the form → clicks Done → iframe calls `collect_form_data` → store stages the payload → LLM calls `get_form_data` to display a summary → LLM calls `create_model` / `update_model` on user confirmation.

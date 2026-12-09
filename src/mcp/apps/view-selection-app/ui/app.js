@@ -1,8 +1,9 @@
 /**
  * View Selection MCP App — Client-side
  *
- * Renders one of three views based on payload.view:
- *   - 'summary' (no model): list every active selection.
+ * Renders one of four views based on payload.view:
+ *   - 'summary' (no selectionId): list every live selection.
+ *   - 'empty'   (the selection is gone): say so.
  *   - 'ids'     (ids-mode): table with per-row × that calls remove_from_selection.
  *   - 'filter'  (filter-mode): filter chips + "Materialize as IDs" button.
  *
@@ -24,6 +25,7 @@ import { renderFilterChips } from '../../shared/filter-chips.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
 
+let currentSelectionId = null
 let currentModel = null
 let currentSchema = null
 let currentRecords = []
@@ -51,6 +53,7 @@ initApp(app)
 
 function render(data) {
   currentView = data.view
+  currentSelectionId = data.selectionId || null
   currentModel = data.model || null
   currentSchema = data.schema || null
   filterDefinitions = data.filterDefinitions || {}
@@ -74,9 +77,9 @@ function render(data) {
   }
 
   if (currentView === 'empty') {
-    titleEl.textContent = `${humanize(currentModel)} selection`
+    titleEl.textContent = 'Selection'
     document.getElementById('table-container').innerHTML =
-      '<div class="mr-empty">No records currently selected. Use find_model_app to start a selection.</div>'
+      '<div class="mr-empty">This selection has expired or was cleared. Use find_model_app to start a selection.</div>'
     return
   }
 
@@ -136,7 +139,7 @@ function renderSummary(selections) {
     openBtn.className = 'mr-btn ghost'
     openBtn.textContent = 'Open'
     openBtn.addEventListener('click', () => {
-      refresh({ model: s.model })
+      refresh({ selectionId: s.selectionId })
     })
 
     li.appendChild(modelSpan)
@@ -195,10 +198,10 @@ function renderTable(schema, records) {
       e.stopPropagation()
       tr.classList.add('removing')
       const removed = await callShared('remove_from_selection', {
-        model: currentModel,
+        selectionId: currentSelectionId,
         ids: [String(record.id)]
       })
-      if (removed) await refresh({ model: currentModel })
+      if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
       else tr.classList.remove('removing')
     })
     removeTd.appendChild(btn)
@@ -236,16 +239,16 @@ async function refresh(args) {
 const statusBar = document.getElementById('status-bar')
 
 document.getElementById('btn-clear').addEventListener('click', async () => {
-  if (!currentModel) return
-  if (await callShared('clear_selection', { model: currentModel })) {
-    await refresh({ model: currentModel })
+  if (!currentSelectionId) return
+  if (await callShared('clear_selection', { selectionId: currentSelectionId })) {
+    await refresh({})
   }
 })
 
 document.getElementById('btn-materialize').addEventListener('click', async () => {
-  if (!currentModel) return
+  if (!currentSelectionId) return
   showStatus(statusBar, 'Materializing…', 'info')
-  if (await callShared('materialize_selection', { model: currentModel })) {
-    await refresh({ model: currentModel })
+  if (await callShared('materialize_selection', { selectionId: currentSelectionId })) {
+    await refresh({ selectionId: currentSelectionId })
   }
 })

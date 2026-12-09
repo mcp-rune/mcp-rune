@@ -17,7 +17,6 @@
  */
 
 import type { AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
-import { SelectionStore } from '#src/mcp/apps/lib/selection-store.js'
 import type {
   ContextKey,
   ToolFlowExtension,
@@ -59,6 +58,14 @@ interface CreateServerConfig {
   toolFlowExtensions?: ToolFlowExtensionMap
   getAccessToken: () => Promise<string>
   /**
+   * The caller the app stores partition selections and collected form data
+   * by, for a transport that authenticates callers itself. `HttpServer` needs
+   * none: the principal a request authenticated as is bound to the request
+   * scope and wins over this one. Absent in token mode and over stdio, where
+   * one caller is served.
+   */
+  principal?: string
+  /**
    * Boot-validation policy. `'throw'` (default) runs `validateRegistries`
    * over the tool registry's models and the prompt registry's model-bound
    * classes, raising `SchemaValidationError` on any error-level issue;
@@ -99,6 +106,7 @@ export function createServer({
   appRegistry,
   toolFlowExtensions,
   getAccessToken,
+  principal,
   validate = 'throw'
 }: CreateServerConfig): McpServerHandle {
   const mcpServer = createProtocolServer({ name, version })
@@ -158,10 +166,9 @@ export function createServer({
   // ============================================================================
 
   if (appRegistry) {
-    const selectionStore = new SelectionStore()
     appRegistry.registerTools(mcpServer, {
       createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
-      selectionStore,
+      ...(principal !== undefined && { principal }),
       extraContext
     })
     appRegistry.registerResources(mcpServer)

@@ -1,4 +1,4 @@
-import { SelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
+import { InMemorySelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
 import { createViewSelectionApp } from '../../../../src/mcp/apps/view-selection-app/index.js'
 import { createModelLayerFactory } from '../../../../src/mcp/model-layer/model-layer.js'
 
@@ -14,6 +14,11 @@ const modelClasses = {
   }
 }
 const namespace = 'test'
+const principal = 'ada'
+
+async function storedIn(selectionStore, input) {
+  return (await selectionStore.set(principal, input)).selectionId
+}
 
 function fakeDataLayer(records = []) {
   return {
@@ -43,41 +48,56 @@ describe('view_selection_app', () => {
   })
 
   it('errors without a selectionStore', async () => {
-    const result = await viewTool.handleToolCall({ model: 'book' }, {})
+    const result = await viewTool.handleToolCall({ selectionId: 'x' }, {})
     const parsed = JSON.parse(result.content[0].text)
     expect(parsed.error).toMatch(/Selection store/)
   })
 
-  it('returns an empty view when there is no selection for the model', async () => {
-    const selectionStore = new SelectionStore()
+  it('returns an empty view for a handle the caller does not hold', async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, { model: 'book', mode: 'ids', ids: ['1'] })
     const result = await viewTool.handleToolCall(
-      { model: 'book' },
-      { selectionStore, dataLayer: fakeDataLayer() }
+      { selectionId },
+      { selectionStore, dataLayer: fakeDataLayer(), principal: 'grace' }
     )
     const payload = JSON.parse(result.content[0].text)
-    expect(payload.view).toBe('empty')
-    expect(payload.model).toBe('book')
+    expect(payload).toEqual({ view: 'empty', selectionId })
+    expect(result.content[1].text).toMatch(/was not found/)
   })
 
-  it('returns the summary view when model is omitted', async () => {
-    const selectionStore = new SelectionStore()
-    selectionStore.set({ model: 'book', mode: 'ids', ids: ['1', '2'], total: 2 })
-    const result = await viewTool.handleToolCall({}, { selectionStore })
+  it("returns the summary of the caller's selections when the handle is omitted", async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'ids',
+      ids: ['1', '2'],
+      total: 2
+    })
+    await selectionStore.set('grace', { model: 'book', mode: 'ids', ids: ['3'] })
+    const result = await viewTool.handleToolCall({}, { selectionStore, principal })
     const payload = JSON.parse(result.content[0].text)
     expect(payload.view).toBe('summary')
     expect(payload.selections).toEqual([
-      expect.objectContaining({ model: 'book', mode: 'ids', total: 2 })
+      expect.objectContaining({ selectionId, model: 'book', mode: 'ids', total: 2 })
     ])
   })
 
   it('resolves ids-mode selections via dataLayer.searchNormalized', async () => {
-    const selectionStore = new SelectionStore()
-    selectionStore.set({ model: 'book', mode: 'ids', ids: ['1', '2'], total: 2 })
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'ids',
+      ids: ['1', '2'],
+      total: 2
+    })
     const dataLayer = fakeDataLayer([
       { id: '1', title: 'A' },
       { id: '2', title: 'B' }
     ])
-    const result = await viewTool.handleToolCall({ model: 'book' }, { selectionStore, dataLayer })
+    const result = await viewTool.handleToolCall(
+      { selectionId },
+      { selectionStore, dataLayer, principal }
+    )
     const payload = JSON.parse(result.content[0].text)
 
     expect(payload.view).toBe('ids')
@@ -91,15 +111,18 @@ describe('view_selection_app', () => {
   })
 
   it('returns filter-mode view without fetching records', async () => {
-    const selectionStore = new SelectionStore()
-    selectionStore.set({
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, {
       model: 'book',
       mode: 'filter',
       filters: { author: 'Asimov' },
       total: 12
     })
     const dataLayer = fakeDataLayer()
-    const result = await viewTool.handleToolCall({ model: 'book' }, { selectionStore, dataLayer })
+    const result = await viewTool.handleToolCall(
+      { selectionId },
+      { selectionStore, dataLayer, principal }
+    )
     const payload = JSON.parse(result.content[0].text)
 
     expect(payload.view).toBe('filter')
@@ -136,14 +159,20 @@ describe('view_selection_app', () => {
       }
     }
     const stored = { id: '1', title: 'Dune', author: { name: 'Frank Herbert' } }
-    const selectionStore = new SelectionStore()
-    selectionStore.set({ model: 'book', mode: 'ids', ids: ['1'], total: 1 })
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'ids',
+      ids: ['1'],
+      total: 1
+    })
     const [derivedView] = createViewSelectionApp({ modelClasses: derivedModels, namespace })
 
     const result = await derivedView.handleToolCall(
-      { model: 'book' },
+      { selectionId },
       {
         selectionStore,
+        principal,
         dataLayer: fakeDataLayer([stored]),
         modelLayer: createModelLayerFactory(derivedModels)
       }
