@@ -17,19 +17,18 @@ The lifecycle is per-request — never reuse a client across users:
 
 ```
    ┌─────────────────┐                ┌─────────────────┐
-   │  Incoming MCP   │                │  OAuthService   │
-   │  tool request   │                │  (per session)  │
+   │  Incoming MCP   │                │ Its access token│
+   │  tool request   │                │ (bearer / env)  │
    └────────┬────────┘                └────────┬────────┘
             │                                  │
-            │   sessionId                      │
+            │   request                        │
             └─────────────────┬────────────────┘
                               │
                               ▼
               ┌──────────────────────────────┐
-              │  getValidAccessToken(sessId) │
-              │   → token                    │
-              │   (auto-refresh, 5min        │
-              │    buffer)                   │
+              │  getAccessToken()            │
+              │   → this request's token     │
+              │   (never another caller's)   │
               └──────────────┬───────────────┘
                              │
                              ▼
