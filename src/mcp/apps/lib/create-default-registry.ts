@@ -31,6 +31,7 @@ import type { AppModelClass } from './app-shared-entities.js'
 import { createModelFormApp } from './create-model-form-app.js'
 import type { AppDefinition, KindExtension, ThemeOverrides } from './registry.js'
 import { AppRegistry } from './registry.js'
+import type { SelectionStore } from './selection-store.js'
 import { synthesizeDefaultFormClass } from './synthesize-form-class.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
@@ -73,6 +74,8 @@ export interface DefaultAppRegistryOptions {
   headerIcon?: string
   themeOverrides?: ThemeOverrides
   kinds?: Record<string, KindExtension>
+  /** Forwarded to `AppRegistry`: where selections live; an `InMemorySelectionStore` by default. */
+  selectionStore?: SelectionStore
 
   /**
    * Boot-validation policy. `'throw'` (default) runs `validateRegistries`
@@ -108,6 +111,7 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     headerIcon,
     themeOverrides,
     kinds,
+    selectionStore,
     validate = 'throw'
   } = opts
 
@@ -180,7 +184,8 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     models: modelClasses,
     ...(headerIcon !== undefined && { headerIcon }),
     ...(themeOverrides && { themeOverrides }),
-    ...(kinds && { kinds })
+    ...(kinds && { kinds }),
+    ...(selectionStore && { selectionStore })
   })
 
   if (validate !== 'off') {

@@ -276,7 +276,7 @@ new HttpServer({
 
 ## Stage a write for human review before submitting to the API
 
-For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads a per-server `FormDataStore` into the app-tool context.
+For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it.
 
 ```ts file=src/server-center-of-control.ts
 import { createServer } from '@mcp-rune/mcp-rune/server'
@@ -289,7 +289,7 @@ createServer({
   transport,
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension },
+  toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
   getAccessToken
 })
 ```
@@ -305,7 +305,7 @@ createServer({
   transport,
   toolRegistry,
   appRegistry,
-  toolFlowExtensions: { centerOfControl: centerOfControlExtension },
+  toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
   getAccessToken
 })
 ```

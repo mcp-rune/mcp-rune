@@ -8,8 +8,10 @@
  *   - Register additional MCP App tools (e.g. helpers tied to an integration).
  *   - Flip the create/update form `submitMode` from `'direct'` (default) to
  *     `'collect'` (Center-of-Control review pattern).
- *   - Provide shared per-server state (e.g. a `FormDataStore`) that other
- *     tool handlers read from their context.
+ *   - Provide shared state (e.g. a form-data store) that other tool
+ *     handlers read from their context. `register` runs on every server
+ *     build, so state that outlives one request is built with the extension,
+ *     once per process, and only provided from `register`.
  *
  * Like `HttpExtension`, extensions are opt-in and keyed by a user-chosen
  * name (used for log lines and dedupe). If no tool-flow extension registers,
@@ -91,8 +93,8 @@ export interface ToolFlowExtensionContext {
   setFormSubmitMode(mode: FormSubmitMode): void
   /**
    * Inject a typed value into the shared context object passed to every app
-   * tool handler. Use this to thread extension-owned state (e.g. a
-   * `FormDataStore`) into handlers without coupling them to the extension
+   * tool handler. Use this to thread extension-owned state (e.g. an
+   * `AppFormDataStore`) into handlers without coupling them to the extension
    * itself.
    *
    * The `key` is a `ContextKey<T>` produced by `defineContextKey<T>(name)`;
@@ -112,7 +114,7 @@ export interface ToolFlowExtension {
    */
   requires?: ToolFlowExtensionCapability[]
   /**
-   * Apply the extension to the host. Called once at MCP server creation,
+   * Apply the extension to the host. Called on every MCP server build,
    * before app tools are registered on the underlying `McpServer`. Must be
    * synchronous — `createServer` registers app tools immediately after, so a
    * tool added after an `await` would reach the McpServer too late. Do async

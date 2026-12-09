@@ -144,6 +144,30 @@ afterEach(async () => {
   await Promise.all(views.splice(0).map((view) => view.close()))
 })
 
+/** Stores a selection of books the way a model does, answering its handle. */
+async function selectBooks(server: Server, ids: string[]): Promise<string> {
+  const result = (await server.client.callTool({
+    name: 'add_to_selection',
+    arguments: { model: 'book', ids }
+  })) as CallToolResult
+  return JSON.parse((result.content[0] as { text: string }).text).selection.selectionId
+}
+
+async function getSelection(server: Server, selectionId: string) {
+  const result = (await server.client.callTool({
+    name: 'get_selection',
+    arguments: { selectionId }
+  })) as CallToolResult
+  return JSON.parse((result.content[0] as { text: string }).text).selection
+}
+
+/** The selectionId in the last context update the view handed the model. */
+function handedSelectionId(view: MountedView): string {
+  const last = view.modelContext.at(-1)
+  if (!last) throw new Error('The view handed the model nothing')
+  return JSON.parse(last).selection.selectionId
+}
+
 async function visibilityOf(client: Client): Promise<Map<string, string[]>> {
   const { tools } = await client.listTools()
   return new Map(
@@ -358,10 +382,10 @@ describe('data access for the default apps', () => {
 
   type Screen = ReturnType<typeof within>
 
+  type Args = Record<string, unknown> | ((selectionId: string) => Record<string, unknown>)
+
   /** Every default app that reads records, opened on a stored book, with where it shows that book. */
-  const READING_APPS: Array<
-    [string, Record<string, unknown>, (screen: Screen) => Promise<unknown>]
-  > = [
+  const READING_APPS: Array<[string, Args, (screen: Screen) => Promise<unknown>]> = [
     ['find_model_app', { model: 'book' }, (screen) => screen.findByRole('cell', { name: 'Dune' })],
     [
       'show_model_app',
@@ -377,7 +401,7 @@ describe('data access for the default apps', () => {
     ],
     [
       'view_selection_app',
-      { model: 'book' },
+      (selectionId) => ({ selectionId }),
       (screen) => screen.findByRole('cell', { name: 'Dune' })
     ]
   ]
@@ -386,11 +410,12 @@ describe('data access for the default apps', () => {
     'under the minimal configuration, %s shows the stored records',
     async (toolName, args, findDune) => {
       const server = await startServer()
-      await server.client.callTool({
-        name: 'add_to_selection',
-        arguments: { model: 'book', ids: ['1'] }
-      })
-      const { screen } = await open(server, toolName, args)
+      const selectionId = await selectBooks(server, ['1'])
+      const { screen } = await open(
+        server,
+        toolName,
+        typeof args === 'function' ? args(selectionId) : args
+      )
 
       expect(await findDune(screen)).toBeTruthy()
     }
@@ -500,7 +525,7 @@ describe('tool visibility', () => {
       transport: 'in-memory',
       toolRegistry,
       appRegistry,
-      toolFlowExtensions: { centerOfControl: centerOfControlExtension },
+      toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
       getAccessToken: async () => 'token'
     })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -612,13 +637,74 @@ describe('opening a record from the list', () => {
   })
 })
 
+describe('handing a selection to the model', () => {
+  async function send(view: MountedView, screen: Screen, picks: string[], selectTool: string) {
+    for (const title of picks) {
+      fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${title}` }))
+    }
+    const handed = view.modelContext.length
+    fireEvent.click(screen.getByRole('button', { name: /Send selection/ }))
+    await view.waitForToolCall(selectTool)
+    await waitFor(() => expect(view.modelContext.length).toBeGreaterThan(handed), {
+      container: view.document.body
+    })
+    return handedSelectionId(view)
+  }
+
+  type Screen = ReturnType<typeof within>
+
+  it('a pick hands the model the handle of the selection it stored', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'pick_model_app', { model: 'book', query: 'dune' })
+
+    const selectionId = await send(view, screen, ['Dune'], 'select_autocomplete_records')
+
+    expect(await getSelection(server, selectionId)).toMatchObject({ model: 'book', ids: ['1'] })
+  })
+
+  it('a multi-pick hands the model the handle of the selection it stored', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+
+    const selectionId = await send(view, screen, ['Dune', 'Hyperion'], 'select_multi_records')
+
+    expect(await getSelection(server, selectionId)).toMatchObject({
+      model: 'book',
+      ids: ['1', '2']
+    })
+  })
+
+  it("a view's second send replaces the selection its first send stored", async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+    const first = await send(view, screen, ['Dune'], 'select_multi_records')
+
+    const second = await send(view, screen, ['Dune', 'Hyperion'], 'select_multi_records')
+
+    expect(second).toBe(first)
+    expect((await getSelection(server, first)).ids).toEqual(['2'])
+  })
+
+  it("the selection view lists the caller's live selections and opens one by its handle", async () => {
+    const server = await startServer()
+    await selectBooks(server, ['1'])
+    await selectBooks(server, ['2'])
+    const { view, screen } = await open(server, 'view_selection_app', {})
+
+    const opens = await screen.findAllByRole('button', { name: 'Open' })
+    expect(opens).toHaveLength(2)
+    fireEvent.click(opens[1])
+    await view.waitForToolCall('view_selection_app')
+
+    expect(await screen.findByRole('cell', { name: 'Hyperion' })).toBeTruthy()
+    expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull()
+  })
+})
+
 describe('refresh', () => {
   it('refreshing a list shows a record created since it was opened', async () => {
     const server = await startServer()
-    await server.client.callTool({
-      name: 'add_to_selection',
-      arguments: { model: 'book', ids: ['1'] }
-    })
+    const selectionId = await selectBooks(server, ['1'])
     const { view, screen } = await open(server, 'view_selection_app', {})
     expect(await screen.findByRole('heading', { name: 'Current selections' })).toBeTruthy()
     const openBook = await screen.findByRole('button', { name: 'Open' })
@@ -629,7 +715,7 @@ describe('refresh', () => {
     })
     await server.client.callTool({
       name: 'add_to_selection',
-      arguments: { model: 'book', ids: ['3'] }
+      arguments: { selectionId, model: 'book', ids: ['3'] }
     })
     fireEvent.click(openBook)
     await view.waitForToolCall('view_selection_app')
@@ -639,11 +725,8 @@ describe('refresh', () => {
 
   it('removing a record from the selection drops its row', async () => {
     const server = await startServer()
-    await server.client.callTool({
-      name: 'add_to_selection',
-      arguments: { model: 'book', ids: ['1', '2'] }
-    })
-    const { view, screen } = await open(server, 'view_selection_app', { model: 'book' })
+    const selectionId = await selectBooks(server, ['1', '2'])
+    const { view, screen } = await open(server, 'view_selection_app', { selectionId })
     const dune = await screen.findByRole('row', { name: /Dune/ })
 
     fireEvent.click(within(dune).getByRole('button', { name: 'Remove from selection' }))
@@ -677,7 +760,7 @@ describe('error and empty states', () => {
     ['pick_model_app', { model: 'magazine' }],
     ['multi_pick_model_app', { model: 'magazine' }],
     ['show_model_app', { model: 'magazine', record_id: '1' }],
-    ['view_selection_app', { model: 'magazine' }],
+    ['view_selection_app', { selectionId: 7 }],
     ['edit_model_app', { model: 'magazine', record_id: '1' }]
   ]
 

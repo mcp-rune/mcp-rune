@@ -13,7 +13,7 @@
 <span class="g">├── </span><span class="dir">show-model-app/             </span><span class="cm"># Record detail view</span>
 <span class="g">│   ├── </span><span class="file">index.ts</span>
 <span class="g">│   └── </span><span class="dir">ui/</span>
-<span class="g">├── </span><span class="dir">view-selection-app/         </span><span class="cm"># Inspect + manage the in-session selection store</span>
+<span class="g">├── </span><span class="dir">view-selection-app/         </span><span class="cm"># Inspect + manage the caller's stored selections</span>
 <span class="g">│   ├── </span><span class="file">index.ts</span>
 <span class="g">│   └── </span><span class="dir">ui/</span>
 <span class="g">├── </span><span class="dir">pick-model-app/             </span><span class="cm"># Type-ahead picker (single-model or group)</span>
@@ -27,7 +27,7 @@
 <span class="g">│   ├── </span><span class="file">list-schema.ts          </span><span class="cm"># generateListSchema() — list/table schema</span>
 <span class="g">│   ├── </span><span class="file">detail-schema.ts        </span><span class="cm"># generateDetailSchema() — record detail schema</span>
 <span class="g">│   ├── </span><span class="file">form-app-helpers.ts     </span><span class="cm"># Shared helpers for new/edit form factories</span>
-<span class="g">│   ├── </span><span class="file">selection-store.ts      </span><span class="cm"># SelectionStore — session-scoped Map</span>
+<span class="g">│   ├── </span><span class="file">selection-store.ts      </span><span class="cm"># SelectionStore — per-principal entries by handle</span>
 <span class="g">│   ├── </span><span class="file">selection-tools.ts      </span><span class="cm"># createSelectionTools() — per-app selection</span>
 <span class="g">│   ├── </span><span class="file">registry.ts             </span><span class="cm"># AppRegistry + createAppRegistry</span>
 <span class="g">│   └── </span><span class="file">…                       </span><span class="cm"># types, helpers, formatters, etc.</span>

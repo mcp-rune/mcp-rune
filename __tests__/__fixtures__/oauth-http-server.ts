@@ -7,6 +7,8 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import type { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import type { ToolFlowExtensionMap } from '#src/mcp/extensions/tool-flow.js'
 import type { HttpExtensionMap } from '#src/mcp/extensions/types.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import { createServer } from '#src/mcp/server-factory.js'
@@ -32,12 +34,17 @@ export interface ServedOAuthHttpServer {
 export async function serveOAuthHttpServer({
   pathPrefix = '',
   extensions,
-  toolRegistry = () => new ToolRegistry({ models: {}, toolClasses: {} })
+  toolRegistry = () => new ToolRegistry({ models: {}, toolClasses: {} }),
+  appRegistry,
+  toolFlowExtensions
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
   /** The tools every session serves, given the authorization server behind it; none by default. */
   toolRegistry?: (authServer: AuthorizationServerStub) => ToolRegistry
+  /** The apps every session serves; none by default. */
+  appRegistry?: AppRegistry
+  toolFlowExtensions?: ToolFlowExtensionMap
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -60,14 +67,14 @@ export async function serveOAuthHttpServer({
     }),
     mcp: {
       name: 'bookshelf',
-      createServer: ({ sessionId, transport, getAccessToken }) =>
+      createServer: (request) =>
         createServer({
           name: 'bookshelf',
           version: '1.0.0',
-          sessionId,
-          transport,
-          getAccessToken,
-          toolRegistry: tools
+          ...request,
+          toolRegistry: tools,
+          appRegistry,
+          toolFlowExtensions
         })
     },
     extensions

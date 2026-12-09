@@ -9,15 +9,20 @@
  *   - get_form_data is model-only (LLM retrieves data)
  *
  * The form never calls create_model directly. Instead:
- *   1. Form collects scalar fields -> calls collect_form_data
- *   2. LLM calls get_form_data -> merges with prerequisites
+ *   1. Form collects scalar fields -> calls collect_form_data, which answers
+ *      the `formDataId` the store minted
+ *   2. LLM calls get_form_data with that formDataId -> merges with prerequisites
  *   3. LLM validates full payload -> presents review -> submits
+ *
+ * The store answers only the caller's own entries (`context.principal`), so
+ * a handle another principal presents is not found.
  */
 
 import { z } from 'zod'
 
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
+import type { AppFormDataInput } from './app-form-data-store.js'
 import type { AppToolContext } from './app-shared-entities.js'
 
 interface AppToolDefinition {
@@ -31,6 +36,12 @@ interface AppToolDefinition {
   toolInputSchema: Record<string, z.ZodTypeAny>
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
+}
+
+function noFormDataStore(): ToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify({ error: 'Form data store not available' }) }]
+  }
 }
 
 /**
@@ -53,7 +64,7 @@ export function createAppFormDataTools(
     description: 'Store form data collected by the interactive form',
 
     toolDescription:
-      'Save form field values collected by the interactive form UI. ' +
+      'Save form field values collected by the interactive form UI, and answer their formDataId. ' +
       'Called by the form client when the user clicks Done.',
 
     toolInputSchema: {
@@ -64,19 +75,11 @@ export function createAppFormDataTools(
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { formDataStore }: AppToolContext = {}
+      { formDataStore, principal }: AppToolContext = {}
     ) {
-      if (!formDataStore) {
-        return {
-          content: [
-            { type: 'text', text: JSON.stringify({ error: 'Form data store not available' }) }
-          ]
-        }
-      }
+      if (!formDataStore) return noFormDataStore()
 
-      const entry = formDataStore.set(
-        args as { model: string; fields?: Record<string, unknown>; mode?: string }
-      )
+      const entry = await formDataStore.set(principal, args as unknown as AppFormDataInput)
       const fieldCount = Object.keys(entry.fields).length
       return {
         content: [
@@ -86,8 +89,9 @@ export function createAppFormDataTools(
               ok: true,
               entry,
               message:
-                `Form data collected for ${entry.model} (${fieldCount} field${fieldCount !== 1 ? 's' : ''}). ` +
-                `Review the data, merge with any pre-selected associations, validate, and confirm with the user before submitting.`
+                `Form data collected for ${entry.model} (${fieldCount} field${fieldCount !== 1 ? 's' : ''}), ` +
+                `stored as formDataId ${entry.formDataId}. Retrieve it with get_form_data, ` +
+                `review the data, merge with any pre-selected associations, validate, and confirm with the user before submitting.`
             })
           }
         ]
@@ -106,42 +110,39 @@ export function createAppFormDataTools(
 
     toolDescription:
       'Retrieve field values collected by the interactive form. ' +
-      "Call this after the form signals completion to get the user's input. " +
+      "Call this after the form signals completion to get the user's input: " +
+      'pass the formDataId the form handed you, or omit it to list every live collected form with its formDataId. ' +
       'Then merge with any pre-selected associations (from get_selection), ' +
       'validate the full payload, present a review summary, and submit on confirmation.',
 
     toolInputSchema: {
-      model: z
+      formDataId: z
         .string()
-        .describe('Model name to get form data for. Omit to get all collected data.')
+        .describe('The formDataId of the collected form. Omit to list every collected form.')
         .optional()
     },
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { formDataStore }: AppToolContext = {}
+      { formDataStore, principal }: AppToolContext = {}
     ) {
-      if (!formDataStore) {
-        return {
-          content: [
-            { type: 'text', text: JSON.stringify({ error: 'Form data store not available' }) }
-          ]
-        }
-      }
+      if (!formDataStore) return noFormDataStore()
 
-      if (args.model) {
-        const entry = formDataStore.get(args.model as string)
+      if (args.formDataId) {
+        const entry = await formDataStore.get(principal, args.formDataId as string)
         if (!entry) {
           return {
             content: [
               {
                 type: 'text',
                 text: JSON.stringify({
-                  entry: null,
-                  message: `No form data collected for ${args.model}`
+                  error:
+                    `Form data ${String(args.formDataId)} was not found: it expired or was never collected for this caller. ` +
+                    'Call get_form_data without arguments to list the collected forms.'
                 })
               }
-            ]
+            ],
+            isError: true
           }
         }
         return {
@@ -149,8 +150,8 @@ export function createAppFormDataTools(
         }
       }
 
-      const entries = formDataStore.getAll()
-      const count = Object.keys(entries).length
+      const entries = await formDataStore.list(principal)
+      const count = entries.length
       return {
         content: [
           {

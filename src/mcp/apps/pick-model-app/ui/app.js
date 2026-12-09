@@ -23,6 +23,7 @@ let searchFields = []
 let currentResults = []
 let maxLimit = 10
 const selectedIds = new Map() // id → { display, entityType?, ...fields }
+const sentSelections = new Map() // model → the selectionId its last send stored
 let requestCounter = 0
 let debounceTimer = null
 
@@ -141,6 +142,7 @@ function renderResults(results) {
     cb.type = 'checkbox'
     cb.className = 'mr-check'
     cb.checked = selectedIds.has(String(result.id))
+    cb.setAttribute('aria-label', `Select ${result.display}`)
     cb.addEventListener('change', (e) => {
       e.stopPropagation()
       toggleSelection(result, e.target.checked)
@@ -246,22 +248,18 @@ async function sendSelection() {
 
     // Send one selection per model key
     for (const [modelKey, ids] of byModel) {
-      await storeSelection(app, statusBar, 'select_autocomplete_records', {
-        model: modelKey,
-        mode: 'ids',
-        ids,
-        total: ids.length
-      })
+      await sendIds(modelKey, ids)
     }
   } else {
-    // Single-model mode
-    await storeSelection(app, statusBar, 'select_autocomplete_records', {
-      model: modelName,
-      mode: 'ids',
-      ids: [...selectedIds.keys()],
-      total: selectedIds.size
-    })
+    await sendIds(modelName, [...selectedIds.keys()])
   }
+}
+
+async function sendIds(model, ids) {
+  const args = { model, mode: 'ids', ids, total: ids.length }
+  if (sentSelections.has(model)) args.selectionId = sentSelections.get(model)
+  const stored = await storeSelection(app, statusBar, 'select_autocomplete_records', args)
+  if (stored) sentSelections.set(model, stored.selectionId)
 }
 
 // ─── Search ─────────────────────────────────────────────────────────────────

@@ -58,6 +58,8 @@ export interface AppToolContext {
   dataLayer?: DataLayer
   selectionStore?: SelectionStore
   formDataStore?: AppFormDataStore
+  /** The caller the stores partition by; absent in token mode and over stdio. */
+  principal?: string
 }
 
 /** Column definition for list/search schemas */

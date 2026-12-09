@@ -119,7 +119,7 @@ The `App` class from `@modelcontextprotocol/ext-apps` provides the communication
 | Show Model App | `show_model_app` | `ui://bookshelf/show-model-app` | Yes | Read-only detail cards |
 | Pick Model App | `pick_model_app` | `ui://bookshelf/pick-model-app` | Yes | Type-ahead picker (single-model or cross-model group) |
 | Multi-Pick App | `multi_pick_model_app` | `ui://bookshelf/multi-pick-model-app` | Yes | Browse-and-select picker for small/medium model sets |
-| View Selection App | `view_selection_app` | `ui://bookshelf/view-selection-app` | Yes | Inspect and manage the in-session selection store |
+| View Selection App | `view_selection_app` | `ui://bookshelf/view-selection-app` | Yes | Inspect and manage the caller's stored selections |
 
 These seven are the default set assembled by `createDefaultAppRegistry` (the `ui://bookshelf/…` namespace comes from its `namespace` option; use `exclude` to trim the list). An eighth factory, `createWorkflowPanelApp`, is opt-in: it returns the `workflow_panel_app` panel plus its `visibility: ['app']` data tool (see [section 15](#15-tool-response-pattern-ui-data-vs-llm-context)).
 
@@ -214,17 +214,17 @@ App renders read-only detail card with sections, badges, stars
 ```
 User: "What books do I have selected?"
   ↓
-LLM calls view_selection_app({ model: 'book' })
+LLM calls view_selection_app({ selectionId })   // the handle a picker handed it
   ↓
 Server (handler):
-  1. selectionStore.get('book') → { mode: 'ids', ids: [...], total: N }
+  1. selectionStore.get(principal, selectionId) → { model: 'book', mode: 'ids', ids: [...] }
   2. dataLayer.searchNormalized('book', undefined, { id: ids }, …) → records
   ↓
 Returns: { view: 'ids', schema, records, ids, total }
   ↓
 App renders table with per-row × → User clicks ×:
-  → callServerTool('remove_from_selection', { model: 'book', ids: [<id>] })
-  → callServerTool('view_selection_app', { model: 'book' })   // refresh
+  → callServerTool('remove_from_selection', { selectionId, ids: [<id>] })
+  → callServerTool('view_selection_app', { selectionId })   // refresh
 ```
 
 For filter-mode selections (built via the "Select all N results" escalation in `find_model_app`), the app renders the filter chips + a "Materialize as IDs" button that calls `materialize_selection`.
@@ -327,12 +327,13 @@ createDefaultAppRegistry({ modelClasses, namespace, ... })
 Synthesizes missing form classes, then builds the seven default
 app definitions (factories return plain objects)
   ↓
-new AppRegistry(apps, { models, headerIcon, themeOverrides, kinds })
+new AppRegistry(apps, { models, headerIcon, themeOverrides, kinds, selectionStore? })
+  → holds the selection store for the life of the process
   ↓
 Boot validation: validateRegistries over models + resolved form classes
 (explicit and synthesized) + prompt classes — validate: 'throw' | 'warn' | 'off'
   ↓
-registry.registerTools(mcpServer, { createDataLayer, selectionStore, extraContext })
+registry.registerTools(mcpServer, { createDataLayer, principal, extraContext })
   → For each app: registerAppTool(mcpServer, toolName, metadata, handler)
   → handler wraps handleToolCall with layer context (dataLayer, modelLayer, …)
   ↓
@@ -351,7 +352,7 @@ Apps declaring `needsAuth: true` receive an authenticated, search-enabled `DataL
 // createServer():
 appRegistry.registerTools(mcpServer, {
   createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
-  selectionStore,
+  principal,
   extraContext
 })
 
@@ -367,7 +368,7 @@ return app.handleToolCall(args, context)
 // createServer():
 appRegistry.registerTools(mcpServer, {
   createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
-  selectionStore,
+  principal,
   extraContext
 })
 
@@ -808,7 +809,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
 | `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource |
 
-The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), `selectionStore` when the server wires it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, and any `extraContext` contributed by extensions. It never carries a raw API client.
+The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, and any `extraContext` contributed by extensions. It never carries a raw API client.
 
 ---
 
@@ -1054,7 +1055,7 @@ A single `find_model_app` handles every browseable scenario — plain list, text
 
 ### Separate Selection-Management Surface
 
-`view_selection_app` is a dedicated surface for inspecting and pruning the in-session selection store. Picker apps (`find_model_app`, `pick_model_app`, `multi_pick_model_app`) write to the store; `view_selection_app` is the read/manage view. Keeping them separate means the selection store has one canonical visualization without overloading the picker UIs.
+`view_selection_app` is a dedicated surface for inspecting and pruning the caller's stored selections. Picker apps (`find_model_app`, `pick_model_app`, `multi_pick_model_app`) write to the store; `view_selection_app` is the read/manage view. Keeping them separate means the selection store has one canonical visualization without overloading the picker UIs.
 
 ## 15. Tool Response Pattern: UI Data vs LLM Context
 

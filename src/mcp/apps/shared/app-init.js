@@ -96,3 +96,18 @@ function errorMessageOf(text) {
   }
   return text
 }
+
+/**
+ * Put a tool result into the model's context, when the host accepts context
+ * updates: how a view hands the model a handle an app-only tool answered,
+ * such as a `selectionId` or a `formDataId`. Without it, the model lists
+ * the live entries with the model-visible tool that reads them.
+ */
+export async function handResultToModel(app, result) {
+  if (!app.getHostCapabilities()?.updateModelContext) return
+  try {
+    await app.updateModelContext({ content: result.content })
+  } catch {
+    // The entry is stored; the model can still list it.
+  }
+}

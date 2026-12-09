@@ -16,6 +16,11 @@
  *      identically. Available via `createSharedSelectionTools()` for callers
  *      that want only the shared surface (no per-app select tool).
  *
+ * Every stored selection is addressed by the `selectionId` the store minted
+ * for it: the select tools answer it, and every other tool takes it. The
+ * store answers only the caller's own selections (`context.principal`), so
+ * a handle another principal presents is not found.
+ *
  * Usage (inside an app factory):
  *
  *   const resourceUri = `ui://${namespace}/multi-pick-model-app`
@@ -33,7 +38,7 @@ import { z } from 'zod'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext } from './app-shared-entities.js'
-import { type SelectionEntry, SelectionMergeError } from './selection-store.js'
+import { type SelectionEntry, type SelectionInput, SelectionMergeError } from './selection-store.js'
 
 interface AppToolDefinition {
   resourceUri?: string
@@ -54,6 +59,17 @@ function noSelectionStore(): ToolResult {
   }
 }
 
+function errorResult(message: string): ToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true }
+}
+
+function notFound(selectionId: unknown): ToolResult {
+  return errorResult(
+    `Selection ${String(selectionId)} was not found: it expired or was never stored for this caller. ` +
+      'Call get_selection without arguments to list the live selections.'
+  )
+}
+
 function selectionToText(selection: SelectionEntry | null, message: string): ToolResult {
   return {
     content: [
@@ -64,6 +80,28 @@ function selectionToText(selection: SelectionEntry | null, message: string): Too
     ]
   }
 }
+
+/** Stores `input`, answering the stored selection, or the error result a caller returns as is. */
+async function storeSelection(
+  { selectionStore, principal }: AppToolContext,
+  input: SelectionInput
+): Promise<SelectionEntry | ToolResult> {
+  try {
+    const selection = await selectionStore!.set(principal, input)
+    return selection ?? notFound(input.selectionId)
+  } catch (err) {
+    if (err instanceof SelectionMergeError) return errorResult(err.message)
+    throw err
+  }
+}
+
+function isToolResult(value: SelectionEntry | ToolResult): value is ToolResult {
+  return 'content' in value
+}
+
+const SELECTION_ID = z
+  .string()
+  .describe('The selectionId a select tool or get_selection returned for the selection')
 
 /**
  * Create the per-app select tool plus the shared read/write surface.
@@ -88,10 +126,14 @@ export function createSelectionTools(
     description: 'Store record selection server-side',
 
     toolDescription:
-      'Save the current record selection (specific IDs or filter-based) for use in follow-up tool calls. ' +
-      'Strategy=replace overwrites the prior selection; strategy=add unions with it (ids-mode only).',
+      'Save the current record selection (specific IDs or filter-based) for use in follow-up tool calls, ' +
+      'and answer its selectionId. Without a selectionId a new selection is stored; with one, ' +
+      'strategy=replace overwrites that selection and strategy=add unions with it (ids-mode only).',
 
     toolInputSchema: {
+      selectionId: SELECTION_ID.describe(
+        'The selection to replace or add to. Omit to store a new selection.'
+      ).optional(),
       model: z.enum(modelNames).describe('Model being selected'),
       mode: z
         .enum(['ids', 'filter'])
@@ -105,45 +147,25 @@ export function createSelectionTools(
       strategy: z
         .enum(['replace', 'add'])
         .describe(
-          'How to combine with any existing selection for this model. Defaults to replace. ' +
-            'Use add only when mode=ids and no filter-mode selection exists.'
+          'How to combine with the selection selectionId names. Defaults to replace. ' +
+            'Use add only when mode=ids and that selection is not filter-mode.'
         )
         .optional()
     },
 
-    async handleToolCall(
-      args: Record<string, unknown> = {},
-      { selectionStore }: AppToolContext = {}
-    ) {
-      if (!selectionStore) return noSelectionStore()
+    async handleToolCall(args: Record<string, unknown> = {}, context: AppToolContext = {}) {
+      if (!context.selectionStore) return noSelectionStore()
 
-      try {
-        const selection = selectionStore.set(
-          args as {
-            model: string
-            mode: string
-            ids?: string[]
-            filters?: Record<string, unknown>
-            total?: number
-            strategy?: 'replace' | 'add'
-          }
-        )
-        const total = selection.total || (selection.ids ? selection.ids.length : 0)
-        const strategy = (args.strategy as string | undefined) ?? 'replace'
-        const verb = strategy === 'add' ? 'merged into the selection of' : 'selected'
-        return selectionToText(
-          selection,
-          `User ${verb} ${total} ${selection.model} record(s). Confirm the selection is saved and let them know what they can do with it.`
-        )
-      } catch (err) {
-        if (err instanceof SelectionMergeError) {
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ error: err.message }) }],
-            isError: true
-          }
-        }
-        throw err
-      }
+      const selection = await storeSelection(context, args as unknown as SelectionInput)
+      if (isToolResult(selection)) return selection
+      const total = selection.total || selection.ids.length
+      const verb = args.strategy === 'add' ? 'merged into a selection of' : 'selected'
+      return selectionToText(
+        selection,
+        `User ${verb} ${total} ${selection.model} record(s), stored as selectionId ${selection.selectionId}. ` +
+          'Pass that selectionId to get_selection, view_selection_app or show_model_app to use the selection. ' +
+          'Confirm the selection is saved and let them know what they can do with it.'
+      )
     },
 
     getHtml
@@ -176,44 +198,31 @@ export function createSharedSelectionTools(
       'IMPORTANT: Call this FIRST whenever the user mentions "selected" records, ' +
       '"those records", or references records they previously picked -- ' +
       'it returns the IDs needed for bulk_action_models. ' +
-      "Pass a model name to get that model's selection, or omit to get all. " +
-      'To inspect the current selection visually, use view_selection_app instead.',
+      'Pass the selectionId a view handed you to get that selection, or omit it to list every live selection with its selectionId. ' +
+      'To inspect a selection visually, use view_selection_app instead.',
 
     toolInputSchema: {
-      model: z
-        .string()
-        .describe('Model name to get selection for. Omit to get all selections.')
-        .optional()
+      selectionId: SELECTION_ID.describe(
+        'The selection to retrieve. Omit to list every live selection.'
+      ).optional()
     },
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { selectionStore }: AppToolContext = {}
+      { selectionStore, principal }: AppToolContext = {}
     ) {
       if (!selectionStore) return noSelectionStore()
 
-      if (args.model) {
-        const selection = selectionStore.get(args.model as string)
-        if (!selection) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  selection: null,
-                  message: `No selection for ${args.model}`
-                })
-              }
-            ]
-          }
-        }
+      if (args.selectionId) {
+        const selection = await selectionStore.get(principal, args.selectionId as string)
+        if (!selection) return notFound(args.selectionId)
         return {
           content: [{ type: 'text', text: JSON.stringify({ selection }) }]
         }
       }
 
-      const selections = selectionStore.getAll()
-      const count = Object.keys(selections).length
+      const selections = await selectionStore.list(principal)
+      const count = selections.length
       return {
         content: [
           {
@@ -237,37 +246,35 @@ export function createSharedSelectionTools(
     description: 'Append record IDs to an existing selection',
 
     toolDescription:
-      'Add record IDs to the current selection for a model, unioning with any IDs already stored. ' +
+      'Add record IDs to the selection selectionId names, unioning with the IDs already stored, ' +
+      'or omit selectionId to start a new selection of model with them. ' +
       'Fails if the existing selection is filter-mode (a predicate cannot be merged with explicit IDs) — ' +
-      'materialize it first with materialize_selection, or use the per-app select tool with strategy=replace.',
+      'materialize it first with materialize_selection.',
 
     toolInputSchema: {
-      model: z.string().describe('Model to add IDs to'),
+      selectionId: SELECTION_ID.describe(
+        'The selection to add to. Omit to start a new selection.'
+      ).optional(),
+      model: z.string().describe('Model of the records'),
       ids: z.array(z.string()).describe('Record IDs to add')
     },
 
-    async handleToolCall(
-      args: Record<string, unknown> = {},
-      { selectionStore }: AppToolContext = {}
-    ) {
-      if (!selectionStore) return noSelectionStore()
+    async handleToolCall(args: Record<string, unknown> = {}, context: AppToolContext = {}) {
+      if (!context.selectionStore) return noSelectionStore()
       const model = args.model as string
       const ids = (args.ids as string[]) ?? []
-      try {
-        const selection = selectionStore.set({ model, mode: 'ids', ids, strategy: 'add' })
-        return selectionToText(
-          selection,
-          `Added ${ids.length} ID(s) to ${model} selection. Total is now ${selection.total}.`
-        )
-      } catch (err) {
-        if (err instanceof SelectionMergeError) {
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ error: err.message }) }],
-            isError: true
-          }
-        }
-        throw err
-      }
+      const selection = await storeSelection(context, {
+        ...(args.selectionId ? { selectionId: args.selectionId as string } : {}),
+        model,
+        mode: 'ids',
+        ids,
+        strategy: 'add'
+      })
+      if (isToolResult(selection)) return selection
+      return selectionToText(
+        selection,
+        `Added ${ids.length} ID(s) to ${model} selection ${selection.selectionId}. Total is now ${selection.total}.`
+      )
     }
   }
 
@@ -279,32 +286,33 @@ export function createSharedSelectionTools(
     description: 'Drop record IDs from an existing selection',
 
     toolDescription:
-      'Remove record IDs from the current ids-mode selection for a model. ' +
+      'Remove record IDs from the ids-mode selection selectionId names. ' +
       'No-op when the selection is filter-mode (the predicate is the unit). ' +
-      'Removing every remaining ID clears the selection entry entirely.',
+      'Removing every remaining ID deletes the selection.',
 
     toolInputSchema: {
-      model: z.string().describe('Model to drop IDs from'),
+      selectionId: SELECTION_ID,
       ids: z.array(z.string()).describe('Record IDs to remove')
     },
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { selectionStore }: AppToolContext = {}
+      { selectionStore, principal }: AppToolContext = {}
     ) {
       if (!selectionStore) return noSelectionStore()
-      const model = args.model as string
+      const selectionId = args.selectionId as string
       const ids = (args.ids as string[]) ?? []
-      const selection = selectionStore.removeIds(model, ids)
-      if (!selection) {
+      const selection = await selectionStore.removeIds(principal, selectionId, ids)
+      if (selection === undefined) return notFound(selectionId)
+      if (selection === null) {
         return selectionToText(
           null,
-          `Removed ${ids.length} ID(s) from ${model} selection. Selection is now empty.`
+          `Removed ${ids.length} ID(s) from selection ${selectionId}. The selection was left empty and is deleted.`
         )
       }
       return selectionToText(
         selection,
-        `Removed ${ids.length} ID(s) from ${model} selection. ${selection.total} remain.`
+        `Removed ${ids.length} ID(s) from selection ${selectionId}. ${selection.total} remain.`
       )
     }
   }
@@ -317,29 +325,32 @@ export function createSharedSelectionTools(
     description: 'Clear stored record selections',
 
     toolDescription:
-      'Clear the selection for a given model, or omit `model` to clear every model selection in the session.',
+      'Delete the selection selectionId names, or omit selectionId to delete every selection of this caller.',
 
     toolInputSchema: {
-      model: z
-        .string()
-        .describe('Model name to clear. Omit to clear all selections in the session.')
-        .optional()
+      selectionId: SELECTION_ID.describe(
+        'The selection to delete. Omit to delete every selection.'
+      ).optional()
     },
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { selectionStore }: AppToolContext = {}
+      { selectionStore, principal }: AppToolContext = {}
     ) {
       if (!selectionStore) return noSelectionStore()
-      const model = args.model as string | undefined
-      selectionStore.clear(model)
+      const selectionId = args.selectionId as string | undefined
+      if (selectionId) {
+        if (!(await selectionStore.delete(principal, selectionId))) return notFound(selectionId)
+      } else {
+        await selectionStore.clear(principal)
+      }
       return {
         content: [
           {
             type: 'text',
             text: JSON.stringify({
               ok: true,
-              message: model ? `Cleared selection for ${model}.` : 'Cleared all selections.'
+              message: selectionId ? `Cleared selection ${selectionId}.` : 'Cleared all selections.'
             })
           }
         ]
@@ -355,38 +366,27 @@ export function createSharedSelectionTools(
     description: 'Resolve a filter-mode selection into explicit record IDs',
 
     toolDescription:
-      'For a model whose stored selection is filter-mode (e.g. "all records matching these filters"), ' +
-      'run the same filters through DataLayer and rewrite the selection as an explicit list of IDs. ' +
+      'For a filter-mode selection (e.g. "all records matching these filters"), ' +
+      'run the same filters through DataLayer and rewrite the selection, under the same selectionId, as an explicit list of IDs. ' +
       'After materializing, individual IDs can be pruned with remove_from_selection.',
 
     toolInputSchema: {
-      model: z.string().describe('Model whose selection should be materialized')
+      selectionId: SELECTION_ID
     },
 
-    async handleToolCall(
-      args: Record<string, unknown> = {},
-      { selectionStore, dataLayer }: AppToolContext = {}
-    ) {
+    async handleToolCall(args: Record<string, unknown> = {}, context: AppToolContext = {}) {
+      const { selectionStore, dataLayer, principal } = context
       if (!selectionStore) return noSelectionStore()
-      if (!dataLayer) {
-        return {
-          content: [{ type: 'text', text: JSON.stringify({ error: 'DataLayer not available' }) }],
-          isError: true
-        }
-      }
+      if (!dataLayer) return errorResult('DataLayer not available')
 
-      const model = args.model as string
-      const existing = selectionStore.get(model)
-      if (!existing) {
-        return {
-          content: [{ type: 'text', text: JSON.stringify({ error: `No selection for ${model}` }) }],
-          isError: true
-        }
-      }
+      const selectionId = args.selectionId as string
+      const existing = await selectionStore.get(principal, selectionId)
+      if (!existing) return notFound(selectionId)
+      const model = existing.model
       if (existing.mode !== 'filter') {
         return selectionToText(
           existing,
-          `Selection for ${model} is already ids-mode (${existing.total} record(s)).`
+          `Selection ${selectionId} is already ids-mode (${existing.total} record(s)).`
         )
       }
 
@@ -400,16 +400,18 @@ export function createSharedSelectionTools(
         .filter((id): id is string | number => id !== undefined)
         .map(String)
 
-      const next = selectionStore.set({
+      const next = await storeSelection(context, {
+        selectionId,
         model,
         mode: 'ids',
         ids,
         total: ids.length,
         strategy: 'replace'
       })
+      if (isToolResult(next)) return next
       return selectionToText(
         next,
-        `Materialized ${model} selection: ${ids.length} ID(s) now stored.`
+        `Materialized ${model} selection ${selectionId}: ${ids.length} ID(s) now stored.`
       )
     }
   }

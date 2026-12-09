@@ -9,40 +9,61 @@
  */
 
 import { humanize, pluralize } from './helpers.js'
-import { showStatus, readToolResult } from './app-init.js'
+import { showStatus, readToolResult, handResultToModel } from './app-init.js'
 
 // ─── Core ────────────────────────────────────────────────────────────────────
 
 /**
- * Store selection on the server and show status feedback.
+ * Store selection on the server, show status feedback, and hand the stored
+ * selection to the model.
  *
  * This is the single place that handles the server tool call + user-facing
- * status message for all selection-enabled apps. The server-side selection
- * tool response includes a `message` field for LLM feedback.
+ * status message for all selection-enabled apps. The select tool answers the
+ * selection with the `selectionId` the server minted for it, and a `message`
+ * telling the model how to use it; that result goes into the model's context
+ * when the host accepts context updates, so the model can pass the handle to
+ * the selection tools.
+ *
+ * A send that names the selection it replaces or adds to (`args.selectionId`)
+ * and fails is sent once more as a new selection, since the server forgets a
+ * selection after a while of no writes.
  *
  * @param {Object} app - MCP App instance
  * @param {HTMLElement} statusBar - Status bar element
  * @param {string} selectToolName - Server-side select tool name
- * @param {Object} args - Selection args (model, mode, ids/filters, total, strategy)
+ * @param {Object} args - Selection args (selectionId?, model, mode, ids/filters, total, strategy)
+ * @returns {Promise<Object|null>} The stored selection, with its `selectionId`; null on failure
  */
 export async function storeSelection(app, statusBar, selectToolName, args) {
+  let stored
   try {
-    const result = await app.callServerTool({ name: selectToolName, arguments: args })
-    const { error } = readToolResult(result, statusBar)
-    if (error) {
-      showStatus(statusBar, error, 'error')
-      return
+    stored = await callSelectTool(app, statusBar, selectToolName, args)
+    if (stored.error && args.selectionId) {
+      const { selectionId: _expired, ...fresh } = args
+      stored = await callSelectTool(app, statusBar, selectToolName, fresh)
     }
   } catch (err) {
     showStatus(statusBar, 'Failed to save selection: ' + err.message, 'error')
-    return
+    return null
   }
+  if (stored.error) {
+    showStatus(statusBar, stored.error, 'error')
+    return null
+  }
+  await handResultToModel(app, stored.result)
 
   const total = args.total
   const modelLabel = args.model ? humanize(args.model) : 'record'
   const pluralLabel = total !== 1 ? pluralize(modelLabel) : modelLabel
   const verb = args.strategy === 'add' ? 'added to selection' : 'selected'
   showStatus(statusBar, `${total} ${pluralLabel} ${verb}`, 'success')
+  return stored.data.selection ?? null
+}
+
+async function callSelectTool(app, statusBar, selectToolName, args) {
+  const result = await app.callServerTool({ name: selectToolName, arguments: args })
+  const { data, error } = readToolResult(result, statusBar)
+  return { result, data, error }
 }
 
 // ─── Table Selection Factory ─────────────────────────────────────────────────
@@ -64,6 +85,7 @@ export async function storeSelection(app, statusBar, selectToolName, args) {
 export function createTableSelection({ app, statusBar, selectToolName, getState }) {
   const selectedIds = new Set()
   let allResultsSelected = false
+  let sent = null
 
   function clear() {
     selectedIds.clear()
@@ -168,6 +190,7 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
 
     const { modelName, activeFilters, currentPagination } = getState()
     const args = { model: modelName, strategy }
+    if (sent?.model === modelName) args.selectionId = sent.selectionId
     if (allResultsSelected) {
       args.mode = 'filter'
       args.filters = { ...activeFilters }
@@ -178,7 +201,8 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
       args.total = selectedIds.size
     }
 
-    await storeSelection(app, statusBar, selectToolName, args)
+    const stored = await storeSelection(app, statusBar, selectToolName, args)
+    if (stored) sent = stored
   }
 
   return { clear, toggleRecord, toggleAll, selectAllResults, send }

@@ -65,10 +65,17 @@ interface McpConfig {
   name: string
   /** Optional version shown in the startup banner (Astro-style "vX.Y.Z" suffix). */
   version?: string
+  /**
+   * Builds the server for one session. Forward every option to
+   * `createServer`: `principal`, the caller an active token names (absent in
+   * token mode), partitions the selections and collected form data of the
+   * apps.
+   */
   createServer: (options: {
     sessionId: string
     transport: string
     getAccessToken: () => Promise<string>
+    principal?: string
   }) => McpServerHandle
   promptRegistry?: Pick<PromptRegistry, 'getStats'>
 }

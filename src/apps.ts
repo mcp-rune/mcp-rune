@@ -1,5 +1,15 @@
 // mcp-rune/apps — registry, factories, schema generators
 export { createFindModelApp } from './mcp/apps/find-model-app/index.js'
+export type {
+  AppFormDataEntry,
+  AppFormDataInput,
+  AppFormDataStore
+} from './mcp/apps/lib/app-form-data-store.js'
+export {
+  FORM_DATA_PER_PRINCIPAL,
+  FORM_DATA_TTL_MS,
+  InMemoryAppFormDataStore
+} from './mcp/apps/lib/app-form-data-store.js'
 export { createAppFormDataTools } from './mcp/apps/lib/app-form-data-tools.js'
 export type { AppFormClass } from './mcp/apps/lib/app-form-entities.js'
 export { generateAppFormSchema } from './mcp/apps/lib/app-form-schema.js'
@@ -23,7 +33,18 @@ export { humanize, pluralize } from './mcp/apps/lib/helpers.js'
 export { generateListSchema } from './mcp/apps/lib/list-schema.js'
 export type { AppDefinition, KindExtension, ThemeOverrides } from './mcp/apps/lib/registry.js'
 export { AppRegistry } from './mcp/apps/lib/registry.js'
-export { SelectionStore } from './mcp/apps/lib/selection-store.js'
+export type {
+  SelectionEntry,
+  SelectionInput,
+  SelectionStore,
+  SelectionStrategy
+} from './mcp/apps/lib/selection-store.js'
+export {
+  InMemorySelectionStore,
+  SELECTION_TTL_MS,
+  SelectionMergeError,
+  SELECTIONS_PER_PRINCIPAL
+} from './mcp/apps/lib/selection-store.js'
 export { createSelectionTools } from './mcp/apps/lib/selection-tools.js'
 export { createMultiPickModelApp } from './mcp/apps/multi-pick-model-app/index.js'
 export { createPickModelApp } from './mcp/apps/pick-model-app/index.js'

@@ -14,6 +14,7 @@ import { storeSelection } from '../../shared/selection.js'
 let modelName = null
 let allRecords = []
 const selectedIds = new Map() // id → { display, ...fields }
+let sent = null // the selection the last send stored, with its selectionId
 
 // ─── MCP App Connection ─────────────────────────────────────────────────────
 
@@ -73,6 +74,7 @@ function renderResults() {
     cb.type = 'checkbox'
     cb.className = 'mr-check'
     cb.checked = selectedIds.has(String(record.id))
+    cb.setAttribute('aria-label', `Select ${record.display}`)
     cb.addEventListener('change', (e) => {
       e.stopPropagation()
       toggleSelection(record, e.target.checked)
@@ -190,12 +192,15 @@ function getVisibleItems() {
 
 async function sendSelection() {
   if (selectedIds.size === 0) return
-  await storeSelection(app, statusBar, 'select_multi_records', {
+  const args = {
     model: modelName,
     mode: 'ids',
     ids: [...selectedIds.keys()],
     total: selectedIds.size
-  })
+  }
+  if (sent?.model === modelName) args.selectionId = sent.selectionId
+  const stored = await storeSelection(app, statusBar, 'select_multi_records', args)
+  if (stored) sent = stored
 }
 
 // ─── Client-Side Filter ─────────────────────────────────────────────────────

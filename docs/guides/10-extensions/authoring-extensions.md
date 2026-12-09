@@ -608,16 +608,14 @@ const toolRegistry = new ToolRegistry({
 
 const mcp = {
   name: 'my-server',
-  createServer: ({ sessionId, transport, getAccessToken }) =>
+  createServer: (request) =>
     createServer({
       name: 'my-server',
       version: '1.0.0',
-      sessionId,
-      transport,
+      ...request,
       toolRegistry,
       appRegistry,
-      toolFlowExtensions: { audit: auditToolFlowExtension },
-      getAccessToken
+      toolFlowExtensions: { audit: auditToolFlowExtension }
     })
 }
 
@@ -647,16 +645,14 @@ const toolRegistry = new ToolRegistry({
 
 const mcp = {
   name: 'my-server',
-  createServer: ({ sessionId, transport, getAccessToken }) =>
+  createServer: (request) =>
     createServer({
       name: 'my-server',
       version: '1.0.0',
-      sessionId,
-      transport,
+      ...request,
       toolRegistry,
       appRegistry,
-      toolFlowExtensions: { audit: auditToolFlowExtension },
-      getAccessToken
+      toolFlowExtensions: { audit: auditToolFlowExtension }
     })
 }
 

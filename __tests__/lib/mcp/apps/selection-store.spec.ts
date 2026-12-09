@@ -1,239 +1,267 @@
-import { SelectionStore } from '../../../../src/mcp/apps/lib/selection-store.js'
+/**
+ * The in-memory selection store
+ *
+ * Each stored selection gets a handle the store mints, and lives in the
+ * partition of the principal that stored it: a handle is found only in its
+ * own partition. An entry expires `SELECTION_TTL_MS` after it was last
+ * written, and a partition keeps at most `SELECTIONS_PER_PRINCIPAL` entries,
+ * dropping the one written longest ago. Without the limits, a process-wide
+ * store would grow with every selection any caller ever made.
+ */
 
-describe('SelectionStore', () => {
-  let store
+import {
+  InMemorySelectionStore,
+  SELECTION_TTL_MS,
+  SELECTIONS_PER_PRINCIPAL
+} from '#src/mcp/apps/lib/selection-store.js'
+
+const ADA = 'ada'
+
+describe('InMemorySelectionStore', () => {
+  let store: InMemorySelectionStore
 
   beforeEach(() => {
-    store = new SelectionStore()
+    store = new InMemorySelectionStore()
   })
 
-  describe('set()', () => {
-    it('stores a selection keyed by model', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1', '2'], total: 2 })
-      const selection = store.get('activity')
-      expect(selection).toMatchObject({
-        model: 'activity',
-        mode: 'ids',
-        ids: ['1', '2'],
-        total: 2
-      })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  describe('storing a selection', () => {
+    it('answers the selection with a new handle of 128 random bits in base64url', async () => {
+      const first = await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'], total: 1 })
+      const second = await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'], total: 1 })
+
+      expect(first!.selectionId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+      expect(second!.selectionId).not.toBe(first!.selectionId)
     })
 
-    it('replaces previous selection for same model', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      store.set({ model: 'activity', mode: 'ids', ids: ['3', '4'], total: 2 })
-      const selection = store.get('activity')
-      expect(selection.ids).toEqual(['3', '4'])
-      expect(selection.total).toBe(2)
-    })
-
-    it('defaults ids to [], filters to {}, total to 0', () => {
-      store.set({ model: 'contact', mode: 'ids' })
-      const selection = store.get('contact')
-      expect(selection.ids).toEqual([])
-      expect(selection.filters).toEqual({})
-      expect(selection.total).toBe(0)
-    })
-
-    it('records createdAt timestamp', () => {
-      const before = Date.now()
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      const after = Date.now()
-      const selection = store.get('activity')
-      expect(selection.createdAt).toBeGreaterThanOrEqual(before)
-      expect(selection.createdAt).toBeLessThanOrEqual(after)
-    })
-
-    it('returns the stored selection', () => {
-      const result = store.set({
-        model: 'activity',
+    it('reads a selection back by its handle', async () => {
+      const stored = await store.set(ADA, {
+        model: 'book',
         mode: 'filter',
-        filters: { status: 'open' },
+        filters: { status: 'reading' },
         total: 5
       })
-      expect(result).toMatchObject({
-        model: 'activity',
+
+      expect(await store.get(ADA, stored!.selectionId)).toMatchObject({
+        model: 'book',
         mode: 'filter',
-        filters: { status: 'open' },
+        filters: { status: 'reading' },
         total: 5
       })
     })
-  })
 
-  describe('get()', () => {
-    it('returns stored selection for model', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      expect(store.get('activity')).toBeDefined()
-      expect(store.get('activity').model).toBe('activity')
+    it('defaults ids to [], filters to {}, total to 0', async () => {
+      const stored = await store.set(ADA, { model: 'book', mode: 'ids' })
+
+      expect(stored).toMatchObject({ ids: [], filters: {}, total: 0 })
     })
 
-    it('returns undefined for unknown model', () => {
-      expect(store.get('unknown')).toBeUndefined()
+    it('replaces the selection a handle names', async () => {
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+
+      await store.set(ADA, { selectionId, model: 'book', mode: 'ids', ids: ['3', '4'], total: 2 })
+
+      expect(await store.get(ADA, selectionId)).toMatchObject({ ids: ['3', '4'], total: 2 })
+      expect(await store.list(ADA)).toHaveLength(1)
     })
 
-    it('returns null when called with no argument', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      expect(store.get()).toBeNull()
-    })
-
-    it('returns null for empty string', () => {
-      expect(store.get('')).toBeNull()
-    })
-  })
-
-  describe('getAll()', () => {
-    it('returns all selections as plain object', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      store.set({ model: 'contact', mode: 'filter', filters: { city: 'NY' }, total: 10 })
-      const all = store.getAll()
-      expect(Object.keys(all)).toEqual(['activity', 'contact'])
-      expect(all.activity.model).toBe('activity')
-      expect(all.contact.model).toBe('contact')
-    })
-
-    it('returns empty object when no selections', () => {
-      expect(store.getAll()).toEqual({})
+    it('answers a write to a handle it does not hold as not found', async () => {
+      expect(
+        await store.set(ADA, { selectionId: 'unknown', model: 'book', mode: 'ids', ids: ['1'] })
+      ).toBeUndefined()
+      expect(await store.list(ADA)).toEqual([])
     })
   })
 
-  describe('clear()', () => {
-    it('removes one model selection when model provided', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      store.set({ model: 'contact', mode: 'ids', ids: ['2'], total: 1 })
-      store.clear('activity')
-      expect(store.get('activity')).toBeUndefined()
-      expect(store.get('contact')).toBeDefined()
+  describe('partitions', () => {
+    it('lists only the selections of the principal asking', async () => {
+      await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] })
+      await store.set('grace', { model: 'book', mode: 'ids', ids: ['2'] })
+
+      expect((await store.list(ADA)).map((s) => s.ids)).toEqual([['1']])
     })
 
-    it('removes all selections when called with no argument', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      store.set({ model: 'contact', mode: 'ids', ids: ['2'], total: 1 })
-      store.clear()
-      expect(store.size).toBe(0)
-      expect(store.getAll()).toEqual({})
-    })
-  })
+    it("finds no selection by another principal's handle, and changes nothing through it", async () => {
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
 
-  describe('size', () => {
-    it('returns count of stored selections', () => {
-      expect(store.size).toBe(0)
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      expect(store.size).toBe(1)
-      store.set({ model: 'contact', mode: 'ids', ids: ['2'], total: 1 })
-      expect(store.size).toBe(2)
+      expect(await store.get('grace', selectionId)).toBeUndefined()
+      expect(await store.removeIds('grace', selectionId, ['1'])).toBeUndefined()
+      expect(await store.delete('grace', selectionId)).toBe(false)
+      await store.clear('grace')
+
+      expect(await store.get(ADA, selectionId)).toMatchObject({ ids: ['1'] })
     })
 
-    it('does not double-count replaced selections', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      store.set({ model: 'activity', mode: 'ids', ids: ['2'], total: 1 })
-      expect(store.size).toBe(1)
-    })
-  })
-
-  describe('concurrent selections across models', () => {
-    it('maintains independent selections for different models', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['a1'], total: 1 })
-      store.set({ model: 'contact', mode: 'filter', filters: { status: 'active' }, total: 5 })
-      store.set({ model: 'deal', mode: 'ids', ids: ['d1', 'd2', 'd3'], total: 3 })
-
-      expect(store.size).toBe(3)
-      expect(store.get('activity').ids).toEqual(['a1'])
-      expect(store.get('contact').filters).toEqual({ status: 'active' })
-      expect(store.get('deal').total).toBe(3)
-    })
-  })
-
-  describe("set({ strategy: 'add' })", () => {
-    it('unions IDs with existing ids-mode selection', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1', '2'], total: 2 })
-      const merged = store.set({
-        model: 'activity',
+    it('keeps one partition for callers without a principal', async () => {
+      const { selectionId } = (await store.set(undefined, {
+        model: 'book',
         mode: 'ids',
-        ids: ['3', '4'],
-        strategy: 'add'
-      })
-      expect(merged.ids.sort()).toEqual(['1', '2', '3', '4'])
-      expect(merged.total).toBe(4)
-      expect(merged.mode).toBe('ids')
+        ids: ['1']
+      }))!
+
+      expect(await store.get(undefined, selectionId)).toMatchObject({ ids: ['1'] })
+      expect(await store.get(ADA, selectionId)).toBeUndefined()
+    })
+  })
+
+  describe('limits', () => {
+    it('a selection expires after its time to live', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+
+      vi.advanceTimersByTime(SELECTION_TTL_MS - 1)
+      expect(await store.get(ADA, selectionId)).toBeDefined()
+
+      vi.advanceTimersByTime(1)
+      expect(await store.get(ADA, selectionId)).toBeUndefined()
+      expect(await store.list(ADA)).toEqual([])
     })
 
-    it('is idempotent: re-adding the same IDs produces the same set', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1', '2'], total: 2 })
-      store.set({ model: 'activity', mode: 'ids', ids: ['1', '2', '3'], strategy: 'add' })
-      const final = store.set({
-        model: 'activity',
+    it('a write restarts the time to live', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+
+      vi.advanceTimersByTime(SELECTION_TTL_MS - 1)
+      await store.set(ADA, { selectionId, model: 'book', mode: 'ids', ids: ['2'], strategy: 'add' })
+      vi.advanceTimersByTime(SELECTION_TTL_MS - 1)
+
+      expect(await store.get(ADA, selectionId)).toMatchObject({ ids: ['1', '2'] })
+    })
+
+    it("a principal's oldest selection is evicted beyond the cap", async () => {
+      const handles: string[] = []
+      for (let i = 0; i <= SELECTIONS_PER_PRINCIPAL; i++) {
+        const stored = await store.set(ADA, { model: 'book', mode: 'ids', ids: [String(i)] })
+        handles.push(stored!.selectionId)
+      }
+      await store.set('grace', { model: 'book', mode: 'ids', ids: ['g'] })
+
+      expect(await store.list(ADA)).toHaveLength(SELECTIONS_PER_PRINCIPAL)
+      expect(await store.get(ADA, handles[0])).toBeUndefined()
+      expect(await store.get(ADA, handles[1])).toMatchObject({ ids: ['1'] })
+      expect(await store.list('grace')).toHaveLength(1)
+    })
+  })
+
+  describe("adding to a selection (strategy 'add')", () => {
+    it('unions the IDs with the selection the handle names', async () => {
+      const { selectionId } = (await store.set(ADA, {
+        model: 'book',
+        mode: 'ids',
+        ids: ['1', '2']
+      }))!
+
+      const merged = await store.set(ADA, {
+        selectionId,
+        model: 'book',
         mode: 'ids',
         ids: ['2', '3'],
         strategy: 'add'
       })
-      expect(final.ids.sort()).toEqual(['1', '2', '3'])
-      expect(final.total).toBe(3)
+
+      expect(merged).toMatchObject({ selectionId, mode: 'ids', ids: ['1', '2', '3'], total: 3 })
     })
 
-    it("seeds an empty model with strategy='add'", () => {
-      const seeded = store.set({
-        model: 'activity',
+    it('starts a new selection when no handle is given', async () => {
+      const seeded = await store.set(ADA, {
+        model: 'book',
         mode: 'ids',
         ids: ['1', '2'],
         strategy: 'add'
       })
-      expect(seeded.ids.sort()).toEqual(['1', '2'])
-      expect(seeded.total).toBe(2)
+
+      expect(seeded).toMatchObject({ ids: ['1', '2'], total: 2 })
     })
 
-    it('rejects when the submission itself is filter-mode', () => {
-      expect(() =>
-        store.set({
-          model: 'activity',
+    it('refuses a selection of another model', async () => {
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+
+      await expect(
+        store.set(ADA, { selectionId, model: 'author', mode: 'ids', ids: ['2'], strategy: 'add' })
+      ).rejects.toThrow(/book/)
+    })
+
+    it('refuses a filter-mode submission', async () => {
+      await expect(
+        store.set(ADA, {
+          model: 'book',
           mode: 'filter',
-          filters: { status: 'open' },
+          filters: { status: 'reading' },
           strategy: 'add'
         })
-      ).toThrow(/filter-mode/i)
+      ).rejects.toThrow(/filter-mode/i)
     })
 
-    it('rejects when the existing selection is filter-mode', () => {
-      store.set({
-        model: 'activity',
+    it('refuses to add to a filter-mode selection', async () => {
+      const { selectionId } = (await store.set(ADA, {
+        model: 'book',
         mode: 'filter',
-        filters: { status: 'open' },
+        filters: { status: 'reading' },
         total: 5
-      })
-      expect(() =>
-        store.set({ model: 'activity', mode: 'ids', ids: ['1'], strategy: 'add' })
-      ).toThrow(/filter-mode/i)
+      }))!
+
+      await expect(
+        store.set(ADA, { selectionId, model: 'book', mode: 'ids', ids: ['1'], strategy: 'add' })
+      ).rejects.toThrow(/filter-mode/i)
     })
   })
 
-  describe('removeIds()', () => {
-    it('drops the given IDs from an ids-mode selection', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1', '2', '3'], total: 3 })
-      const next = store.removeIds('activity', ['2'])
-      expect(next.ids).toEqual(['1', '3'])
-      expect(next.total).toBe(2)
-    })
+  describe('removing IDs', () => {
+    it('drops the given IDs from an ids-mode selection', async () => {
+      const { selectionId } = (await store.set(ADA, {
+        model: 'book',
+        mode: 'ids',
+        ids: ['1', '2', '3']
+      }))!
 
-    it('returns null and clears the entry when every ID is removed', () => {
-      store.set({ model: 'activity', mode: 'ids', ids: ['1'], total: 1 })
-      const result = store.removeIds('activity', ['1'])
-      expect(result).toBeNull()
-      expect(store.get('activity')).toBeUndefined()
-    })
-
-    it('returns null for unknown model', () => {
-      expect(store.removeIds('unknown', ['1'])).toBeNull()
-    })
-
-    it('is a no-op for filter-mode selections', () => {
-      store.set({
-        model: 'activity',
-        mode: 'filter',
-        filters: { status: 'open' },
-        total: 5
+      expect(await store.removeIds(ADA, selectionId, ['2'])).toMatchObject({
+        ids: ['1', '3'],
+        total: 2
       })
-      const result = store.removeIds('activity', ['1'])
-      expect(result.mode).toBe('filter')
-      expect(result.filters).toEqual({ status: 'open' })
+    })
+
+    it('deletes the selection when every ID is removed', async () => {
+      const { selectionId } = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+
+      expect(await store.removeIds(ADA, selectionId, ['1'])).toBeNull()
+      expect(await store.get(ADA, selectionId)).toBeUndefined()
+    })
+
+    it('leaves a filter-mode selection as it is', async () => {
+      const { selectionId } = (await store.set(ADA, {
+        model: 'book',
+        mode: 'filter',
+        filters: { status: 'reading' },
+        total: 5
+      }))!
+
+      expect(await store.removeIds(ADA, selectionId, ['1'])).toMatchObject({
+        mode: 'filter',
+        filters: { status: 'reading' }
+      })
+    })
+  })
+
+  describe('deleting and clearing', () => {
+    it('deletes one selection by its handle', async () => {
+      const kept = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] }))!
+      const dropped = (await store.set(ADA, { model: 'book', mode: 'ids', ids: ['2'] }))!
+
+      expect(await store.delete(ADA, dropped.selectionId)).toBe(true)
+      expect((await store.list(ADA)).map((s) => s.selectionId)).toEqual([kept.selectionId])
+    })
+
+    it("clears every selection of the principal and no one else's", async () => {
+      await store.set(ADA, { model: 'book', mode: 'ids', ids: ['1'] })
+      await store.set('grace', { model: 'book', mode: 'ids', ids: ['2'] })
+
+      await store.clear(ADA)
+
+      expect(await store.list(ADA)).toEqual([])
+      expect(await store.list('grace')).toHaveLength(1)
     })
   })
 })

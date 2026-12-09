@@ -178,10 +178,11 @@ Open the picker so the user can search and select content visually:
 pick_model_app(${pickerArg})
 \`\`\`
 
-After the user selects content, retrieve the selection:
+After the user selects content, the picker hands you a \`selectionId\`; retrieve the selection with it:
 \`\`\`
-get_selection(model: "<selected_model>")
+get_selection(selectionId: "<selectionId>")
 \`\`\`
+Without a \`selectionId\`, call \`get_selection()\` to list the live selections.
 
 ### Fallback Method — Manual Search
 `

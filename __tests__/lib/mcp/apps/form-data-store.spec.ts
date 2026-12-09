@@ -1,140 +1,69 @@
-import { AppFormDataStore as FormDataStore } from '../../../../src/mcp/apps/lib/app-form-data-store.js'
+/**
+ * The in-memory store of collected form data
+ *
+ * Each collected form gets a handle the store mints, in the partition of the
+ * principal that collected it, under the same limits as selections: an entry
+ * expires `FORM_DATA_TTL_MS` after it was written, and a partition keeps at
+ * most `FORM_DATA_PER_PRINCIPAL` entries, dropping the oldest.
+ */
 
-describe('FormDataStore', () => {
-  let store
+import {
+  FORM_DATA_PER_PRINCIPAL,
+  FORM_DATA_TTL_MS,
+  InMemoryAppFormDataStore
+} from '#src/mcp/apps/lib/app-form-data-store.js'
+
+const ADA = 'ada'
+
+describe('InMemoryAppFormDataStore', () => {
+  let store: InMemoryAppFormDataStore
 
   beforeEach(() => {
-    store = new FormDataStore()
+    store = new InMemoryAppFormDataStore()
   })
 
-  describe('set()', () => {
-    it('stores form data keyed by model', () => {
-      store.set({ model: 'activity', fields: { title: 'Run', status: 'draft' }, mode: 'create' })
-      const entry = store.get('activity')
-      expect(entry).toMatchObject({
-        model: 'activity',
-        fields: { title: 'Run', status: 'draft' },
-        mode: 'create'
-      })
-    })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
-    it('replaces previous data for same model', () => {
-      store.set({ model: 'activity', fields: { title: 'Old' }, mode: 'create' })
-      store.set({ model: 'activity', fields: { title: 'New' }, mode: 'create' })
-      const entry = store.get('activity')
-      expect(entry.fields).toEqual({ title: 'New' })
-    })
+  it('answers each collected form with a new handle, and reads it back by that handle', async () => {
+    const first = await store.set(ADA, { model: 'book', fields: { title: 'Dune' }, mode: 'create' })
+    const second = await store.set(ADA, { model: 'book', fields: { title: 'Emma' } })
 
-    it('defaults fields to {}, mode to "create"', () => {
-      store.set({ model: 'book' })
-      const entry = store.get('book')
-      expect(entry.fields).toEqual({})
-      expect(entry.mode).toBe('create')
-    })
-
-    it('records createdAt timestamp', () => {
-      const before = Date.now()
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      const after = Date.now()
-      const entry = store.get('activity')
-      expect(entry.createdAt).toBeGreaterThanOrEqual(before)
-      expect(entry.createdAt).toBeLessThanOrEqual(after)
-    })
-
-    it('returns the stored entry', () => {
-      const result = store.set({
-        model: 'activity',
-        fields: { title: 'Run', rating: 5 },
-        mode: 'update'
-      })
-      expect(result).toMatchObject({
-        model: 'activity',
-        fields: { title: 'Run', rating: 5 },
-        mode: 'update'
-      })
+    expect(second.formDataId).not.toBe(first.formDataId)
+    expect(await store.get(ADA, first.formDataId)).toMatchObject({
+      model: 'book',
+      fields: { title: 'Dune' },
+      mode: 'create'
     })
   })
 
-  describe('get()', () => {
-    it('returns stored entry for model', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      expect(store.get('activity')).toBeDefined()
-      expect(store.get('activity').model).toBe('activity')
-    })
-
-    it('returns undefined for unknown model', () => {
-      expect(store.get('unknown')).toBeUndefined()
-    })
-
-    it('returns null when called with no argument', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      expect(store.get()).toBeNull()
-    })
-
-    it('returns null for empty string', () => {
-      expect(store.get('')).toBeNull()
-    })
+  it('defaults fields to {} and mode to "create"', async () => {
+    expect(await store.set(ADA, { model: 'book' })).toMatchObject({ fields: {}, mode: 'create' })
   })
 
-  describe('getAll()', () => {
-    it('returns all entries as plain object', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      store.set({ model: 'book', fields: { title: 'Clean Code' } })
-      const all = store.getAll()
-      expect(Object.keys(all)).toEqual(['activity', 'book'])
-      expect(all.activity.model).toBe('activity')
-      expect(all.book.model).toBe('book')
-    })
+  it("finds no entry by another principal's handle, and lists only the caller's", async () => {
+    const { formDataId } = await store.set(ADA, { model: 'book', fields: { title: 'Dune' } })
+    await store.set('grace', { model: 'book', fields: { title: 'Emma' } })
 
-    it('returns empty object when no entries', () => {
-      expect(store.getAll()).toEqual({})
-    })
+    expect(await store.get('grace', formDataId)).toBeUndefined()
+    expect((await store.list(ADA)).map((entry) => entry.fields)).toEqual([{ title: 'Dune' }])
   })
 
-  describe('clear()', () => {
-    it('removes one model entry when model provided', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      store.set({ model: 'book', fields: { title: 'Clean Code' } })
-      store.clear('activity')
-      expect(store.get('activity')).toBeUndefined()
-      expect(store.get('book')).toBeDefined()
-    })
+  it('an entry expires after its time to live', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { formDataId } = await store.set(ADA, { model: 'book' })
 
-    it('removes all entries when called with no argument', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      store.set({ model: 'book', fields: { title: 'Clean Code' } })
-      store.clear()
-      expect(store.size).toBe(0)
-      expect(store.getAll()).toEqual({})
-    })
+    vi.advanceTimersByTime(FORM_DATA_TTL_MS)
+
+    expect(await store.get(ADA, formDataId)).toBeUndefined()
   })
 
-  describe('size', () => {
-    it('returns count of stored entries', () => {
-      expect(store.size).toBe(0)
-      store.set({ model: 'activity', fields: { title: 'Run' } })
-      expect(store.size).toBe(1)
-      store.set({ model: 'book', fields: { title: 'Clean Code' } })
-      expect(store.size).toBe(2)
-    })
+  it("a principal's oldest entry is evicted beyond the cap", async () => {
+    const first = await store.set(ADA, { model: 'book' })
+    for (let i = 0; i < FORM_DATA_PER_PRINCIPAL; i++) await store.set(ADA, { model: 'book' })
 
-    it('does not double-count replaced entries', () => {
-      store.set({ model: 'activity', fields: { title: 'Old' } })
-      store.set({ model: 'activity', fields: { title: 'New' } })
-      expect(store.size).toBe(1)
-    })
-  })
-
-  describe('concurrent entries across models', () => {
-    it('maintains independent entries for different models', () => {
-      store.set({ model: 'activity', fields: { title: 'Run' }, mode: 'create' })
-      store.set({ model: 'book', fields: { title: 'Clean Code' }, mode: 'update' })
-      store.set({ model: 'deal', fields: { name: 'Marvel deal' }, mode: 'create' })
-
-      expect(store.size).toBe(3)
-      expect(store.get('activity').fields).toEqual({ title: 'Run' })
-      expect(store.get('book').mode).toBe('update')
-      expect(store.get('deal').fields.name).toBe('Marvel deal')
-    })
+    expect(await store.list(ADA)).toHaveLength(FORM_DATA_PER_PRINCIPAL)
+    expect(await store.get(ADA, first.formDataId)).toBeUndefined()
   })
 })
