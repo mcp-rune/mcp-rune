@@ -557,7 +557,7 @@ export class ToolRegistry {
   }
 
   /**
-   * The authenticated `DataLayer` for one call: the session's token goes
+   * The authenticated `DataLayer` for one call: the request's token goes
    * through `createApiClient` into the `dataLayer` factory (or the default
    * `ModelService` adapter with its `ApiExtension` mixins), and the result is
    * wrapped in `SearchEnabledDataLayer` so every text/filter/lookup/group
@@ -589,7 +589,7 @@ export class ToolRegistry {
     })
   }
 
-  /** Create a tool instance with a DataLayer constructed from the session's access token. */
+  /** Create a tool instance with a DataLayer constructed from the request's access token. */
   private async _createAuthenticatedInstance(
     ToolCls: ToolClass,
     getAccessToken: () => Promise<string>

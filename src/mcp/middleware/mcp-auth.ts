@@ -30,7 +30,7 @@
  *
  * On success the resolved token is attached to `req.requestAccessToken` so
  * the downstream MCP handler does not have to re-derive it, and the
- * principal to `req.principal`, which binds a session to whoever opened it.
+ * principal to `req.principal`, which the app stores partition state by.
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
