@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
-- Related: #427, epic #406, #407, [ADR-0005](0005-runtime-integration-facades.md), [ADR-0019](0019-resource-server-authorization.md)
+- Related: #427, epic #406, #407, #433, [ADR-0021](0021-transport.md), [ADR-0005](0005-runtime-integration-facades.md), [ADR-0019](0019-resource-server-authorization.md)
 
 ## Context
 
@@ -39,8 +39,9 @@ The SDK's 2.x line is a different set of packages (`server`, `core`, `node` and 
   - The handle's notification methods: during a tool call, `sendNotification` on the call's `ToolHandlerExtra` (an interceptor's `ctx.extra`; `sendProgress` in a `BaseTool`). Outside a tool call, none: the framework holds no channel to a client beyond the requests it answers.
   - Other notifications from a tool: `ToolHandlerExtra.sendNotification` takes a progress or a log-message notification, the two a tool sends during its call. A list-change notification has none: a session's tools, prompts and resources are fixed when its server is built.
   - A session entry's transport `onerror`: none; the framework does not report transport errors per session. Its server's `isConnected()`: `httpServer.sessions.has(sessionId)`, since an entry stays in `sessions` only while its session is open. A session entry's server is an `McpServerHandle`.
-  - A deployer who needs the SDK's own methods builds its own SDK `McpServer`, registers the registries on it and returns it from the `createServer` option of `HttpServer` or `StdioServer`; that code is written against SDK 1.x and moves with the SDK.
+  - A deployer who needs the SDK's own methods builds its own SDK `McpServer`, registers the registries on it and returns it from the `createServer` option of `HttpServer` or `StdioServer`; that server is an `McpServer` from `@modelcontextprotocol/server` 2.x, the line the seam is built on, and moves with the SDK.
 - Casting the handle or a session's transport to the SDK's class works only because the object behind it is the SDK's today. It is outside the supported API and breaks when the migration changes what stands behind the handle.
 - `PromptRegistry.getPrompt` builds messages the framework does not model; the seam passes them to the SDK as built, the one conversion it does not check.
 - State outside the seam is scoped to one server instance, which today lives as long as a session: the selection store, the state a tool-flow extension keeps per server, and boot validation, which runs on every build. A transport that builds a server per request (#407) loses that state between requests and validates on each one; where that state then lives is decided in #407.
 - Revisit when #407 is planned: if the 2.x line splits the server across objects, the handle becomes a framework class owned by the seam.
+- How the framework serves revisions 2026-07-28 and 2025-11-25, where the state outside the seam lives, and what replaces the handshake- and session-shaped exports are decided in [ADR-0021](0021-transport.md).

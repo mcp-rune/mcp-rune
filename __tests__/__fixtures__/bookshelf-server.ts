@@ -1,6 +1,7 @@
 /**
  * A bookshelf MCP server built only from the framework's own registries: a
- * tool that reads its arguments, a tool that fails, a prompt and an app with
+ * tool that reads its arguments, a tool that fails, a tool that reports its
+ * progress, a prompt and an app with
  * a `ui://` resource. The protocol handshake tests serve it over Streamable
  * HTTP in process and over stdio from a child process.
  *
@@ -56,6 +57,26 @@ class RateBookTool extends BaseTool {
   }
 }
 
+class ShelveBooksTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'shelve_books'
+  }
+  override get baseDescription(): string {
+    return 'Shelve a number of books, reporting progress after each one'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { count: z.number() }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    const total = Number(args.count)
+    for (let shelved = 1; shelved <= total; shelved++) {
+      await this.sendProgress({ progress: shelved, total, message: `Shelved ${shelved}` })
+    }
+    return textResult(`Shelved ${total} books`)
+  }
+}
+
 class BookPrompt extends BasePrompt {
   override get promptContent(): string {
     return "Ask for the book's title, then its author."
@@ -68,7 +89,7 @@ promptRegistry.register('book_prompt', BookPrompt, { description: 'Add a book', 
 const toolRegistry = new ToolRegistry({
   models: {},
   promptRegistry,
-  toolClasses: { find_book: FindBookTool, rate_book: RateBookTool }
+  toolClasses: { find_book: FindBookTool, rate_book: RateBookTool, shelve_books: ShelveBooksTool }
 })
 
 const appRegistry = new AppRegistry([

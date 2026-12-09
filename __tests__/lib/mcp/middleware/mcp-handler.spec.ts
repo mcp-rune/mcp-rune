@@ -22,8 +22,8 @@ const { mockTransport, MockStreamableHTTPServerTransport, mockLogger } = vi.hois
   }
 })
 
-vi.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => ({
-  StreamableHTTPServerTransport: MockStreamableHTTPServerTransport
+vi.mock('@modelcontextprotocol/node', () => ({
+  NodeStreamableHTTPServerTransport: MockStreamableHTTPServerTransport
 }))
 
 vi.mock('#src/runtime/logger.js', () => mockLogger)

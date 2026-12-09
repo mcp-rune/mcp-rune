@@ -40,7 +40,7 @@ mcp-rune works at the **application** level. You describe your domain, the frame
 
 ## Versus specific alternatives
 
-### vs. `@modelcontextprotocol/sdk`
+### vs. the MCP TypeScript SDK
 
 The official SDK provides protocol primitives. mcp-rune builds on top — same protocol compliance plus an application framework. Use the SDK for a single custom tool. Use mcp-rune when you have models, CRUD, forms, and documentation.
 

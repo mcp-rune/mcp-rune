@@ -299,7 +299,9 @@ describe('lib/mcp/api-extensions — ApiExtension mechanism', () => {
         apiExtensions: { ext }
       })
 
-      let handler: ((args: Record<string, unknown>) => Promise<ToolResult>) | undefined
+      let handler:
+        | ((args: Record<string, unknown>, ctx: { mcpReq: object }) => Promise<ToolResult>)
+        | undefined
       const mockServer = {
         registerTool: (name: string, _def: unknown, h: typeof handler) => {
           if (name === 'auth_tool') handler = h
@@ -311,7 +313,7 @@ describe('lib/mcp/api-extensions — ApiExtension mechanism', () => {
       })
 
       expect(handler).toBeDefined()
-      const result = await handler!({})
+      const result = await handler!({}, { mcpReq: {} })
       expect(result.content[0]).toEqual({
         type: 'text',
         text: 'pong from https://api.test'

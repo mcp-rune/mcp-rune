@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 
 import type { ApiClient } from '../../../src/core/api-client.js'
 import { createDefaultAppRegistry } from '../../../src/mcp/apps/lib/create-default-registry.js'

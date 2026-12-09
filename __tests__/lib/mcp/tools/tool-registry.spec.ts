@@ -138,8 +138,27 @@ function createMockMcpServer() {
       registeredTools.set(name, { config, handler })
     }),
     registeredTools,
+    /** The registered tool, called the way the SDK calls it: with its request context. */
     getHandler(name: string) {
-      return registeredTools.get(name)?.handler
+      const registered = registeredTools.get(name)
+      return (
+        registered &&
+        ((args: unknown, extra?: ToolHandlerExtra) =>
+          registered.handler(args, requestContext(extra)))
+      )
+    }
+  }
+}
+
+function requestContext(extra: ToolHandlerExtra = {}) {
+  const notify = extra.sendNotification ?? (async () => {})
+  return {
+    mcpReq: {
+      signal: extra.signal ?? new AbortController().signal,
+      _meta: extra._meta,
+      notify,
+      log: async (level: string, data: unknown, logger?: string) =>
+        notify({ method: 'notifications/message', params: { level, data, logger } } as never)
     }
   }
 }

@@ -10,9 +10,8 @@
  * SDK server has and the handle does not.
  */
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { McpServer } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 
 import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
@@ -84,7 +83,7 @@ describe('server handles', () => {
     '%s refuses a handle written by hand, naming what to pass',
     (caller, register) => {
       expect(() => register(handWritten)).toThrow(
-        `${caller}: the server was not built by mcp-rune. Pass the server createServer returns, or an McpServer from @modelcontextprotocol/sdk/server/mcp.js`
+        `${caller}: the server was not built by mcp-rune. Pass the server createServer returns, or an McpServer from @modelcontextprotocol/server`
       )
     }
   )

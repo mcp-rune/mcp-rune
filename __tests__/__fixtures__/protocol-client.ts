@@ -1,7 +1,9 @@
 /**
  * The MCP SDK's own client, connected over the wire, for the protocol
  * handshake tests. The only file those tests import the SDK through, so the
- * SDK's packages and module paths can move without touching the tests.
+ * SDK's packages and module paths can move without touching the tests. The
+ * client runs in its default mode, which opens with the `initialize`
+ * handshake of revision 2025-11-25.
  *
  * Every message the server sends back is recorded, so a test can read what
  * the handshake negotiated without relying on a client getter.
@@ -12,14 +14,25 @@ import { once } from 'node:events'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
 const SOURCE_LOADER = path.join(import.meta.dirname, 'source-loader.mjs')
 
+/** One progress notification the server sent during a tool call. */
+export interface ToolProgress {
+  progress: number
+  total?: number
+  message?: string
+}
+
 export interface Connection {
   client: Client
+  /** Calls a tool asking for progress, and resolves its result with the progress received before it. */
+  callToolReportingProgress(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{ content: unknown; progress: ToolProgress[] }>
   /** The `result` of the server's reply to `initialize`. */
   initializeResult(): Record<string, unknown>
   /** The session id the server issued; Streamable HTTP only. */
@@ -64,6 +77,20 @@ function initializeResultIn(replies: unknown[]): Record<string, unknown> {
   return reply.result
 }
 
+function progressReporter(client: Client): Connection['callToolReportingProgress'] {
+  return async (name, args) => {
+    const progress: ToolProgress[] = []
+    const result = await client.callTool(
+      { name, arguments: args },
+      {
+        onprogress: ({ progress: done, total, message }) =>
+          progress.push({ progress: done, total, message })
+      }
+    )
+    return { content: result.content, progress: [...progress] }
+  }
+}
+
 function newClient(): Client {
   return new Client({ name: 'bookshelf-client', version: '1.0.0' })
 }
@@ -81,6 +108,7 @@ export async function connectOverHttp(
   await client.connect(transport)
   return {
     client,
+    callToolReportingProgress: progressReporter(client),
     initializeResult: () => initializeResultIn(replies),
     sessionId: transport.sessionId,
     terminateSession: () => transport.terminateSession(),
@@ -102,6 +130,7 @@ export async function connectOverStdio(script: string): Promise<Connection> {
   const child = (transport as unknown as { _process: ChildProcess })._process
   return {
     client,
+    callToolReportingProgress: progressReporter(client),
     initializeResult: () => initializeResultIn(replies),
     endInput: async (withinMs) => {
       const exited = once(child, 'exit').then(() => true)

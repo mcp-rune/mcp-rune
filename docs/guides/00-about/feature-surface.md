@@ -21,7 +21,7 @@
 
 ## Tech stack
 
-TypeScript 6 (strict) · Node.js ≥ 24 (ESM) · [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk) (spec 2025-11-25) · Zod v4 · Express 5 · `openid-client` · PostgreSQL + `pgvector` (analysis layer) · Vitest
+TypeScript 6 (strict) · Node.js ≥ 24 (ESM) · [MCP TypeScript SDK 2.x](https://github.com/modelcontextprotocol/typescript-sdk) (spec 2025-11-25) · Zod v4 · Express 5 · `openid-client` · PostgreSQL + `pgvector` (analysis layer) · Vitest
 
 ## Community
 

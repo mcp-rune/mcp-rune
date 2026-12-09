@@ -6,16 +6,12 @@
  * (`StdioServer` in a child process, spoken to over its pipes). Over each, a
  * client negotiates the protocol revision the framework speaks, lists and
  * calls a tool with arguments, receives a failing tool's error as a result,
- * lists and gets a prompt and reads an app's UI resource; over HTTP, a
- * terminated session is refused, and over stdio the server exits on its own
+ * lists and gets a prompt and reads an app's UI resource, and an unknown
+ * tool or prompt is refused with invalid params, as revision 2025-11-25
+ * specifies; over HTTP, a tool's progress reaches the client during its call,
+ * a terminated session is refused, and over stdio the server exits on its own
  * once its host closes its input. In OAuth mode, concurrent sessions opened
  * with different tokens each reach the backend with their own caller's token.
- *
- * Error replies are pinned as the framework sends them today. Two differ from
- * revision 2025-11-25, which answers an unknown tool and an unknown prompt
- * with a JSON-RPC invalid-params error: the server answers the first with an
- * error result and the second with an internal error. An SDK migration that
- * changes either reply turns its test red on purpose.
  *
  * Every other transport test mocks the SDK, so nothing proved the servers
  * work on the wire. These are the tests an SDK upgrade is made behind: they
@@ -54,6 +50,7 @@ import {
 } from '../../__fixtures__/protocol-client.js'
 
 const PROTOCOL_REVISION = '2025-11-25'
+const INVALID_PARAMS = -32602
 const STDIO_SERVER = path.resolve(import.meta.dirname, '../../__fixtures__/bookshelf-stdio.ts')
 
 let listener: http.Server | null = null
@@ -120,13 +117,13 @@ describe.each(transports)('the MCP protocol over %s', (transport, connect) => {
     ])
   })
 
-  it(`a call to an unknown tool is answered as an error result over ${transport}`, async () => {
-    const result = await connection.client.callTool({ name: 'burn_book', arguments: {} })
-
-    expect(result.isError).toBe(true)
-    expect(result.content).toEqual([
-      { type: 'text', text: expect.stringContaining('Tool burn_book not found') }
-    ])
+  it(`a call to an unknown tool is refused with invalid params over ${transport}`, async () => {
+    await expect(
+      connection.client.callTool({ name: 'burn_book', arguments: {} })
+    ).rejects.toMatchObject({
+      code: INVALID_PARAMS,
+      message: expect.stringContaining('burn_book')
+    })
   })
 
   it(`a call with arguments that fail the tool's schema is answered as an error result over ${transport}`, async () => {
@@ -141,9 +138,9 @@ describe.each(transports)('the MCP protocol over %s', (transport, connect) => {
     ])
   })
 
-  it(`a request for an unknown prompt is answered with an internal error over ${transport}`, async () => {
+  it(`a request for an unknown prompt is refused with invalid params over ${transport}`, async () => {
     await expect(connection.client.getPrompt({ name: 'burn_prompt' })).rejects.toMatchObject({
-      code: -32603,
+      code: INVALID_PARAMS,
       message: expect.stringContaining('Prompt "burn_prompt" not found')
     })
   })
@@ -174,6 +171,32 @@ describe.each(transports)('the MCP protocol over %s', (transport, connect) => {
     expect(resource.contents).toEqual([
       { uri: SHOW_BOOK_RESOURCE, mimeType: 'text/html;profile=mcp-app', text: SHOW_BOOK_HTML }
     ])
+  })
+})
+
+describe('a tool call over Streamable HTTP', () => {
+  let connection: Connection | null = null
+
+  afterEach(async () => {
+    await connection?.close()
+    connection = null
+    listener?.closeAllConnections()
+    await new Promise<void>((resolve) => (listener ? listener.close(() => resolve()) : resolve()))
+    listener = null
+  })
+
+  it("a tool's progress reaches the client during its call over Streamable HTTP", async () => {
+    connection = await connectOverHttp(await serveOverHttp())
+
+    const { content, progress } = await connection.callToolReportingProgress('shelve_books', {
+      count: 2
+    })
+
+    expect(progress).toEqual([
+      { progress: 1, total: 2, message: 'Shelved 1' },
+      { progress: 2, total: 2, message: 'Shelved 2' }
+    ])
+    expect(content).toEqual([{ type: 'text', text: 'Shelved 2 books' }])
   })
 })
 
