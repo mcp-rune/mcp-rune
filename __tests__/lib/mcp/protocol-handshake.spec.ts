@@ -379,7 +379,7 @@ describe('one endpoint for both revisions over Streamable HTTP', () => {
     })
 
     expect(reply.status).toBe(400)
-    expect(await reply.json()).toMatchObject({ error: { code: expect.any(Number) } })
+    expect(await reply.json()).toMatchObject({ error: { code: HEADER_MISMATCH } })
   })
 
   it("server/discover returns the server's capabilities and supported revisions", async () => {
