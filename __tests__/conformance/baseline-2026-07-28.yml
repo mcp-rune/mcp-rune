@@ -1,0 +1,37 @@
+# Server scenarios the MCP conformance suite requires for revision 2026-07-28
+# that the framework fails today, each with the reason: a feature the
+# framework lacks, or "defect:" with the file and the behaviour at fault.
+# `server.ts` builds the server from public entry points only, so the list
+# describes the framework as a deployer gets it. `run.mjs` fails on a scenario
+# failing outside this list and on an entry here that now passes, so an entry
+# is removed in the change that makes its scenario pass.
+server:
+  # Two of its checks call diagnostic tools the framework cannot build: one
+  # that needs the client's `sampling` capability, refused with -32021 when
+  # the request does not declare it, and one that asks for input while its
+  # response streams. A tool asks for input through an input-required result
+  # from #437 on; sampling is deprecated by SEP-2577 and not adopted.
+  - server-stateless
+  # The framework registers no resources but an app's `ui://` view, served
+  # as HTML, so no `test://` resource or template can be declared.
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  # A tool cannot yet return an input-required result, so it cannot ask the
+  # client for elicitation, nor carry request state across rounds; these
+  # arrive with #437. `missing-input-response` and `ignore-extra-params`
+  # fail on a warning only, since their elicitation fixture tool is missing.
+  - input-required-result-basic-elicitation
+  - input-required-result-request-state
+  - input-required-result-multiple-input-requests
+  - input-required-result-multi-round
+  - input-required-result-missing-input-response
+  - input-required-result-non-tool-request
+  - input-required-result-result-type
+  - input-required-result-tampered-state
+  - input-required-result-capability-check
+  - input-required-result-ignore-extra-params
+  # Sampling and roots are deprecated by SEP-2577 and not adopted, so no tool
+  # asks the client for a sampled message or its roots.
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots

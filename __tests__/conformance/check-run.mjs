@@ -38,3 +38,13 @@ export function checkRun({ outputDir, baseline, singleScenario = false }) {
     .filter((entry) => !ran.has(entry))
     .map((entry) => `Baseline entry "${entry}" matches no scenario that ran.`)
 }
+
+/**
+ * Checks each revision's run against that revision's own baseline; every
+ * problem names the revision it belongs to.
+ */
+export function checkRuns(runs) {
+  return runs.flatMap(({ revision, ...run }) =>
+    checkRun(run).map((problem) => `${revision}: ${problem}`)
+  )
+}

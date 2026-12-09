@@ -1,0 +1,36 @@
+# Server scenarios the MCP conformance suite requires for revision 2025-11-25
+# that the framework fails today, each with the reason: a feature the
+# framework lacks, or "defect:" with the file and the behaviour at fault.
+# `server.ts` builds the server from public entry points only, so the list
+# describes the framework as a deployer gets it. `run.mjs` fails on a scenario
+# failing outside this list and on an entry here that now passes, so an entry
+# is removed in the change that makes its scenario pass.
+server:
+  # The framework declares no `logging` capability and gives `createServer`
+  # no way to declare one, so `logging/setLevel` answers -32601 Method not
+  # found.
+  - logging-set-level
+  # The scenario sets the log level first (-32601), and a tool has no public
+  # way to send `notifications/message` to the client.
+  - tools-call-with-logging
+  # A tool has no way to send a request to the client (`ToolHandlerExtra`
+  # carries notifications only), so it cannot ask for sampling
+  # (`sampling/createMessage`).
+  - tools-call-sampling
+  # A tool has no way to send a request to the client, so it cannot ask for
+  # elicitation (`elicitation/create`); the next two scenarios likewise.
+  - tools-call-elicitation
+  - elicitation-sep1034-defaults
+  - elicitation-sep1330-enums
+  # The framework registers no resources but an app's `ui://` view, served
+  # as HTML, so no `test://` resource, template or subscription can be
+  # declared.
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  - resources-subscribe
+  - resources-unsubscribe
+  # The endpoint serves 2025-11-25 statelessly and issues no session id (ADR
+  # 0021), which the revision allows; the scenario opens its streams on a
+  # session and reports nothing it can judge without one.
+  - server-sse-multiple-streams
