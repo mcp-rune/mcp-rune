@@ -41,6 +41,7 @@ import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { type ApiClientFactory, ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
+import { setTracingApi } from '#src/runtime/integrations/langfuse/mcp-integration.js'
 
 import type { AuthorizationServerStub } from '../../__fixtures__/authorization-server-stub.js'
 import {
@@ -541,6 +542,81 @@ it('a createServer callback written for the session-shaped request still serves,
     await connection.close()
     await closeListener()
   }
+})
+
+class PausingTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'pause'
+  }
+  override get baseDescription(): string {
+    return 'Answers once its argument has been validated, which takes pauseMs'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { pauseMs: z.number().refine(async (ms) => (await delay(ms), true)) }
+  }
+  override async execute(): Promise<ToolResult> {
+    return textResult('done')
+  }
+}
+
+it('two overlapping requests are each traced under their own client and request id', async () => {
+  const traces: Array<{ name: string; attributes: unknown }> = []
+  let propagated: unknown
+  setTracingApi({
+    propagateAttributes: ((attributes: unknown, run: () => unknown) => {
+      propagated = attributes
+      return run()
+    }) as never,
+    startActiveObservation: ((name: string, run: (span: unknown) => unknown) => {
+      traces.push({ name, attributes: propagated })
+      propagated = undefined
+      return run({ update: () => undefined })
+    }) as never
+  })
+  listener = await new Promise<http.Server>((resolve) => {
+    const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const baseUrl = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
+  const toolRegistry = new ToolRegistry({ models: {}, toolClasses: { pause: PausingTool } })
+  listener.on(
+    'request',
+    new HttpServer({
+      port: 0,
+      baseUrl,
+      accessToken: 'bookshelf-token',
+      mcp: {
+        name: SERVER_NAME,
+        createServer: (request) =>
+          createServer({ name: SERVER_NAME, version: '1.0.0', ...request, toolRegistry })
+      }
+    }).app
+  )
+  const call = async (clientName: string, pauseMs: number, startAfterMs: number) => {
+    const connection = await connectOverHttp(`${baseUrl}/mcp`, {
+      clientName,
+      revision: MODERN_REVISION
+    })
+    await delay(startAfterMs)
+    await connection.client.callTool({ name: 'pause', arguments: { pauseMs } })
+    await connection.close()
+  }
+  try {
+    await Promise.all([call('alpha', 150, 0), call('beta', 0, 30)])
+  } finally {
+    setTracingApi(null)
+    await closeListener()
+  }
+
+  const toolTraces = traces.filter((trace) => trace.name === 'mcp.tool.pause')
+  const metadata = (clientName: string) =>
+    toolTraces
+      .map((trace) => (trace.attributes as { metadata: Record<string, string> }).metadata)
+      .filter((entry) => entry.clientName === clientName)
+  expect(toolTraces).toHaveLength(2)
+  expect(metadata('alpha')).toHaveLength(1)
+  expect(metadata('beta')).toHaveLength(1)
+  expect(metadata('alpha')[0]!.requestId).not.toBe(metadata('beta')[0]!.requestId)
 })
 
 describe('stdio connections', () => {
