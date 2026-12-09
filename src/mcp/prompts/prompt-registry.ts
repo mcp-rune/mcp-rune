@@ -17,6 +17,8 @@
  * the standard register-by-name pattern with collision detection.
  */
 
+import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
+
 import type { BasePrompt } from '../prompts/base-prompt.js'
 
 /**
@@ -53,8 +55,8 @@ export interface PromptRegistry {
   /** Required: list prompt definitions for MCP `prompts/list`. */
   getDefinitions(): PromptDefinition[]
 
-  /** Required: resolve a prompt by name for MCP `prompts/get`. */
-  getPrompt(name: string, args?: Record<string, unknown>): PromptResult
+  /** Required: resolve a prompt by name for MCP `prompts/get`, built with the request's arguments. */
+  getPrompt(name: string, args?: Record<string, string>): PromptResult
 
   /** Required: look up a prompt class by name (used for completion / field metadata). */
   getPromptClass(name: string): PromptClass | null
@@ -89,7 +91,7 @@ export interface PromptRegistry {
   getPromptInstance?(
     name: string,
     args: Record<string, string>
-  ): { promptContent: string; description: string } | null
+  ): { promptContent: string | PromptMessage[]; description: string } | null
   getUnknownPromptError?(name: string): string
 }
 
@@ -175,12 +177,12 @@ export class BasePromptRegistry implements PromptRegistry {
     })
   }
 
-  getPrompt(name: string, _args?: Record<string, unknown>): PromptResult {
+  getPrompt(name: string, args: Record<string, string> = {}): PromptResult {
     const entry = this._entries.get(name)
     if (!entry) {
       throw new Error(`Prompt "${name}" not found in registry.`)
     }
-    const instance = new entry.promptClass()
+    const instance = new entry.promptClass(args)
     const content = instance.promptContent
     return {
       description: instance.description ?? entry.description ?? '',

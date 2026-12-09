@@ -36,3 +36,4 @@ export {
   type RegisterOptions
 } from './mcp/prompts/prompt-registry.js'
 export { validatePromptClass } from './mcp/prompts/prompt-validator.js'
+export type { PromptMessage } from './mcp/protocol/protocol-definitions.js'

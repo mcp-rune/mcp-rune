@@ -148,6 +148,26 @@ describe('lib/mcp/tools/form-strategies/get-prompt-guide-tool', () => {
       expect(result.content[0].text).toContain('Book Guide Content')
     })
 
+    it('a guide whose prompt returns messages is the text of its text blocks', async () => {
+      const mockPrompt = {
+        promptContent: [
+          { role: 'user', content: { type: 'text', text: 'Ask for the title.' } },
+          { role: 'user', content: { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' } },
+          { role: 'user', content: { type: 'text', text: 'Then the author.' } }
+        ],
+        description: 'Guide for creating a book'
+      }
+      const tool = new GetPromptGuideTool({
+        promptRegistry: { getPromptInstance: () => mockPrompt }
+      })
+
+      const result = await tool.execute({ guide_name: 'create_book' })
+
+      expect(result.content[0].text).toBe(
+        '# Guide for creating a book\n\nAsk for the title.\n\nThen the author.'
+      )
+    })
+
     it('should pass mode and parent args to prompt instance', async () => {
       let capturedArgs = null
       const tool = new GetPromptGuideTool({
