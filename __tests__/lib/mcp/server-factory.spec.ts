@@ -1,40 +1,33 @@
 // Define mocks using vi.hoisted()
-const { mockUnderlyingServer, MockMcpServer, mockSchemas, mockErrorTracking, mockTracing } =
-  vi.hoisted(() => {
-    const underlyingServer = {
-      setRequestHandler: vi.fn(),
-      registerCapabilities: vi.fn(),
-      oninitialized: undefined as (() => void) | undefined,
-      getClientVersion: vi.fn(),
-      getClientCapabilities: vi.fn()
-    }
-    const MockMcpServerFn = vi.fn(function () {
-      this.server = underlyingServer
-      this.registerTool = vi.fn()
-    })
-    return {
-      mockUnderlyingServer: underlyingServer,
-      MockMcpServer: MockMcpServerFn,
-      mockSchemas: {
-        CompleteRequestSchema: Symbol('CompleteRequestSchema'),
-        ListPromptsRequestSchema: Symbol('ListPromptsRequestSchema'),
-        GetPromptRequestSchema: Symbol('GetPromptRequestSchema')
-      },
-      mockErrorTracking: {
-        setMcpClientContext: vi.fn()
-      },
-      mockTracing: {
-        setSessionContext: vi.fn()
-      }
-    }
+const { mockUnderlyingServer, MockMcpServer, mockErrorTracking, mockTracing } = vi.hoisted(() => {
+  const underlyingServer = {
+    setRequestHandler: vi.fn(),
+    registerCapabilities: vi.fn(),
+    oninitialized: undefined as (() => void) | undefined,
+    getClientVersion: vi.fn(),
+    getClientCapabilities: vi.fn()
+  }
+  const MockMcpServerFn = vi.fn(function () {
+    this.server = underlyingServer
+    this.registerTool = vi.fn()
   })
+  return {
+    mockUnderlyingServer: underlyingServer,
+    MockMcpServer: MockMcpServerFn,
+    mockErrorTracking: {
+      setMcpClientContext: vi.fn()
+    },
+    mockTracing: {
+      setSessionContext: vi.fn()
+    }
+  }
+})
 
 // Mock the MCP SDK
-vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
+vi.mock('@modelcontextprotocol/server', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   McpServer: MockMcpServer
 }))
-
-vi.mock('@modelcontextprotocol/sdk/types.js', () => mockSchemas)
 
 // Mock logger
 vi.mock('#src/runtime/logger.js', () => ({
@@ -60,8 +53,7 @@ vi.mock('#src/mcp/forms/form-handlers.js', () => ({
   addFormCapabilityMeta: vi.fn((prompts) => prompts)
 }))
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { CompleteRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { McpServer } from '@modelcontextprotocol/server'
 
 import { createServer } from '../../../src/mcp/server-factory.js'
 import * as logger from '../../../src/runtime/logger.js'
@@ -166,7 +158,7 @@ describe('lib/mcp/server-factory', () => {
   describe('CompleteRequestSchema handler', () => {
     function getCompletionHandler() {
       return mockUnderlyingServer.setRequestHandler.mock.calls.find(
-        (call) => call[0] === CompleteRequestSchema
+        (call) => call[0] === 'completion/complete'
       )[1]
     }
 
@@ -508,7 +500,7 @@ describe('lib/mcp/server-factory', () => {
       })
 
       const handler = mockUnderlyingServer.setRequestHandler.mock.calls.find(
-        (call) => call[0] === CompleteRequestSchema
+        (call) => call[0] === 'completion/complete'
       )[1]
 
       return { handler, getPromptClass }

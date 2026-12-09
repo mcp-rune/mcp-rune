@@ -28,10 +28,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import type {
+  CallToolResult,
+  Client,
+  JSONRPCMessage,
+  Transport
+} from '@modelcontextprotocol/client'
 import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import type { CallToolResult, JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { waitFor } from '@testing-library/dom'
 import { type Event as HappyDOMEvent, Window } from 'happy-dom'
 

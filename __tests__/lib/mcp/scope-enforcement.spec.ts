@@ -24,11 +24,13 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import {
+  Client,
+  type OAuthClientProvider,
+  type OAuthTokens,
+  StreamableHTTPClientTransport,
+  UnauthorizedError
+} from '@modelcontextprotocol/client'
 
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { HttpServer } from '#src/mcp/http-server.js'
@@ -320,9 +322,9 @@ describe('scope enforcement on the HTTP transport', () => {
     const { baseUrl, authServer } = await serve()
     const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:read'))
 
-    await expect(client.callTool({ name: tool, arguments: args })).rejects.toThrow(
-      /insufficient_scope/
-    )
+    await expect(client.callTool({ name: tool, arguments: args })).rejects.toMatchObject({
+      requiredScope: 'tasks:write'
+    })
     await client.close()
   })
 
@@ -335,7 +337,7 @@ describe('scope enforcement on the HTTP transport', () => {
         ref: { type: 'ref/prompt', name: 'task_prompt' },
         argument: { name: 'status', value: '' }
       })
-    ).rejects.toThrow(/insufficient_scope/)
+    ).rejects.toMatchObject({ requiredScope: 'tasks:write' })
     await client.close()
   })
 

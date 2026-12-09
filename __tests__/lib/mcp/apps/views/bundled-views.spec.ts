@@ -16,9 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { type CallToolResult, Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { ApiClient } from '#src/core/api-client.js'

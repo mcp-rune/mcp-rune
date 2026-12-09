@@ -13,8 +13,7 @@
  * stub on HTTP listeners.
  */
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { Router } from 'express'
 
 import type { HttpExtension } from '#src/mcp/extensions/types.js'

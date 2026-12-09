@@ -185,15 +185,19 @@ export function createServer({
       return { prompts }
     })
 
-    setGetPromptHandler(mcpServer, async ({ name: promptName, arguments: args }) => {
-      logger.info('GetPromptRequestSchema handler invoked', {
-        ...logContext,
-        service: 'mcp-prompts',
-        handler: 'GetPromptRequestSchema',
-        prompt: promptName
-      })
-      return promptRegistry.getPrompt(promptName, args)
-    })
+    setGetPromptHandler(
+      mcpServer,
+      async ({ name: promptName, arguments: args }) => {
+        logger.info('GetPromptRequestSchema handler invoked', {
+          ...logContext,
+          service: 'mcp-prompts',
+          handler: 'GetPromptRequestSchema',
+          prompt: promptName
+        })
+        return promptRegistry.getPrompt(promptName, args)
+      },
+      (promptName) => promptRegistry.getPromptClass(promptName) !== null
+    )
   }
 
   // ============================================================================

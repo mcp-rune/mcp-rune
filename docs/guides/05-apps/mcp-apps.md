@@ -477,7 +477,7 @@ Models without a form class get only the Guided and Quick options.
 
 ## Dependencies
 
-The apps stack rides on `@modelcontextprotocol/ext-apps` (the `App` class and server registration helpers), `@modelcontextprotocol/sdk`, and `zod` for tool input schemas; framework contributors building bundles additionally use `vite` + `vite-plugin-singlefile`. Version ranges live in [`package.json`](../../../package.json) — this guide deliberately doesn't duplicate them.
+The apps stack rides on `@modelcontextprotocol/ext-apps` (the `App` class and server registration helpers), the MCP SDK's `@modelcontextprotocol/server` and `@modelcontextprotocol/client`, and `zod` for tool input schemas; framework contributors building bundles additionally use `vite` + `vite-plugin-singlefile`. Version ranges live in [`package.json`](../../../package.json) — this guide deliberately doesn't duplicate them.
 
 ## Building a Custom (Hardcoded) MCP App
 
