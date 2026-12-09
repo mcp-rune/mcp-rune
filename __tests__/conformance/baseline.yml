@@ -46,3 +46,7 @@ server:
   # string, so a prompt cannot return the message array with an image content
   # that `BasePromptRegistry.getPrompt` would pass through unchanged.
   - prompts-get-with-image
+  # The endpoint serves 2025-11-25 statelessly and issues no session id (ADR
+  # 0021), which the revision allows; the scenario opens its streams on a
+  # session and reports nothing it can judge without one.
+  - server-sse-multiple-streams

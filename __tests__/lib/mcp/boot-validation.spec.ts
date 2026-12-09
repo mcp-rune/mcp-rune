@@ -1,4 +1,23 @@
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+
+const { validationRuns } = vi.hoisted(() => ({ validationRuns: { count: 0 } }))
+
+vi.mock('#src/mcp/schema/validate-registries.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ValidateRegistriesModule>()
+  return {
+    ...actual,
+    validateRegistries: (...args: Parameters<typeof actual.validateRegistries>) => {
+      validationRuns.count++
+      return actual.validateRegistries(...args)
+    }
+  }
+})
+
+import { HttpServer } from '#src/mcp/http-server.js'
+import type * as ValidateRegistriesModule from '#src/mcp/schema/validate-registries.js'
 
 import type { ApiClient } from '../../../src/core/api-client.js'
 import { createDefaultAppRegistry } from '../../../src/mcp/apps/lib/create-default-registry.js'
@@ -34,7 +53,6 @@ function serverConfig(overrides: Record<string, unknown> = {}) {
   return {
     name: 'boot-validation-probe',
     version: '0.0.0',
-    sessionId: 'test',
     transport: 'stdio',
     getAccessToken: async () => 'token',
     ...overrides
@@ -42,6 +60,43 @@ function serverConfig(overrides: Record<string, unknown> = {}) {
 }
 
 describe('lib/mcp/boot-validation', () => {
+  it('registries are validated once per process, not once per request', async () => {
+    const toolRegistry = new ToolRegistry({ toolClasses: {}, models: goodModels })
+    const listener = await new Promise<http.Server>((resolve) => {
+      const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
+    })
+    const url = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/mcp`
+    const httpServer = new HttpServer({
+      port: 0,
+      accessToken: 'token',
+      mcp: {
+        name: 'boot-validation-probe',
+        createServer: (options) => createServer(serverConfig({ ...options, toolRegistry }))
+      }
+    })
+    listener.on('request', httpServer.app)
+    validationRuns.count = 0
+    try {
+      for (let id = 1; id <= 3; id++) {
+        const reply = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            'mcp-protocol-version': '2025-11-25'
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} })
+        })
+        expect(reply.status).toBe(200)
+      }
+    } finally {
+      listener.closeAllConnections()
+      await new Promise<void>((resolve) => listener.close(() => resolve()))
+    }
+
+    expect(validationRuns.count).toBe(1)
+  })
+
   describe('createServer', () => {
     it('throws SchemaValidationError for declaration errors by default', () => {
       const toolRegistry = new ToolRegistry({ toolClasses: {}, models: badModels })

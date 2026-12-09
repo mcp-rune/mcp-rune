@@ -35,8 +35,7 @@ describe('Token Mode Contract (Health Response)', () => {
       const response = {
         status: 'ok',
         service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: 3
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)
@@ -48,8 +47,7 @@ describe('Token Mode Contract (Health Response)', () => {
       const response = {
         status: 'ok',
         service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: 0
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)
@@ -62,7 +60,6 @@ describe('Token Mode Contract (Health Response)', () => {
         status: 'ok',
         service: 'my-mcp-server',
         transport: 'streamable-http',
-        activeSessions: 1,
         promptCache: {
           hits: 42,
           misses: 3,
@@ -78,8 +75,7 @@ describe('Token Mode Contract (Health Response)', () => {
     it('should reject response missing required status field', () => {
       const response = {
         service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: 0
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)
@@ -94,8 +90,7 @@ describe('Token Mode Contract (Health Response)', () => {
     it('should reject response missing required service field', () => {
       const response = {
         status: 'ok',
-        transport: 'streamable-http',
-        activeSessions: 0
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)
@@ -111,20 +106,7 @@ describe('Token Mode Contract (Health Response)', () => {
       const response = {
         status: 'ok',
         service: 'my-mcp-server',
-        transport: 'sse',
-        activeSessions: 0
-      }
-
-      const valid = validate(response)
-      expect(valid).toBe(false)
-    })
-
-    it('should reject response with negative activeSessions', () => {
-      const response = {
-        status: 'ok',
-        service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: -1
+        transport: 'sse'
       }
 
       const valid = validate(response)
@@ -136,7 +118,6 @@ describe('Token Mode Contract (Health Response)', () => {
         status: 'ok',
         service: 'my-mcp-server',
         transport: 'streamable-http',
-        activeSessions: 0,
         version: '1.0.0'
       }
 
@@ -152,8 +133,7 @@ describe('Token Mode Contract (Health Response)', () => {
       const response = {
         status: 'ok',
         service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: 5
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)
@@ -166,8 +146,7 @@ describe('Token Mode Contract (Health Response)', () => {
       const response = {
         status: 'ok',
         service: 'my-mcp-server',
-        transport: 'streamable-http',
-        activeSessions: 2
+        transport: 'streamable-http'
       }
 
       const valid = validate(response)

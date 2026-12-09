@@ -97,16 +97,29 @@ const GUARDED_METHODS: ReadonlyMap<string, GuardedMethod> = new Map<string, Guar
   ]
 ])
 
-/** The session handshake and liveness check carry no operation's content. */
-const SESSION_METHODS = ['initialize', 'ping']
+/**
+ * The 2025-11-25 handshake and liveness check, and the log level a 2025-11-25
+ * client sets for its own requests, carry no operation's content.
+ */
+const HANDSHAKE_METHODS = ['initialize', 'ping', 'logging/setLevel']
 
-/** Catalogues list names and descriptions; listing an operation is not using it. */
+/**
+ * Catalogues list names and descriptions, and `server/discover` the server's
+ * capabilities and revisions; listing an operation is not using it.
+ */
 const CATALOGUE_METHODS = [
+  'server/discover',
   'tools/list',
   'prompts/list',
   'resources/list',
   'resources/templates/list'
 ]
+
+/**
+ * A `subscriptions/listen` stream carries only list-change notifications,
+ * and the framework publishes none.
+ */
+const SUBSCRIPTION_METHODS = ['subscriptions/listen']
 
 /**
  * An app's UI resource is its static bundle, the same for every token; the
@@ -115,14 +128,17 @@ const CATALOGUE_METHODS = [
 const APP_UI_METHODS = ['resources/read']
 
 /**
- * Every request method the server answers is classified: guarded above, or
- * unguarded for the reason its set names. `requiredScopesForRequest` answers
- * no scopes for any other method, which the SDK refuses as not found.
+ * Every request method the server answers under either revision is
+ * classified: guarded above, or unguarded for the reason its set names. A
+ * retry of `tools/call` that carries the client's answers is judged like the
+ * first call, by the tool it names. `requiredScopesForRequest` answers no
+ * scopes for any other method, which the SDK refuses as not found.
  */
 export const CLASSIFIED_METHODS: ReadonlySet<string> = new Set([
   ...GUARDED_METHODS.keys(),
-  ...SESSION_METHODS,
+  ...HANDSHAKE_METHODS,
   ...CATALOGUE_METHODS,
+  ...SUBSCRIPTION_METHODS,
   ...APP_UI_METHODS
 ])
 

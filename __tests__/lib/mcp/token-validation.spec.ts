@@ -87,7 +87,7 @@ describe('token validation on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(200)
-    expect(reply.headers.get('mcp-session-id')).toEqual(expect.any(String))
+    expect(await reply.text()).toContain('"protocolVersion"')
   })
 
   it('a token naming the discovered issuer for this resource is accepted', async () => {
@@ -102,7 +102,7 @@ describe('token validation on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(200)
-    expect(reply.headers.get('mcp-session-id')).toEqual(expect.any(String))
+    expect(await reply.text()).toContain('"protocolVersion"')
   })
 
   it('a cached token is refused once its exp has passed', async () => {

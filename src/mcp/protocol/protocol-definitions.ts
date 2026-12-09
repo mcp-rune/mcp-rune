@@ -2,9 +2,10 @@
  * The protocol vocabulary the framework owns.
  *
  * Every type a public subpath exports for tool results, their content, tool
- * annotations, the notifications a tool sends, the server handle and the
- * transports it connects to is declared here, in the framework's own terms,
- * and imports nothing but Node's own types. Each type declared here is
+ * annotations, the notifications a tool sends, the server handle, the
+ * transport it connects to, and what a server built for one request is told
+ * about it is declared here, in the framework's own terms, and imports
+ * nothing. Each type declared here is
  * exported by name from a public subpath; a type only the seam's own
  * functions take is declared in the seam. The
  * protocol seam (`./index.ts`) maps each one onto the MCP SDK's type, and the
@@ -15,8 +16,6 @@
  * speaks puts on the wire, so a literal a deployer writes against the SDK's
  * types type-checks against these unchanged.
  */
-
-import type { IncomingMessage, ServerResponse } from 'node:http'
 
 /** Hints for the client about who a piece of content is for and how much it matters. */
 export interface ContentAnnotations {
@@ -159,24 +158,45 @@ export interface LoggingMessageNotification {
 /** A notification a tool may send to the client while its call runs. */
 export type ToolNotification = ProgressNotification | LoggingMessageNotification
 
-/** A message channel between a server and one client, such as stdio or a Streamable HTTP session. */
+/** A message channel between a server and one client, such as stdio or an in-memory pair. */
 export interface ProtocolTransport {
   start(): Promise<void>
   send(message: unknown): Promise<void>
   close(): Promise<void>
 }
 
-/** The transport of one Streamable HTTP session, as `HttpServer` holds it. */
-export interface HttpSessionTransport extends ProtocolTransport {
-  readonly sessionId?: string
-  onclose?: () => void
-  handleRequest(req: IncomingMessage, res: ServerResponse, parsedBody?: unknown): Promise<void>
+/**
+ * The protocol revision a request is served under: `modern` for 2026-07-28,
+ * where every request carries its version and the client's identity, and
+ * `legacy` for 2025-11-25, opened by the `initialize` handshake.
+ */
+export type ProtocolEra = 'legacy' | 'modern'
+
+/** The client a request names; either field is absent when the request does not say. */
+export interface ClientIdentity {
+  name?: string
+  version?: string
+}
+
+/**
+ * What `HttpServer`, once per request, and `StdioServer`, once per
+ * connection, pass their `createServer` option for the server they build.
+ */
+export interface McpServerRequest {
+  /** `streamable-http` or `stdio`. */
+  transport: string
+  era: ProtocolEra
+  client: ClientIdentity
+  /** The caller the request's token names; absent in token mode and over stdio. */
+  principal?: string
+  /** Resolves the access token this request's tools reach the backend with. */
+  getAccessToken: () => Promise<string>
 }
 
 /**
  * A server built by `createServer`, holding the registries' tools, prompts
- * and apps, ready to be connected to one client's transport. `HttpServer`
- * and `StdioServer` connect it themselves; connecting it directly is for a
+ * and apps, ready to serve one request or one connection. `HttpServer` and
+ * `StdioServer` serve it themselves; connecting it directly is for a
  * transport they do not serve, such as an in-memory pair in a test.
  *
  * The registries register only on a handle `createServer` returned, or on an

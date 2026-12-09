@@ -5,8 +5,8 @@
  *
  * Every other file under `src` reaches the protocol through what this module
  * exports: building a server, registering tools, app tools and app
- * resources, the low-level prompt and completion handlers, the client's
- * initialization, the Streamable HTTP and stdio transports, and the SDK's
+ * resources, the low-level prompt and completion handlers, the per-request
+ * HTTP handler and the per-connection stdio entry, and the SDK's
  * `tools/list` schema serialization. Each registration is a typed function
  * whose handler is written in the framework's terms; the request schema it
  * pairs with, and the conversion of its result, live here.
@@ -14,8 +14,8 @@
  * What may pass through: the framework-owned types of
  * `./protocol-definitions.ts`, which public modules import from that file and
  * never from here, and the types of this module's handler and option
- * parameters, declared below, which no public module names. The transports
- * are built by factories that take and return those types, so no module
+ * parameters, declared below, which no public module names. The HTTP handler
+ * and the stdio entry take a builder written in those types, so no module
  * outside this one names an SDK class or its options. No SDK type is
  * re-exported, so none can reach a public declaration; the compile-time
  * checks at the foot of this file prove each framework type fits the SDK
@@ -27,26 +27,32 @@
  * Moving to another SDK line changes this file: its imports, and the body of
  * each function. What it exports keeps its signature, so the rest of the
  * framework compiles unchanged; where the SDK's types stop matching the framework's, the
- * compiler fails here. Two exports are shaped by the initialize handshake
- * and the session of revision 2025-11-25, `onClientInitialized` and
- * `createHttpSessionTransport`: a revision without either leaves them
- * compiling and silent, so their callers are redesigned with it (ADR 0021).
+ * compiler fails here.
+ *
+ * Both entries serve revisions 2026-07-28 and 2025-11-25 from one builder,
+ * with no session: the HTTP handler builds a server per request, the stdio
+ * entry one per connection, and each tells the builder the request's era,
+ * the client it names and the auth the framework attached (ADR 0021).
  *
  * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
  */
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import {
   registerAppResource as registerAppsResource,
   registerAppTool as registerAppsTool,
   RESOURCE_MIME_TYPE
 } from '@modelcontextprotocol/ext-apps/server'
+import { toNodeHandler } from '@modelcontextprotocol/node'
 import {
-  NodeStreamableHTTPServerTransport,
-  type StreamableHTTPServerTransportOptions
-} from '@modelcontextprotocol/node'
-import {
+  type AuthInfo,
   type CallToolResult,
+  CLIENT_INFO_META_KEY,
+  createMcpHandler,
   type GetPromptResult,
+  type Implementation,
+  type McpRequestContext,
   McpServer,
   ProtocolError,
   ProtocolErrorCode,
@@ -54,24 +60,49 @@ import {
   type ServerNotification,
   type ToolAnnotations as SdkToolAnnotations
 } from '@modelcontextprotocol/server'
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
+import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z, type ZodTypeAny } from 'zod'
 
 import type {
-  HttpSessionTransport,
+  ClientIdentity,
   McpServerHandle,
+  ProtocolEra,
   ProtocolTransport,
   ToolAnnotations,
   ToolNotification,
   ToolResult
 } from './protocol-definitions.js'
 
-/** How `createHttpSessionTransport` opens a Streamable HTTP session. */
-export interface HttpSessionTransportOptions {
-  /** Returns the id of the session the client's initialization opens. */
-  sessionIdGenerator: () => string
-  /** Called with that id once the session is open. */
-  onsessioninitialized?: (sessionId: string) => void | Promise<void>
+/** The credentials a transport authenticated a request with. */
+export interface RequestAuth {
+  /** The access token the request's tools reach the backend with. */
+  token: string
+  /** The caller an active token names; absent in token mode. */
+  principal?: string
+}
+
+/** What a builder is told about the request, or the stdio connection, it builds a server for. */
+export interface ServerRequest {
+  era: ProtocolEra
+  /** The client the request names: its envelope, or the `initialize` that opened a 2025-11-25 exchange. */
+  client: ClientIdentity
+  /** The auth the HTTP server attached; absent over stdio. */
+  auth?: RequestAuth
+}
+
+export type ServerBuilder = (request: ServerRequest) => McpServerHandle | Promise<McpServerHandle>
+
+/** The MCP endpoint's handler: one server per request, for both revisions. */
+export interface HttpRequestHandler {
+  /** Serve one request whose JSON body was already parsed. */
+  handle(req: IncomingMessage, res: ServerResponse, body: unknown, auth: RequestAuth): Promise<void>
+  /** End every exchange in flight, closing open `subscriptions/listen` streams gracefully. */
+  close(): Promise<void>
+}
+
+/** A stdio connection being served. */
+export interface StdioConnection {
+  close(): Promise<void>
 }
 
 /** The fields of a `prompts/list` entry the framework fills. */
@@ -95,17 +126,6 @@ export interface CompletionRequest {
 
 export type CompletionResult = {
   completion: { values: string[]; total?: number; hasMore?: boolean }
-}
-
-/** What a client said about itself when it initialized a session. */
-export interface ConnectedClient {
-  name?: string
-  version?: string
-  capabilities?: {
-    sampling?: object
-    roots?: { listChanged?: boolean }
-    experimental?: Record<string, object>
-  }
 }
 
 /** The MIME type of an MCP App's `ui://` resource. */
@@ -153,16 +173,109 @@ export function createProtocolServer(info: { name: string; version: string }): M
   return server
 }
 
-/** Build the transport of a server that speaks over the process's stdin and stdout. */
-export function createStdioTransport(): ProtocolTransport {
-  return new StdioServerTransport()
+/**
+ * Declare the `logging` capability, so a tool's log message reaches a client
+ * whose request names a log level. Call before the server is connected.
+ */
+export function declareLoggingCapability(server: McpServerHandle): void {
+  sdkServer(server).server.registerCapabilities({ logging: {} })
 }
 
-/** Build the transport of one Streamable HTTP session. */
-export function createHttpSessionTransport(
-  options: HttpSessionTransportOptions
-): HttpSessionTransport {
-  return new NodeStreamableHTTPServerTransport(options)
+/**
+ * The client a JSON-RPC message names: the `clientInfo` of a revision
+ * 2026-07-28 envelope, or of the `initialize` request that opens a 2025-11-25
+ * exchange. A batch names the client of its first message that names one.
+ */
+function clientNamedBy(body: unknown): ClientIdentity {
+  for (const message of Array.isArray(body) ? body : [body]) {
+    if (typeof message !== 'object' || message === null) continue
+    const { method, params } = message as { method?: unknown; params?: Record<string, unknown> }
+    const meta = params?._meta as Record<string, unknown> | undefined
+    const info = (meta?.[CLIENT_INFO_META_KEY] ??
+      (method === 'initialize' ? params?.clientInfo : undefined)) as
+      | Partial<Implementation>
+      | undefined
+    if (info && typeof info === 'object') {
+      return {
+        ...(typeof info.name === 'string' && { name: info.name }),
+        ...(typeof info.version === 'string' && { version: info.version })
+      }
+    }
+  }
+  return {}
+}
+
+interface RequestExtra {
+  client: ClientIdentity
+  auth: RequestAuth
+}
+
+/**
+ * Build the MCP endpoint's handler. Each request is classified by the SDK:
+ * a request carrying the 2026-07-28 envelope is served on the modern path,
+ * which checks the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
+ * headers against the body; any other is served statelessly as 2025-11-25.
+ * Neither issues a session id, and GET and DELETE are answered `405`. The
+ * request's token and principal travel as the SDK's `authInfo`, whose
+ * `extra` also carries the client the body names, so `build` reads them per
+ * request.
+ */
+export function createHttpRequestHandler(build: ServerBuilder): HttpRequestHandler {
+  const handler = createMcpHandler(
+    async (ctx: McpRequestContext) => {
+      const extra = ctx.authInfo?.extra as RequestExtra | undefined
+      return sdkServer(
+        await build({
+          era: ctx.era,
+          client: extra?.client ?? {},
+          ...(extra?.auth && { auth: extra.auth })
+        })
+      )
+    },
+    { legacy: 'stateless' }
+  )
+  const node = toNodeHandler(handler)
+  return {
+    handle: (req, res, body, auth) => {
+      const extra: RequestExtra = { client: clientNamedBy(body), auth }
+      const authInfo: AuthInfo = {
+        token: auth.token,
+        clientId: auth.principal ?? '',
+        scopes: [],
+        extra: extra as unknown as Record<string, unknown>
+      }
+      return node(Object.assign(req, { auth: authInfo }), res, body)
+    },
+    close: () => handler.close()
+  }
+}
+
+/**
+ * Serve MCP over the process's stdin and stdout. The connection's opening
+ * message fixes its era: a 2026-07-28 request, or the `initialize` of a
+ * 2025-11-25 client, which is served as before. `build` is called once for
+ * the connection, and once more for a `server/discover` probe a client that
+ * then falls back to `initialize` sends first, with the client that opening
+ * message names.
+ */
+export function serveStdioConnection(build: ServerBuilder): StdioConnection {
+  const transport = new StdioServerTransport()
+  let client: ClientIdentity = {}
+  let deliver: StdioServerTransport['onmessage']
+  Object.defineProperty(transport, 'onmessage', {
+    configurable: true,
+    get: () => deliver,
+    set: (next: StdioServerTransport['onmessage']) => {
+      deliver =
+        next &&
+        ((message) => {
+          const named = clientNamedBy(message)
+          if (named.name !== undefined || named.version !== undefined) client = named
+          next(message)
+        })
+    }
+  })
+  return serveStdio(async ({ era }) => sdkServer(await build({ era, client })), { transport })
 }
 
 /**
@@ -304,22 +417,6 @@ export function setCompletionHandler(
   )
 }
 
-/** Call `listener` once the client has initialized its session. */
-export function onClientInitialized(
-  server: McpServerHandle,
-  listener: (client: ConnectedClient) => void
-): void {
-  const inner = sdkServer(server).server
-  inner.oninitialized = () => {
-    const version = inner.getClientVersion()
-    listener({
-      name: version?.name,
-      version: version?.version,
-      capabilities: inner.getClientCapabilities()
-    })
-  }
-}
-
 /**
  * Convert a tool's input shape to JSON Schema the way `tools/list` does:
  * through the Standard JSON Schema interface of its object schema, at the
@@ -342,12 +439,7 @@ type _ToolAnnotationsFitTheSdk = Fits<ToolAnnotations, SdkToolAnnotations>
 type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotations>
 type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
 type _SdkServerFitsTheHandle = Fits<McpServer, McpServerHandle>
-type _SdkHttpTransportFitsTheFramework = Fits<
-  NodeStreamableHTTPServerTransport,
-  HttpSessionTransport
->
-type _HttpSessionTransportOptionsFitTheSdk = Fits<
-  HttpSessionTransportOptions,
-  StreamableHTTPServerTransportOptions
->
 type _SdkStdioTransportFitsTheFramework = Fits<StdioServerTransport, ProtocolTransport>
+type _ProtocolEraFitsTheSdk = Fits<ProtocolEra, McpRequestContext['era']>
+type _SdkEraFitsTheFramework = Fits<McpRequestContext['era'], ProtocolEra>
+type _SdkClientInfoFitsTheFramework = Fits<Implementation, ClientIdentity>

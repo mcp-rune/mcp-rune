@@ -14,6 +14,12 @@
  * the same seam.
  * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
  * data layer configured on the `ToolRegistry` serves tools and apps alike.
+ *
+ * `HttpServer` calls it once per request and `StdioServer` once per
+ * connection. Boot validation and the tool-flow extensions run once per set
+ * of registries and are remembered, so a per-request build only registers
+ * the prepared definitions; a server that state must outlive keeps it by
+ * principal and handle (ADR 0021), never on the built server.
  */
 
 import type { AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
@@ -26,13 +32,17 @@ import type {
 import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import {
   createProtocolServer,
+  declareLoggingCapability,
   declarePromptCapabilities,
-  onClientInitialized,
   setCompletionHandler,
   setGetPromptHandler,
   setListPromptsHandler
 } from '#src/mcp/protocol/index.js'
-import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import type {
+  ClientIdentity,
+  McpServerHandle,
+  ProtocolEra
+} from '#src/mcp/protocol/protocol-definitions.js'
 import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
 import type { Issue, ModelClassLike } from '#src/mcp/schema/types.js'
@@ -40,13 +50,21 @@ import { validateRegistries } from '#src/mcp/schema/validate-registries.js'
 import type { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { setMcpClientContext } from '#src/runtime/error-tracking.js'
 import * as logger from '#src/runtime/logger.js'
+import { getRequestId } from '#src/runtime/request-context.js'
 import { setSessionContext } from '#src/runtime/tracing.js'
 
 interface CreateServerConfig {
   name: string
   version: string
-  sessionId: string
   transport: string
+  /**
+   * The revision the server serves: `modern` (2026-07-28) or `legacy`
+   * (2025-11-25, the default). A `modern` server declares `logging`, so a
+   * tool's log message reaches a client whose request names a log level.
+   */
+  era?: ProtocolEra
+  /** The client the request names, for the log, error-tracking and tracing context. */
+  client?: ClientIdentity
   toolRegistry: ToolRegistry
   promptRegistry?: PromptRegistry
   appRegistry?: AppRegistry
@@ -95,23 +113,66 @@ function unroutedSearchGroups(
   )
 }
 
-/** Create an McpServer with standard handler registration */
-export function createServer({
+interface PreparedRegistries {
+  promptRegistry: PromptRegistry | undefined
+  appRegistry: AppRegistry | undefined
+  toolFlowExtensions: ToolFlowExtensionMap | undefined
+  validate: CreateServerConfig['validate']
+  extraContext: Record<string, unknown>
+}
+
+const preparedRegistries = new WeakMap<ToolRegistry, PreparedRegistries[]>()
+
+/**
+ * Validate a set of registries and apply its tool-flow extensions, once: the
+ * context the extensions provide is remembered for every later build of the
+ * same set. A refused set is not remembered, so it is refused on every build.
+ */
+function prepareRegistries(
+  config: Pick<
+    CreateServerConfig,
+    'name' | 'toolRegistry' | 'promptRegistry' | 'appRegistry' | 'toolFlowExtensions' | 'validate'
+  >
+): Record<string, unknown> {
+  const { name, toolRegistry, promptRegistry, appRegistry, toolFlowExtensions, validate } = config
+  const prepared = preparedRegistries.get(toolRegistry) ?? []
+  const known = prepared.find(
+    (entry) =>
+      entry.promptRegistry === promptRegistry &&
+      entry.appRegistry === appRegistry &&
+      entry.toolFlowExtensions === toolFlowExtensions &&
+      entry.validate === validate
+  )
+  if (known) return known.extraContext
+
+  validateOnce(config)
+  const extraContext: Record<string, unknown> = {}
+  if (toolFlowExtensions && Object.keys(toolFlowExtensions).length > 0) {
+    if (!appRegistry) {
+      throw new Error(
+        'createServer: toolFlowExtensions require an appRegistry. ' +
+          'Either remove the extensions or provide an AppRegistry.'
+      )
+    }
+    applyToolFlowExtensions(toolFlowExtensions, appRegistry, extraContext, name)
+  }
+
+  prepared.push({ promptRegistry, appRegistry, toolFlowExtensions, validate, extraContext })
+  preparedRegistries.set(toolRegistry, prepared)
+  return extraContext
+}
+
+function validateOnce({
   name,
-  version,
-  sessionId,
-  transport,
   toolRegistry,
   promptRegistry,
   appRegistry,
-  toolFlowExtensions,
-  getAccessToken,
-  principal,
   validate = 'throw'
-}: CreateServerConfig): McpServerHandle {
-  const mcpServer = createProtocolServer({ name, version })
-  const logContext: Record<string, unknown> = { service: name }
-
+}: Pick<
+  CreateServerConfig,
+  'name' | 'toolRegistry' | 'promptRegistry' | 'appRegistry' | 'validate'
+>): void {
+  const logContext = { service: name }
   if (validate !== 'off') {
     const report = validateRegistries({
       models: (toolRegistry.models ?? {}) as Record<string, ModelClassLike>,
@@ -130,22 +191,55 @@ export function createServer({
       logger.warn(formatReport(report), logContext)
     }
   }
+}
 
-  // ============================================================================
-  // TOOL-FLOW EXTENSIONS (must run before app tool registration)
-  // ============================================================================
+/** Create an McpServer with standard handler registration */
+export function createServer({
+  name,
+  version,
+  transport,
+  era = 'legacy',
+  client = {},
+  toolRegistry,
+  promptRegistry,
+  appRegistry,
+  toolFlowExtensions,
+  getAccessToken,
+  principal,
+  validate = 'throw'
+}: CreateServerConfig): McpServerHandle {
+  const extraContext = prepareRegistries({
+    name,
+    toolRegistry,
+    promptRegistry,
+    appRegistry,
+    toolFlowExtensions,
+    validate
+  })
 
-  const extraContext: Record<string, unknown> = {}
+  const mcpServer = createProtocolServer({ name, version })
+  if (era === 'modern') declareLoggingCapability(mcpServer)
 
-  if (toolFlowExtensions && Object.keys(toolFlowExtensions).length > 0) {
-    if (!appRegistry) {
-      throw new Error(
-        'createServer: toolFlowExtensions require an appRegistry. ' +
-          'Either remove the extensions or provide an AppRegistry.'
-      )
-    }
-    applyToolFlowExtensions(toolFlowExtensions, appRegistry, extraContext, name)
+  const clientName = client.name ?? 'unknown'
+  const clientVersion = client.version ?? 'unknown'
+  const requestId = getRequestId()
+  const logContext: Record<string, unknown> = {
+    service: name,
+    transport,
+    era,
+    clientName,
+    clientVersion
   }
+  setMcpClientContext({ name: clientName, version: clientVersion, transport })
+  setSessionContext({
+    metadata: {
+      transport,
+      era,
+      clientName,
+      clientVersion,
+      ...(requestId !== undefined && { requestId })
+    }
+  })
 
   // ============================================================================
   // TOOL REGISTRATION
@@ -251,41 +345,6 @@ export function createServer({
       return { completion: { values: [], hasMore: false } }
     })
   }
-
-  // ============================================================================
-  // CLIENT IDENTIFICATION (after MCP handshake completes)
-  // ============================================================================
-
-  onClientInitialized(mcpServer, (client) => {
-    const clientCapabilities = client.capabilities
-
-    const clientName = client.name ?? 'unknown'
-    const clientVer = client.version ?? 'unknown'
-
-    // Enrich logContext — all tool handlers that spread logContext automatically pick these up
-    logContext.clientName = clientName
-    logContext.clientVersion = clientVer
-    logContext.transport = transport
-
-    logger.info('Client connected', {
-      ...logContext,
-      sessionId,
-      capabilities: {
-        sampling: !!clientCapabilities?.sampling,
-        roots: !!clientCapabilities?.roots,
-        rootsListChanged: !!clientCapabilities?.roots?.listChanged,
-        experimental: clientCapabilities?.experimental
-          ? Object.keys(clientCapabilities.experimental)
-          : []
-      }
-    })
-
-    setMcpClientContext({ name: clientName, version: clientVer, transport })
-    setSessionContext({
-      sessionId,
-      metadata: { transport, clientName, clientVersion: clientVer }
-    })
-  })
 
   return mcpServer
 }

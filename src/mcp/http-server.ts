@@ -4,10 +4,19 @@
  * Handles HTTP concerns (Express, CORS, rate limiting) while delegating
  * MCP server creation to an injected factory.
  *
+ * One endpoint serves protocol revisions 2026-07-28 and 2025-11-25, judged per
+ * request, with no session (ADR 0021): each request is authenticated, rate
+ * limited and scope-checked on its own, then answered by a server the
+ * `createServer` option builds for it, told the request's era, the client it
+ * names, its principal and its token. GET and DELETE on the endpoint are
+ * answered `405`, and a session header a 2025-11-25 client sends is ignored. State that
+ * outlives a request is reached only through a handle bound to its
+ * principal. `start()` builds one server before it listens, so a
+ * configuration boot validation refuses rejects `start()`.
+ *
  * Every route but `/health` is rate limited, after authentication: a request with an
  * active token counts against its principal, any other against its address
- * (see `src/mcp/middleware/rate-limit.ts`). A stateful session answers only
- * the principal that opened it.
+ * (see `src/mcp/middleware/rate-limit.ts`).
  *
  * Supports two authentication modes:
  * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router)
@@ -19,7 +28,7 @@
  * `insufficient_scope` (see `src/mcp/scope-enforcement.ts` and ADR 0019).
  *
  * Implements:
- * - MCP Streamable HTTP transport (spec 2025-06-18)
+ * - MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25, stateless)
  * - RFC9728: OAuth 2.0 Protected Resource Metadata (OAuth mode only)
  * - RFC8707: Resource Indicators for OAuth 2.0 (OAuth mode only)
  * - RFC6750 §3.1: `insufficient_scope` (OAuth mode with `scopes` only)
@@ -29,7 +38,8 @@ import type { Express, NextFunction, Request, Response } from 'express'
 import express from 'express'
 
 import { hintForError } from '#src/core/error-hints.js'
-import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import { createHttpRequestHandler, type HttpRequestHandler } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import type { OAuthService } from '#src/oauth2/service.js'
 import {
   captureException,
@@ -43,10 +53,10 @@ import { closeTracing, flushTracing } from '#src/runtime/tracing.js'
 import type { HttpExtensionMap } from './extensions/types.js'
 import { createCorsMiddleware } from './middleware/cors.js'
 import {
+  type AuthenticatedMcpRequest,
   createMcpAuthenticationMiddleware,
   createMcpAuthMiddleware
 } from './middleware/mcp-auth.js'
-import { createMcpRequestHandler } from './middleware/mcp-handler.js'
 import {
   authorizationServerUnavailableHandler,
   createOAuthRouter
@@ -59,17 +69,13 @@ import { createSecurityHeadersMiddleware } from './middleware/security-headers.j
 import { createStatusRouter } from './middleware/status-router.js'
 import type { PromptRegistry } from './prompts/prompt-registry.js'
 import type { ScopeEnforcement } from './scope-enforcement.js'
-import { SessionManager } from './session-manager.js'
 
 interface McpConfig {
   name: string
   /** Optional version shown in the startup banner (Astro-style "vX.Y.Z" suffix). */
   version?: string
-  createServer: (options: {
-    sessionId: string
-    transport: string
-    getAccessToken: () => Promise<string>
-  }) => McpServerHandle
+  /** Builds the server that answers one request; called once per request. */
+  createServer: (options: McpServerRequest) => McpServerHandle
   promptRegistry?: Pick<PromptRegistry, 'getStats'>
 }
 
@@ -113,7 +119,7 @@ export class HttpServer {
   private mcp: McpConfig
   private pathPrefix: string
   private baseUrl: string
-  sessions: SessionManager
+  private mcpHandler: HttpRequestHandler
   private _isProduction: boolean
   private _isDevelopment: boolean
   private _corsOrigins: string | undefined
@@ -168,8 +174,20 @@ export class HttpServer {
       this.oauth.applyDefaultResourceUri(`${this.baseUrl}/mcp`)
     }
 
-    // Session storage: sessionId -> { transport, server, accessToken }
-    this.sessions = new SessionManager()
+    this.mcpHandler = createHttpRequestHandler(({ era, client, auth }) =>
+      this.mcp.createServer({
+        transport: 'streamable-http',
+        era,
+        client,
+        ...(auth?.principal !== undefined && { principal: auth.principal }),
+        getAccessToken: async () => {
+          if (!auth?.token) {
+            throw new Error('The request carries no access token for the backend.')
+          }
+          return auth.token
+        }
+      })
+    )
 
     // Environment flags -- injected, no process.env reads
     this._isProduction = isProduction ?? false
@@ -264,7 +282,6 @@ export class HttpServer {
       prefix,
       createStatusRouter({
         serviceName: this.mcp.name,
-        getActiveSessions: () => this.sessions.size,
         promptRegistry: this.mcp.promptRegistry
       })
     )
@@ -283,17 +300,11 @@ export class HttpServer {
       serviceName: this.mcp.name,
       scopes: this._scopes
     })
-    const mcpHandler = createMcpRequestHandler({
-      sessionManager: this.sessions,
-      serviceName: this.mcp.name,
-      isOAuthMode: this.oauth !== null,
-      staticAccessToken: this.accessToken,
-      createMcpServer: this.mcp.createServer
-    })
-    this.app.all(this._mcpPaths(), mcpAuth, this._asyncHandler(mcpHandler))
-
-    // Legacy SSE endpoint - deprecated
-    this.app.get(`${prefix}/sse`, this._handleLegacySse.bind(this))
+    this.app.all(
+      this._mcpPaths(),
+      mcpAuth,
+      this._asyncHandler((req, res) => this._handleMcpRequest(req, res))
+    )
 
     this.app.use(authorizationServerUnavailableHandler)
 
@@ -364,17 +375,47 @@ export class HttpServer {
     }
   }
 
-  /** Legacy SSE endpoint - deprecated */
-  private _handleLegacySse(_req: Request, res: Response): void {
-    res.status(410).json({
-      error: 'SSE transport deprecated',
-      message: 'Please use Streamable HTTP transport at /mcp endpoint',
-      spec: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports'
+  /** Answer one request on the MCP endpoint, once the auth middleware let it through. */
+  private async _handleMcpRequest(req: Request, res: Response): Promise<void> {
+    const authReq = req as AuthenticatedMcpRequest
+    // A `subscriptions/listen` stream stays open until the server shuts down.
+    req.socket.setTimeout(0)
+    const method = (req.body as { method?: unknown } | undefined)?.method
+    if (typeof method === 'string') {
+      logger.info('MCP request', {
+        service: this.mcp.name,
+        method,
+        requestId: authReq.requestId
+      })
+    }
+    await this.mcpHandler.handle(req, res, req.body, {
+      token: authReq.requestAccessToken ?? '',
+      ...(authReq.principal !== undefined && { principal: authReq.principal })
     })
   }
 
-  /** Start the server */
-  start(): void {
+  /**
+   * Build one server, as a request would, and close it: a configuration that
+   * boot validation or a tool-flow extension refuses throws here.
+   */
+  private async _buildOnce(): Promise<void> {
+    const server = this.mcp.createServer({
+      transport: 'streamable-http',
+      era: 'modern',
+      client: {},
+      getAccessToken: async () => {
+        throw new Error('No request is being served.')
+      }
+    })
+    await server.close()
+  }
+
+  /**
+   * Start the server. Rejects, before listening, when the configuration is
+   * refused; resolves once the server listens.
+   */
+  async start(): Promise<void> {
+    await this._buildOnce()
     const authMode = this.oauth ? 'oauth' : 'token'
 
     // Don't pass a success callback to app.listen. Express wraps it with
@@ -428,6 +469,8 @@ export class HttpServer {
     process.on('SIGINT', () => {
       void this._shutdown()
     })
+
+    await new Promise<void>((resolve) => this.httpServer!.once('listening', () => resolve()))
   }
 
   private async _handleListenError(err: NodeJS.ErrnoException): Promise<void> {
@@ -467,8 +510,10 @@ export class HttpServer {
   private async _shutdown(): Promise<void> {
     logger.info('Shutting down...', { service: this.mcp.name })
 
-    // Close all MCP sessions
-    await this.sessions.closeAll()
+    // Ends every exchange in flight, and each open subscriptions/listen stream gracefully.
+    await this.mcpHandler.close().catch((err: Error) => {
+      logger.error('Error closing the MCP endpoint', { service: this.mcp.name, error: err.message })
+    })
 
     // Flush and close tracing
     await flushTracing()

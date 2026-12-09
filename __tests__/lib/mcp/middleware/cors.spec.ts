@@ -78,10 +78,11 @@ describe('lib/mcp/middleware/cors', () => {
           'Authorization',
           'Content-Type',
           'X-Request-ID',
-          'Mcp-Session-Id',
-          'MCP-Protocol-Version'
+          'MCP-Protocol-Version',
+          'Mcp-Method',
+          'Mcp-Name'
         ],
-        exposedHeaders: ['mcp-session-id', 'X-Request-ID']
+        exposedHeaders: ['X-Request-ID']
       })
     )
   })

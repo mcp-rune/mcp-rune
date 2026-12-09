@@ -3,7 +3,7 @@
  * tool that reads its arguments, a tool that fails, a tool that reports its
  * progress, a tool that sends a log message, a prompt and an app with a
  * `ui://` resource. The protocol handshake tests serve it over Streamable HTTP
- * in process and over stdio from a child process.
+ * in process and over stdio from a child process, to clients of both revisions.
  *
  * Imported by plain Node through `source-loader.mjs` as well as by Vitest, so
  * it uses only TypeScript syntax Node can strip.
@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import type { McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
@@ -130,11 +131,7 @@ const appRegistry = new AppRegistry([
   }
 ])
 
-export function createBookshelfServer(options: {
-  sessionId: string
-  transport: string
-  getAccessToken: () => Promise<string>
-}): ReturnType<typeof createServer> {
+export function createBookshelfServer(options: McpServerRequest): ReturnType<typeof createServer> {
   return createServer({
     name: SERVER_NAME,
     version: '1.0.0',

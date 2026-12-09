@@ -8,6 +8,12 @@
  * For local development with tools like Claude Code or OpenCode that spawn
  * child processes.
  *
+ * One connection serves revision 2026-07-28 or 2025-11-25, fixed by its
+ * opening message: a client that negotiates 2026-07-28 is served on the
+ * modern path, and a 2025-11-25 client's `initialize` as before. `start()`
+ * builds one server before it serves the connection, so a configuration boot
+ * validation refuses rejects `start()` (ADR 0021).
+ *
  * Authentication:
  *   Per MCP spec, STDIO transport SHOULD NOT use OAuth. Instead, credentials
  *   are retrieved from the environment via `accessToken` config parameter.
@@ -15,19 +21,14 @@
  * @see https://modelcontextprotocol.io/specification/draft/basic/authorization
  */
 
-import { randomUUID } from 'node:crypto'
-
-import { createStdioTransport } from '#src/mcp/protocol/index.js'
-import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import { serveStdioConnection } from '#src/mcp/protocol/index.js'
+import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
 
 interface McpConfig {
   name: string
-  createServer: (options: {
-    sessionId: string
-    transport: string
-    getAccessToken: () => Promise<string>
-  }) => McpServerHandle
+  /** Builds the server that answers the connection. */
+  createServer: (options: McpServerRequest) => McpServerHandle
 }
 
 interface StdioServerConfig {
@@ -38,8 +39,6 @@ interface StdioServerConfig {
 export class StdioServer {
   private accessToken: string
   private mcp: McpConfig
-  private sessionId: string
-  private server: McpServerHandle | null
 
   constructor({ accessToken, mcp }: StdioServerConfig) {
     if (!accessToken) {
@@ -52,10 +51,6 @@ export class StdioServer {
 
     this.accessToken = accessToken
     this.mcp = mcp
-
-    // Generate cryptographically secure session ID for this MCP instance
-    this.sessionId = `local-${randomUUID()}`
-    this.server = null
   }
 
   /** Get access token from environment */
@@ -63,22 +58,21 @@ export class StdioServer {
     return this.accessToken
   }
 
-  /** Start the server */
+  /**
+   * Start the server. Rejects, before reading stdin, when the configuration
+   * is refused.
+   */
   async start(): Promise<void> {
-    logger.info(`${this.mcp.name} (stdio) starting`, {
-      service: this.mcp.name,
-      sessionId: this.sessionId
-    })
+    logger.info(`${this.mcp.name} (stdio) starting`, { service: this.mcp.name })
 
-    // Create MCP server with getAccessToken bound to this instance
-    this.server = this.mcp.createServer({
-      sessionId: this.sessionId,
-      transport: 'stdio',
-      getAccessToken: this.getAccessToken.bind(this)
-    })
+    const getAccessToken = this.getAccessToken.bind(this)
+    await this.mcp
+      .createServer({ transport: 'stdio', era: 'modern', client: {}, getAccessToken })
+      .close()
 
-    const transport = createStdioTransport()
-    await this.server.connect(transport)
+    serveStdioConnection(({ era, client }) =>
+      this.mcp.createServer({ transport: 'stdio', era, client, getAccessToken })
+    )
 
     logger.info(`${this.mcp.name} (stdio) running`, { service: this.mcp.name })
   }

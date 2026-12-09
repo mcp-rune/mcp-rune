@@ -36,6 +36,7 @@ import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { CLASSIFIED_METHODS } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
@@ -50,6 +51,7 @@ import {
   type AuthorizationServerStub,
   startAuthorizationServerStub
 } from '../../__fixtures__/authorization-server-stub.js'
+import { postModernRpc } from '../../__fixtures__/oauth-http-server.js'
 
 function taskTool(name: string, requiredScopes: readonly string[]): typeof BaseTool {
   return class extends BaseTool {
@@ -120,12 +122,17 @@ interface Served {
 let served: Served | null = null
 let mcpListener: http.Server | null = null
 
+const builtServers: McpServerHandle[] = []
+
 async function serve({
   oauthScopes = 'tasks:read',
-  implications
+  implications,
+  apps
 }: {
   oauthScopes?: string
   implications?: ScopeEnforcement['implications']
+  /** The apps each request's server is built with; none by default. */
+  apps?: AppRegistry
 } = {}): Promise<Served> {
   mcpListener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -145,16 +152,18 @@ async function serve({
     }),
     mcp: {
       name: 'tasks',
-      createServer: ({ sessionId, transport, getAccessToken }) =>
-        createServer({
+      createServer: (options) => {
+        const server = createServer({
           name: 'tasks',
           version: '1.0.0',
-          sessionId,
-          transport,
-          getAccessToken,
+          ...options,
           toolRegistry,
-          promptRegistry
+          promptRegistry,
+          ...(apps && { appRegistry: apps })
         })
+        builtServers.push(server)
+        return server
+      }
     },
     scopes: { toolRegistry, promptRegistry, appRegistry, implications }
   })
@@ -172,6 +181,7 @@ afterEach(async () => {
   await served?.authServer.close()
   mcpListener = null
   served = null
+  builtServers.length = 0
 })
 
 function postRpc(
@@ -214,19 +224,23 @@ function resourceMetadataUrl(baseUrl: string): string {
 describe('scope enforcement on the HTTP transport', () => {
   it("a token lacking a tool's scope is refused with 403 insufficient_scope naming every required scope", async () => {
     const { baseUrl, authServer } = await serve()
+    const call = { name: 'archive_project', arguments: {} }
+    const token = authServer.issueToken('tasks:write')
 
-    const reply = await postRpc(
-      baseUrl,
-      'tools/call',
-      { name: 'archive_project', arguments: {} },
-      authServer.issueToken('tasks:write')
-    )
+    const replies = [
+      await postRpc(baseUrl, 'tools/call', call, token),
+      await postModernRpc(`${baseUrl}/mcp`, 'tools/call', call, {
+        authorization: `Bearer ${token}`
+      })
+    ]
 
-    expect(reply.status).toBe(403)
-    expect(reply.headers.get('www-authenticate')).toBe(
-      `Bearer error="insufficient_scope", scope="projects:write tasks:write", ` +
-        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
-    )
+    for (const reply of replies) {
+      expect(reply.status).toBe(403)
+      expect(reply.headers.get('www-authenticate')).toBe(
+        `Bearer error="insufficient_scope", scope="projects:write tasks:write", ` +
+          `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
+      )
+    }
   })
 
   it('a token holding a broader scope that implies the required one is accepted', async () => {
@@ -499,13 +513,9 @@ describe('scope enforcement on the HTTP transport', () => {
   })
 })
 
-it('every request method the server handles is classified for scope enforcement', () => {
-  const server = createServer({
-    name: 'tasks',
-    version: '1.0.0',
-    toolRegistry,
-    promptRegistry,
-    appRegistry: new AppRegistry([
+it('every request method the server handles is classified for scope enforcement', async () => {
+  const { baseUrl, authServer } = await serve({
+    apps: new AppRegistry([
       {
         toolName: 'show_book_app',
         name: 'Show book',
@@ -515,15 +525,31 @@ it('every request method the server handles is classified for scope enforcement'
       }
     ])
   })
-  // The SDK exposes no list of the request methods it has handlers for.
-  const handled = [
-    ...(
-      server.server as unknown as { _requestHandlers: Map<string, unknown> }
-    )._requestHandlers.keys()
-  ]
+  const authorization = { authorization: `Bearer ${authServer.issueToken('tasks:read')}` }
 
-  expect(handled).toEqual(
-    expect.arrayContaining(['tools/call', 'resources/read', 'completion/complete'])
+  // One server is built per request; each era installs its own handlers.
+  await postModernRpc(`${baseUrl}/mcp`, 'server/discover', {}, authorization)
+  await postRpc(baseUrl, 'initialize', initializeParams, authServer.issueToken('tasks:read'))
+  // The SDK exposes no list of the request methods a server has handlers for.
+  const handled = new Set(
+    builtServers.flatMap((server) => [
+      ...(
+        (server as unknown as { server: { _requestHandlers: Map<string, unknown> } }).server
+          ._requestHandlers as Map<string, unknown>
+      ).keys()
+    ])
   )
-  expect(handled.filter((method) => !CLASSIFIED_METHODS.has(method))).toEqual([])
+  // Answered by the SDK's HTTP and stdio entries themselves, before any server is built.
+  handled.add('subscriptions/listen')
+
+  expect([...handled]).toEqual(
+    expect.arrayContaining([
+      'server/discover',
+      'initialize',
+      'tools/call',
+      'resources/read',
+      'completion/complete'
+    ])
+  )
+  expect([...handled].filter((method) => !CLASSIFIED_METHODS.has(method))).toEqual([])
 })

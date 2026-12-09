@@ -2,8 +2,7 @@
  * Status Router — /health and /cache-stats.
  *
  * Mounted by HttpServer at the configured pathPrefix. The router owns no
- * state of its own — session count is read through a closure so the
- * SessionManager remains the single source of truth.
+ * state of its own.
  *
  * `/cache-stats` is only registered when the prompt registry exposes
  * `getStats`. If it doesn't, the endpoint simply doesn't exist (rather
@@ -17,24 +16,17 @@ import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 
 export interface StatusRouterConfig {
   serviceName: string
-  /** Live read so /health reflects current state without holding a reference to the map. */
-  getActiveSessions: () => number
   promptRegistry?: Pick<PromptRegistry, 'getStats'>
 }
 
-export function createStatusRouter({
-  serviceName,
-  getActiveSessions,
-  promptRegistry
-}: StatusRouterConfig): Router {
+export function createStatusRouter({ serviceName, promptRegistry }: StatusRouterConfig): Router {
   const router = Router()
 
   router.get('/health', (_req: Request, res: Response) => {
     const health: Record<string, unknown> = {
       status: 'ok',
       service: serviceName,
-      transport: 'streamable-http',
-      activeSessions: getActiveSessions()
+      transport: 'streamable-http'
     }
     if (promptRegistry?.getStats) {
       health.promptCache = promptRegistry.getStats()
