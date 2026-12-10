@@ -463,6 +463,62 @@ const appRegistry = createDefaultAppRegistry({
 
 The registry injects these as a `<style>` block (a `:root { … }` override plus the raw CSS) before `</head>` when serving each app's HTML resource. On top of that, apps also honor host-pushed styling at runtime via `onhostcontextchanged` (`applyDocumentTheme`, `applyHostStyleVariables`).
 
+### Fonts
+
+The bundled views load no font: they use the host's `--font-sans` and `--font-mono` when it passes them, and the platform's system stack otherwise. Prefer a font the platform provides, set through `themeOverrides.cssVariables`.
+
+A font loaded from another origin, through an `@font-face` in `themeOverrides.css`, is blocked by the host: each bundled view declares a policy with no `resourceDomains`, and a host loads nothing from an origin the policy does not name. To load one, declare its origin on every view, by re-registering each app with the origin added to its `ui.csp`. `registerApp` logs that it overwrites each app, which is expected here, and a host that passes its own font still wins over yours:
+
+```ts file=examples/mcp-apps-theming-font.ts
+import type { AppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry: AppRegistry): AppRegistry {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+```js file=examples/mcp-apps-theming-font.js
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry) {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+Pass `fontOverrides` as `themeOverrides` to `createDefaultAppRegistry`, then the registry it returns to `allowFontOrigin`, before handing it to `createServer`.
+
 ## Integration with Prompts
 
 App availability derives from **form classes**, not from any prompt-side registration. A model is offered by `new_model_app` / `edit_model_app` when it resolves a form class — an explicit `formClasses` entry, or the synthesized default when the model has renderable attributes. There is no link property to maintain on the prompt side.
