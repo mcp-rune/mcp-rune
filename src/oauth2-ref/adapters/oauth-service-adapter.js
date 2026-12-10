@@ -13,6 +13,7 @@
  * Interface contract (signatures shared with OAuthService, ADR 0006):
  * - authServerUrl: string
  * - revokeToken(token): Promise<void>
+ * - backendToken(subjectToken, principal): Promise<string>
  */
 
 import { OAuth2Orchestrator } from '../core/oauth2-orchestrator.js'
@@ -28,6 +29,7 @@ export class OAuth2ReferenceService {
    * @param {string} options.redirectUri - OAuth2 redirect URI
    * @param {string} [options.scopes='read write'] - OAuth2 scopes
    * @param {string} [options.resourceUri] - RFC8707 Resource URI (MCP server canonical URI)
+   * @param {{ resource?: string, audience?: string, scope?: string }} [options.backend] - The backend a client's token is exchanged for (RFC 8693)
    * @param {Object} [options.db] - Database configuration for token storage (optional, uses global pg-client)
    */
   constructor(options) {
@@ -37,6 +39,7 @@ export class OAuth2ReferenceService {
     this.redirectUri = options.redirectUri
     this.scopes = options.scopes || 'read write'
     this.resourceUri = options.resourceUri || null
+    this.backend = options.backend || null
 
     // Extract port from redirect URI
     const port = this._extractPort(options.redirectUri)
@@ -131,6 +134,61 @@ export class OAuth2ReferenceService {
     }
 
     this.orchestrator.logger.info('TOKEN_REVOCATION', 'Token revoked successfully')
+  }
+
+  /**
+   * Exchange the token a client presented for a token for the backend
+   * (RFC 8693), at the token endpoint, as this server's client. Uncached:
+   * the production service caches by principal and client-token digest;
+   * here `principal` is only part of the signature.
+   *
+   * @param {string} subjectToken - The token the client presented
+   * @param {string} principal - The principal that token names
+   * @returns {Promise<string>} The backend token
+   */
+  async backendToken(subjectToken, principal) {
+    await this._ensureInitialized()
+
+    const metadata = this.orchestrator.oauth2Metadata?.authServerMetadata
+    const credentials = this.orchestrator.clientCredentials
+    const accessTokenType = 'urn:ietf:params:oauth:token-type:access_token'
+
+    this.orchestrator.logger.info('TOKEN_EXCHANGE', 'Exchanging a token for the backend', {
+      endpoint: metadata.token_endpoint,
+      principal
+    })
+
+    const response = await fetch(metadata.token_endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+        Authorization: `Basic ${Buffer.from(
+          `${credentials.clientId}:${credentials.clientSecret}`
+        ).toString('base64')}`
+      },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        subject_token: subjectToken,
+        subject_token_type: accessTokenType,
+        requested_token_type: accessTokenType,
+        ...(this.backend?.resource && { resource: this.backend.resource }),
+        ...(this.backend?.audience && { audience: this.backend.audience }),
+        ...(this.backend?.scope && { scope: this.backend.scope })
+      }).toString()
+    })
+
+    const body = await response.json()
+    if (!response.ok) {
+      throw new Error(`Token exchange failed: ${response.status} ${body.error}`)
+    }
+    if (
+      body.issued_token_type !== accessTokenType ||
+      String(body.token_type).toLowerCase() !== 'bearer'
+    ) {
+      throw new Error('Token exchange answered with something other than a bearer access token')
+    }
+    return body.access_token
   }
 
   /**

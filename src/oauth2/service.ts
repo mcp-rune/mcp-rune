@@ -5,16 +5,23 @@ import * as client from 'openid-client'
 import { captureException, ErrorCategory } from '#src/runtime/error-tracking.js'
 import * as logger from '#src/runtime/logger.js'
 
+import {
+  authorizationServerUnavailable,
+  AuthorizationServerUnavailableError,
+  DISCOVERY_RETRY_AFTER_MS
+} from './authorization-server-unavailable.js'
+import { BackendTokenCache, type BackendTokenTarget, exchangeToken } from './token-exchange.js'
 import { tokenDigest } from './token-identity.js'
+
+export {
+  AuthorizationServerUnavailableError,
+  DISCOVERY_RETRY_AFTER_MS,
+  INTROSPECTION_RETRY_AFTER_MAX_MS
+} from './authorization-server-unavailable.js'
+export type { BackendTokenTarget } from './token-exchange.js'
 
 /** How long a caller waits for discovery of the authorization server before it counts as failed. */
 export const DISCOVERY_TIMEOUT_MS = 5_000
-
-/** How long a failed discovery is remembered before a caller triggers the next one. */
-export const DISCOVERY_RETRY_AFTER_MS = 30_000
-
-/** The longest upstream `Retry-After` a refused introspection passes on. */
-export const INTROSPECTION_RETRY_AFTER_MAX_MS = 300_000
 
 /** How long an introspection result is cached, at most. */
 export const INTROSPECTION_CACHE_TTL_MS = 60_000
@@ -38,6 +45,14 @@ interface OAuthServiceOptions {
   scopes?: string
   resourceUri?: string
   isProduction?: boolean
+  /**
+   * The backend tools reach, which `backendToken` exchanges a client's token
+   * for (RFC 8693): its `resource` or its `audience`, and the `scope` to
+   * request. The authorization server must allow this client the
+   * token-exchange grant, and must cap the issued token's scope at what the
+   * subject is entitled to, since `scope` is requested for every caller.
+   */
+  backend?: BackendTokenTarget
 }
 
 /**
@@ -103,53 +118,54 @@ export class IssuerMismatchError extends Error {
   }
 }
 
-/**
- * Thrown while the authorization server cannot be discovered, or cannot
- * answer an introspection, carrying how long a caller should wait before
- * retrying.
- */
-export class AuthorizationServerUnavailableError extends Error {
-  readonly retryAfterSeconds: number
-
-  constructor(retryAfterMs: number, cause?: unknown) {
-    const detail = cause instanceof Error ? `: ${cause.message}` : ''
-    super(`The authorization server is unavailable${detail}`, { cause })
-    this.name = 'AuthorizationServerUnavailableError'
-    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
-  }
-}
-
 function hasExpired({ exp }: client.IntrospectionResponse): boolean {
   return typeof exp === 'number' && exp * 1000 <= Date.now()
 }
 
-function responseOf(err: unknown): Response | undefined {
-  const { response, cause } = err as { response?: unknown; cause?: unknown }
-  if (response instanceof Response) return response
-  return cause instanceof Response ? cause : undefined
-}
-
-function retryAfterMs(response: Response): number | undefined {
-  const value = response.headers.get('retry-after')?.trim() ?? ''
-  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
-  return ms > 0 ? Math.min(ms, INTROSPECTION_RETRY_AFTER_MAX_MS) : undefined
-}
-
-function introspectionUnavailable(err: unknown): AuthorizationServerUnavailableError {
-  const response = responseOf(err)
-  if (response && !response.ok) {
-    const code = (err as { error?: unknown }).error
-    const credentials =
-      response.status === 401 || code === 'invalid_client'
-        ? `: the authorization server refused this server's client credentials`
-        : ''
-    logger.error(
-      `Token introspection refused with HTTP ${response.status}${code ? ` ${String(code)}` : ''}${credentials}`,
-      { service: 'oauth2', status: response.status, error: code }
-    )
+function backendTargetOf(backend: BackendTokenTarget): BackendTokenTarget {
+  if (backend.resource === undefined && backend.audience === undefined) {
+    throw new Error('The backend option names neither a resource nor an audience')
   }
-  const wait = response && retryAfterMs(response)
-  return new AuthorizationServerUnavailableError(wait ?? DISCOVERY_RETRY_AFTER_MS, err)
+  if (backend.resource !== undefined) validateResourceUri(backend.resource)
+  return { ...backend }
+}
+
+/**
+ * A resource URI in the form two spellings of the same resource share
+ * (RFC 3986 §6.2.2–6.2.3): scheme and host lower-cased, a default port
+ * dropped, and no trailing slash on the path.
+ * A value that is not an absolute URI is returned as it is.
+ */
+function normalizedResource(value: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    return value
+  }
+  return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`
+}
+
+/**
+ * Refuse a backend whose `resource` or `audience` identifies this server: its
+ * own resource however it is spelled, or the client ID its tokens' audience
+ * names. A token for that target is the client's token by another name.
+ */
+function refuseOwnResource(
+  backend: BackendTokenTarget | null,
+  resourceUri: string | null,
+  clientId: string
+): void {
+  const ownResource = resourceUri === null ? null : normalizedResource(resourceUri)
+  for (const field of ['resource', 'audience'] as const) {
+    const value = backend?.[field]
+    if (value === undefined) continue
+    if (value === clientId || normalizedResource(value) === ownResource) {
+      throw new Error(
+        `The backend's ${field} (${value}) identifies this server: a token for it is the client's token by another name`
+      )
+    }
+  }
 }
 
 /**
@@ -171,6 +187,8 @@ export class OAuthService {
   redirectUri: string
   scopes: string
   resourceUri: string | null
+  /** The backend `backendToken` obtains tokens for; `null` without the `backend` option. */
+  backend: BackendTokenTarget | null
   config: client.Configuration | null
 
   private _discovery: Promise<client.Configuration> | null = null
@@ -179,6 +197,7 @@ export class OAuthService {
   private _introspectionCache: Map<string, IntrospectionCacheEntry>
   private _introspectionCacheTTL: number
   private _introspectionCacheMaxSize: number
+  private _backendTokens = new BackendTokenCache()
 
   constructor(options: OAuthServiceOptions) {
     this.authServerUrl = options.authServerUrl
@@ -192,6 +211,8 @@ export class OAuthService {
     if (this.resourceUri) {
       validateResourceUri(this.resourceUri)
     }
+    this.backend = options.backend ? backendTargetOf(options.backend) : null
+    refuseOwnResource(this.backend, this.resourceUri, this.clientId)
     this.config = null
 
     // Security: HTTP is only allowed for local development
@@ -228,6 +249,7 @@ export class OAuthService {
   applyDefaultResourceUri(uri: string): void {
     if (this.resourceUri) return
     validateResourceUri(uri)
+    refuseOwnResource(this.backend, uri, this.clientId)
     this.resourceUri = uri
   }
 
@@ -464,8 +486,32 @@ export class OAuthService {
 
       return result
     } catch (err) {
-      throw introspectionUnavailable(err)
+      throw authorizationServerUnavailable('Token introspection', err)
     }
+  }
+
+  /**
+   * A token for the backend, obtained for `principal` by exchanging the
+   * token it presented to this server (RFC 8693) at the discovered
+   * authorization server, for the `backend` option's resource or audience.
+   *
+   * A backend token is cached in memory, keyed by the principal and the
+   * client token's digest, never a token, until its `expires_in` less
+   * `BACKEND_TOKEN_EXPIRY_MARGIN_MS`, or for `BACKEND_TOKEN_DEFAULT_TTL_MS`
+   * when the response has none; at most `BACKEND_TOKEN_CACHE_MAX_ENTRIES`
+   * are kept. Concurrent callers with one key share one exchange. A refusal
+   * throws `BackendTokenExchangeError` with the OAuth error code; an
+   * authorization server that cannot answer throws
+   * `AuthorizationServerUnavailableError`. Neither is cached.
+   */
+  async backendToken(subjectToken: string, principal: string): Promise<string> {
+    const backend = this.backend
+    if (!backend) {
+      throw new Error('OAuthService has no backend option to obtain a backend token for')
+    }
+    return this._backendTokens.obtain(principal, subjectToken, async () =>
+      exchangeToken(await this.getConfig(), backend, subjectToken)
+    )
   }
 
   /** Cache token introspection result */

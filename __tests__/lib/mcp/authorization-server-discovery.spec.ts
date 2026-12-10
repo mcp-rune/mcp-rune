@@ -63,7 +63,8 @@ async function serve({
       clientId: 'bookshelf-server',
       clientSecret: 'secret',
       redirectUri: `${baseUrl}/oauth/callback`,
-      scopes: 'books:read'
+      scopes: 'books:read',
+      backend: { audience: 'bookshelf-api' }
     }),
     mcp: {
       name: 'bookshelf',

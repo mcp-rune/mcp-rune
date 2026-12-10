@@ -77,7 +77,7 @@ export {}
 | `@mcp-rune/mcp-rune/api-extensions/custom-actions` | Built-in: per-model non-CRUD verbs (`customActionsExtension`, `customActionsConfig`, `ModelActionTool`). |
 | `@mcp-rune/mcp-rune/api-extensions/search` | Built-in: `SearchService`, `SearchRequestShaper`, `RailsSearchRequestShaper`, `SearchEnabledDataLayer`, `withSearchEnabledDataLayer`, the `search_records` + `get_filters_guide` tools; types `SearchGroup`, `SearchServiceOptions`. |
 | `@mcp-rune/mcp-rune/domain` | `DomainRegistry`, `InMemoryDomainAdapter`, `WorkflowDefinition`, `WorkflowRegistry`, `SemanticSearch`, business-rule types. |
-| `@mcp-rune/mcp-rune/oauth2` | `OAuthService` — issuance, introspection, revocation, refresh. |
+| `@mcp-rune/mcp-rune/oauth2` | `OAuthService` — discovery, introspection, revocation, token exchange for the backend; `AudienceMismatchError`, `IssuerMismatchError`, `AuthorizationServerUnavailableError`, `BackendTokenExchangeError`. |
 | `@mcp-rune/mcp-rune/extensions` | The `HttpExtension` and `ToolFlowExtension` contracts, `defineContextKey`; mount-order rules. |
 | `@mcp-rune/mcp-rune/extensions/cimd` | Built-in: Client ID Metadata Document. |
 | `@mcp-rune/mcp-rune/extensions/center-of-control` | Built-in: OAuth control-plane extension. |

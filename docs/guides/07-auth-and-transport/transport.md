@@ -56,7 +56,7 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 - Any other request is served as revision 2025-11-25, statelessly: a client's `initialize` is answered, and every later request is answered on its own, with no session id issued.
 - `GET` and `DELETE` on the endpoint are answered `405`, and an `Mcp-Session-Id` header is ignored. The retired SSE endpoint, `/sse`, is not served.
 
-`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback returning that request's token. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
+`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
 
 ```ts file=examples/transport-05.ts
 import { createServer } from '@mcp-rune/mcp-rune/server'

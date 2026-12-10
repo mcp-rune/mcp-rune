@@ -10,6 +10,7 @@ Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAut
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server, accepting a token only when it was issued for this resource by the advertised issuer (see [Token validation](#token-validation)).
 - Rate limits every route but the health route after authentication, and authenticates and judges every request on `/mcp` on its own, with no session (see [Rate limiting and requests](#rate-limiting-and-requests)).
 - Judges each token's scopes against those the requested tool, prompt or app declares, when scope enforcement is on (see [Scopes](#scopes)).
+- Reaches the backend with a token issued for the backend, exchanged for the caller's token at the authorization server, never with the token the client presented (see [Backend tokens](#backend-tokens)).
 
 It does not present itself as the authorization server. A client fetches the authorization server's metadata (RFC 8414, or OpenID Connect Discovery) from the issuer itself, checks that the `issuer` in it equals the identifier it built the URL from, and authorizes, exchanges its code and registers there, sending the `resource` parameter (RFC 8707) and PKCE (RFC 7636) as the MCP authorization specification requires of it. The MCP server serves no authorization server metadata of its own.
 
@@ -31,6 +32,7 @@ The MCP server never issues tokens. All authentication, of users and of clients 
 | RFC 8414 | OAuth 2.0 Authorization Server Metadata | None: served by the authorization server at its issuer | The issuer is named in `authorization_servers` |
 | RFC 8707 | Resource Indicators for OAuth 2.0 | `resource` bound on `/oauth/authorize` and `/oauth/token`; audience checked at introspection | `src/mcp/middleware/oauth-router.ts`, `src/oauth2/service.ts` |
 | RFC 7662 | OAuth 2.0 Token Introspection | Called by the MCP server on the issuer's introspection endpoint; `aud` and `iss` judged | `src/oauth2/service.ts` — `introspectToken()` |
+| RFC 8693 | OAuth 2.0 Token Exchange | Called by the MCP server on the issuer's token endpoint, for the token tools reach the backend with | `src/oauth2/token-exchange.ts`, `OAuthService.backendToken()` |
 | RFC 9728 | OAuth 2.0 Protected Resource Metadata | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | `src/mcp/middleware/oauth-router.ts` — both forms share one handler |
 | RFC 6750 | Bearer Token Usage | `WWW-Authenticate` on `/mcp`: `scope` on 401, `error="insufficient_scope"` on 403 | `src/mcp/middleware/oauth-router.ts` — `sendUnauthorized()`, `sendInsufficientScope()` |
 | MCP Authorization spec 2026-07-28 | MCP-specific framing of the above | `WWW-Authenticate` on `/mcp` with `resource_metadata` and `scope` parameters | `src/mcp/middleware/mcp-auth.ts`, `src/mcp/scope-enforcement.ts` |
@@ -213,6 +215,46 @@ Only an introspection response, a `200` whose body says whether the token is act
 
 Introspection answers are cached for 60 seconds (`INTROSPECTION_CACHE_TTL_MS` in `OAuthService`), an inactive answer included, so a client sending the same token several times a second costs one introspection. An active result is never served past the token's `exp`, so an expired token is refused at once. The cache is keyed on a SHA-256 digest of the token, never the token itself, and revoking a token through `OAuthService.revokeToken` drops its entry. **A token revoked at the authorization server directly takes up to the cache lifetime, 60 seconds, to be refused**: until its entry lapses, the server keeps accepting it without asking.
 
+## Backend tokens
+
+When a tool or app calls your backend API, it never sends the token the MCP client presented. That token was issued for this server as its audience, and the MCP authorization specification forbids a server to pass it on: the backend needs a separate token, issued for the backend. `HttpServer` obtains one for each caller, and hands it to `createApiClient` through the request's `getAccessToken`.
+
+By default it is obtained by RFC 8693 token exchange at the authorization server the server discovered. Name the backend in `OAuthService`'s `backend` option, by its `resource` (an absolute URI, RFC 8707), its `audience` (a name the authorization server knows it by), or both, and optionally the `scope` to request:
+
+```ts
+const oauth = new OAuthService({
+  authServerUrl: 'https://identity.example.com',
+  clientId: process.env.MCP_CLIENT_ID!,
+  clientSecret: process.env.MCP_CLIENT_SECRET!,
+  redirectUri: 'https://bookshelf.example.com/oauth/callback',
+  backend: { audience: 'bookshelf-api' }
+})
+```
+
+The server exchanges the client's token, authenticated as its own client, for a token for that backend, only when a tool or app reaches the backend: listing tools or discovering the server costs no exchange. A backend token is kept in memory, per process, for the caller and the client token it was obtained from, until 30 seconds before its `expires_in`, or for 60 seconds when the response has none; concurrent calls share one exchange. A refused exchange fails the tool call with an error naming the authorization server's error code, such as `invalid_target`; an authorization server that cannot answer fails it as unavailable, and the next call asks again.
+
+At the authorization server, this needs:
+
+- the token-exchange grant (`urn:ietf:params:oauth:grant-type:token-exchange`) allowed to this server's confidential client;
+- subject tokens whose audience is this server, `${baseUrl}/mcp`, accepted for exchange (Keycloak, for one, also requires the subject token's `aud` to name the requesting client);
+- the backend's `resource` or `audience` accepted as a target, with tokens issued for it keeping the user's `sub`, or the client's `client_id` for a machine client. Keycloak's standard token exchange takes `audience` only;
+- the issued token's scope capped at what the subject is entitled to. The configured `scope` is requested in every exchange, for every caller, whatever the client's token was granted, and RFC 8693 leaves the scope issued to the authorization server's policy: one that grants whatever this server's client may request hands every caller the backend `scope` in full.
+
+The backend must accept an active token whose audience names the backend, and nothing else: never a token whose audience is this server.
+
+An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead of `backend`: a function given the client's token and its principal, returning the backend token by whatever grant the authorization server offers, such as an on-behalf-of `jwt-bearer` grant or a client-credentials token for a service identity. It caches as it sees fit.
+
+```ts
+new HttpServer({
+  port: 3000,
+  oauth,
+  backendToken: ({ token, principal }) => backendTokens.obtain(token, principal),
+  mcp
+})
+```
+
+`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+
 ## Rate limiting and requests
 
 Every route `HttpServer` serves but the health route is rate limited, the Protected Resource Metadata, OAuth, cache-stats and extension routes as well as `/mcp`, and the limiter runs after authentication:
@@ -228,7 +270,7 @@ What this accepts:
 - **Every request carrying an unknown token costs one introspection at the authorization server, before and after the address limit is reached.** The limiter runs after authentication, so it bounds what the server answers, not what it asks upstream: 10,000 distinct invalid tokens from one address get 1,000 answers of `401` and 9,000 of `429`, and cost 10,000 introspections. The introspection cache does not help, since each token is new. Shield the authorization server with its own rate limit or one at the reverse proxy; [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) explains why the server does not check the address before introspecting.
 - **Behind a reverse proxy, every caller shares one address unless Express trusts the proxy.** Every request's address is the proxy's, so all unauthenticated traffic spends one count. Set `httpServer.app.set('trust proxy', 1)` (or the hop count or proxy addresses of your deployment) so the address is the client's.
 
-The endpoint keeps no session. Every request is authenticated, rate limited and judged on its own, and its tools reach the backend with that request's token, so a refreshed token is used from the next request on. State that outlives a request, such as an app's selection, is reached only through a handle bound to the principal that created it: a handle another principal presents is answered as an unknown one. `GET` and `DELETE` on the endpoint are answered `405`, and a session id a 2025-11-25 client sends is ignored.
+The endpoint keeps no session. Every request is authenticated, rate limited and judged on its own, and its tools reach the backend with a backend token obtained for that request's caller and token (see [Backend tokens](#backend-tokens)), so a refreshed token is used from the next request on. State that outlives a request, such as an app's selection, is reached only through a handle bound to the principal that created it: a handle another principal presents is answered as an unknown one. `GET` and `DELETE` on the endpoint are answered `405`, and a session id a 2025-11-25 client sends is ignored.
 
 **Partitioning state and limiting per user require `sub` in the introspection response.** RFC 7662 makes `sub` optional. When the authorization server leaves it out, the client named by `client_id` is the principal: every user of a shared client is then one principal, so all of them reach one partition of state and spend one rate count. The fallback is there for a caller without a user, a client-credentials token that names only its client, which keeps its state and its count across token renewal. If your authorization server omits `sub` from user tokens, configure it to return `sub`.
 
@@ -316,5 +358,6 @@ The `scope` parameter holds the scopes the requested operation declares, or, for
 | `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
 | `src/oauth2/scopes.ts` | Scope parsing, implications and the missing-scope comparison |
 | `src/oauth2/service.ts` | OAuth client logic: discovery of the authorization server, token introspection with the audience and issuer checks, revocation, resource indicator handling |
+| `src/oauth2/token-exchange.ts` | RFC 8693 token exchange for the backend token, and the cache keyed by principal and client-token digest |
 | `src/oauth2/token-identity.ts` | The token digest the introspection cache keys on, and the principal an introspection names |
 | `__tests__/lib/mcp/middleware/oauth-router.spec.ts` | Route-level unit tests, including RFC 9728 §3.1 coverage |

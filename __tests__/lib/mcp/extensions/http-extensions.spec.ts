@@ -57,6 +57,7 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
     mockOauth = {
       authServerUrl: 'https://identity.example.com',
       resourceUri: null,
+      backend: { audience: 'bookshelf-api' },
       applyDefaultResourceUri: vi.fn(function (uri) {
         if (!this.resourceUri) this.resourceUri = uri
       }),

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
-- Related: #404, #409, #413, #414, #415, #435, [ADR-0006](0006-oauth2-ref-maintenance-contract.md), [ADR-0021](0021-transport.md)
+- Related: #404, #408, #409, #413, #414, #415, #435, #452, [ADR-0006](0006-oauth2-ref-maintenance-contract.md), [ADR-0021](0021-transport.md)
 
 ## Context
 
@@ -71,7 +71,7 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 
 ### Outbound authorization
 
-**`OAuthService` is the resource server's client of its authorization server and nothing more: discovery, introspection, revocation and the client authentication they use. The session-keyed sign-in flows and the token store are removed.**
+**`OAuthService` is the resource server's client of its authorization server and nothing more: discovery, introspection, revocation, token exchange for the backend (see Backend tokens) and the client authentication they use. The session-keyed sign-in flows and the token store are removed.**
 
 - Removed: `startLocalAuthFlow`, `getAuthorizationUrlForRemote`, `handleRemoteCallback`, `refreshAccessToken`, `getUserInfo`, `getValidAccessToken`, the token store functions, `BaseTokenStoreAdapter` and `PostgresqlAdapter`. None served a caller of the framework, none fits a stateless endpoint, and a stdio server takes its credentials from the environment, as the specification advises, rather than open a browser.
 - Migration `001 create_oauth_sessions` stays, since migrations are append-only; nothing reads or writes the table, and a deployment may drop it.
@@ -89,6 +89,17 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 **Enterprise-Managed Authorization is deferred.** The extension is stable at revision 2026-07-28 and clients support it; every requirement falls on the authorization server, which exchanges the client's identity assertion (an ID-JAG, through the jwt-bearer grant) for an ordinary token audience-restricted to this server, which the server already accepts. Nothing is built. Reopen to advertise the extension when a deployment's authorization server accepts the jwt-bearer grant with ID-JAGs.
 
 **Sender-constrained tokens (DPoP) are deferred.** DPoP is an Experimental authorization extension and its profile for MCP, SEP-1932, an open draft. Reopen when SEP-1932 is accepted and DPoP reaches Beta, and the authorization server in use issues DPoP-bound tokens.
+
+### Backend tokens
+
+**The server never forwards the client's token to the backend. A tool or app reaches the backend with a token issued for the backend, obtained for the calling principal by RFC 8693 token exchange at the discovered authorization server, or through the deployer's own `backendToken` function for any other grant.**
+
+- The MCP authorization specification (revision 2026-07-28, "Access Token Privilege Restriction") says a server calling an upstream API "MUST NOT pass through the token it received from the MCP client"; the upstream needs "a separate token, issued by the upstream authorization server". It names no mechanism.
+- `OAuthService` takes `backend: { resource?, audience?, scope? }`, one of `resource` or `audience` required, since some authorization servers take only `audience` (Keycloak's standard token exchange has no `resource`). `resource` is validated as RFC 8707 requires. A `resource` or `audience` that identifies this server is refused at construction, since a token for it is the client's token by another name: either one equal to this server's own resource once both are normalised as RFC 3986 §6.2.2–6.2.3 compares URIs (scheme and host case, a default port, a trailing slash), or equal to `oauth.clientId`, which some authorization servers put in the audience of the tokens they issue for this server. `backendToken(subjectToken, principal)` sends `subject_token` and `requested_token_type` as access tokens, with this server's client authentication, through `openid-client`'s `genericGrantRequest` on the discovered configuration (`src/oauth2/token-exchange.ts`). Only a response whose `issued_token_type` is an access token and whose `token_type` is `Bearer` is accepted. The configured `scope` is requested for every caller: RFC 8693 leaves the scope issued to the authorization server's policy, so the authorization server must cap the backend token at what the subject is entitled to, which the guide states as a requirement on it.
+- The seam is the `getAccessToken` `HttpServer` hands `createServer`, which every tool and app reaches the backend through: the deployer's `createApiClient` keeps its signature and receives the backend token. It resolves lazily, so a request that never reaches the backend never exchanges.
+- `HttpServer` in OAuth mode refuses to construct without `oauth.backend` or `backendToken`, and with both. Whatever either returns is compared with the client's token by digest and refused when equal, so passthrough cannot be configured, even through the function. Token mode (a static backend credential) and stdio (credentials from the environment) are not passthrough and are unchanged.
+- An OAuth error response (`invalid_grant`, `invalid_target`, `invalid_scope`, `unauthorized_client`, `invalid_request`) throws `BackendTokenExchangeError` carrying the code, which fails the tool call with an error naming it, never one saying the client's token is invalid: it was valid for this server. A network failure, a timeout, a `429`, a `5xx`, or a refusal of this server's client credentials throws `AuthorizationServerUnavailableError`, as introspection does. Logs name the status and the code, never a token.
+- The backend token is cached in memory, per process, keyed by the principal and the client token's digest, never a token; at most 1000 entries, oldest dropped first; until `expires_in` less 30 seconds, or 60 seconds when the response has none. Concurrent callers with one key share one exchange; a failure is not cached. Every request carries the client's token, so a backend token can always be obtained again: nothing needs to survive a restart or be shared between processes, and no credential is written at rest. The principal in the key makes "never another user's token" hold by construction rather than by the authorization server's behaviour; the client token's digest gives a new client token, possibly with narrower scopes, a backend token of its own.
 
 ### Token validation
 
@@ -119,7 +130,7 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 **Every request is authenticated, rate limited and judged on its own, and state that outlives a request is reached only through a handle bound to its principal.**
 
 - The endpoint keeps no session (ADR 0021): no request is served on the strength of an earlier one. Each request's token is introspected (through the cache), counted against its principal, and judged against the scopes of the operation it names, at `/mcp` and at the base path under a prefix.
-- A request's tools reach the backend with that request's token, never a token an earlier request carried, so concurrent callers never share one and a refreshed token is used from the next request on.
+- A request's tools reach the backend with a backend token obtained for that request's principal and token (see Backend tokens), never the token the client presented and never one obtained for another principal or another token, so concurrent callers never share one and a refreshed token gets its own backend token from the next request on.
 - Cross-request state, such as an app's selection or collected form data, is stored under the principal that created it and reached through a server-minted handle (#434); a handle another principal presents is answered exactly as an unknown one. In token mode and over stdio there is no principal and one partition serves the one caller.
 - `GET` and `DELETE` on the endpoint are answered `405`, and a session id a client sends is ignored, so a request learns nothing from naming one.
 
@@ -163,6 +174,24 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 
 **`scopes_supported` as the union of every declared scope** — rejected. A client with no challenge requests `scopes_supported`, so listing everything would ask every user for every permission up front, which the specification's minimal-set guidance exists to prevent.
 
+**Let a deployer opt out of token exchange and forward the client's token** (`allowTokenPassthrough: true`, reported at start-up) — rejected. It ships a switch for a specification MUST NOT, and every deployer who flips it to get started keeps it; the `backendToken` function covers every authorization server the opt-out was for.
+
+**Fail only at call time when no backend token source is configured** — rejected. A misconfigured server would start, pass its health check and fail every tool call.
+
+**Exchange eagerly in the `/mcp` middleware** — rejected. It costs an exchange for every list and discover, and a refusal there would be a `401` telling the client its valid token is bad.
+
+**A durable or shared backend token store** (Postgres keyed by principal, or a store interface with a shared default) — rejected. A durable copy of a token that is re-obtainable on every request buys one exchange per process per token, and costs a credential at rest, a database for every OAuth deployment, and a network hop on every tool call. Reopen if an authorization server's exchange rate limits are seen to bind.
+
+**Key the cache by principal alone** — rejected: a user's new client token with narrower scopes would reuse the backend token obtained from a broader one.
+
+**A per-user stored grant** (the server runs its own authorization-code flow for the backend audience and keeps each user's refresh token) — deferred. It is the third-party authorization through URL-mode elicitation deferred under Outbound authorization, needed only when the backend sits behind a different authorization server; for a backend behind the same one, exchange needs no second consent, no stored refresh token and no connect route. Reopen when a deployer's backend sits behind a different authorization server.
+
+**One backend per server** — left open. Reopen when a deployer's tools reach two backends. Done right, `backend` takes a map keyed by resource and the data layer names the one it calls.
+
+**Checking the exchanged token's audience** (introspect the backend token and refuse it when its `aud` names this server) — left open. The construction-time refusal catches every configuration that names this server; an authorization server that maps a backend's name onto this server's audience on its own would pass it. Reopen if one is seen to. Done right, it costs one introspection per exchange, cached with the backend token.
+
+**Per-tool downscoping of the backend token** — left open. Reopen when a backend's scopes are finer than the server's. Done right, a tool's `requiredScopes` select the backend scope requested.
+
 ## Consequences
 
 - A server that declares scopes and passes `scopes` starts refusing tokens that lack them: a breaking change for deployers who add declarations, flagged in the CHANGELOG.
@@ -182,3 +211,5 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 - A request is judged on its own: `GET` and `DELETE` on the endpoint answer `405`, and a session id is ignored where it was answered `404`. Flagged in the CHANGELOG.
 - `POST /mcp/m2m/token` answers `404`. A machine client that used it registers at the authorization server and obtains its token there. A breaking change and a security fix, flagged in the CHANGELOG.
 - The sign-in flows, the token store and their exports are gone from `@mcp-rune/mcp-rune/oauth2`, and the `open` dependency with them. Flagged in the CHANGELOG.
+- The authorization server must allow this server's client the token-exchange grant for subject tokens issued for this server, and issue tokens for the backend that keep the user's subject; the backend must accept only tokens whose audience names it. `HttpServer` in OAuth mode without `oauth.backend` or `backendToken` refuses to construct. A breaking change, flagged in the CHANGELOG with its migration.
+- A backend token adds one round trip to the authorization server per client token per process, the first time a request with it reaches the backend.
