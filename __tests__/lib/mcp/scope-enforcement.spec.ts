@@ -148,7 +148,8 @@ async function serve({
       clientId: 'bookshelf-server',
       clientSecret: 'secret',
       redirectUri: `${baseUrl}/oauth/callback`,
-      scopes: oauthScopes
+      scopes: oauthScopes,
+      backend: { audience: 'tasks-api' }
     }),
     mcp: {
       name: 'tasks',

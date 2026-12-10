@@ -27,6 +27,13 @@
  * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router).
  *   Every server it builds advertises the OAuth Client Credentials extension:
  *   a client without a user obtains its token at the authorization server.
+ *   Tools and apps never reach the backend with the token the client
+ *   presented, whose audience is this server: a request's `getAccessToken`
+ *   resolves a token for the backend, exchanged for it at the authorization
+ *   server (RFC 8693) when `oauth` was built with its `backend` option, or
+ *   returned by the deployer's `backendToken` function for any other grant.
+ *   Construction throws unless exactly one of them is set, and a backend
+ *   token equal to the client's is refused (see ADR 0019).
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
@@ -38,6 +45,7 @@
  * - MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25, stateless)
  * - RFC9728: OAuth 2.0 Protected Resource Metadata (OAuth mode only)
  * - RFC8707: Resource Indicators for OAuth 2.0 (OAuth mode only)
+ * - RFC8693: OAuth 2.0 Token Exchange, for the backend token (OAuth mode with `oauth.backend`)
  * - RFC6750 §3.1: `insufficient_scope` (OAuth mode with `scopes` only)
  */
 
@@ -52,6 +60,7 @@ import {
 } from '#src/mcp/protocol/index.js'
 import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import type { OAuthService } from '#src/oauth2/service.js'
+import { tokenDigest } from '#src/oauth2/token-identity.js'
 import {
   captureException,
   ErrorCategory,
@@ -91,12 +100,28 @@ interface McpConfig {
   promptRegistry?: Pick<PromptRegistry, 'getStats'>
 }
 
+/** What `backendToken` is given: the token the client presented, and the principal it names. */
+interface BackendTokenRequest {
+  token: string
+  principal: string
+}
+
 interface HttpServerConfig {
   port: number
   baseUrl?: string
   pathPrefix?: string
   oauth?: OAuthService
   accessToken?: string
+  /**
+   * OAuth mode only, in place of `oauth`'s `backend` option: obtains the
+   * token tools and apps reach the backend with, for the principal the
+   * client's token names, by whatever grant the deployer's authorization
+   * server offers (an on-behalf-of `jwt-bearer` grant, a client-credentials
+   * token for a service identity, a stored grant). It must never return the
+   * client's own token, which is refused. Called lazily, once per request
+   * that reaches the backend; it caches as it sees fit.
+   */
+  backendToken?: (request: BackendTokenRequest) => Promise<string>
   mcp: McpConfig
   isProduction?: boolean
   corsOrigins?: string
@@ -138,6 +163,7 @@ export class HttpServer {
   private port: number
   private oauth: OAuthService | null
   private accessToken: string | null
+  private _backendToken: ((request: BackendTokenRequest) => Promise<string>) | undefined
   private mcp: McpConfig
   private pathPrefix: string
   private baseUrl: string
@@ -156,6 +182,7 @@ export class HttpServer {
     pathPrefix,
     oauth,
     accessToken,
+    backendToken,
     mcp,
     isProduction,
     corsOrigins,
@@ -174,10 +201,24 @@ export class HttpServer {
         'HttpServer scope enforcement requires oauth: token mode has no per-request token to judge'
       )
     }
+    if (backendToken && !oauth) {
+      throw new Error(
+        'HttpServer backendToken requires oauth: token mode reaches the backend with its accessToken'
+      )
+    }
+    if (oauth && !oauth.backend && !backendToken) {
+      throw new Error(
+        "HttpServer in OAuth mode needs a way to obtain a token for the backend: set oauth's backend option (RFC 8693 token exchange) or backendToken. The MCP authorization specification forbids passing on the client's token."
+      )
+    }
+    if (oauth?.backend && backendToken) {
+      throw new Error('HttpServer takes either oauth.backend or backendToken, not both')
+    }
 
     this.port = port
     this.oauth = oauth || null
     this.accessToken = accessToken || null
+    this._backendToken = backendToken
     this.mcp = mcp
 
     // Path prefix for all routes (defaults to empty string for no prefix)
@@ -205,12 +246,7 @@ export class HttpServer {
           era,
           client,
           ...(auth?.principal !== undefined && { principal: auth.principal }),
-          getAccessToken: async () => {
-            if (!auth?.token) {
-              throw new Error('The request carries no access token for the backend.')
-            }
-            return auth.token
-          }
+          getAccessToken: () => this._tokenForBackend(auth)
         })
         if (this.oauth) declareClientCredentialsExtension(server)
         return server
@@ -231,6 +267,31 @@ export class HttpServer {
 
     this._setupMiddleware()
     this._registerRoutes()
+  }
+
+  /**
+   * The token a request's tools reach the backend with: in token mode the
+   * configured one, in OAuth mode one obtained for the backend, never the
+   * client's.
+   */
+  private async _tokenForBackend(
+    auth: { token: string; principal?: string } | undefined
+  ): Promise<string> {
+    if (!auth?.token) {
+      throw new Error('The request carries no access token for the backend.')
+    }
+    if (!this.oauth) return auth.token
+
+    const principal = auth.principal ?? `token:${tokenDigest(auth.token)}`
+    const token = this._backendToken
+      ? await this._backendToken({ token: auth.token, principal })
+      : await this.oauth.backendToken(auth.token, principal)
+    if (tokenDigest(token) === tokenDigest(auth.token)) {
+      throw new Error(
+        'The backend token is the token the client presented: the MCP authorization specification forbids a server to pass through the token it received from the client.'
+      )
+    }
+    return token
   }
 
   /** Setup Express middleware */

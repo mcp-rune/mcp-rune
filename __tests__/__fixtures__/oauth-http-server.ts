@@ -1,7 +1,9 @@
 /**
  * A real `HttpServer` in OAuth mode on an HTTP listener, backed by the
  * in-process authorization server stub, for integration tests of what the
- * transport does with a token.
+ * transport does with a token. Its tools obtain their backend token by token
+ * exchange for `BACKEND_RESOURCE`, which the stub accepts as a target, as it
+ * does `BACKEND_AUDIENCE`, unless the test supplies another way.
  */
 
 import http from 'node:http'
@@ -16,12 +18,18 @@ import type { RequestStateOptions } from '#src/mcp/request-state.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
-import { OAuthService } from '#src/oauth2/service.js'
+import { type BackendTokenTarget, OAuthService } from '#src/oauth2/service.js'
 
 import {
   type AuthorizationServerStub,
-  startAuthorizationServerStub
+  startAuthorizationServerStub,
+  TOKEN_EXCHANGE_GRANT
 } from './authorization-server-stub.js'
+
+export const BACKEND_RESOURCE = 'https://api.bookshelf.example/'
+export const BACKEND_AUDIENCE = 'bookshelf-api'
+export const MCP_CLIENT_ID = 'bookshelf-server'
+export const MCP_CLIENT_SECRET = 'secret'
 
 export interface ServedOAuthHttpServer {
   /** The server's public base URL, path prefix included. */
@@ -43,7 +51,9 @@ export async function serveOAuthHttpServer({
   cache,
   scopes,
   requestState,
-  served
+  served,
+  backend = { resource: BACKEND_RESOURCE },
+  backendToken
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -60,13 +70,22 @@ export async function serveOAuthHttpServer({
   requestState?: RequestStateOptions
   /** Told of every server built for a request, with what the transport passed it. */
   served?: (request: McpServerRequest) => void
+  /** The target tools' backend tokens are exchanged for; `BACKEND_RESOURCE` by default, `null` for none. */
+  backend?: BackendTokenTarget | null
+  /** The deployer's own way to obtain a backend token, in place of token exchange. */
+  backendToken?: (request: { token: string; principal: string }) => Promise<string>
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
   })
   const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
   const baseUrl = `${origin}${pathPrefix}`
-  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`, {
+    backends: [BACKEND_RESOURCE, BACKEND_AUDIENCE]
+  })
+  authServer.registerClient(MCP_CLIENT_ID, MCP_CLIENT_SECRET, 'books:read books:write', [
+    TOKEN_EXCHANGE_GRANT
+  ])
   const tools = toolRegistry(authServer)
 
   const httpServer = new HttpServer({
@@ -75,11 +94,13 @@ export async function serveOAuthHttpServer({
     pathPrefix,
     oauth: new OAuthService({
       authServerUrl: authServer.url,
-      clientId: 'bookshelf-server',
-      clientSecret: 'secret',
+      clientId: MCP_CLIENT_ID,
+      clientSecret: MCP_CLIENT_SECRET,
       redirectUri: `${baseUrl}/oauth/callback`,
-      scopes: 'books:read'
+      scopes: 'books:read',
+      ...(backend && !backendToken && { backend })
     }),
+    ...(backendToken && { backendToken }),
     mcp: {
       name: 'bookshelf',
       createServer: (options) => {

@@ -428,7 +428,12 @@ export interface McpServerRequest {
   client: ClientIdentity
   /** The caller the request's token names; absent in token mode and over stdio. */
   principal?: string
-  /** Resolves the access token this request's tools reach the backend with. */
+  /**
+   * Resolves the access token this request's tools reach the backend with: a
+   * token issued for the backend, obtained for the request's principal in
+   * OAuth mode, never the token the client presented; the configured token
+   * in token mode and over stdio.
+   */
   getAccessToken: () => Promise<string>
   /**
    * @deprecated There is no session: always `undefined`, and `createServer`

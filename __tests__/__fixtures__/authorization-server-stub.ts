@@ -11,6 +11,16 @@
  * `registerClient` that authenticates with its secret, `client_secret_basic`
  * or `client_secret_post`, for scopes it was registered with: the token names
  * the client and no subject. Any other client is refused `invalid_client`.
+ *
+ * It grants RFC 8693 token exchange to a registered client allowed that
+ * grant, for an active subject token whose `aud` is `resource`, and a target,
+ * `resource` or `audience`, among the `backends` it was started with; any
+ * other target is refused `invalid_target`. The token it issues keeps the
+ * subject's `sub`, or its `client_id` when it names no subject, takes `aud`
+ * from the target, and carries the scope requested, within what the client
+ * was registered for, or else the subject's. Every exchange is recorded, and
+ * the next one can be refused with a given error or answered with other
+ * fields.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -31,6 +41,19 @@ export interface TokenClaims {
   exp?: number
 }
 
+export const TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange'
+export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token'
+
+/** One token exchange the token endpoint answered with a token. */
+export interface RecordedExchange {
+  client: string
+  /** The subject token's `sub`, or its `client_id` when it names no subject. */
+  subject: string
+  resource?: string
+  audience?: string
+  scope?: string
+}
+
 export interface AuthorizationServerStub {
   url: string
   /** The `issuer` its metadata carries. */
@@ -39,21 +62,31 @@ export interface AuthorizationServerStub {
   issueToken(scope?: string, claims?: TokenClaims): string
   /** Revoke a token at the authorization server, without telling the resource server. */
   revoke(token: string): void
-  /** Allow the client-credentials grant to `clientId`, authenticated by `secret`, for `scope` at most. */
-  registerClient(clientId: string, secret: string, scope: string): void
+  /** Allow `grants`, client credentials by default, to `clientId`, authenticated by `secret`, for `scope` at most. */
+  registerClient(clientId: string, secret: string, scope: string, grants?: readonly string[]): void
   /** How many tokens its token endpoint has issued. */
   readonly tokensIssued: number
+  /** Every token exchange answered with a token, oldest first. */
+  readonly exchanges: readonly RecordedExchange[]
+  /** Refuse the next token exchange with the OAuth `error`, answered with `status`. */
+  refuseNextExchange(error: string, status?: number): void
+  /** Answer the next token exchange with `fields` over the token it issues. */
+  answerNextExchangeWith(fields: Record<string, unknown>): void
+  /** The `expires_in` a token exchange answers with; `null` leaves it out. 3600 by default. */
+  exchangeExpiresIn: number | null
   close(): Promise<void>
 }
 
 export interface AuthorizationServerStubOptions {
   /** The `issuer` its metadata carries, built from the listener's URL; the URL itself by default. */
   issuer?: (url: string) => string
+  /** The resources and audiences a token exchange may name as its target; none by default. */
+  backends?: readonly string[]
 }
 
 export async function startAuthorizationServerStub(
   resource: string,
-  { issuer = (url) => url }: AuthorizationServerStubOptions = {}
+  { issuer = (url) => url, backends = [] }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<
     string,
@@ -63,8 +96,14 @@ export async function startAuthorizationServerStub(
     }
   >()
   const codes = new Map<string, { scope: string }>()
-  const clients = new Map<string, { secret: string; scope: string }>()
+  const clients = new Map<string, { secret: string; scope: string; grants: readonly string[] }>()
   let tokensIssued = 0
+  const exchanges: RecordedExchange[] = []
+  let nextExchange:
+    | { refuse: { error: string; status: number } }
+    | { answerWith: Record<string, unknown> }
+    | null = null
+  const stub = { exchangeExpiresIn: 3600 as number | null }
   const app = express()
   app.use(express.urlencoded({ extended: true }))
   app.use(express.json())
@@ -81,7 +120,7 @@ export async function startAuthorizationServerStub(
     introspection_endpoint: `${url}/oauth/introspect`,
     registration_endpoint: `${url}/oauth/register`,
     response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code', 'client_credentials'],
+    grant_types_supported: ['authorization_code', 'client_credentials', TOKEN_EXCHANGE_GRANT],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
   }
@@ -129,10 +168,80 @@ export async function startAuthorizationServerStub(
     return id !== undefined && clients.get(id)?.secret === secret ? id : undefined
   }
 
+  const exchangeToken = (req: express.Request, res: express.Response): void => {
+    const clientId = authenticatedClient(req)
+    if (clientId === undefined) {
+      res.status(401).json({ error: 'invalid_client' })
+      return
+    }
+    const client = clients.get(clientId)!
+    if (!client.grants.includes(TOKEN_EXCHANGE_GRANT)) {
+      res.status(400).json({ error: 'unauthorized_client' })
+      return
+    }
+    const pending = nextExchange
+    nextExchange = null
+    if (pending && 'refuse' in pending) {
+      res.status(pending.refuse.status).json({ error: pending.refuse.error })
+      return
+    }
+    const body = req.body as Record<string, string | undefined>
+    const subject = body.subject_token === undefined ? undefined : tokens.get(body.subject_token)
+    const subjectExp = subject?.claims.exp
+    if (
+      body.subject_token_type !== ACCESS_TOKEN_TYPE ||
+      !subject ||
+      (subjectExp !== undefined && subjectExp * 1000 <= Date.now()) ||
+      subject.claims.aud !== resource
+    ) {
+      res.status(400).json({ error: 'invalid_grant' })
+      return
+    }
+    const target = body.resource ?? body.audience
+    if (target === undefined || !backends.includes(target)) {
+      res.status(400).json({ error: 'invalid_target' })
+      return
+    }
+    const allowed = client.scope.split(' ')
+    const requested = body.scope?.split(' ')
+    if (requested && !requested.every((scope) => allowed.includes(scope))) {
+      res.status(400).json({ error: 'invalid_scope' })
+      return
+    }
+    const scope = requested ? requested.join(' ') : subject.scope
+    const { sub, client_id } = subject.claims
+    const expiresIn = stub.exchangeExpiresIn
+    tokensIssued++
+    exchanges.push({
+      client: clientId,
+      subject: sub ?? client_id ?? '',
+      ...(body.resource !== undefined && { resource: body.resource }),
+      ...(body.audience !== undefined && { audience: body.audience }),
+      ...(scope !== undefined && { scope })
+    })
+    res.json({
+      access_token: issueToken(scope, {
+        sub,
+        ...(client_id !== undefined && { client_id }),
+        aud: target,
+        ...(expiresIn !== null && { exp: Math.floor(Date.now() / 1000) + expiresIn })
+      }),
+      issued_token_type: ACCESS_TOKEN_TYPE,
+      token_type: 'Bearer',
+      ...(expiresIn !== null && { expires_in: expiresIn }),
+      ...(scope !== undefined && { scope }),
+      ...(pending && 'answerWith' in pending && pending.answerWith)
+    })
+  }
+
   app.post('/oauth/token', (req, res) => {
+    if (req.body.grant_type === TOKEN_EXCHANGE_GRANT) {
+      exchangeToken(req, res)
+      return
+    }
     if (req.body.grant_type === 'client_credentials') {
       const clientId = authenticatedClient(req)
-      if (clientId === undefined) {
+      if (clientId === undefined || !clients.get(clientId)!.grants.includes('client_credentials')) {
         res.status(401).json({ error: 'invalid_client' })
         return
       }
@@ -195,9 +304,25 @@ export async function startAuthorizationServerStub(
     issuer: metadata.issuer,
     issueToken,
     revoke: (token) => void tokens.delete(token),
-    registerClient: (clientId, secret, scope) => void clients.set(clientId, { secret, scope }),
+    registerClient: (clientId, secret, scope, grants = ['client_credentials']) =>
+      void clients.set(clientId, { secret, scope, grants }),
     get tokensIssued() {
       return tokensIssued
+    },
+    get exchanges() {
+      return exchanges
+    },
+    refuseNextExchange: (error, status = 400) => {
+      nextExchange = { refuse: { error, status } }
+    },
+    answerNextExchangeWith: (fields) => {
+      nextExchange = { answerWith: fields }
+    },
+    get exchangeExpiresIn() {
+      return stub.exchangeExpiresIn
+    },
+    set exchangeExpiresIn(value) {
+      stub.exchangeExpiresIn = value
     },
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }

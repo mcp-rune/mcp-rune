@@ -18,7 +18,8 @@ function buildLifecycleFigure() {
   const altText =
     'Per-request API client lifecycle: an incoming MCP tool request ' +
     'and the token it authenticated with combine into one request, whose ' +
-    'getAccessToken yields that token; createApiClient builds ' +
+    'getAccessToken yields a token for the backend, obtained for that ' +
+    "request's caller and never the client's own; createApiClient builds " +
     'an ApiClient that lives for one request; the tool or app handler ' +
     'then calls apiClient.get/post.'
 
@@ -67,8 +68,8 @@ function buildLifecycleFigure() {
     size: 12.5,
     fill: colors.accentSoft
   })
-  body += text(142, 220, "→ this request's token", { size: 12, fill: colors.ink })
-  body += text(142, 240, "never another caller's", {
+  body += text(142, 220, '→ a token for the backend,', { size: 12, fill: colors.ink })
+  body += text(142, 240, "for this request's caller", {
     size: 11,
     fill: colors.inkMuted
   })

@@ -575,7 +575,8 @@ export class ToolRegistry {
   }
 
   /**
-   * The authenticated `DataLayer` for one call: the request's token goes
+   * The authenticated `DataLayer` for one call: the backend token
+   * `getAccessToken` resolves for the request goes
    * through `createApiClient` into the `dataLayer` factory (or the default
    * `ModelService` adapter with its `ApiExtension` mixins), and the result is
    * wrapped in `SearchEnabledDataLayer` so every text/filter/lookup/group

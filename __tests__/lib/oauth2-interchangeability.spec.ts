@@ -48,6 +48,8 @@ describe('OAuth2 Interchangeability', () => {
         test('has required methods with correct signatures', () => {
           expect(typeof service.revokeToken).toBe('function')
           expect(service.revokeToken.length).toBe(1) // token
+          expect(typeof service.backendToken).toBe('function')
+          expect(service.backendToken.length).toBe(2) // subjectToken, principal
         })
 
         test('can be instantiated with minimal config', () => {
@@ -166,7 +168,7 @@ describe('OAuth2 Interchangeability', () => {
       const refMethods = Object.getOwnPropertyNames(Object.getPrototypeOf(refService))
 
       // Check that key methods exist in both
-      const requiredMethods = ['revokeToken']
+      const requiredMethods = ['revokeToken', 'backendToken']
 
       for (const method of requiredMethods) {
         expect(prodMethods).toContain(method)

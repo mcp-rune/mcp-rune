@@ -27,8 +27,8 @@ The lifecycle is per-request — never reuse a client across users:
                               ▼
               ┌──────────────────────────────┐
               │  getAccessToken()            │
-              │   → this request's token     │
-              │   (never another caller's)   │
+              │   → a token for the backend, │
+              │     for this request's caller│
               └──────────────┬───────────────┘
                              │
                              ▼
@@ -333,7 +333,7 @@ The factory closes over `apiUrl` and `tenant` at startup; the token rotates per 
 
 ## Composing with `OAuthService`
 
-When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md) — you don't fetch it yourself in the factory. `HttpServer` calls your `mcp.createServer` factory once per request, with a `getAccessToken` callback that returns that request's own token; pass it straight through to `ToolRegistry.registerTools`:
+When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it yourself in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a `getAccessToken` callback that resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option; pass it straight through to `ToolRegistry.registerTools`:
 
 ```ts file=src/oauth.ts
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
@@ -345,7 +345,8 @@ const oauth = new OAuthService({
   clientSecret: process.env.CLIENT_SECRET!,
   redirectUri: 'https://example.com/oauth/callback',
   scopes: 'mcp:read mcp:write',
-  resourceUri: 'https://api.example.com',
+  resourceUri: 'https://mcp.example.com/mcp',
+  backend: { resource: 'https://api.example.com' },
   isProduction: true
 })
 
@@ -372,7 +373,8 @@ const oauth = new OAuthService({
   clientSecret: process.env.CLIENT_SECRET,
   redirectUri: 'https://example.com/oauth/callback',
   scopes: 'mcp:read mcp:write',
-  resourceUri: 'https://api.example.com',
+  resourceUri: 'https://mcp.example.com/mcp',
+  backend: { resource: 'https://api.example.com' },
   isProduction: true
 })
 const httpServer = new HttpServer({
@@ -389,7 +391,7 @@ const httpServer = new HttpServer({
 })
 ```
 
-`registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`. Your factory stays simple — it doesn't know OAuth exists.
+`registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`. Your factory stays simple — it doesn't know OAuth exists. The exchange happens only when a tool or app reaches the backend, and its result is cached per caller and client token until shortly before it expires. Your backend must accept only tokens whose audience names it. An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead, which obtains the token by any other grant.
 
 For requests that need impersonation, take `user_id` from the tool's arguments and pass it as `RequestOptions.userId` — the `DataLayer` threads it through to your client:
 
