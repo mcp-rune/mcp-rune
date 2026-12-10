@@ -1320,7 +1320,9 @@ describe('accessible names', () => {
     ]
   ]
 
-  it('every control in a bundled view has an accessible name', async () => {
+  const hasNoWord = (name: string) => !/[\p{L}\p{N}]/u.test(name)
+
+  it('every control in a bundled view has an accessible name in words, not a bare glyph', async () => {
     const server = await startServer({ workflowPanel: true, workflows: [READING_REVIEW] })
     const selectionId = await selectBooks(server, ['1', '2'])
     const unnamed: string[] = []
@@ -1333,13 +1335,31 @@ describe('accessible names', () => {
       )
       await ready(screen)
       for (const role of NAMED_ROLES) {
-        for (const control of screen.queryAllByRole(role, { name: '' })) {
+        for (const control of screen.queryAllByRole(role, { name: hasNoWord })) {
           unnamed.push(`${toolName}: ${role} ${control.outerHTML.slice(0, 120)}`)
         }
       }
     }
 
     expect(unnamed).toEqual([])
+  })
+
+  it("each filter row's remove button is named for the filter it removes", async () => {
+    const server = await startServer()
+    const { screen } = await open(server, 'find_model_app', { model: 'book' })
+    await screen.findByRole('cell', { name: 'Dune' })
+    fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+
+    const rows = screen.getAllByRole('combobox', { name: 'Filter field' })
+    expect(
+      ['Status', 'Rating', 'Author'].map((field, index) =>
+        rows[index].parentElement!.contains(
+          screen.getByRole('button', { name: `Remove filter ${field}` })
+        )
+      )
+    ).toEqual([true, true, true])
   })
 })
 
