@@ -359,6 +359,8 @@ export class OAuthService {
    * Start OAuth2 authorization flow for stdio transport (local development)
    * Opens browser and waits for callback on a temporary local server
    * Uses PKCE for enhanced security
+   *
+   * @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`.
    */
   async startLocalAuthFlow(mcpSessionId: string): Promise<Record<string, unknown>> {
     const config = await this.getConfig()
@@ -493,6 +495,8 @@ export class OAuthService {
   /**
    * Get authorization URL for remote/SSE flow
    * Returns URL and PKCE verifier that must be stored in session
+   *
+   * @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`.
    */
   async getAuthorizationUrlForRemote(): Promise<{
     authUrl: URL
@@ -513,6 +517,8 @@ export class OAuthService {
    *
    * Exchanges authorization code for tokens with PKCE verification.
    * Includes RFC8707 resource parameter when configured.
+   *
+   * @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`.
    */
   async handleRemoteCallback(
     callbackUrl: URL,
@@ -785,7 +791,11 @@ export class OAuthService {
     this._introspectionCache.clear()
   }
 
-  /** Get valid access token for a session, refreshing if needed */
+  /**
+   * Get valid access token for a session, refreshing if needed
+   *
+   * @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`.
+   */
   async getValidAccessToken(mcpSessionId: string): Promise<string | null> {
     const tokens = await tokenStore.getTokensBySession(mcpSessionId)
 

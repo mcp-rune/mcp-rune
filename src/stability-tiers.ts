@@ -51,6 +51,9 @@ const REQUEST_STATE_SEALING =
 const CACHE_HINTS =
   'The `cache` option of `createServer` follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced, the revision only Claude Code speaks by default of the hosts ADR 0021 checked.'
 
+const SESSION_KEYED_TOKENS =
+  'The token store, its adapter and the `OAuthService` members that read or write it are keyed by an MCP session, a concept the transport no longer has, and epic #408 reworks them. The rest of `OAuthService` (discovery, authorization URLs, refresh, user info, client credentials, revocation, introspection) and its errors stay stable: none of it reads the token store or calls these members.'
+
 export const EXPERIMENTAL_SYMBOLS: Readonly<Record<string, ExperimentalSymbol>> = {
   InputRequiredResult: { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
   InputRequest: { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
@@ -67,5 +70,19 @@ export const EXPERIMENTAL_SYMBOLS: Readonly<Record<string, ExperimentalSymbol>> 
   'StdioServerConfig.requestState': { subpaths: ['./server'], reason: REQUEST_STATE_SEALING },
   CacheHint: { subpaths: ['./server'], reason: CACHE_HINTS },
   CacheScope: { subpaths: ['./server'], reason: CACHE_HINTS },
-  'CreateServerConfig.cache': { subpaths: ['./server'], reason: CACHE_HINTS }
+  'CreateServerConfig.cache': { subpaths: ['./server'], reason: CACHE_HINTS },
+  storeTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  getTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  getTokensBySession: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  deleteTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  deleteExpiredTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  close: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  PostgresqlAdapter: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  'OAuthService.startLocalAuthFlow': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  'OAuthService.getAuthorizationUrlForRemote': {
+    subpaths: ['./oauth2'],
+    reason: SESSION_KEYED_TOKENS
+  },
+  'OAuthService.handleRemoteCallback': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
+  'OAuthService.getValidAccessToken': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS }
 }

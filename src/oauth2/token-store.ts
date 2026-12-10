@@ -24,26 +24,32 @@ function getAdapter(): BaseTokenStoreAdapter {
   return adapter
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function storeTokens(params: StoreTokensParams): Promise<void> {
   return getAdapter().storeTokens(params)
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function getTokens(userId: string): Promise<TokenData | null> {
   return getAdapter().getTokens(userId)
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function getTokensBySession(mcpSessionId: string): Promise<TokenData | null> {
   return getAdapter().getTokensBySession(mcpSessionId)
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function deleteTokens(userId: string): Promise<void> {
   return getAdapter().deleteTokens(userId)
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function deleteExpiredTokens(): Promise<number> {
   return getAdapter().deleteExpiredTokens()
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export async function close(): Promise<void> {
   if (adapter) {
     await adapter.close()

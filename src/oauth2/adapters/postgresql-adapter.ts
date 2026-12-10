@@ -23,6 +23,7 @@ interface TokenRow {
   mcp_session_id: string
 }
 
+/** @experimental Keyed by an MCP session, which the transport no longer has; epic #408 reworks it. Its tier is declared in `src/stability-tiers.ts`. */
 export class PostgresqlAdapter extends BaseTokenStoreAdapter {
   pool: Pool | null
 
