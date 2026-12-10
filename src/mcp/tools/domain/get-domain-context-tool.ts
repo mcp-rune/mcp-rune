@@ -109,6 +109,12 @@ Call this FIRST when asked to review, analyze, or explain rights, deals, rules, 
       const context = (await this.domainRegistry.getContextForModel(
         model
       )) as unknown as ModelContext
+      if (context.workflows && this.serverContext.listedToolNames) {
+        const offered = await Promise.all(
+          context.workflows.map(async (w) => (await this.offeredWorkflow(w.name)) !== undefined)
+        )
+        context.workflows = context.workflows.filter((_, index) => offered[index])
+      }
       parts.push(this._formatModelContext(context))
     }
 
@@ -136,7 +142,9 @@ Call this FIRST when asked to review, analyze, or explain rights, deals, rules, 
     this.requireDomainRegistry()
     const [concepts, allWorkflows] = await Promise.all([
       this.domainRegistry.getAllConcepts() as unknown as Promise<Concept[]>,
-      this.domainRegistry.getAllWorkflows() as unknown as Promise<WorkflowRef[]>
+      this.domainRegistry
+        .getAllWorkflows()
+        .then((workflows) => this.offeredWorkflows(workflows)) as unknown as Promise<WorkflowRef[]>
     ])
 
     const lines = ['# Domain Knowledge Overview', '']

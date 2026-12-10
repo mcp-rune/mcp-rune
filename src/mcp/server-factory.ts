@@ -359,15 +359,11 @@ export function createServer({
   // TOOL REGISTRATION
   // ============================================================================
 
-  // Inject app tool names into server context for dynamic exclusion in workflow renderer
-  if (appRegistry) {
-    toolRegistry.serverContext.appToolNames = appRegistry.getToolNames()
-  }
-
   toolRegistry.registerTools(mcpServer, {
     getAccessToken,
     logContext,
-    ...(grantedScopes && { grantedScopes })
+    ...(grantedScopes && { grantedScopes }),
+    ...(appRegistry && { appToolNames: appRegistry.getToolNames(grantedScopes) })
   })
 
   // ============================================================================

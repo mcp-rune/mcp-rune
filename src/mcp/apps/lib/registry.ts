@@ -312,11 +312,14 @@ export class AppRegistry {
   }
 
   /**
-   * Get all registered app tool names.
-   * Used by workflow renderer to generate dynamic tool exclusion warnings.
+   * The registered app tool names, or, given `grantedScopes`, those of the
+   * apps they satisfy. Used by the workflow renderer to generate dynamic tool
+   * exclusion warnings.
    */
-  getToolNames(): string[] {
-    return Array.from(this._apps.keys())
+  getToolNames(grantedScopes?: readonly string[]): string[] {
+    return [...this._apps.entries()]
+      .filter(([, app]) => granted(app, grantedScopes))
+      .map(([toolName]) => toolName)
   }
 
   /**

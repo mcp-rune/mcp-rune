@@ -1,7 +1,9 @@
 import type { DomainRegistry } from '#src/mcp/domain/registry.js'
+import type { WorkflowDefinition } from '#src/mcp/domain/workflows.js'
 
 import { BaseTool } from '../base-tool.js'
 import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import { toolsNamedBy } from './workflow-renderer.js'
 
 /**
  * Presentation footer appended to all domain tool responses.
@@ -32,6 +34,28 @@ export class BaseDomainTool extends BaseTool {
     if (!this.domainRegistry) {
       throw new Error('No domain registry configured for this server.')
     }
+  }
+
+  /**
+   * Whether the caller is offered `workflow`: with lists filtered by its
+   * scopes, only when it is listed every tool the workflow's rendering names,
+   * so a workflow it could not follow is answered as one that does not exist.
+   */
+  offersWorkflow(workflow: Pick<WorkflowDefinition, 'steps' | 'draftRequired'>): boolean {
+    const listed = this.serverContext.listedToolNames
+    return !listed || toolsNamedBy(workflow).every((tool) => listed.has(tool))
+  }
+
+  /** The named workflow, when the caller is offered it. */
+  async offeredWorkflow(name: string): Promise<WorkflowDefinition | undefined> {
+    this.requireDomainRegistry()
+    const workflow = await this.domainRegistry.getWorkflow(name)
+    return workflow && this.offersWorkflow(workflow) ? workflow : undefined
+  }
+
+  /** The workflows of `workflows` the caller is offered. */
+  offeredWorkflows(workflows: WorkflowDefinition[]): WorkflowDefinition[] {
+    return workflows.filter((workflow) => this.offersWorkflow(workflow))
   }
 
   /** Override formatResponse to append the presentation footer */

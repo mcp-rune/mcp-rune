@@ -76,6 +76,10 @@ export interface ScopeRegistries {
 export interface ServerContext {
   name?: string
   sessionId?: string
+  /** The app tools the caller is listed, which the workflow tools name as not to be substituted for a data tool. */
+  appToolNames?: readonly string[]
+  /** With lists filtered by the caller's scopes, every tool it is listed; absent, every tool is. */
+  listedToolNames?: ReadonlySet<string>
 }
 
 /** Dependencies injected into tool constructors */

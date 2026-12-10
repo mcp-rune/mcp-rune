@@ -20,12 +20,18 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import { InMemoryDomainAdapter } from '#src/mcp/domain/adapters/inmemory.js'
+import { DomainRegistry } from '#src/mcp/domain/registry.js'
+import { WorkflowDefinition } from '#src/mcp/domain/workflows.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
+import { GetDomainContextTool } from '#src/mcp/tools/domain/get-domain-context-tool.js'
+import { GetWorkflowStepTool } from '#src/mcp/tools/domain/get-workflow-step-tool.js'
+import { SuggestWorkflowTool } from '#src/mcp/tools/domain/suggest-workflow-tool.js'
 import { GetPromptGuideTool } from '#src/mcp/tools/form-strategies/get-prompt-guide-tool.js'
 import { SaveModelBaseTool } from '#src/mcp/tools/save-model-base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
@@ -401,6 +407,87 @@ describe('lists filtered by the caller scopes', () => {
       const writer = await description(era, authServer.issueToken('tasks:write'))
       expect(writer).toContain(tagLine)
       expect(writer).toContain(taskLine)
+    }
+  })
+
+  it('the workflow tools name only tools a caller is listed, and offer no workflow that needs another', async () => {
+    const domainRegistry = new DomainRegistry({
+      adapter: new InMemoryDomainAdapter({
+        workflows: [
+          new WorkflowDefinition({
+            name: 'browse_tags',
+            title: 'Browse tags',
+            description: 'Look through the tags',
+            models: ['tag'],
+            steps: [
+              { order: 1, title: 'Find', description: 'Find the tags', tool: 'find_records' },
+              { order: 2, title: 'Show', description: 'Show the tags', tool: 'list_tag_app' }
+            ]
+          }),
+          new WorkflowDefinition({
+            name: 'plan_tasks',
+            title: 'Plan tasks',
+            description: 'Plan the week',
+            models: ['tag'],
+            steps: [{ order: 1, title: 'Add', description: 'Add the tasks', tool: 'add_task' }]
+          })
+        ]
+      })
+    })
+    const tools = new ToolRegistry({
+      models: {},
+      domainRegistry,
+      toolClasses: {
+        find_records: taskTool('find_records', []),
+        add_task: taskTool('add_task', ['tasks:write']),
+        suggest_workflow: SuggestWorkflowTool,
+        get_workflow_step: GetWorkflowStepTool,
+        get_domain_context: GetDomainContextTool
+      }
+    })
+    const { url, authServer } = await serve({ tools })
+    const reader = authServer.issueToken('tasks:read')
+    const writer = authServer.issueToken('tasks:write books:read')
+    const text = async (era: Era, token: string, name: string, args: Record<string, unknown>) => {
+      const { content } = (await resultOf(
+        post(era, url, 'tools/call', { name, arguments: args }, token)
+      )) as { content: Array<{ text: string }> }
+      return content.map((block) => block.text).join('\n')
+    }
+    const readerAnswers = (era: Era) =>
+      Promise.all([
+        text(era, reader, 'suggest_workflow', {}),
+        text(era, reader, 'suggest_workflow', { workflow: 'browse_tags' }),
+        text(era, reader, 'suggest_workflow', { goal: 'tasks' }),
+        text(era, reader, 'get_workflow_step', { workflow: 'browse_tags', step: 1 }),
+        text(era, reader, 'get_workflow_step', { workflow: 'no_such_workflow', step: 1 }),
+        text(era, reader, 'get_domain_context', { model: 'tag' })
+      ])
+
+    for (const era of ERAS) {
+      const answers = (await readerAnswers(era)).join('\n')
+      expect(answers).toContain('`list_tag_app`')
+      expect(answers).not.toMatch(/show_book_app|add_task|plan_tasks/)
+
+      const hidden = (name: string) =>
+        answerFor(
+          post(
+            era,
+            url,
+            'tools/call',
+            { name: 'suggest_workflow', arguments: { workflow: name } },
+            reader
+          ),
+          name
+        )
+      expect(await hidden('plan_tasks')).toEqual(await hidden('no_such_workflow'))
+
+      const step = await text(era, writer, 'get_workflow_step', {
+        workflow: 'browse_tags',
+        step: 1
+      })
+      expect(step).toContain('`show_book_app`')
+      expect(await text(era, writer, 'suggest_workflow', {})).toContain('plan_tasks')
     }
   })
 
