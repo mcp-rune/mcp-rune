@@ -206,7 +206,18 @@ export interface FormElicitationRequest {
   }
 }
 
-/** Ask the user to open a URL and complete an interaction there, out of the client's sight. */
+/**
+ * Ask the user to open a URL and complete an interaction there, out of the
+ * client's sight: where a secret, a payment or a third party's authorization
+ * goes. The specification puts three rules on the server: the page behind the
+ * URL verifies that the user who opens it is the one the request was made
+ * for, so a link passed to someone else completes nothing for them; the URL
+ * carries no credentials or personal data about the user; and it is never
+ * pre-authenticated, since anyone holding it could act as the user. The
+ * framework serves the request but provides no such page, nor a way for the
+ * retry to learn that the interaction completed; the tool and the deployer
+ * build both.
+ */
 export interface UrlElicitationRequest {
   method: 'elicitation/create'
   params: {
