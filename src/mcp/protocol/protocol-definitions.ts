@@ -363,6 +363,8 @@ export interface ProtocolTransport {
  * The protocol revision a request is served under: `modern` for 2026-07-28,
  * where every request carries its version and the client's identity, and
  * `legacy` for 2025-11-25, opened by the `initialize` handshake.
+ *
+ * @experimental A later MCP revision may add a value. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type ProtocolEra = 'legacy' | 'modern'
 
@@ -417,6 +419,7 @@ export interface AppResourcePolicy {
 export interface McpServerRequest {
   /** `streamable-http` or `stdio`. */
   transport: string
+  /** @experimental Carries `ProtocolEra`, which a minor release may widen. Its tier is declared in `src/stability-tiers.ts`. */
   era: ProtocolEra
   client: ClientIdentity
   /** The caller the request's token names; absent in token mode and over stdio. */

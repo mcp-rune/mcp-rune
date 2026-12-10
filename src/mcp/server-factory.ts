@@ -69,6 +69,8 @@ interface CreateServerConfig {
    * The revision the server serves: `modern` (2026-07-28) or `legacy`
    * (2025-11-25, the default). A `modern` server declares `logging`, so a
    * tool's log message reaches a client whose request names a log level.
+   *
+   * @experimental Carries `ProtocolEra`, which a minor release may widen. Its tier is declared in `src/stability-tiers.ts`.
    */
   era?: ProtocolEra
   /**
