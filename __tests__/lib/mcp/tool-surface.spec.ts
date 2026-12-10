@@ -4,7 +4,7 @@
  * for both revisions.
  *
  * The contract: every bundled tool, the app tools among them, lists a human
- * title; a tool class's `static icons` and the `icons` given to
+ * title to a host that renders views, which is listed every app tool; a tool class's `static icons` and the `icons` given to
  * `createServer` reach the tool's listing and the server's identity; and a
  * 2025-11-25 client is listed the same output schemas as a 2026-07-28 one
  * and receives the same structured content, an object, which the SDK's own
@@ -145,8 +145,16 @@ interface ListedTool {
   outputSchema?: Record<string, unknown>
 }
 
-async function listedTools(mcpUrl: string): Promise<ListedTool[]> {
-  return (await resultOf(postModernRpc(mcpUrl, 'tools/list', {}))).tools as ListedTool[]
+const RENDERS_VIEWS = {
+  extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } }
+}
+
+async function listedTools(
+  mcpUrl: string,
+  clientCapabilities: Record<string, unknown> = {}
+): Promise<ListedTool[]> {
+  const params = { _meta: { 'io.modelcontextprotocol/clientCapabilities': clientCapabilities } }
+  return (await resultOf(postModernRpc(mcpUrl, 'tools/list', params))).tools as ListedTool[]
 }
 
 const BUNDLED_TOOL_CLASSES = {
@@ -187,7 +195,7 @@ it('every bundled tool lists a title', async () => {
     })
   )
 
-  const tools = await listedTools(mcpUrl)
+  const tools = await listedTools(mcpUrl, RENDERS_VIEWS)
   const names = tools.map((tool) => tool.name)
 
   expect(names).toEqual(
