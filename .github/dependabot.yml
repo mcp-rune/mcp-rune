@@ -21,7 +21,7 @@ updates:
     open-pull-requests-limit: 10
     # Minor/patch bumps are batched into two PRs (prod vs dev) to cut review
     # noise. Majors fall outside these groups and arrive as individual PRs —
-    # pre-1.0 we review BREAKING bumps one at a time rather than batching them.
+    # we review BREAKING bumps one at a time rather than batching them.
     groups:
       production-minor-patch:
         dependency-type: production

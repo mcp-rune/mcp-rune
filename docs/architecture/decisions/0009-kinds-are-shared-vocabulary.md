@@ -32,6 +32,6 @@ What makes the vocabulary honest:
 ## Consequences
 
 - The lint guard restricts `model-layer/*` internals only; kinds imports from projection code are sanctioned and documented at both seam files.
-- Deleting the four methods is BREAKING on the `ModelLayer` interface (pre-1.0, forks verified clean).
+- Deleting the four methods is BREAKING on the `ModelLayer` interface (forks verified clean).
 - A future genuine layer read (one with a named consumer) extends the interface as before — the bar is a real consumer, recorded in the guide's contributor section.
 - Deployer-registered kinds inherit membership enforcement automatically; their descriptors cannot forget it.

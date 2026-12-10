@@ -1,6 +1,6 @@
 ---
 name: rune-roadmap
-description: Invoke ONLY when the developer explicitly asks for the mcp-rune public Roadmap workflow (e.g. via `/rune-roadmap`). Do NOT auto-trigger on issue / label / milestone keywords — during the current BREAKING-changes phase, most issues could plausibly be Roadmap-relevant and auto-firing would defeat the purpose of extracting this from AGENTS.md.
+description: Invoke ONLY when the developer explicitly asks for the mcp-rune public Roadmap workflow (e.g. via `/rune-roadmap`). Do NOT auto-trigger on issue / label / milestone keywords — most issues could plausibly be Roadmap-relevant and auto-firing would defeat the purpose of extracting this from AGENTS.md.
 ---
 
 # Rune roadmap
