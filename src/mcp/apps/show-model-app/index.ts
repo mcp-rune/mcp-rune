@@ -127,6 +127,12 @@ export function createShowModelApp({
       `Renders an MCP App where the host shows views; the result says whether the user can see the cards, and what to tell the user. Do NOT call find_records afterwards for these records: the result carries them. ` +
       `For raw JSON suitable for programmatic processing, use find_records instead. ` +
       `Available models: ${modelNames.join(', ')}.`,
+    toolDescriptionWithoutViews:
+      `Use this when the user wants to see one or more specific records in full. ` +
+      `Pass explicit IDs, or the selectionId of a stored selection to see its records. ` +
+      `The result carries the records with their associations' labels and tells you to present them to the user. ` +
+      `For raw JSON suitable for programmatic processing, use find_records instead. ` +
+      `Available models: ${modelNames.join(', ')}.`,
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to view'),

@@ -181,8 +181,7 @@ describe('a host that does not render views', () => {
       }),
       get_selection: await callTool('get_selection', { selectionId }),
       remove_from_selection: await callTool('remove_from_selection', { selectionId, ids: ['2'] }),
-      clear_selection: await callTool('clear_selection', { selectionId }),
-      get_form_data: await callTool('get_form_data', {})
+      clear_selection: await callTool('clear_selection', { selectionId })
     }
     const listedAppTools = [...(await listedTools(DOES_NOT_RENDER)).keys()].filter((name) =>
       appRegistry.getToolNames().includes(name)
@@ -196,6 +195,26 @@ describe('a host that does not render views', () => {
       .filter(([, text]) => VIEW_CONTROL.test(text))
       .map(([tool, text]) => `${tool}: ${text.match(VIEW_CONTROL)![0]}`)
     expect(mentions).toEqual([])
+  })
+
+  it('a host that does not render views is listed no tool description that describes a view', async () => {
+    const DESCRIBES_A_VIEW =
+      /\b(?:visually|interactive|table|chips?|cards?|removable|renders?|panel)\b|MCP App|a view handed/i
+    const { tools } = await (await connect(DOES_NOT_RENDER)).listTools()
+    const appTools = tools.filter((tool) => appRegistry.getToolNames().includes(tool.name))
+    expect(appTools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['find_model_app', 'show_model_app', 'view_selection_app'])
+    )
+
+    const describing = appTools
+      .filter((tool) => DESCRIBES_A_VIEW.test(tool.description ?? ''))
+      .map((tool) => `${tool.name}: ${tool.description!.match(DESCRIBES_A_VIEW)![0]}`)
+    expect(describing).toEqual([])
+
+    const { tools: shown } = await (await connect(RENDERS)).listTools()
+    expect(shown.find((tool) => tool.name === 'find_model_app')!.description).toMatch(
+      /interactive, paginated table/
+    )
   })
 
   it('a host that does not render views is not listed the tools only a view calls', async () => {
@@ -226,7 +245,8 @@ describe('a host that does not render views', () => {
       'multi_pick_model_app',
       'new_model_app',
       'edit_model_app',
-      'workflow_panel_app'
+      'workflow_panel_app',
+      'get_form_data'
     ]) {
       expect({ tool: collectsInput, listed: listed.has(collectsInput) }).toEqual({
         tool: collectsInput,

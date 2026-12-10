@@ -73,6 +73,13 @@ export function createViewSelectionApp({
       `For programmatic access without UI, use get_selection. ` +
       `Available models: ${modelNames.join(', ')}. ` +
       `Available columns — ${columnInfo}.`,
+    toolDescriptionWithoutViews:
+      `Use this when the user wants to see what's currently selected. ` +
+      `Answers the records of the selection selectionId names, or a filter-mode selection's filters and count; ` +
+      `if no selectionId is given, it lists every live selection as a summary. ` +
+      `Remove records with remove_from_selection, and turn a filter-mode selection into explicit IDs with materialize_selection. ` +
+      `Available models: ${modelNames.join(', ')}. ` +
+      `Available columns — ${columnInfo}.`,
 
     toolInputSchema: {
       selectionId: z

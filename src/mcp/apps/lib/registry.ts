@@ -91,6 +91,12 @@ export interface AppDefinition {
   name: string
   description: string
   toolDescription?: string
+  /**
+   * The tool description listed to a host known not to render views, for an
+   * app whose `toolDescription` describes its view: what the tool does and
+   * answers there, with no view to speak of. Default: `toolDescription`.
+   */
+  toolDescriptionWithoutViews?: string
   toolInputSchema?: Record<string, unknown>
   /**
    * Tool annotations forwarded to registerAppTool. Read-only apps should
@@ -380,7 +386,10 @@ export class AppRegistry {
         mcpServer,
         app.toolName,
         {
-          description: app.toolDescription,
+          description:
+            rendersViews === false
+              ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
+              : app.toolDescription,
           inputSchema: app.toolInputSchema,
           ...(app.annotations ? { annotations: app.annotations } : {}),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }

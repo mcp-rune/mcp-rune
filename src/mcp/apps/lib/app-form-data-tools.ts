@@ -33,6 +33,7 @@ interface AppToolDefinition {
   name: string
   description: string
   toolDescription: string
+  listedWithoutViews?: boolean
   toolInputSchema: Record<string, z.ZodTypeAny>
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
@@ -105,6 +106,7 @@ export function createAppFormDataTools(
     toolName: 'get_form_data',
     needsAuth: false,
     visibility: ['model'],
+    listedWithoutViews: false,
     name: 'Get Form Data',
     description: 'Retrieve form data collected by the interactive form',
 

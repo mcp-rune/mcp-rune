@@ -808,6 +808,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `ui` | `AppResourcePolicy` | No | What the view declares to the host on its `resources/read` content item (`_meta.ui`): `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `prefersBorder`, `domain`. Apps sharing a `resourceUri` share one policy: start-up validation in `createServer` refuses apps on the same view that declare different `ui`, naming both apps and the view (`validate: 'warn'` logs it instead); the same `ui` on each, or `ui` on one of them only, is accepted |
 | `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
 | `toolDescription` | `string` | No | Tool description for the LLM |
+| `toolDescriptionWithoutViews` | `string` | No | The description listed to a host known not to render views, for an app whose `toolDescription` describes its view; defaults to `toolDescription` |
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
 | `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |

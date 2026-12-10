@@ -54,6 +54,15 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
     .filter(([, MC]) => getSearchConfig(MC)?.query)
     .map(([name]) => name)
 
+  const findDetails =
+    `For raw JSON suitable for programmatic processing, use search_records or find_records instead. ` +
+    `For large-scale analysis use analysis_ingest. ` +
+    `Call get_filters_guide first when the user wants to filter. ` +
+    `Available models: ${modelNames.join(', ')}. ` +
+    `Models supporting text \`query\`: ${queryableModels.length > 0 ? queryableModels.join(', ') : '(none — query is ignored)'}. ` +
+    `Available columns — ${columnInfo}. ` +
+    `Choose columns relevant to what the user wants to see, or omit to use defaults.`
+
   const findTool = {
     resourceUri,
     toolName: 'find_model_app',
@@ -67,13 +76,11 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       `Use this when the user wants to find records visually in an interactive, paginated table they can filter and select from. ` +
       `Supports an optional text \`query\` (honored for models with a search backend) and structured \`filters\`. ` +
       `Renders an MCP App where the host shows views; the result says whether the user can see the records, and what to tell the user. ` +
-      `For raw JSON suitable for programmatic processing, use search_records or find_records instead. ` +
-      `For large-scale analysis use analysis_ingest. ` +
-      `Call get_filters_guide first when the user wants to filter. ` +
-      `Available models: ${modelNames.join(', ')}. ` +
-      `Models supporting text \`query\`: ${queryableModels.length > 0 ? queryableModels.join(', ') : '(none — query is ignored)'}. ` +
-      `Available columns — ${columnInfo}. ` +
-      `Choose columns relevant to what the user wants to see, or omit to use defaults.`,
+      findDetails,
+    toolDescriptionWithoutViews:
+      `Use this when the user wants to find records, a page at a time, by an optional text \`query\` (honored for models with a search backend) and structured \`filters\`. ` +
+      `The result carries the page of records and tells you to present them to the user. ` +
+      findDetails,
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to browse'),

@@ -54,6 +54,7 @@ interface AppToolDefinition {
   name: string
   description: string
   toolDescription: string
+  toolDescriptionWithoutViews?: string
   toolInputSchema: Record<string, z.ZodTypeAny>
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
@@ -212,6 +213,12 @@ export function createSharedSelectionTools(
       'it returns the IDs needed for bulk_action_models. ' +
       'Pass the selectionId a view handed you to get that selection, or omit it to list every live selection with its selectionId. ' +
       'To inspect a selection visually, use view_selection_app instead.',
+    toolDescriptionWithoutViews:
+      'Retrieve record IDs from a stored selection. ' +
+      'IMPORTANT: Call this FIRST whenever the user mentions "selected" records, ' +
+      '"those records", or references records they previously picked -- ' +
+      'it returns the IDs needed for bulk_action_models. ' +
+      'Pass the selectionId add_to_selection answered to get that selection, or omit it to list every live selection with its selectionId.',
 
     toolInputSchema: {
       selectionId: SELECTION_ID.describe(
