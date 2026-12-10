@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.107.2] - 2026-12-10
+
+A security patch release: `HttpServer` no longer hands out access tokens.
+
+### Security
+
+- **BREAKING: the server issues no access token; `POST /mcp/m2m/token` is removed.** The route took no client authentication and answered any caller with a token the server obtained with its own client credentials, for this server's resource and `oauth.scopes`. That token passed introspection, so wherever the authorization server allowed the client-credentials grant to the server's own client, anyone who could reach the server could call every tool those scopes allowed. The path now answers `404`. A deployer whose machine clients used the route registers each one at the authorization server as its own client, with the `client_credentials` grant enabled, tokens bound to this server's resource (`${baseUrl}/mcp`) and the scopes its tools need, and has it obtain its token there; its principal is its `client_id`. Then disable the client-credentials grant for the server's own client at the authorization server. A deployment that cannot upgrade yet blocks the path at its reverse proxy and disables that grant.
+
 ## [0.107.1] - 2026-12-08
 
 A security patch release (epic #403): no dependency in the locked tree or in a fresh install carries a high or critical advisory, and `HttpServer` validates `Origin`.
@@ -3265,6 +3273,7 @@ Initial public release. Extracted from production MCP servers.
 
 - 11 subpath exports: `mcp-kit/server`, `mcp-kit/tools`, `mcp-kit/prompts`, `mcp-kit/apps`, `mcp-kit/search`, `mcp-kit/domain`, `mcp-kit/oauth2`, `mcp-kit/services`, `mcp-kit/db`, `mcp-kit/core`
 
+[0.107.2]: https://github.com/mcp-rune/mcp-rune/compare/v0.107.1...v0.107.2
 [0.107.1]: https://github.com/mcp-rune/mcp-rune/compare/v0.107.0...v0.107.1
 [0.107.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.105.1...v0.106.0
