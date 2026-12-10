@@ -150,7 +150,7 @@ The server file (`show-model-app/index.ts`):
 ```ts file=examples/show-model-app-shape.ts
 // A faithful sketch of the shipped show-model-app's handler. The data the
 // iframe renders travels as JSON in `content[0].text`; `_meta` carries only
-// a short summary string (`appResponseMeta` takes a string, not an object).
+// a short summary string, worded for whether the host renders views.
 export function createShowModelApp(opts: {
   modelClasses: Record<string, AppModelClass>
   namespace: string
@@ -168,11 +168,17 @@ export function createShowModelApp(opts: {
     async handleToolCall(args, context) {
       const records = await fetchRecords(context.dataLayer, args.model, args.ids)
       const schema = generateDetailSchema(opts.modelClasses[args.model])
+      const summary = formatAppSummary({
+        toolName: 'show_model_app',
+        count: records.length,
+        ids: extractIds(records),
+        rendersViews: context.rendersViews
+      })
       return {
         // The iframe consumes this JSON payload via the host message.
         content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
-        // The LLM sees only this summary; it must not repeat record contents.
-        _meta: appResponseMeta(formatAppSummary(records))
+        // The LLM sees only this summary, which says whether the user saw the cards.
+        ...appResponseMeta(summary, context.rendersViews)
       }
     }
   }
@@ -194,16 +200,22 @@ export function createShowModelApp(opts) {
     async handleToolCall(args, context) {
       const records = await fetchRecords(context.dataLayer, args.model, args.ids)
       const schema = generateDetailSchema(opts.modelClasses[args.model])
+      const summary = formatAppSummary({
+        toolName: 'show_model_app',
+        count: records.length,
+        ids: extractIds(records),
+        rendersViews: context.rendersViews
+      })
       return {
         content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
-        _meta: appResponseMeta(formatAppSummary(records))
+        ...appResponseMeta(summary, context.rendersViews)
       }
     }
   }
 }
 ```
 
-The handler fetches data, ships `{ schema, records }` as JSON in `content[0].text` (the channel the iframe reads), and puts only a short human summary in `_meta` via `appResponseMeta(summary)` — the summary is what the LLM sees, so it doesn't re-narrate the records the cards already display.
+The handler fetches data, ships `{ schema, records }` as JSON in `content[0].text` (the channel the iframe reads), and puts only a short human summary in `_meta` via `appResponseMeta(summary, context.rendersViews)`, which marks the payload transient only for a host that renders views. The summary is what the LLM sees: where the host renders views it says the cards already display the records, so the model does not re-narrate them; where it does not, it asks the model to present them.
 
 The iframe (`show-model-app/ui/app.js`) parses the records out of the host message, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
 
@@ -343,7 +355,7 @@ export function loadHtml() {
 }
 ```
 
-If you start from one of the framework's `index.html` files, note the one thing its bundle does not inline: a stylesheet link to the Geist fonts on Google Fonts. A host applying the Apps default policy blocks that request, and the framework's views fall back to the next font in their stack.
+The framework's `index.html` files load nothing from the network: the bundle inlines every script and stylesheet, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps.md#hosts-with-and-without-views)).
 
 ## Reusing the Kind Taxonomy
 

@@ -376,8 +376,8 @@ Both bundles wrap the same `src/mcp/apps/shared/model-form/main.js` client modul
 
 Registry that manages app registrations. Key methods:
 
-- `registerTools(mcpServer, { createDataLayer, principal, extraContext })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build.
-- `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time)
+- `registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, whether the host renders views (`rendersViews`), and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build. For a host known not to render views (`rendersViews: false`) it registers no tool whose visibility lacks `model` and no app with `listedWithoutViews: false`; see [Hosts with and without views](#hosts-with-and-without-views).
+- `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time), each with the policy its app declares in `ui` as the content item's `_meta.ui`
 - `registerApp(app)` — Adds one more `AppDefinition` after construction (e.g. a custom app)
 
 Data access comes from the server: `createServer` passes `createDataLayer: () => toolRegistry.createDataLayer(getAccessToken)`, and every call of an app with `needsAuth: true` gets its result as `context.dataLayer`. The `ToolRegistry` builds it as it does for its tools — an API client from the session's access token through its `createApiClient`, its `dataLayer` factory (or the default adapter with its `ApiExtension` mixins), wrapped in the search-enabled seam — so apps and tools share one data layer and apps never see the raw API client. With no token, or no `createApiClient` on the `ToolRegistry`, the app call fails with that error. The app registry has no data-access option of its own.
@@ -1005,6 +1005,22 @@ Each app gets its **own** `select_*_records` tool bound to its `resourceUri`, be
 | `remove_from_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
 | `clear_selection`             | `['model', 'app']` | LLM, `view_selection_app` UI   |
 | `materialize_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
+
+## Hosts with and without views
+
+Not every host renders MCP App views: Claude, ChatGPT and VS Code do, a terminal client does not. A host that does declares the Apps extension (`io.modelcontextprotocol/ui`) in its client capabilities; the framework reads it from each request and hands it to `createServer` as `client.rendersViews`, which `HttpServer` and `StdioServer` pass to the `createServer` callback with the rest of the request. Forward `client` from the request to `createServer`, or every request is served as a host whose support is unknown. What each case gets ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)):
+
+| `client.rendersViews` | Tools listed | What a result tells the model |
+| --- | --- | --- |
+| `true` | every app tool | the user can see the records; do not repeat them, and the payload is marked `transient` |
+| `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel) | present the records it carries; nothing is marked `transient` |
+| absent | every app tool | the records may not have been shown: give the count and the ids, not every field |
+
+An app you write follows the same rule through three things on its definition and its context:
+
+- **`listedWithoutViews: false`** marks an app that exists only to collect input in a view, so a host without views is not listed it; give that host a data tool that reaches the same outcome.
+- **`context.rendersViews`** reaches every `handleToolCall`, so its result can say what the user saw. `formatAppSummary` words the three cases for a list of records.
+- **`ui`** declares what the view loads and how the host frames it, served on its `resources/read` content item: `csp` (`connectDomains` for `fetch` and WebSocket, `resourceDomains` for scripts, stylesheets, images, fonts and media, `frameDomains`, `baseUriDomains`), `permissions` (`camera`, `microphone`, `geolocation`, `clipboardWrite`), `prefersBorder`, and `domain`. A host blocks every origin the policy does not name, so declare every one the view loads from. `domain` is passed through as given: its format is each host's, so read that host's documentation before setting it. The bundled views load nothing from the network and declare `{ prefersBorder: true }`.
 
 ## Design Decisions
 

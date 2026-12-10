@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-09
-- Related: epic #407, #433, #434, #435, #436, #437, [ADR-0019](0019-resource-server-authorization.md), [ADR-0020](0020-one-seam-around-the-mcp-sdk.md)
+- Related: epic #407, #433, #434, #435, #436, #437, [ADR-0019](0019-resource-server-authorization.md), [ADR-0020](0020-one-seam-around-the-mcp-sdk.md), [ADR-0022](0022-mcp-apps.md)
 
 ## Context
 
@@ -27,6 +27,7 @@ The framework's own state follows that rule. The selection store is held by the 
 ### The transport as built
 
 - **The seam builds the entries** (`src/mcp/protocol/index.ts`). `createHttpRequestHandler(build)` wraps `createMcpHandler(factory, { legacy: 'stateless' })` with `toNodeHandler`; `serveStdioConnection(build)` wraps `serveStdio(factory)`. Each calls `build` with the request's era (`modern` or `legacy`), the client it names, and, over HTTP, the auth the framework attached. The client is read from the request's envelope, or from the `initialize` that opens a 2025-11-25 exchange; over stdio, from the message that opened the connection. Over HTTP the request's token and principal travel as the SDK's `authInfo`, so the factory reads them per request without any state shared between requests.
+- **A 2025-11-25 request over HTTP carries no client capabilities.** Only its `initialize` declares them, and that request is served by a server of its own, so every later request of the exchange reaches the builder with capabilities unknown; a 2026-07-28 request declares them in its envelope, and over stdio the opening message declares them for the connection. What the framework does with that, for MCP Apps, is ADR 0022.
 - **`HttpServer` mounts the handler after its own middleware**: origin check, authentication, rate limiter, then the `/mcp` step that answers `401` or `403` (ADR 0019). It calls the handler with the parsed body and the request's token and principal. Its `createServer` option is called once per request with `{ transport, era, client, principal, getAccessToken }`, where `getAccessToken` returns that request's token. Shutdown closes the handler, which ends exchanges in flight and closes open `subscriptions/listen` streams with their final result. The `/sse` tombstone is gone.
 - **The SDK answers the protocol edges.** On the modern path it checks `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` against the body (`400`, `-32020`), answers `server/discover`, stamps `resultType` and the server's identity on every result, and serves `subscriptions/listen`. GET and DELETE are answered `405`, and a session header is ignored on both paths.
 - **`server/discover` lists 2026-07-28 only.** Its `supportedVersions` are the revisions a client may claim in the envelope of its next requests; a 2025-11-25 client never sends one, and opens with `initialize` instead, which the same endpoint answers. Listing 2025-11-25 there would invite a client to send an envelope the modern path refuses. The SDK's discover handler lists only the modern revisions for that reason, and the framework keeps it.

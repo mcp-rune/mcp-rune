@@ -57,3 +57,4 @@ export type {
   WorkflowPanelOptions
 } from './mcp/apps/workflow-panel-app/index.js'
 export { createWorkflowPanelApp } from './mcp/apps/workflow-panel-app/index.js'
+export type { AppResourcePolicy } from './mcp/protocol/protocol-definitions.js'

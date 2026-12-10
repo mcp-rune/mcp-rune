@@ -21,6 +21,12 @@
  * stdio the opening message fixes the connection's revision, and the server
  * exits on its own once its host closes its input.
  *
+ * A host's declaration of the MCP Apps extension reaches the server: a
+ * 2026-07-28 request that declares it, or a 2025-11-25 connection over stdio
+ * whose `initialize` did, is served views, and a 2025-11-25 request over HTTP,
+ * whose `initialize` was another request, is served as a host whose support
+ * is unknown.
+ *
  * Every other transport test mocks the SDK, so nothing proved the servers
  * work on the wire. These are the tests an SDK upgrade is made behind: they
  * reach the SDK only through `protocol-client.ts`.

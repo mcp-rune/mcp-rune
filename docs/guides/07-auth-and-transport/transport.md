@@ -81,6 +81,8 @@ Validation and tool-flow extensions run once per set of registries, not per requ
 
 A tool's log message reaches a 2026-07-28 client only when its request names a log level in `_meta`; a 2025-11-25 server declares no `logging` capability.
 
+`client.rendersViews` says whether the host renders MCP App views, read from the capabilities the request declares: `true` when they include the Apps extension, `false` when they omit it, absent when none were declared. A 2026-07-28 request declares them in its envelope, over HTTP and over stdio, so it is always known. Over stdio, a 2025-11-25 connection's `initialize` declares them for the connection. Over HTTP, a 2025-11-25 request after its `initialize` declares none, so it is absent there, and the apps are served as for a host whose support is unknown ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)). Spreading the request into `createServer`, as above, passes it on.
+
 ### Cache hints
 
 A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists:

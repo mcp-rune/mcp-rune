@@ -333,13 +333,15 @@ new AppRegistry(apps, { models, headerIcon, themeOverrides, kinds, selectionStor
 Boot validation: validateRegistries over models + resolved form classes
 (explicit and synthesized) + prompt classes — validate: 'throw' | 'warn' | 'off'
   ↓
-registry.registerTools(mcpServer, { createDataLayer, principal, extraContext })
+registry.registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })
   → For each app: registerAppTool(mcpServer, toolName, metadata, handler)
-  → handler wraps handleToolCall with layer context (dataLayer, modelLayer, …)
+  → rendersViews === false: skips app-only tools and apps with listedWithoutViews: false
+  → handler wraps handleToolCall with layer context (dataLayer, modelLayer, rendersViews, …)
   ↓
 registry.registerResources(mcpServer)
   → For each unique resourceUri: registerAppResource(mcpServer, ...)
-  → Resource callback returns cached HTML via getHtml(), with theme/kind injection
+  → Resource callback returns cached HTML via getHtml(), with theme/kind injection,
+    and the app's ui policy as the content item's _meta.ui
 ```
 
 Boot validation runs automatically inside `createDefaultAppRegistry` — it is the composition root that actually holds the form declarations, so it validates them itself rather than deferring to `createServer` (see [ADR 0012](../../architecture/decisions/0012-boot-validation-runs-automatically.md)). Declaration errors (unknown kind, form field that doesn't exist on the model, enum without values) fail at boot with a formatted report instead of surfacing as request-time errors; `validate: 'warn'` is the migration hatch, `'off'` skips.
@@ -801,7 +803,9 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `toolName` | `string` | No | MCP tool name (e.g., `new_model_app`); required for `registerApp` and for the tool to register |
 | `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` from the server's `ToolRegistry`, built per call from the session token |
 | `requiredScopes` | `string[]` | No | OAuth scopes a token must hold to call the tool, enforced by `HttpServer` when its `scopes` option names this registry; default none |
-| `visibility` | `string[]` | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM |
+| `visibility` | `string[]` | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM, and from a host known not to render views it is not registered at all |
+| `listedWithoutViews` | `boolean` | No | `false` for an app that exists only to collect input in a view (a picker, a form): not registered for a host known not to render views; default listed |
+| `ui` | `AppResourcePolicy` | No | What the view declares to the host on its `resources/read` content item (`_meta.ui`): `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `prefersBorder`, `domain` |
 | `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
 | `toolDescription` | `string` | No | Tool description for the LLM |
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
@@ -809,7 +813,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
 | `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource |
 
-The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, and any `extraContext` contributed by extensions. It never carries a raw API client.
+The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, `rendersViews` (`true`, `false`, or absent when the host did not say), and any `extraContext` contributed by extensions. It never carries a raw API client.
 
 ---
 
@@ -1043,7 +1047,13 @@ One generic renderer handles all model forms, lists, and details. Adding a new m
 
 ### Single-File HTML Bundles
 
-MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS and JS into one HTML file, so a view needs no script or stylesheet of its own from the network. One request remains: every bundle's `index.html` links the Geist and Geist Mono fonts from Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`). The app resources declare no CSP domains, so a host applying the MCP Apps default policy blocks that request and the views render in the next font of their stack (`--font-sans`, `--font-mono` in `shared/base.css`); a host that allows it loads the fonts from Google.
+MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS and JS into one HTML file, so a bundled view loads nothing from the network.
+
+### A Declared Policy for Every View
+
+A host enforces the content security policy a view's resource declares and blocks every origin it does not name; without one it applies the MCP Apps default, which allows no network request and no font from anywhere. Each bundled app declares `ui: { prefersBorder: true }` and no CSP domains, since it loads nothing, and asks for a border because hosts' defaults differ. The registry serves the policy as `_meta.ui` on the `resources/read` content item, where every host reads it. A test reads each built bundle with the policy its resource declares and fails on any `link`, `script`, `img` or `iframe` origin, CSS `url()` or `@import`, or `fetch` or `WebSocket` address the policy does not cover. `domain` is passed through as given, since each host sets its format ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)).
+
+Fonts are inherited, never loaded: `--font-sans` and `--font-mono` in `shared/base.css` fall back to the platform's system stacks, and a host that passes its own font variables sets them on the root, so its font wins.
 
 ### Lazy Association Resolution
 
@@ -1189,7 +1199,8 @@ renderWorkflows(data.workflows)
 ### Summary Block Guidelines
 
 - State the count or summary of what was displayed
-- Include "Do not repeat or summarize the data" to prevent the LLM from echoing JSON
+- Word it for what the host renders: `formatAppSummary` takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md))
+- Include "Do not repeat or summarize the data" only where the host renders views, to prevent the LLM from echoing JSON
 - Mention interactive capabilities (selection, card clicks, pagination)
 - Keep to 1-3 sentences — the goal is minimal LLM context overhead
 
