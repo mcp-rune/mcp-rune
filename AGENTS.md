@@ -131,6 +131,10 @@ Run the full gate locally before you tag or `/ship`. Master merges through PRs a
 
 Only when both are green do you tag and push. The one thing `verify:release` cannot check is the npm `publish` step: it needs an npm **automation** token (granular, 2FA-bypassing) in the `NPM_TOKEN` secret — a normal token fails publish with `EOTP` (one-time-password required). That is an account/secret setting, not a code fix.
 
+## Versioning
+
+Strict SemVer from 1.0.0, no notice period: a stable-tier break ships in a major release, an experimental-tier break may ship in a minor release and is named in the changelog under `### BREAKING`. Before 1.0.0 is tagged, every release may break. The full policy, including what counts as breaking, is in CONTRIBUTING.md under "Versioning policy"; the tiers are declared in `src/stability-tiers.ts`. Check a change's tier before choosing the release type.
+
 ## Decision records
 
 Non-trivial architecture and AI/LLM decisions get an ADR in `docs/architecture/decisions/` — see that folder's README for the template, numbering, and statuses. "Evaluated and deliberately deferred, with the constraints a future implementation must honor" is a first-class ADR outcome, as valuable as shipped code. PR descriptions summarize the decision; the ADR is the durable record a future maintainer reads to answer _"why is it built this way?"_.
@@ -149,4 +153,4 @@ Each sub-PR stays small enough to review and version-bumpable on its own; the ep
 
 ## Roadmap
 
-Workflow for the public Roadmap (milestones, `area:*` / `status:*` / `shipped-in:*` labels, theme convergence) lives in the local `rune-roadmap` skill at `.claude/skills/rune-roadmap/SKILL.md`. Invoke it explicitly with `/rune-roadmap` when you're about to open, label, close, or milestone-manage a Roadmap-relevant issue. It is intentionally opt-in (not auto-loaded) while the project is in heavy BREAKING-changes phase, since almost any issue could plausibly be Roadmap-relevant and auto-firing would defeat the extraction. It is a different skill from the `sdlc` plugin's `/sdlc:roadmap`, which reports where the project's epics stand.
+Workflow for the public Roadmap (milestones, `area:*` / `status:*` / `shipped-in:*` labels, theme convergence) lives in the local `rune-roadmap` skill at `.claude/skills/rune-roadmap/SKILL.md`. Invoke it explicitly with `/rune-roadmap` when you're about to open, label, close, or milestone-manage a Roadmap-relevant issue. It is intentionally opt-in (not auto-loaded), since almost any issue could plausibly be Roadmap-relevant and auto-firing would defeat the extraction. It is a different skill from the `sdlc` plugin's `/sdlc:roadmap`, which reports where the project's epics stand.

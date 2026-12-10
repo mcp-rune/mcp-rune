@@ -480,7 +480,7 @@ That's a complete extension — interface, factory, registration. No decorators,
 
 ## Stability
 
-`ApiExtension`, `ApiExtensionContext`, `ModelServiceMixin` and the `ModelService` members a mixin composes (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. Anything prefixed with `_` is internal.
+`ApiExtension`, `ApiExtensionContext`, `ModelServiceMixin` and the `ModelService` members a mixin composes (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under `### BREAKING` in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. Anything prefixed with `_` is internal.
 
 If you publish an extension as a separate package, pin a `peerDependencies` range on the major version you built against:
 

@@ -678,7 +678,7 @@ The decision is documented in the extensibility ADR with a concrete trigger for 
 
 ## Stability
 
-`ApiExtensionContext`, `HttpExtensionContext`, `ToolFlowExtensionContext`, and the `ModelService` mixin contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`.
+`ApiExtensionContext`, `HttpExtensionContext`, `ToolFlowExtensionContext`, and the `ModelService` mixin contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under `### BREAKING` in `CHANGELOG.md`.
 
 If you publish your extension as a separate package, pin a `peerDependencies` range:
 

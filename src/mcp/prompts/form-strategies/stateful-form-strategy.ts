@@ -451,49 +451,33 @@ export class StatefulFormStrategy extends BaseFormStrategy {
 
   /**
    * Get available sections for a prompt.
-   * Uses the sections configuration (first-class citizen) if available,
-   * otherwise falls back to fieldGroups for backward compatibility.
+   * Reads the `sections` configuration only: a prompt that declares field
+   * groups without sections has none.
    */
   static getSections(promptClass: StatefulPromptClass): SectionMetadata[] {
     const sections = promptClass.sections || {}
     const fieldGroups = promptClass.fieldGroups || {}
 
-    // If sections are defined, use them (first-class citizen)
-    if (Object.keys(sections).length > 0) {
-      return Object.entries(sections).map(([name, section]) => {
-        // Collect all fields from all groups in this section
-        const allFields = section.groups.flatMap(
-          (groupName) => fieldGroups[groupName]?.fields || []
-        )
+    return Object.entries(sections).map(([name, section]) => {
+      // Collect all fields from all groups in this section
+      const allFields = section.groups.flatMap((groupName) => fieldGroups[groupName]?.fields || [])
 
-        // Section is conditional if ANY of its groups are conditional
-        const conditionals = section.groups
-          .map((groupName) => fieldGroups[groupName]?.conditional)
-          .filter(Boolean) as Record<string, unknown>[]
-        const conditional = conditionals.length > 0 ? conditionals[0]! : null
+      // Section is conditional if ANY of its groups are conditional
+      const conditionals = section.groups
+        .map((groupName) => fieldGroups[groupName]?.conditional)
+        .filter(Boolean) as Record<string, unknown>[]
+      const conditional = conditionals.length > 0 ? conditionals[0]! : null
 
-        return {
-          name,
-          title: section.title,
-          required: section.required || false,
-          conditional,
-          fields: allFields,
-          groups: section.groups,
-          description: section.description
-        }
-      })
-    }
-
-    // Fallback to fieldGroups for backward compatibility
-    return Object.entries(fieldGroups).map(([name, group]) => ({
-      name,
-      title: group.context || name,
-      required: group.required || false,
-      conditional: group.conditional || null,
-      fields: group.fields,
-      groups: [name],
-      description: group.description
-    }))
+      return {
+        name,
+        title: section.title,
+        required: section.required || false,
+        conditional,
+        fields: allFields,
+        groups: section.groups,
+        description: section.description
+      }
+    })
   }
 
   static getDescription(): string {

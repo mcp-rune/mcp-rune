@@ -90,11 +90,13 @@ export {}
 
 Every symbol the package exports sits in one of three tiers. [`src/stability-tiers.ts`](../../../src/stability-tiers.ts) declares the tier of each subpath of `exports`, and lists each experimental symbol inside a stable subpath with the subpaths that export it and the reason it is experimental.
 
-- **Stable.** Removing it, renaming it, or narrowing what it accepts or widening what it returns is a breaking change, made only in a major release and listed under **BREAKING** in [`CHANGELOG.md`](../../../CHANGELOG.md). A minor release only adds to it.
-- **Experimental.** Tagged `@experimental` in its JSDoc, followed by its reason in a sentence and the module that declares the tiers, which editors show on hover. It may change or go in a minor release, never in a patch, and the change is listed under **BREAKING** in the changelog with what to do. A symbol is experimental only for a concrete reason to expect a break: it follows an upstream contract that is a draft or was just introduced, or it has no consumer yet and an open design question.
+- **Stable.** Removing it, renaming it, or narrowing what it accepts or widening what it returns is a breaking change, made only in a major release and listed under `### BREAKING` in [`CHANGELOG.md`](../../../CHANGELOG.md). No deprecation window comes first; a `@deprecated` tag, when one is given, is a courtesy the changelog names. A minor release only adds to it.
+- **Experimental.** Tagged `@experimental` in its JSDoc, followed by its reason in a sentence and the module that declares the tiers, which editors show on hover. It may change or go in a minor release, never in a patch, and each such break is named in the changelog under its own `### BREAKING` heading with what to do. A symbol is experimental only for a concrete reason to expect a break: it follows an upstream contract that is a draft or was just introduced, or it has no consumer yet and an open design question.
 - **Internal.** Everything `exports` does not reach, and, inside what it reaches, a member whose name starts with `_` or that is tagged `@internal`. It changes in any release without a note. No subpath is internal.
 
 A stable type may name an experimental one: a stable result type may hold an experimental variant. A member whose own type is experimental, such as an option of a stable constructor, is tagged `@experimental` too, so the line a deployer writes shows it, and it changes or goes with that type in a minor release.
+
+The policy takes effect at the 1.0.0 release; until then every release may break any tier, and the changelog names each break. What counts as breaking is stated in [CONTRIBUTING.md](../../../CONTRIBUTING.md#versioning-policy).
 
 A tier covers the TypeScript surface: names, signatures and types. A document or wire format the framework serves follows its upstream specification, and when that specification is a draft, a minor release may change it to follow the draft, listed in the changelog. The signature of `cimdExtension` is stable, while the Client ID Metadata Document it serves follows an IETF draft.
 
