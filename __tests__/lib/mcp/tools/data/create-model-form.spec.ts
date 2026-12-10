@@ -5,7 +5,10 @@
  * fields and the call's client can show a form, the tool answers with one
  * form elicitation for those fields, carrying the fields it asked for as
  * sealed request state, and completes the create on the retry with the
- * user's answers. A declined or dismissed form completes the call naming the
+ * user's answers. The answers are merged into the attributes before any
+ * interceptor runs, so a permission hook refuses and an audit hook records
+ * an answered value exactly as it would the same attribute passed in the
+ * call. A declined or dismissed form completes the call naming the
  * fields. Every call that cannot ask is answered as before, with an error
  * result naming the missing fields: a client that declared no form
  * elicitation, a 2025-11-25 client over HTTP, which the server has no channel
@@ -14,7 +17,9 @@
  *
  * Without the capability check a 2026-07-28 client that declared no
  * elicitation would get the SDK's `-32021` instead of the fields it has to
- * provide, and without the secret check a form would ask for a credential.
+ * provide, without the secret check a form would ask for a credential, and
+ * with the answers merged inside `execute` a deployer's interceptor never
+ * saw the values the record was created with.
  */
 
 import http from 'node:http'
@@ -24,8 +29,10 @@ import path from 'node:path'
 import { HttpServer } from '#src/mcp/http-server.js'
 
 import {
+  audited,
   catalog,
   CATALOG_NAME,
+  COMPLETED_BOOK_REFUSAL,
   createCatalogServer
 } from '../../../../__fixtures__/catalog-server.js'
 import { postModernRpc, rpcMessages } from '../../../../__fixtures__/oauth-http-server.js'
@@ -151,6 +158,47 @@ describe('create_model asking for missing fields', () => {
       signed: true,
       notes: 'A gift'
     })
+  })
+
+  it('a value given through the form is refused by an interceptor exactly as the same value given in attributes', async () => {
+    const completed = {
+      ...ANSWERS,
+      title: 'Finished in the form',
+      status: 'completed',
+      signed: true
+    }
+    const { result: first } = await create()
+
+    const { result: answered } = await create({
+      inputResponses: { missing_fields: { action: 'accept', content: completed } },
+      requestState: first.requestState
+    })
+    const { result: passed } = await create({ attributes: { notes: 'A gift', ...completed } })
+
+    expect(answered).toEqual(passed)
+    expect(answered).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: `Error: ${COMPLETED_BOOK_REFUSAL}` }]
+    })
+    expect(await catalog.list('book', { title: 'Finished in the form' })).toMatchObject({
+      records: []
+    })
+  })
+
+  it('an interceptor sees the attributes the form completed, as the record is created with them', async () => {
+    const { result: first } = await create()
+
+    const { result } = await create({
+      inputResponses: {
+        missing_fields: { action: 'accept', content: { ...ANSWERS, signed: true } }
+      },
+      requestState: first.requestState
+    })
+
+    expect(audited.at(-1)).toEqual({ notes: 'A gift', ...ANSWERS, signed: true })
+    expect(await catalog.find('book', String(result.structuredContent.id))).toMatchObject(
+      audited.at(-1)!
+    )
   })
 
   it('a boolean field is never required in a form', async () => {

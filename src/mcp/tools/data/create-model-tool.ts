@@ -36,7 +36,9 @@ function askedFields(state: unknown): string[] | undefined {
  *
  * When the data layer refuses the create for missing required fields and
  * the call's client can show a form, the tool asks the user for them in one
- * form and creates the record on the retry with the answers. It asks only
+ * form and creates the record on the retry with the answers, which
+ * `completeArgs` merges into the attributes before any interceptor runs, so
+ * every hook polices them as attributes passed in the call. It asks only
  * when a form can hold every missing field: none is secret or of a kind a
  * flat form cannot express, and there are at most 64. Every other refusal
  * is answered with an error result naming the fields, which tells the
@@ -117,18 +119,15 @@ export class CreateModelTool extends SaveModelBaseTool {
           ? { ...(user_id && { userId: user_id }), ...(parent_path && { parentPath: parent_path }) }
           : undefined
 
-      let values = attributes
       const asked = askedFields(this.requestState())
       if (asked) {
-        const form = this.formFor(model, asked)
-        const answer = this.inputResponse(MISSING_FIELDS, form.schema)
+        const answer = this.inputResponse(MISSING_FIELDS, this.formFor(model, asked).schema)
         if (answer && answer.action !== 'accept') return this.unansweredResult(asked, answer.action)
-        if (answer) values = { ...attributes, ...answer.content }
       }
 
       let data: Record<string, unknown>
       try {
-        data = await service.create(model, values, options)
+        data = await service.create(model, attributes, options)
       } catch (error) {
         if (error instanceof MissingRequiredFieldsError) {
           return this.askForMissingFields(model, error)
@@ -138,7 +137,7 @@ export class CreateModelTool extends SaveModelBaseTool {
 
       this.storeToolMemory({
         toolName: 'create_model',
-        toolArgs: { model, attributes: values },
+        toolArgs: { model, attributes },
         toolOutput: data,
         userId: user_id
       })
@@ -146,6 +145,20 @@ export class CreateModelTool extends SaveModelBaseTool {
       return this.structuredResponse({ status: 'created', model, id: data.id })
     } catch (error) {
       return this.formatError(error as Error)
+    }
+  }
+
+  override completeArgs(args: Record<string, unknown>): Record<string, unknown> {
+    const asked = askedFields(this.requestState())
+    const { model, attributes } = args
+    if (!asked || typeof model !== 'string' || !this.getWritableModelNames().includes(model)) {
+      return args
+    }
+    const answer = this.inputResponse(MISSING_FIELDS, this.formFor(model, asked).schema)
+    if (answer?.action !== 'accept') return args
+    return {
+      ...args,
+      attributes: { ...(attributes as Record<string, unknown>), ...answer.content }
     }
   }
 

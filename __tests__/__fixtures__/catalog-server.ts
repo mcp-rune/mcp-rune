@@ -3,6 +3,9 @@
  * held in memory: a book whose required fields a form can ask for, a shelf
  * with a required field no form can express, an account with a required
  * secret, and a ledger with more required fields than one form may hold.
+ * Its tools run behind two interceptors a deployer would write: one that
+ * records the attributes of every call it sees, and a permission policy
+ * refusing a book marked completed.
  * The tests of a create that asks the user for its missing fields serve it
  * over HTTP in process and over stdio from a child process.
  *
@@ -17,6 +20,7 @@ import type { ApiConfig, AttributesConfig } from '#src/mcp/models/model-definiti
 import type { McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { CreateModelTool } from '#src/mcp/tools/data/create-model-tool.js'
+import type { ToolInterceptor } from '#src/mcp/tools/tool-pipeline.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 
 export const CATALOG_NAME = 'catalog'
@@ -69,8 +73,31 @@ const models = { book: Book, shelf: Shelf, account: Account, ledger: Ledger }
 /** The records the catalog's tools create, shared by every request this process serves. */
 export const catalog = new InMemoryDataLayer({ models })
 
+/** The attributes of every call the audit interceptor saw, oldest first. */
+export const audited: Record<string, unknown>[] = []
+
+const audit: ToolInterceptor = {
+  name: 'audit',
+  before(ctx) {
+    audited.push({ ...(ctx.args.attributes as Record<string, unknown>) })
+  }
+}
+
+export const COMPLETED_BOOK_REFUSAL = 'Only a librarian may mark a book completed'
+
+const completedBookPolicy: ToolInterceptor = {
+  name: 'completed-book-policy',
+  before(ctx) {
+    const attributes = ctx.args.attributes as Record<string, unknown> | undefined
+    if (ctx.args.model === 'book' && attributes?.status === 'completed') {
+      throw new Error(COMPLETED_BOOK_REFUSAL)
+    }
+  }
+}
+
 const toolRegistry = new ToolRegistry({
   models,
+  interceptors: [audit, completedBookPolicy],
   toolClasses: { create_model: CreateModelTool },
   createApiClient: () => ({}) as ApiClient,
   dataLayer: () => catalog

@@ -321,6 +321,19 @@ export class BaseTool {
   }
 
   /**
+   * The arguments this call runs with once the answers it carries to the
+   * tool's input requests complete them. `ToolRegistry` calls it before the
+   * first interceptor, so every `before` hook sees, and may refuse or
+   * rewrite, a value the user gave as it does any other argument, and
+   * `execute` receives what the hooks left. A tool that takes values from
+   * `inputResponse` into its arguments merges them here, never in `execute`.
+   * The default returns `args` unchanged.
+   */
+  completeArgs(args: Record<string, unknown>): Record<string, unknown> {
+    return args
+  }
+
+  /**
    * Execute tool logic (override in subclasses). Returns the call's result,
    * or `this.requireInput(...)` to ask the user for input first.
    */
