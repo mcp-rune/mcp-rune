@@ -172,6 +172,10 @@ function renderTable(schema, records) {
   }
   const actionTh = document.createElement('th')
   actionTh.className = 'remove'
+  const actionThLabel = document.createElement('span')
+  actionThLabel.className = 'mr-visually-hidden'
+  actionThLabel.textContent = 'Remove'
+  actionTh.appendChild(actionThLabel)
   headerRow.appendChild(actionTh)
   thead.appendChild(headerRow)
   table.appendChild(thead)

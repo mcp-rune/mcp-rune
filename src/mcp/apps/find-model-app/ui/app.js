@@ -139,6 +139,10 @@ function renderTable(schema, records) {
   }
   const openTh = document.createElement('th')
   openTh.className = 'open'
+  const openThLabel = document.createElement('span')
+  openThLabel.className = 'mr-visually-hidden'
+  openThLabel.textContent = 'Open'
+  openTh.appendChild(openThLabel)
   headerRow.appendChild(openTh)
   thead.appendChild(headerRow)
   table.appendChild(thead)
