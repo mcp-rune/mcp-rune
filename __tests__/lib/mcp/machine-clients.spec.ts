@@ -96,6 +96,16 @@ function extensionsIn(result: Record<string, unknown>): Record<string, unknown> 
   return (result.capabilities as { extensions?: Record<string, unknown> }).extensions
 }
 
+const FORMER_ROUTE_SPELLINGS = [
+  '/mcp/m2m/token',
+  '/mcp/m2m/token/',
+  '/MCP/M2M/TOKEN',
+  '/Mcp/m2m/Token/',
+  '/mcp/m2m/token?grant_type=client_credentials'
+]
+
+const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+
 const LEGACY_INITIALIZE = {
   protocolVersion: '2025-11-25',
   capabilities: {},
@@ -130,6 +140,36 @@ describe('machine clients', () => {
     expect(formerRoute.status).toBe(404)
     expect(server.authServer.tokensIssued).toBe(0)
   })
+
+  it.each(['', '/api'])(
+    "no caller obtains a token minted with the server's credentials under any spelling or method of the former route (path prefix %j)",
+    async (pathPrefix) => {
+      const server = await serve({ pathPrefix })
+      server.authServer.registerClient('bookshelf-server', 'secret', 'books:read')
+
+      const replies = []
+      const expected = []
+      for (const path of FORMER_ROUTE_SPELLINGS) {
+        for (const method of HTTP_METHODS) {
+          const reply = await fetch(`${server.baseUrl}${path}`, { method })
+          const body = method === 'HEAD' ? '' : await reply.text()
+          replies.push({
+            request: `${method} ${path}`,
+            status: reply.status,
+            carriesNoToken: !body.includes('access_token')
+          })
+          expected.push({
+            request: `${method} ${path}`,
+            status: method === 'OPTIONS' ? 204 : 404,
+            carriesNoToken: true
+          })
+        }
+      }
+
+      expect(replies).toEqual(expected)
+      expect(server.authServer.tokensIssued).toBe(0)
+    }
+  )
 
   it('the token proxy refuses a client-credentials request that carries no client authentication', async () => {
     const server = await serve()
