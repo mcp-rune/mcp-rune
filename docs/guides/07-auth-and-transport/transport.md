@@ -118,7 +118,7 @@ const mcpConfig = {
 }
 ```
 
-An app's `ui://` view is its static bundle, the same for every caller, so `resources/read` of it is `public` for the same `ttlMs`, whatever `scope` says; an app's `getHtml` must not vary by caller. A 2025-11-25 result carries no cache fields.
+An app's `ui://` view is its static bundle, the same for every caller, so `resources/read` of it is `public` for the same `ttlMs`, whatever `scope` says; an app's `getHtml` must not vary by caller. When `HttpServer` lists each caller only what its scopes allow (`scopes.filterLists`, see the [OAuth 2.0 Discovery guide](./oauth2-discovery.md#listing-each-caller-only-what-its-scopes-allow)), the lists vary by caller: `scope: 'public'` is refused at start, and the views are read `private`. A 2025-11-25 result carries no cache fields.
 
 ### The request state key
 

@@ -18,7 +18,10 @@
  *     oauth-router). With `scopes` set, it also judges the token's scopes
  *     against those the requested operation declares and refuses a
  *     shortfall with `403 insufficient_scope`; the 401 challenge names the
- *     operation's scopes, or the basic set when it declares none. A kept
+ *     operation's scopes, or the basic set when it declares none. With
+ *     `scopes.filterLists`, it attaches the scopes the token grants, and an
+ *     operation they would not list needs none here, so an unauthenticated
+ *     request is challenged with the basic set whatever it names. A kept
  *     `AuthorizationServerUnavailableError` propagates to
  *     `authorizationServerUnavailableHandler`.
  *   - **Token mode**: attaches the static token that was configured at
@@ -38,7 +41,12 @@ import type { IntrospectionResponse } from 'openid-client'
 
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { requiredScopesForRequest } from '#src/mcp/scope-enforcement.js'
-import { missingScopes, parseScope, resourceScopes } from '#src/oauth2/scopes.js'
+import {
+  expandImpliedScopes,
+  missingScopes,
+  parseScope,
+  resourceScopes
+} from '#src/oauth2/scopes.js'
 import { AuthorizationServerUnavailableError, type OAuthService } from '#src/oauth2/service.js'
 import { principalOf } from '#src/oauth2/token-identity.js'
 import * as logger from '#src/runtime/logger.js'
@@ -64,6 +72,8 @@ export interface AuthenticatedMcpRequest extends Request {
   principal?: string
   introspection?: IntrospectionResponse
   authenticationError?: AuthorizationServerUnavailableError
+  /** The scopes the token grants, expanded by the implications, when lists are filtered by them. */
+  grantedScopes?: string[]
 }
 
 export function createMcpAuthenticationMiddleware({
@@ -123,7 +133,12 @@ export function createMcpAuthMiddleware({
       return
     }
 
-    const requiredScopes = requiredScopesForRequest(scopes, req.body)
+    if (scopes.filterLists) {
+      authReq.grantedScopes = [
+        ...expandImpliedScopes(parseScope(authReq.introspection?.scope), scopes.implications)
+      ]
+    }
+    const requiredScopes = requiredScopesForRequest(scopes, req.body, authReq.grantedScopes)
     const challengeScopes = requiredScopes.length > 0 ? requiredScopes : basicScopes
     const bearerToken = extractBearerToken(req)
     if (!bearerToken) {

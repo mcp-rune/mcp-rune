@@ -429,6 +429,14 @@ export interface McpServerRequest {
   /** The caller the request's token names; absent in token mode and over stdio. */
   principal?: string
   /**
+   * The scopes the request's token grants, expanded by the implications,
+   * when `HttpServer`'s `scopes.filterLists` is on; absent otherwise and over
+   * stdio. Hand it on to `createServer`, which then serves only the tools,
+   * prompts and apps they satisfy; `HttpServer` refuses to start when the
+   * server it builds was not filtered by it.
+   */
+  grantedScopes?: readonly string[]
+  /**
    * Resolves the access token this request's tools reach the backend with: a
    * token issued for the backend, obtained for the request's principal in
    * OAuth mode, never the token the client presented; the configured token

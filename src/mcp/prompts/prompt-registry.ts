@@ -18,6 +18,7 @@
  */
 
 import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
+import { grantsAll } from '#src/oauth2/scopes.js'
 
 import type { BasePrompt } from '../prompts/base-prompt.js'
 import type { PromptArgument } from './prompt-definitions.js'
@@ -148,6 +149,93 @@ export function missingRequiredArguments(
   return argumentsDeclaredBy(promptClass)
     .filter((argument) => argument.required && !Object.hasOwn(args, argument.name))
     .map((argument) => argument.name)
+}
+
+/**
+ * `registry` as a caller granted `grantedScopes`, already expanded by their
+ * implications, sees it: a prompt whose `requiredScopes` those scopes do not
+ * satisfy is absent from every lookup and every list of names or classes, so
+ * a tool reading prompts through the view answers it as an unknown one.
+ * While a prompt is hidden, the guide list `getToolDocDescriptionList` gives
+ * is written from the granted definitions, one `- "name" - description` line
+ * each; every other description the registry writes, and its stats, are
+ * passed through unchanged.
+ */
+export function promptsGrantedBy(
+  registry: PromptRegistry,
+  grantedScopes: readonly string[]
+): PromptRegistry {
+  const granted = <T extends PromptClass>(promptClass: T | null | undefined): T | null =>
+    promptClass && grantsAll(grantedScopes, promptClass.requiredScopes ?? []) ? promptClass : null
+  const grantedName = (name: string): boolean => granted(registry.getPromptClass(name)) !== null
+  const view: PromptRegistry = {
+    getDefinitions: () => registry.getDefinitions().filter(({ name }) => grantedName(name)),
+    getPrompt: (name, args) => {
+      if (!grantedName(name)) throw new Error(`Prompt "${name}" not found in registry.`)
+      return registry.getPrompt(name, args)
+    },
+    getPromptClass: (name) => granted(registry.getPromptClass(name))
+  }
+  if (registry.getModelBoundClasses) {
+    const classes = registry.getModelBoundClasses.bind(registry)
+    view.getModelBoundClasses = () =>
+      Object.fromEntries(
+        Object.entries(classes()).filter(([, promptClass]) => granted(promptClass))
+      )
+  }
+  if (registry.getPromptClassByModel) {
+    const byModel = registry.getPromptClassByModel.bind(registry)
+    view.getPromptClassByModel = (model) => granted(byModel(model))
+  }
+  if (registry.getPromptNameByModel) {
+    const nameByModel = registry.getPromptNameByModel.bind(registry)
+    view.getPromptNameByModel = (model) => {
+      const name = nameByModel(model)
+      return name !== null && grantedName(name) ? name : null
+    }
+  }
+  if (registry.getAllPromptNames) {
+    const names = registry.getAllPromptNames.bind(registry)
+    view.getAllPromptNames = () => names().filter(grantedName)
+  }
+  if (registry.getPromptInstance) {
+    const instance = registry.getPromptInstance.bind(registry)
+    view.getPromptInstance = (name, args) => (grantedName(name) ? instance(name, args) : null)
+  }
+  if (registry.getFormSchema) {
+    const formSchema = registry.getFormSchema.bind(registry)
+    view.getFormSchema = (name) => {
+      if (!grantedName(name)) throw new Error(`Unknown prompt: ${name}`)
+      return formSchema(name)
+    }
+  }
+  for (const passed of [
+    'getStats',
+    'getUnknownPromptError',
+    'getPromptRequiredModels',
+    'getRequiredPromptRestrictions',
+    'getBulkRecommendations',
+    'getRequiredPrompts',
+    'getPromptMap',
+    'getBulkRecommendedPrompts'
+  ] as const) {
+    const method = registry[passed]
+    if (typeof method === 'function') {
+      Object.assign(view, { [passed]: method.bind(registry) })
+    }
+  }
+  if (registry.getToolDocDescriptionList) {
+    const guideList = registry.getToolDocDescriptionList.bind(registry)
+    view.getToolDocDescriptionList = () => {
+      const definitions = registry.getDefinitions()
+      if (definitions.every(({ name }) => grantedName(name))) return guideList()
+      return definitions
+        .filter(({ name }) => grantedName(name))
+        .map(({ name, description }) => `- "${name}" - ${description ?? ''}`)
+        .join('\n')
+    }
+  }
+  return view
 }
 
 interface RegistryEntry {

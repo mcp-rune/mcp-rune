@@ -34,6 +34,7 @@ export {
   type PromptDefinition,
   type PromptRegistry,
   type PromptResult,
+  promptsGrantedBy,
   type RegisterOptions
 } from './mcp/prompts/prompt-registry.js'
 export { validatePromptClass } from './mcp/prompts/prompt-validator.js'

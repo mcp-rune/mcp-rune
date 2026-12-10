@@ -33,6 +33,11 @@
  * `listedWithoutViews: false`; every handler's context carries
  * `rendersViews`, so an app words its result for what the user saw.
  *
+ * Given the scopes a caller's token grants (`grantedScopes`, which
+ * `createServer` passes when `HttpServer` filters lists by scope), only the
+ * apps whose `requiredScopes` they satisfy have their tool registered, and
+ * only the views one of those apps serves are registered as resources.
+ *
  * What a view loads, and how the host frames it, is the app's `ui` policy,
  * served on the `resources/read` content item.
  */
@@ -56,6 +61,7 @@ import {
 } from '#src/mcp/protocol/index.js'
 import type { AppResourcePolicy, McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import { grantsAll } from '#src/oauth2/scopes.js'
 import * as logger from '#src/runtime/logger.js'
 import { getPrincipal } from '#src/runtime/request-context.js'
 
@@ -120,7 +126,7 @@ export interface AppDefinition {
   /**
    * The app's view, served as its `ui://` resource. It must be the same for
    * every caller: `resources/read` marks it `public`, so a shared cache may
-   * hand it to any caller.
+   * hand it to any caller, unless views are filtered by the caller's scopes.
    */
   getHtml?: () => string
   /**
@@ -234,6 +240,25 @@ interface RegisterToolsOptions {
    * passes `client.rendersViews`.
    */
   rendersViews?: boolean
+  /**
+   * The scopes the caller's token grants, expanded by their implications:
+   * only the apps whose `requiredScopes` they satisfy are registered. Absent,
+   * every app is. `createServer` passes its `grantedScopes`.
+   */
+  grantedScopes?: readonly string[]
+}
+
+interface RegisterResourcesOptions {
+  /** Milliseconds a 2026-07-28 client may reuse a view; five minutes by default. */
+  ttlMs?: number
+  /**
+   * The scopes the caller's token grants, expanded by their implications:
+   * only the views of apps whose `requiredScopes` they satisfy are
+   * registered, and a read of one is `private`, since whether a caller may
+   * read it depends on its token. Absent, every view is registered and read
+   * `public`.
+   */
+  grantedScopes?: readonly string[]
 }
 
 /** Registry of MCP Apps for any server. Provides tool and resource registration to the server factory. */
@@ -375,9 +400,10 @@ export class AppRegistry {
   registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
     assertServerHandle(mcpServer, 'AppRegistry.registerTools')
-    const { createDataLayer, principal, extraContext, rendersViews } = options
+    const { createDataLayer, principal, extraContext, rendersViews, grantedScopes } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
+      if (!granted(app, grantedScopes)) continue
 
       const visibility = app.visibility || ['model', 'app']
       if (rendersViews === false && (!visibility.includes('model') || !listedWithoutViews(app))) {
@@ -443,23 +469,26 @@ export class AppRegistry {
    * Register app resources on a server through the protocol seam.
    * This auto-manages the resources capability on the underlying server.
    * A view is the app's static bundle, the same for every caller, so a
-   * 2026-07-28 `resources/read` of it is `public`, fresh for `ttlMs`.
+   * 2026-07-28 `resources/read` of it is `public`, fresh for `ttlMs`, unless
+   * the views are filtered by `grantedScopes`.
    */
   registerResources(
     mcpServer: McpServerHandle,
-    { ttlMs = DEFAULT_CACHE_TTL_MS }: { ttlMs?: number } = {}
+    { ttlMs = DEFAULT_CACHE_TTL_MS, grantedScopes }: RegisterResourcesOptions = {}
   ): void {
     assertServerHandle(mcpServer, 'AppRegistry.registerResources')
     const registered = new Set<string>()
+    const scope = grantedScopes ? 'private' : 'public'
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue
+      if (!granted(app, grantedScopes)) continue
       registered.add(app.resourceUri)
       const ui = this.declaredPolicy(app.resourceUri)
       registerAppResource(
         mcpServer,
         app.name,
         app.resourceUri,
-        { description: app.description, cache: { ttlMs, scope: 'public' } },
+        { description: app.description, cache: { ttlMs, scope } },
         () => {
           try {
             const html = this.injectIntoHead(app.getHtml!())
@@ -550,6 +579,10 @@ function canonicalJson(value: unknown): string {
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
   }
   return JSON.stringify(value) ?? 'null'
+}
+
+function granted(app: AppDefinition, grantedScopes: readonly string[] | undefined): boolean {
+  return !grantedScopes || grantsAll(grantedScopes, app.requiredScopes ?? [])
 }
 
 function listedWithoutViews(app: AppDefinition): boolean {

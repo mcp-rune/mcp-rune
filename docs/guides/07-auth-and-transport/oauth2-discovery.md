@@ -333,6 +333,19 @@ Content-Type: application/json
 
 Protected Resource Metadata lists in `scopes_supported` the minimal set basic use needs: the scopes of `oauth.scopes`, never `offline_access`, which governs refresh-token issuance between the client and the authorization server and grants nothing on this resource. A client that has no challenge to go by requests that set, and reaches an operation needing more by step-up after a 403. Keep `oauth.scopes` to what every user needs, and declare the rest on the operations that need it. The design and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
 
+### Listing each caller only what its scopes allow
+
+By default every caller is listed every tool, prompt and app, and learns what an operation needs from its `403`. Add `filterLists: true` to the `scopes` option to list each caller only what its token's scopes, with their implications, satisfy. `HttpServer` then hands the scopes the token grants to your `createServer` callback as `grantedScopes`, on the request it receives; a callback that spreads the request into `createServer`, as the guides show, passes them on, and `start()` rejects one that does not. The server built for the request holds only the tools, prompts and apps those scopes satisfy:
+
+- `tools/list`, `prompts/list` and `resources/list` hold only those, and `get_prompt_guide` offers only the guides the caller may read.
+- A `tools/call`, `prompts/get`, `completion/complete` or `resources/read` naming anything else is answered exactly as a name the server does not know, with no `403` and no challenge, so the reply tells the caller nothing about what exists.
+- A tool the caller is listed is still judged per call: a call whose arguments add a scope the token lacks, through `requiredScopesFor`, is refused with `403 insufficient_scope`.
+- An unauthenticated request is challenged with the basic set, whatever it names.
+
+Turn it on only when your authorization server grants a user every scope they hold at sign-in. A client asks for a broader scope only after a call is refused, and it never calls a tool it is not shown, so behind an authorization server that grants the minimal set first, filtering hides the operations a user could have stepped up to. A deployment whose operations declare no scope lists exactly what it lists without the option.
+
+The lists then vary by caller, so they must not be cached `public`: `start()` rejects `filterLists` with `cache: { scope: 'public' }` on `createServer`. They are `private` by default, and an app's view is read `private` too, since whether a caller may read it depends on its token.
+
 ## Unauthorized Response Contract
 
 Every request to `/mcp` without a valid bearer token receives:
