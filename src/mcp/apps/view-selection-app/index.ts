@@ -64,12 +64,20 @@ export function createViewSelectionApp({
     name: 'View Selection',
     description: 'Inspect and manage stored record selections',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to see what's currently selected, drop specific records, or convert a filter-based selection into explicit IDs. ` +
       `Renders the selection selectionId names: ids-mode as a removable table, filter-mode as chips with a Materialize action. ` +
       `If no selectionId is given, the app lists every live selection as a summary. ` +
       `For programmatic access without UI, use get_selection. ` +
+      `Available models: ${modelNames.join(', ')}. ` +
+      `Available columns — ${columnInfo}.`,
+    toolDescriptionWithoutViews:
+      `Use this when the user wants to see what's currently selected. ` +
+      `Answers the records of the selection selectionId names, or a filter-mode selection's filters and count; ` +
+      `if no selectionId is given, it lists every live selection as a summary. ` +
+      `Remove records with remove_from_selection, and turn a filter-mode selection into explicit IDs with materialize_selection. ` +
       `Available models: ${modelNames.join(', ')}. ` +
       `Available columns — ${columnInfo}.`,
 
@@ -90,7 +98,8 @@ export function createViewSelectionApp({
         dataLayer,
         modelLayer,
         selectionStore,
-        principal
+        principal,
+        rendersViews
       }: AppToolContext & { modelLayer?: ModelLayerFactory } = {}
     ): Promise<ToolResult> {
       if (!selectionStore) {
@@ -125,7 +134,7 @@ export function createViewSelectionApp({
             },
             { type: 'text', text: summaryText }
           ],
-          _meta: appResponseMeta(summaryText)
+          ...appResponseMeta(summaryText, rendersViews)
         }
       }
 
@@ -137,7 +146,7 @@ export function createViewSelectionApp({
             { type: 'text', text: JSON.stringify({ view: 'empty', selectionId }) },
             { type: 'text', text }
           ],
-          _meta: appResponseMeta(text)
+          ...appResponseMeta(text, rendersViews)
         }
       }
 
@@ -169,7 +178,7 @@ export function createViewSelectionApp({
       if (entry.mode === 'filter') {
         const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${
           Object.keys(entry.filters).length
-        } filter(s). Materialize to prune individual rows.`
+        } filter(s). Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
         return {
           content: [
             {
@@ -187,7 +196,7 @@ export function createViewSelectionApp({
             },
             { type: 'text', text: summary }
           ],
-          _meta: appResponseMeta(summary)
+          ...appResponseMeta(summary, rendersViews)
         }
       }
 
@@ -221,8 +230,10 @@ export function createViewSelectionApp({
         count: records.length,
         ids: entry.ids,
         totalRecords: entry.total,
-        context:
-          'Each row has an × to remove it from the selection; "Clear selection" empties the entry. Use bulk_action_models with these IDs to act on them.'
+        rendersViews,
+        context: 'Use bulk_action_models with these IDs to act on them.',
+        viewContext:
+          'Each row has an × to remove it from the selection; "Clear selection" empties the entry.'
       })
 
       return {
@@ -243,7 +254,7 @@ export function createViewSelectionApp({
           },
           { type: 'text', text: summary }
         ],
-        _meta: appResponseMeta(summary)
+        ...appResponseMeta(summary, rendersViews)
       }
     },
 

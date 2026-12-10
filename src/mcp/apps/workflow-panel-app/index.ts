@@ -39,7 +39,8 @@ export interface WorkflowPanelOptions {
  * Create the workflow panel app. Returns a `[panelApp, dataApp]` pair: the
  * panel is LLM-visible (so the model can suggest it); the data tool is
  * `visibility: ['app']` and serves the full JSON list to the iframe at
- * connect time.
+ * connect time. A host known not to render views is listed neither, since
+ * `suggest_workflow` launches the same workflows.
  */
 export function createWorkflowPanelApp({
   workflows,
@@ -53,6 +54,8 @@ export function createWorkflowPanelApp({
     name: 'Workflow Panel',
     description: 'Interactive launcher showing available workflows as categorized cards',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    listedWithoutViews: false,
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Show an interactive panel with all available workflows. ` +
@@ -62,18 +65,17 @@ export function createWorkflowPanelApp({
 
     toolInputSchema: {},
 
-    handleToolCall(): Promise<ToolResult> {
-      return Promise.resolve({
-        content: [
-          {
-            type: 'text',
-            text:
-              `Workflow panel displayed with ${workflows.length} workflow${workflows.length === 1 ? '' : 's'}. ` +
-              `Do not repeat or list the workflows — the user can see them in the panel. ` +
-              `Clicking a card launches it via suggest_workflow.`
-          }
-        ]
-      })
+    handleToolCall(_args, context): Promise<ToolResult> {
+      const count = `${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
+      const text =
+        context.rendersViews === true
+          ? `Workflow panel displayed with ${count}. ` +
+            `Do not repeat or list the workflows — the user can see them in the panel. ` +
+            `Clicking a card launches it via suggest_workflow.`
+          : `Workflow panel opened with ${count}; it may not have been shown, since this host did not say whether it renders views. ` +
+            `If the user did not see it, offer these workflows, each launched via suggest_workflow: ` +
+            `${workflows.map((w) => `${w.title} (${w.name})`).join('; ') || 'none'}.`
+      return Promise.resolve({ content: [{ type: 'text', text }] })
     },
 
     getHtml

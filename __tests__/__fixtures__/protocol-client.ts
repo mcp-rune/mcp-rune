@@ -129,18 +129,28 @@ export interface ConnectOptions {
   clientName?: string
   /** Declares the `elicitation` capability and answers each form with it. */
   elicitation?: ElicitationAnswer
+  /** Declares the MCP Apps extension, as a host that renders views does. */
+  rendersViews?: boolean
+}
+
+const APPS_EXTENSION = {
+  'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] }
 }
 
 function newClient({
   revision,
   clientName = 'bookshelf-client',
-  elicitation
+  elicitation,
+  rendersViews
 }: ConnectOptions): Client {
   const client = new Client(
     { name: clientName, version: '1.0.0' },
     {
       ...(revision && { versionNegotiation: { mode: { pin: revision } } }),
-      ...(elicitation && { capabilities: { elicitation: { form: {} } } })
+      capabilities: {
+        ...(elicitation && { elicitation: { form: {} } }),
+        ...(rendersViews && { extensions: APPS_EXTENSION })
+      }
     }
   )
   if (elicitation) {

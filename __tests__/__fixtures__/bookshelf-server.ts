@@ -2,8 +2,9 @@
  * A bookshelf MCP server built only from the framework's own registries: a
  * tool that reads its arguments, a tool that fails, a tool that reports its
  * progress, a tool that sends a log message, a tool that asks the user to
- * confirm before it completes, a prompt and an app with a
- * `ui://` resource. The protocol handshake tests serve it over Streamable HTTP
+ * confirm before it completes, a prompt, an app with a `ui://` resource
+ * whose result says whether the user can see its view, and a tool only that
+ * view calls. The protocol handshake tests serve it over Streamable HTTP
  * in process and over stdio from a child process, to clients of both revisions.
  *
  * Imported by plain Node through `source-loader.mjs` as well as by Vitest, so
@@ -13,6 +14,7 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import { formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
@@ -166,8 +168,25 @@ const appRegistry = new AppRegistry([
     description: 'Shows a book',
     toolDescription: 'Show a book in a view',
     toolInputSchema: {},
-    handleToolCall: async () => textResult('{}'),
+    handleToolCall: async (_args, context) =>
+      textResult(
+        formatAppSummary({
+          toolName: 'show_book_app',
+          count: 1,
+          ids: ['dune'],
+          rendersViews: context.rendersViews as boolean | undefined
+        })
+      ),
     getHtml: () => SHOW_BOOK_HTML
+  },
+  {
+    toolName: 'shelve_book_app_data',
+    resourceUri: SHOW_BOOK_RESOURCE,
+    name: 'Shelve book data',
+    description: 'The shelves the show-book view offers',
+    toolInputSchema: {},
+    visibility: ['app'],
+    handleToolCall: async () => textResult('{"shelves":["fiction"]}')
   }
 ])
 

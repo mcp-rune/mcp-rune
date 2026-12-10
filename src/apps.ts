@@ -29,6 +29,8 @@ export { createDefaultAppRegistry } from './mcp/apps/lib/create-default-registry
 export type { CreateModelFormAppOptions } from './mcp/apps/lib/create-model-form-app.js'
 export { createModelFormApp } from './mcp/apps/lib/create-model-form-app.js'
 export { generateDetailSchema } from './mcp/apps/lib/detail-schema.js'
+export type { AppSummaryInput } from './mcp/apps/lib/format-summary.js'
+export { appResponseMeta, extractIds, formatAppSummary } from './mcp/apps/lib/format-summary.js'
 export { humanize, pluralize } from './mcp/apps/lib/helpers.js'
 export { generateListSchema } from './mcp/apps/lib/list-schema.js'
 export type { AppDefinition, KindExtension, ThemeOverrides } from './mcp/apps/lib/registry.js'
@@ -57,3 +59,4 @@ export type {
   WorkflowPanelOptions
 } from './mcp/apps/workflow-panel-app/index.js'
 export { createWorkflowPanelApp } from './mcp/apps/workflow-panel-app/index.js'
+export type { AppResourcePolicy } from './mcp/protocol/protocol-definitions.js'

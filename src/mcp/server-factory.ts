@@ -11,7 +11,8 @@
  * high-level API, after declaring their capabilities.
  *
  * MCP Apps (tools + resources) are registered by the `AppRegistry` through
- * the same seam.
+ * the same seam, told by `client.rendersViews` whether the host renders
+ * their views.
  * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
  * data layer configured on the `ToolRegistry` serves tools and apps alike.
  *
@@ -64,7 +65,12 @@ interface CreateServerConfig {
    * tool's log message reaches a client whose request names a log level.
    */
   era?: ProtocolEra
-  /** The client the request names, for the log, error-tracking and tracing context. */
+  /**
+   * The client the request names, for the log, error-tracking and tracing
+   * context. Its `rendersViews` decides which app tools are registered and
+   * what their results say (ADR 0022); without it the host's support is
+   * unknown, and every app tool is registered.
+   */
   client?: ClientIdentity
   /**
    * @deprecated There is no session: ignored, and always `undefined` in the
@@ -130,6 +136,36 @@ function unroutedSearchGroups(
   )
 }
 
+function conflictingViewPolicies(appRegistry: AppRegistry | undefined): Issue[] {
+  return (appRegistry?.getViewPolicyConflicts?.() ?? []).map(({ resourceUri, toolNames }) => ({
+    level: 'error' as const,
+    scope: 'app' as const,
+    model: toolNames[1],
+    message:
+      `${toolNames[0]} and ${toolNames[1]} share the view ${resourceUri} ` +
+      'but declare different ui policies, and a view is served with one',
+    hint: `declare the same ui on both, or on one of them only`
+  }))
+}
+
+/**
+ * Refuse, or under `validate: 'warn'` log, apps sharing a view that declare
+ * different policies. Checked once the tool-flow extensions have registered
+ * their apps, so theirs are checked too.
+ */
+function validateViewPolicies(
+  appRegistry: AppRegistry | undefined,
+  validate: CreateServerConfig['validate'],
+  name: string
+): void {
+  if (validate === 'off') return
+  const errors = conflictingViewPolicies(appRegistry)
+  if (errors.length === 0) return
+  const report = { errors, warnings: [] }
+  if (validate === 'warn') logger.warn(formatReport(report), { service: name })
+  else throw new SchemaValidationError(report)
+}
+
 const NO_REGISTRY = {}
 
 /**
@@ -190,6 +226,7 @@ function prepareRegistries(
     }
     applyToolFlowExtensions(toolFlowExtensions, appRegistry, extraContext, name)
   }
+  validateViewPolicies(appRegistry, validate, name)
 
   entries.set(key, extraContext)
   return extraContext
@@ -297,6 +334,7 @@ export function createServer({
     appRegistry.registerTools(mcpServer, {
       createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
       ...(principal !== undefined && { principal }),
+      ...(client.rendersViews !== undefined && { rendersViews: client.rendersViews }),
       extraContext
     })
     appRegistry.registerResources(

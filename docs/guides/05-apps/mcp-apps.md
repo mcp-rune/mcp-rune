@@ -376,8 +376,8 @@ Both bundles wrap the same `src/mcp/apps/shared/model-form/main.js` client modul
 
 Registry that manages app registrations. Key methods:
 
-- `registerTools(mcpServer, { createDataLayer, principal, extraContext })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build.
-- `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time)
+- `registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, whether the host renders views (`rendersViews`), and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build. For a host known not to render views (`rendersViews: false`) it registers no tool whose visibility lacks `model` and no app with `listedWithoutViews: false`; see [Hosts with and without views](#hosts-with-and-without-views).
+- `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time), each with the policy its app declares in `ui` as the content item's `_meta.ui`
 - `registerApp(app)` — Adds one more `AppDefinition` after construction (e.g. a custom app)
 
 Data access comes from the server: `createServer` passes `createDataLayer: () => toolRegistry.createDataLayer(getAccessToken)`, and every call of an app with `needsAuth: true` gets its result as `context.dataLayer`. The `ToolRegistry` builds it as it does for its tools — an API client from the session's access token through its `createApiClient`, its `dataLayer` factory (or the default adapter with its `ApiExtension` mixins), wrapped in the search-enabled seam — so apps and tools share one data layer and apps never see the raw API client. With no token, or no `createApiClient` on the `ToolRegistry`, the app call fails with that error. The app registry has no data-access option of its own.
@@ -462,6 +462,62 @@ const appRegistry = createDefaultAppRegistry({
 ```
 
 The registry injects these as a `<style>` block (a `:root { … }` override plus the raw CSS) before `</head>` when serving each app's HTML resource. On top of that, apps also honor host-pushed styling at runtime via `onhostcontextchanged` (`applyDocumentTheme`, `applyHostStyleVariables`).
+
+### Fonts
+
+The bundled views load no font: they use the host's `--font-sans` and `--font-mono` when it passes them, and the platform's system stack otherwise. Prefer a font the platform provides, set through `themeOverrides.cssVariables`.
+
+A font loaded from another origin, through an `@font-face` in `themeOverrides.css`, is blocked by the host: each bundled view declares a policy with no `resourceDomains`, and a host loads nothing from an origin the policy does not name. To load one, declare its origin on every view, by re-registering each app with the origin added to its `ui.csp`. `registerApp` logs that it overwrites each app, which is expected here, and a host that passes its own font still wins over yours:
+
+```ts file=examples/mcp-apps-theming-font.ts
+import type { AppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry: AppRegistry): AppRegistry {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+```js file=examples/mcp-apps-theming-font.js
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry) {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+Pass `fontOverrides` as `themeOverrides` to `createDefaultAppRegistry`, then the registry it returns to `allowFontOrigin`, before handing it to `createServer`.
 
 ## Integration with Prompts
 
@@ -1005,6 +1061,23 @@ Each app gets its **own** `select_*_records` tool bound to its `resourceUri`, be
 | `remove_from_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
 | `clear_selection`             | `['model', 'app']` | LLM, `view_selection_app` UI   |
 | `materialize_selection`       | `['model', 'app']` | LLM, `view_selection_app` UI   |
+
+## Hosts with and without views
+
+Not every host renders MCP App views: Claude, ChatGPT and VS Code do, a terminal client does not. A host that does declares the Apps extension (`io.modelcontextprotocol/ui`) in its client capabilities; the framework reads it from each request and hands it to `createServer` as `client.rendersViews`, which `HttpServer` and `StdioServer` pass to the `createServer` callback with the rest of the request. Forward `client` from the request to `createServer`, or every request is served as a host whose support is unknown. What each case gets ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)):
+
+| `client.rendersViews` | Tools listed | What a result tells the model |
+| --- | --- | --- |
+| `true` | every app tool | the user can see the records; do not repeat them, and the payload is marked `transient` |
+| `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel) | present the records it carries; nothing is marked `transient` |
+| absent | every app tool | the records may not have been shown: give the count and the ids, not every field |
+
+An app you write follows the same rule through three things on its definition and its context:
+
+- **`listedWithoutViews: false`** marks an app that exists only to collect input in a view, so a host without views is not listed it; give that host a data tool that reaches the same outcome.
+- **`toolDescriptionWithoutViews`** is the description a host without views is listed, for an app whose `toolDescription` describes its view, so the model is not told of a table or a card it will never show; the bundled find, show and selection apps and `get_selection` set it, and `get_form_data` sets `listedWithoutViews: false`, since no form exists there.
+- **`context.rendersViews`** reaches every `handleToolCall`, so its result can say what the user saw. `formatAppSummary`, exported from `@mcp-rune/mcp-rune/apps` with `appResponseMeta` and `extractIds`, words the three cases for a list of records, and says what a view's controls offer (its `viewContext`) only where the view may be on screen; `appResponseMeta(summary, rendersViews)` marks the payload transient only where it is.
+- **`ui`** declares what the view loads and how the host frames it, served on its `resources/read` content item: `csp` (`connectDomains` for `fetch` and WebSocket, `resourceDomains` for scripts, stylesheets, images, fonts and media, `frameDomains`, `baseUriDomains`), `permissions` (`camera`, `microphone`, `geolocation`, `clipboardWrite`), `prefersBorder`, and `domain`. A host blocks every origin the policy does not name, so declare every one the view loads from. `domain` is passed through as given: its format is each host's, so read that host's documentation before setting it. The bundled views load nothing from the network and declare `{ prefersBorder: true }`. Apps sharing a `resourceUri` share one view and one policy: declare `ui` on one of them, or the same `ui` on each. `createServer` refuses at start-up apps on the same view that declare different `ui`, with a `SchemaValidationError` naming both apps and the view (`validate: 'warn'` logs it instead); `AppRegistry.getViewPolicyConflicts()` lists such pairs.
 
 ## Design Decisions
 

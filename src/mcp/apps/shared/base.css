@@ -9,9 +9,11 @@
  *  - A host can flip the theme by setting [data-theme] on the document root,
  *    or it follows `prefers-color-scheme` automatically.
  *
- * Geist + Geist Mono are loaded per-app via a <link> to Google Fonts — they
- * cannot be inlined by Vite singlefile, so the bundle still depends on the
- * network for the font itself; system fallbacks keep layout intact offline.
+ * Fonts are inherited, never loaded: a host that passes `--font-sans` and
+ * `--font-mono` sets them on the root after this stylesheet, so its font
+ * wins; otherwise a view uses the platform's system stack. A view loads
+ * nothing from the network, so its resource declares no CSP domains
+ * (ADR 0022).
  */
 
 :root,
@@ -47,8 +49,8 @@
   --radius-lg: 11px;
   --radius-pill: 999px;
 
-  --font-sans: Geist, Inter, system-ui, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 @media (prefers-color-scheme: dark) {

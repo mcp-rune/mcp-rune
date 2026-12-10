@@ -25,6 +25,16 @@
  * Selections therefore outlive the server build that stored them. A deployer
  * running several nodes passes a `SelectionStore` over shared storage as the
  * `selectionStore` option; see `selection-store.ts` for the rules it keeps.
+ *
+ * Whether the host renders views reaches the registry as the `rendersViews`
+ * option of `registerTools`, which `createServer` passes from its `client`
+ * (ADR 0022). For a host known not to render them, no tool a model cannot
+ * see is registered, nor an app whose definition sets
+ * `listedWithoutViews: false`; every handler's context carries
+ * `rendersViews`, so an app words its result for what the user saw.
+ *
+ * What a view loads, and how the host frames it, is the app's `ui` policy,
+ * served on the `resources/read` content item.
  */
 
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
@@ -44,7 +54,7 @@ import {
   registerAppResource,
   registerAppTool
 } from '#src/mcp/protocol/index.js'
-import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import type { AppResourcePolicy, McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 import { getPrincipal } from '#src/runtime/request-context.js'
@@ -67,6 +77,12 @@ export interface AppDefinition {
   requiredScopes?: readonly string[]
   visibility?: string[]
   /**
+   * `false` for an app that exists only to collect input in a view, such as
+   * a picker or a form: it is not listed to a host known not to render
+   * views, where a data tool reaches the same outcome. Default: listed.
+   */
+  listedWithoutViews?: boolean
+  /**
    * Names of the search groups this app's tool searches through
    * `dataLayer.groupSearchNormalized`. `createServer` throws unless the
    * `ToolRegistry`'s `searchGroups` routes each one.
@@ -75,6 +91,12 @@ export interface AppDefinition {
   name: string
   description: string
   toolDescription?: string
+  /**
+   * The tool description listed to a host known not to render views, for an
+   * app whose `toolDescription` describes its view: what the tool does and
+   * answers there, with no view to speak of. Default: `toolDescription`.
+   */
+  toolDescriptionWithoutViews?: string
   toolInputSchema?: Record<string, unknown>
   /**
    * Tool annotations forwarded to registerAppTool. Read-only apps should
@@ -99,6 +121,17 @@ export interface AppDefinition {
    * hand it to any caller.
    */
   getHtml?: () => string
+  /**
+   * What the view declares to the host: the origins it loads from (`csp`),
+   * the permissions it asks for, whether it wants a border, and a dedicated
+   * origin (`domain`, in the format each host documents). Served on the
+   * `resources/read` content item as `_meta.ui`. A host blocks every origin
+   * the policy does not name, so it must cover everything the view loads.
+   * Apps sharing a `resourceUri` share its view and its policy: one of them
+   * may declare it, or each the same one; `createServer` refuses at
+   * start-up apps sharing a view that declare different policies.
+   */
+  ui?: AppResourcePolicy
 }
 
 /**
@@ -191,6 +224,14 @@ interface RegisterToolsOptions {
    * through the server factory.
    */
   extraContext?: Record<string, unknown>
+  /**
+   * Whether the host renders views, handed to every app as
+   * `context.rendersViews`. `false` leaves out every tool whose visibility
+   * lacks `model` and every app with `listedWithoutViews: false`; absent, the
+   * host's support is unknown and every tool is registered. `createServer`
+   * passes `client.rendersViews`.
+   */
+  rendersViews?: boolean
 }
 
 /** Registry of MCP Apps for any server. Provides tool and resource registration to the server factory. */
@@ -284,6 +325,26 @@ export class AppRegistry {
     return groups
   }
 
+  /**
+   * Each pair of apps that share a view but declare different `ui`
+   * policies, the first app to declare one paired with each that differs
+   * from it. Empty when every view has one policy.
+   */
+  getViewPolicyConflicts(): Array<{ resourceUri: string; toolNames: [string, string] }> {
+    const declared = new Map<string, { toolName: string; policy: string }>()
+    const conflicts: Array<{ resourceUri: string; toolNames: [string, string] }> = []
+    for (const [toolName, app] of this._apps) {
+      if (!app.resourceUri || !app.ui) continue
+      const policy = canonicalJson(app.ui)
+      const first = declared.get(app.resourceUri)
+      if (!first) declared.set(app.resourceUri, { toolName, policy })
+      else if (first.policy !== policy) {
+        conflicts.push({ resourceUri: app.resourceUri, toolNames: [first.toolName, toolName] })
+      }
+    }
+    return conflicts
+  }
+
   /** Look up a registered app by tool name. */
   getApp(toolName: string): AppDefinition | undefined {
     return this._apps.get(toolName)
@@ -312,17 +373,23 @@ export class AppRegistry {
   registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
     assertServerHandle(mcpServer, 'AppRegistry.registerTools')
-    const { createDataLayer, principal, extraContext } = options
+    const { createDataLayer, principal, extraContext, rendersViews } = options
     for (const app of this._apps.values()) {
       if (!app.toolName || !app.handleToolCall) continue
 
       const visibility = app.visibility || ['model', 'app']
+      if (rendersViews === false && (!visibility.includes('model') || !listedWithoutViews(app))) {
+        continue
+      }
 
       registerAppTool(
         mcpServer,
         app.toolName,
         {
-          description: app.toolDescription,
+          description:
+            rendersViews === false
+              ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
+              : app.toolDescription,
           inputSchema: app.toolInputSchema,
           ...(app.annotations ? { annotations: app.annotations } : {}),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }
@@ -335,7 +402,8 @@ export class AppRegistry {
               ...(extraContext ?? {}),
               formSubmitMode: this._formSubmitMode,
               selectionStore: this._selectionStore,
-              principal: getPrincipal() ?? principal
+              principal: getPrincipal() ?? principal,
+              rendersViews
             }
 
             context.modelLayer = this._modelLayer
@@ -383,6 +451,7 @@ export class AppRegistry {
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue
       registered.add(app.resourceUri)
+      const ui = this.declaredPolicy(app.resourceUri)
       registerAppResource(
         mcpServer,
         app.name,
@@ -396,7 +465,8 @@ export class AppRegistry {
                 {
                   uri: app.resourceUri!,
                   mimeType: APP_RESOURCE_MIME_TYPE,
-                  text: html
+                  text: html,
+                  ...(ui && { _meta: { ui } })
                 }
               ]
             }
@@ -412,6 +482,14 @@ export class AppRegistry {
         }
       )
     }
+  }
+
+  /** The policy the view at `resourceUri` declares: that of the first app serving it that sets `ui`. */
+  private declaredPolicy(resourceUri: string): AppResourcePolicy | undefined {
+    for (const app of this._apps.values()) {
+      if (app.resourceUri === resourceUri && app.ui) return app.ui
+    }
+    return undefined
   }
 
   /**
@@ -457,6 +535,22 @@ export class AppRegistry {
     const json = escapeJsonForScript(JSON.stringify(this._kindRenderHints))
     return `<script>window.__MCP_RUNE_KIND_RENDERERS__=${json};</script>`
   }
+}
+
+/** JSON in which every object's keys are sorted, so equal policies compare equal. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+function listedWithoutViews(app: AppDefinition): boolean {
+  return app.listedWithoutViews !== false
 }
 
 /** Make a JSON literal safe to embed inside a `<script>` block. */
