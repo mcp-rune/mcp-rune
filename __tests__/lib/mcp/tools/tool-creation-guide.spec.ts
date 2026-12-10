@@ -10,7 +10,8 @@
  * it is checked here, the way the prompt guide's example is.
  *
  * Without it the example did not compile under strict TypeScript, and a call
- * carrying an answer but no state crashed it.
+ * carrying an answer but no state crashed it. A replay of its confirmed retry,
+ * which the seal allows, deletes nothing.
  */
 
 import { readFileSync } from 'node:fs'
@@ -162,6 +163,17 @@ describe("the tools guide's example of a tool asking for input", () => {
     })
 
     expect(retry.content).toEqual([{ type: 'text', text: 'Deleted "Dune".' }])
+    expect(books.deletions).toEqual(['b1'])
+  })
+
+  it('deletes nothing when its confirmed retry is replayed', async () => {
+    const first = await deleteBook()
+    const retry = { inputResponses: CONFIRMED, requestState: first.requestState }
+    await deleteBook(retry)
+
+    const replay = await deleteBook(retry)
+
+    expect(replay).toMatchObject({ isError: true })
     expect(books.deletions).toEqual(['b1'])
   })
 

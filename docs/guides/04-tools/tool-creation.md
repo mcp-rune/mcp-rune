@@ -613,6 +613,8 @@ export class DeleteBookTool extends BaseTool {
     if (answer.action !== 'accept' || !answer.content.confirm) {
       return textResult(`"${asked.title}" stays on the shelf.`)
     }
+    // A replay of this retry finds the book gone and deletes nothing.
+    await this.requireDataLayer().find('book', id)
     await this.requireDataLayer().delete('book', id)
     return textResult(`Deleted "${asked.title}".`)
   }
@@ -648,6 +650,8 @@ export class DeleteBookTool extends BaseTool {
     if (answer.action !== 'accept' || !answer.content.confirm) {
       return textResult(`"${asked.title}" stays on the shelf.`)
     }
+    // A replay of this retry finds the book gone and deletes nothing.
+    await this.requireDataLayer().find('book', id)
     await this.requireDataLayer().delete('book', id)
     return textResult(`Deleted "${asked.title}".`)
   }
@@ -659,7 +663,9 @@ export class DeleteBookTool extends BaseTool {
 - **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A call can carry an answer and no state, since nothing stops a client sending one, so a tool treats either missing as the first round, as the example does. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
 - **Never ask a form for a secret.** The specification forbids a password, an API key, an access token or payment details in a form; those go through a URL the user opens, out of the client's sight.
 
-**The state is sealed.** It travels through the client, which the specification treats as an attacker. The server seals it with HMAC-SHA256, bound to the caller the request was authenticated as, the tool and a digest of its arguments, for ten minutes. A state that was altered, has expired, comes from another caller, or arrives on a call to another tool or with other arguments is refused with `-32602`, the same error whichever check failed, before the tool runs. The client can still read the state, so it holds no secret. A retry is judged for scopes like the first call ([ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md)). The key is the `requestState` option of `HttpServer` and `StdioServer`; a deployment running several processes sets the same one on each ([transport guide](../07-auth-and-transport/transport.md#the-request-state-key)).
+**The state is sealed.** It travels through the client, which the specification treats as an attacker. The server seals it with HMAC-SHA256, bound to the caller the request was authenticated as, the tool and a digest of its arguments, for ten minutes. A state that was altered, has expired, comes from another caller, or arrives on a call to another tool or with other arguments is refused with `-32602`, the same error whichever check failed, before the tool runs. The client can still read the state, so it holds no secret.
+
+**A sealed state can be presented again.** Within its ten minutes, the same caller can send the same state on the same call as often as it likes, and the user's answers beside it are not sealed at all: a retry that declined can be sent again with an answer that accepts. The seal proves the server minted the state for this caller and this call, not that it is used once. A tool whose confirmed round has a side effect makes it safe to run twice, or checks before it acts, as the example does by reading the book before deleting it: a replay finds it gone and deletes nothing. A tool that must act at most once per confirmation, such as a payment, records the confirmation it consumed, keyed by an identifier it put in the state, and refuses one it has seen. A retry is judged for scopes like the first call ([ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md)). The key is the `requestState` option of `HttpServer` and `StdioServer`; a deployment running several processes sets the same one on each ([transport guide](../07-auth-and-transport/transport.md#the-request-state-key)).
 
 **Which clients are asked** depends on the revision and the transport ([ADR 0021](../../architecture/decisions/0021-transport.md)):
 

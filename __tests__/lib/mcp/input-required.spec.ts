@@ -8,8 +8,10 @@
  * attacker: the server seals it with HMAC-SHA256, bound to the principal,
  * the tool and a digest of its arguments, for ten minutes, and refuses with
  * the same `-32602` a state that is altered, expired, presented by another
- * principal or on a call with other arguments, before the tool runs. A retry
- * is judged for scopes like the first call.
+ * principal or on a call with other arguments, before the tool runs. The
+ * seal does not make a state single-use: within its lifetime the same
+ * principal may present it again on the same call, which a tool with a side
+ * effect must survive. A retry is judged for scopes like the first call.
  *
  * A 2026-07-28 client is served over any transport, a 2025-11-25 client over
  * stdio through an `elicitation/create` request, and a 2025-11-25 client over
@@ -226,6 +228,33 @@ describe('a tool asking for input over HTTP at 2026-07-28', () => {
     })
 
     expect(message.error).toMatchObject(INVALID_REQUEST_STATE)
+  })
+
+  it('the same request state replayed is accepted only for the same principal, tool and arguments within its lifetime', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    const requestState = await firstRound(served, token)
+    const replay = { inputResponses: CONFIRMED, requestState }
+    const otherReader = served.authServer.issueToken('books:read books:write', { sub: 'mallory' })
+
+    const accepted = [
+      await callTool(served, token, replay),
+      await callTool(served, token, replay)
+    ].map(({ message }) => message.result?.content)
+    const refused = [
+      await callTool(served, otherReader, replay),
+      await callTool(served, token, { ...replay, tool: 'reserve_rare_book' }),
+      await callTool(served, token, { ...replay, title: 'Neuromancer' })
+    ]
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 2000)
+    refused.push(await callTool(served, token, replay))
+
+    expect(accepted).toEqual([
+      [{ type: 'text', text: 'Reserved "Dune"' }],
+      [{ type: 'text', text: 'Reserved "Dune"' }]
+    ])
+    expect(refused.map(({ message }) => message.error)).toEqual(
+      Array(4).fill(expect.objectContaining(INVALID_REQUEST_STATE))
+    )
   })
 
   it("a retry is refused with 403 when the token lacks the tool's scope", async () => {
