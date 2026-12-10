@@ -40,6 +40,7 @@ import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import {
   APP_RESOURCE_MIME_TYPE,
   assertServerHandle,
+  DEFAULT_CACHE_TTL_MS,
   registerAppResource,
   registerAppTool
 } from '#src/mcp/protocol/index.js'
@@ -92,6 +93,11 @@ export interface AppDefinition {
     args: Record<string, unknown>,
     context: Record<string, unknown>
   ): Promise<ToolResult>
+  /**
+   * The app's view, served as its `ui://` resource. It must be the same for
+   * every caller: `resources/read` marks it `public`, so a shared cache may
+   * hand it to any caller.
+   */
   getHtml?: () => string
 }
 
@@ -365,8 +371,13 @@ export class AppRegistry {
   /**
    * Register app resources on a server through the protocol seam.
    * This auto-manages the resources capability on the underlying server.
+   * A view is the app's static bundle, the same for every caller, so a
+   * 2026-07-28 `resources/read` of it is `public`, fresh for `ttlMs`.
    */
-  registerResources(mcpServer: McpServerHandle): void {
+  registerResources(
+    mcpServer: McpServerHandle,
+    { ttlMs = DEFAULT_CACHE_TTL_MS }: { ttlMs?: number } = {}
+  ): void {
     assertServerHandle(mcpServer, 'AppRegistry.registerResources')
     const registered = new Set<string>()
     for (const app of this._apps.values()) {
@@ -376,7 +387,7 @@ export class AppRegistry {
         mcpServer,
         app.name,
         app.resourceUri,
-        { description: app.description },
+        { description: app.description, cache: { ttlMs, scope: 'public' } },
         () => {
           try {
             const html = this.injectIntoHead(app.getHtml!())

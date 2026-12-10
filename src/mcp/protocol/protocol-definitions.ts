@@ -1,9 +1,10 @@
 /**
  * The protocol vocabulary the framework owns.
  *
- * Every type a public subpath exports for tool results, their content, tool
- * annotations, the notifications a tool sends, the server handle, the
- * transport it connects to, and what a server built for one request is told
+ * Every type a public subpath exports for tool results, their content, prompt
+ * messages, cache hints, tool annotations, the notifications a tool sends,
+ * the server handle, the transport it connects to, and what a server built
+ * for one request is told
  * about it is declared here, in the framework's own terms, and imports
  * nothing. Each type declared here is
  * exported by name from a public subpath; a type only the seam's own
@@ -113,6 +114,29 @@ export interface ToolResult {
   isError?: boolean
   _meta?: Record<string, unknown>
   [key: string]: unknown
+}
+
+/** One message of a prompt: who says it, and one block of content. */
+export interface PromptMessage {
+  role: 'user' | 'assistant'
+  content: ToolContent
+}
+
+/**
+ * Who may reuse a cacheable result: `public` may be shared across callers and
+ * by shared caches, `private` only by the caller it was served to.
+ */
+export type CacheScope = 'public' | 'private'
+
+/**
+ * How long, and by whom, a revision 2026-07-28 client may reuse a cacheable
+ * result (`ttlMs` and `cacheScope` on the wire). A field left out takes the
+ * framework's default: five minutes, `private`.
+ */
+export interface CacheHint {
+  /** Milliseconds the result stays fresh; a non-negative integer, `0` meaning stale at once. */
+  ttlMs?: number
+  scope?: CacheScope
 }
 
 /** Hints a client may use to present a tool and decide how to confirm its calls. */

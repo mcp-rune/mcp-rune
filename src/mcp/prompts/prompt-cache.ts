@@ -126,7 +126,7 @@ export class PromptCache implements PromptRegistry {
   }
 
   /** Get prompt content (cached or fresh) */
-  getPrompt(name: string, args?: Record<string, unknown>): PromptResult {
+  getPrompt(name: string, args?: Record<string, string>): PromptResult {
     const cacheKey = this._buildCacheKey(name, args)
     const cached = this.cache.get(cacheKey)
 

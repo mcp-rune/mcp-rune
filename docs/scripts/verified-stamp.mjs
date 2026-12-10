@@ -10,7 +10,9 @@
 // never hand-typed.
 //
 // Single source of truth:
-//   docs/verified-with.json   → runeCli (pinned @mcp-rune/create), node, pages[]
+//   docs/verified-with.json   → runeCli (pinned @mcp-rune/create), node,
+//                               protocolRevisions[] (the MCP revisions the
+//                               release serves), pages[]
 //   package.json   version    → the @mcp-rune/mcp-rune version the suite links
 //
 // Usage:
@@ -36,8 +38,9 @@ const STAMP_RE = /^>\s*Verified against .*$/m
 function canonicalStamp() {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'))
   const pkg = JSON.parse(readFileSync(PKG_PATH, 'utf8'))
-  const { runeCli, node } = manifest
-  return `> Verified against rune CLI ${runeCli} · @mcp-rune/mcp-rune ${pkg.version} · Node ${node}.`
+  const { runeCli, node, protocolRevisions } = manifest
+  const revisions = protocolRevisions.join(' and ')
+  return `> Verified against rune CLI ${runeCli} · @mcp-rune/mcp-rune ${pkg.version} · MCP ${revisions} · Node ${node}.`
 }
 
 // Insert the stamp as its own paragraph just before the first fenced code

@@ -307,12 +307,14 @@ Every covered page is verified against ONE toolchain, so no two tutorials can cl
 {
   "runeCli": "0.11.0",
   "node": "24",
+  "protocolRevisions": ["2026-07-28", "2025-11-25"],
   "pages": ["01-getting-started/quickstart.md", "01-getting-started/project-structure.md"]
 }
 ```
 
 - **`runeCli`** — the `@mcp-rune/create` version every page-test installs. It lives in a separate repo, so it is the one value recorded by hand.
 - **`node`** — the verified Node major (matches the CI matrix).
+- **`protocolRevisions`** — the MCP specification revisions the release serves, newest first; the conformance suite runs each of them (`npm run test:conformance`).
 - **`pages`** — the executable tutorials. Both the stamp script and the test suite read this list.
 
 The `@mcp-rune/mcp-rune` version is _not_ stored here — it comes from the root `package.json`, because that working tree is what the suite links.
@@ -322,7 +324,7 @@ The `@mcp-rune/mcp-rune` version is _not_ stored here — it comes from the root
 Each tutorial carries a one-line blockquote recording its toolchain:
 
 ```
-> Verified against rune CLI 0.11.0 · @mcp-rune/mcp-rune 0.102.6 · Node 24.
+> Verified against rune CLI 0.11.0 · @mcp-rune/mcp-rune 0.102.6 · MCP 2026-07-28 and 2025-11-25 · Node 24.
 ```
 
 `npm run docs:stamp` writes it from `docs/verified-with.json` + `package.json` — **never hand-edit it.** `npm run docs:stamp:check` is the CI gate (cheap, offline) and fails on any drift. Keep the three names straight: `rune` is the CLI binary, `@mcp-rune/create` is the package it ships in (the manifest's `runeCli`), and `@mcp-rune/mcp-rune` is the framework.
@@ -330,7 +332,7 @@ Each tutorial carries a one-line blockquote recording its toolchain:
 ### Changing or extending a tutorial
 
 - **Changed a step** (new command, changed flag, different output): update that page's assertions in `__tests__/docs/` and re-run `npm run docs:verify`.
-- **New pinned toolchain**: bump `docs/verified-with.json` (`runeCli` / `node`) deliberately, re-run `docs:verify` to confirm the tutorials still pass, then `docs:stamp` to refresh the blockquotes.
+- **New pinned toolchain**: bump `docs/verified-with.json` (`runeCli` / `node` / `protocolRevisions`) deliberately, re-run `docs:verify` to confirm the tutorials still pass, then `docs:stamp` to refresh the blockquotes.
 - **New chapter coverage**: add the page to `pages[]`, write its spec in `__tests__/docs/`, and run `docs:stamp`.
 
 ---

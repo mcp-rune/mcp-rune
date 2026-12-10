@@ -17,7 +17,10 @@
  * the standard register-by-name pattern with collision detection.
  */
 
+import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
+
 import type { BasePrompt } from '../prompts/base-prompt.js'
+import type { PromptArgument } from './prompt-definitions.js'
 
 /**
  * Handle for a prompt — the class itself, carrying both its constructor and
@@ -32,6 +35,8 @@ export interface PromptDefinition {
   name: string
   description?: string
   required?: boolean
+  /** The arguments `prompts/get` takes; absent when the prompt declares none. */
+  arguments?: PromptArgument[]
   [key: string]: unknown
 }
 
@@ -53,8 +58,8 @@ export interface PromptRegistry {
   /** Required: list prompt definitions for MCP `prompts/list`. */
   getDefinitions(): PromptDefinition[]
 
-  /** Required: resolve a prompt by name for MCP `prompts/get`. */
-  getPrompt(name: string, args?: Record<string, unknown>): PromptResult
+  /** Required: resolve a prompt by name for MCP `prompts/get`, built with the request's arguments. */
+  getPrompt(name: string, args?: Record<string, string>): PromptResult
 
   /** Required: look up a prompt class by name (used for completion / field metadata). */
   getPromptClass(name: string): PromptClass | null
@@ -89,7 +94,7 @@ export interface PromptRegistry {
   getPromptInstance?(
     name: string,
     args: Record<string, string>
-  ): { promptContent: string; description: string } | null
+  ): { promptContent: string | PromptMessage[]; description: string } | null
   getUnknownPromptError?(name: string): string
 }
 
@@ -105,6 +110,45 @@ export interface RegisterOptions {
 }
 
 const BUILT_IN_OWNER = '<built-in>'
+
+/**
+ * The arguments `promptClass` declares in `static arguments`, or none. A class
+ * that does not extend `BasePrompt`, which a hand-written registry may return,
+ * reaches `Function.prototype.arguments` instead, an accessor that throws in
+ * strict code, so only a static the class or an ancestor defines is read.
+ */
+function argumentsDeclaredBy(promptClass: PromptClass): readonly PromptArgument[] {
+  for (
+    let owner: unknown = promptClass;
+    typeof owner === 'function' && owner !== Function.prototype;
+    owner = Object.getPrototypeOf(owner)
+  ) {
+    const descriptor = Object.getOwnPropertyDescriptor(owner, 'arguments')
+    if (descriptor) return Array.isArray(descriptor.value) ? descriptor.value : []
+  }
+  return []
+}
+
+/** The arguments `promptClass` declares, of `args`; every one of `args` when it declares none. */
+function declaredArguments(
+  promptClass: PromptClass,
+  args: Record<string, string>
+): Record<string, string> {
+  const declared = argumentsDeclaredBy(promptClass)
+  if (declared.length === 0) return args
+  const names = new Set(declared.map((argument) => argument.name))
+  return Object.fromEntries(Object.entries(args).filter(([name]) => names.has(name)))
+}
+
+/** The required arguments `promptClass` declares that `args` lacks. */
+export function missingRequiredArguments(
+  promptClass: PromptClass,
+  args: Record<string, string> = {}
+): string[] {
+  return argumentsDeclaredBy(promptClass)
+    .filter((argument) => argument.required && !Object.hasOwn(args, argument.name))
+    .map((argument) => argument.name)
+}
 
 interface RegistryEntry {
   promptClass: PromptClass
@@ -171,16 +215,18 @@ export class BasePromptRegistry implements PromptRegistry {
       const def: PromptDefinition = { name }
       if (entry.description !== undefined) def.description = entry.description
       if (entry.required !== undefined) def.required = entry.required
+      const declared = argumentsDeclaredBy(entry.promptClass)
+      if (declared.length > 0) def.arguments = declared.map((argument) => ({ ...argument }))
       return def
     })
   }
 
-  getPrompt(name: string, _args?: Record<string, unknown>): PromptResult {
+  getPrompt(name: string, args: Record<string, string> = {}): PromptResult {
     const entry = this._entries.get(name)
     if (!entry) {
       throw new Error(`Prompt "${name}" not found in registry.`)
     }
-    const instance = new entry.promptClass()
+    const instance = new entry.promptClass(declaredArguments(entry.promptClass, args))
     const content = instance.promptContent
     return {
       description: instance.description ?? entry.description ?? '',

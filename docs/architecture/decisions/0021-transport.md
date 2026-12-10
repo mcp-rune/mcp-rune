@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-09
-- Related: epic #407, #433, #434, #435, [ADR-0019](0019-resource-server-authorization.md), [ADR-0020](0020-one-seam-around-the-mcp-sdk.md)
+- Related: epic #407, #433, #434, #435, #436, [ADR-0019](0019-resource-server-authorization.md), [ADR-0020](0020-one-seam-around-the-mcp-sdk.md)
 
 ## Context
 
@@ -32,7 +32,8 @@ The framework's own state follows that rule. The selection store is held by the 
 - **`server/discover` lists 2026-07-28 only.** Its `supportedVersions` are the revisions a client may claim in the envelope of its next requests; a 2025-11-25 client never sends one, and opens with `initialize` instead, which the same endpoint answers. Listing 2025-11-25 there would invite a client to send an envelope the modern path refuses. The SDK's discover handler lists only the modern revisions for that reason, and the framework keeps it.
 - **Logging is declared for 2026-07-28 requests because the server emits log messages.** A tool sends a log message through `ToolHandlerExtra.sendNotification`, and revision 2026-07-28 says a server that emits log messages must declare the `logging` capability; so a server built for a 2026-07-28 request declares it, and a tool's message reaches the client only when the request names a log level in `_meta`, as the revision requires. Revision 2026-07-28 also deprecates Logging (SEP-2577): new implementations should not adopt it, and it may be removed from the first revision released on or after 2027-07-28. The framework adopts nothing new for it, offers no `logging/setLevel` of its own, and declares it only because an existing emitter must. A server built for 2025-11-25 declares none, as before, so nothing a 2025-11-25 client did not ask for reaches it. **Reopen** when a revision removes Logging, or the framework stops letting tools send log messages: then the declaration and the message path go together, and tools log to stderr or tracing instead.
 - **Observability is per request**: the log context, the error-tracking client context and the tracing context carry the client the request names, its era, its transport and its request id. There is no session id.
-- **Conformance.** A stateless 2025-11-25 endpoint issues no session id, which the revision allows; the suite's `server-sse-multiple-streams` scenario needs one, and stands in the baseline with that reason.
+- **Cache hints.** On a 2026-07-28 request, `server/discover` and the lists carry the `cache` option of `createServer`, five minutes and `private` by default. A result's scope follows what it depends on: the lists may vary by caller when a deployer builds different registries for different principals, which the framework cannot tell, so they are shared only when the deployer declares `public`; an app's `ui://` view is its static bundle, the same for every caller (ADR 0019), so its `resources/read` is `public` for the same lifetime. `cacheScope` is never access control: every request is still authenticated and scope-checked on its own.
+- **Conformance.** The suite runs each revision's requirement set against one server, each with its own baseline. A stateless 2025-11-25 endpoint issues no session id, which the revision allows; the suite's `server-sse-multiple-streams` scenario needs one, and stands in the 2025-11-25 baseline with that reason.
 
 **A tool's input request reaches a 2026-07-28 client over any transport, and a 2025-11-25 client over stdio only.** A stateless 2025 exchange over HTTP has no channel for a server-initiated request, so a 2025-11-25 client over HTTP gets an error result naming the capability the server cannot reach.
 
@@ -46,7 +47,7 @@ The framework's own state follows that rule. The selection store is held by the 
 
 - The seam's handshake- and session-shaped exports, `onClientInitialized`, `createHttpSessionTransport` and `createStdioTransport` (ADR 0020), are gone; the client identity each request carries and the per-request entries replace them. `HttpServer.sessions`, `SessionManager`, `SessionEntry` and `HttpSessionTransport` are removed, and the `/health` route no longer reports active sessions.
 - `sessionId` stays, deprecated, on the callback's request (always `undefined`, typed `never`) and on `createServer`'s options (ignored), so projects from the published scaffolder still compile; it goes once the scaffolder no longer generates it and the docs' pinned `runeCli` is bumped.
-- Cache hints (`ttlMs`, `cacheScope`) are the SDK's defaults until the framework sets them, and a tool's input request is not yet served; both follow in later changes under epic #407.
+- A tool's input request is not yet served; it follows under epic #407 (#437).
 - `server/discover` and `subscriptions/listen` are classified for scope enforcement, `initialize` and `ping` stay classified for 2025 traffic, the removed methods stay unhandled and unclassified, and the rate limiter's keys do not change (ADR 0019).
 - A deployer that keeps state between calls stores it by principal and hands the client a handle; a deployment running several processes behind a load balancer shares that store between them.
 - **Reopen to drop 2025-11-25** once VS Code, Cursor, ChatGPT and Claude's hosted connectors negotiate 2026-07-28 by default, and only while the SDK line in use still serves it until then.

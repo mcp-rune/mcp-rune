@@ -1,6 +1,11 @@
 /**
  * BasePrompt — definition class for MCP prompts.
  *
+ * An instance is built for one `prompts/get` request, or one
+ * `get_prompt_guide` call, and holds its arguments in `args`; its
+ * `promptContent` is the text of one user message, or the message list itself
+ * when the prompt returns images, embedded resources or several messages.
+ *
  * Holds the static configuration that describes a prompt:
  *   - `strategy`         — stateless / hybrid / stateful
  *   - `sections`         — user-facing workflow structure
@@ -17,22 +22,42 @@
  * `PromptContentBuilder`, not from this class.
  */
 
+import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
+
 import type {
   FieldGroup,
   FormSchema,
   FormSchemaFieldDefinition,
   FormStrategyType,
+  PromptArgument,
   PromptFieldDefinition,
   Section
 } from './prompt-definitions.js'
 
 export class BasePrompt {
   /**
-   * Assembled prompt content. Subclasses override with a getter that builds
-   * the prompt using `PromptContentBuilder`. Returns an empty string by
+   * The arguments `prompts/get` takes, listed by `prompts/list`. A request
+   * missing a required one is refused with invalid params before the prompt
+   * is built; an argument not declared here is ignored. A prompt that
+   * declares none receives every argument sent.
+   */
+  static arguments: readonly PromptArgument[] = []
+
+  /** The arguments the prompt was requested with, by name; empty when none were given. */
+  readonly args: Record<string, string>
+
+  constructor(args: Record<string, string> = {}) {
+    this.args = args
+  }
+
+  /**
+   * Assembled prompt content: a string, sent as one user text message, or
+   * the messages themselves, each with text, image, audio, a resource link
+   * or an embedded resource. Subclasses override with a getter, built with
+   * `PromptContentBuilder` for a form guide. Returns an empty string by
    * default so the base class can be instantiated for inspection.
    */
-  get promptContent(): string {
+  get promptContent(): string | PromptMessage[] {
     return ''
   }
 

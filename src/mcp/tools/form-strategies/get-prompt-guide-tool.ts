@@ -8,10 +8,19 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ScopeRegistries } from '#src/mcp/tools/base-tool.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import { BaseFormStrategyTool } from './base-form-strategy-tool.js'
+
+/** A guide as text: a prompt that returns messages gives the text of its text blocks. */
+function guideText(content: string | PromptMessage[]): string {
+  if (typeof content === 'string') return content
+  return content
+    .flatMap(({ content: block }) => (block.type === 'text' ? [block.text] : []))
+    .join('\n\n')
+}
 
 export class GetPromptGuideTool extends BaseFormStrategyTool {
   /** A call hands out the content of the prompt `guide_name` names, so it requires that prompt's scopes. */
@@ -129,7 +138,10 @@ After calling this tool, follow the mode-specific workflow in the documentation.
         ? registry.getPromptInstance.bind(registry)
         : (name: string, pArgs: Record<string, string>) => {
             const PromptCtor = registry.getPromptClass(name) as unknown as
-              | (new (a: Record<string, string>) => { promptContent: string; description: string })
+              | (new (a: Record<string, string>) => {
+                  promptContent: string | PromptMessage[]
+                  description: string
+                })
               | null
             return PromptCtor ? new PromptCtor(pArgs) : null
           }
@@ -159,7 +171,7 @@ After calling this tool, follow the mode-specific workflow in the documentation.
       }
     }
 
-    const promptContent = prompt.promptContent
+    const promptContent = guideText(prompt.promptContent)
     const description = prompt.description
 
     if (this.logger) {

@@ -29,7 +29,7 @@ import type {
   ToolFlowExtensionContext,
   ToolFlowExtensionMap
 } from '#src/mcp/extensions/tool-flow.js'
-import type { PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import { missingRequiredArguments, type PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import {
   createProtocolServer,
   declareLoggingCapability,
@@ -39,6 +39,7 @@ import {
   setListPromptsHandler
 } from '#src/mcp/protocol/index.js'
 import type {
+  CacheHint,
   ClientIdentity,
   McpServerHandle,
   ProtocolEra
@@ -89,6 +90,16 @@ interface CreateServerConfig {
    * one caller is served.
    */
   principal?: string
+  /**
+   * How long, and by whom, a revision 2026-07-28 client may reuse
+   * `server/discover` and the lists (`ttlMs` and `cacheScope`). Five minutes
+   * and `private` by default: the lists vary by caller when a deployer
+   * builds different registries for different principals, which the
+   * framework cannot tell. Declare `scope: 'public'` only when every caller
+   * gets the same lists. An app's UI resource is the same for every caller,
+   * so its `resources/read` is `public` whatever `scope` says, for `ttlMs`.
+   */
+  cache?: CacheHint
   /**
    * Boot-validation policy. `'throw'` (default) runs `validateRegistries`
    * over the tool registry's models and the prompt registry's model-bound
@@ -228,7 +239,8 @@ export function createServer({
   toolFlowExtensions,
   getAccessToken,
   principal,
-  validate = 'throw'
+  validate = 'throw',
+  cache = {}
 }: CreateServerConfig): McpServerHandle {
   const extraContext = prepareRegistries({
     name,
@@ -239,7 +251,7 @@ export function createServer({
     validate
   })
 
-  const mcpServer = createProtocolServer({ name, version })
+  const mcpServer = createProtocolServer({ name, version }, cache)
   if (era === 'modern') declareLoggingCapability(mcpServer)
 
   const clientName = client.name ?? 'unknown'
@@ -287,7 +299,10 @@ export function createServer({
       ...(principal !== undefined && { principal }),
       extraContext
     })
-    appRegistry.registerResources(mcpServer)
+    appRegistry.registerResources(
+      mcpServer,
+      cache.ttlMs === undefined ? {} : { ttlMs: cache.ttlMs }
+    )
   }
 
   // ============================================================================
@@ -319,7 +334,11 @@ export function createServer({
         })
         return promptRegistry.getPrompt(promptName, args)
       },
-      (promptName) => promptRegistry.getPromptClass(promptName) !== null
+      (promptName) => promptRegistry.getPromptClass(promptName) !== null,
+      (promptName, args) => {
+        const promptClass = promptRegistry.getPromptClass(promptName)
+        return promptClass ? missingRequiredArguments(promptClass, args) : []
+      }
     )
   }
 

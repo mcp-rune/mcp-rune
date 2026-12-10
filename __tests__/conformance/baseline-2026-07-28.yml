@@ -1,0 +1,69 @@
+# Server scenarios the MCP conformance suite requires for revision 2026-07-28
+# that the framework fails today, each with the reason: a feature the
+# framework lacks, or "defect:" with the file and the behaviour at fault.
+# `server.ts` builds the server from public entry points only, so the list
+# describes the framework as a deployer gets it. `run.mjs` fails on a scenario
+# failing outside these lists and on an entry here that now passes, so an
+# entry is removed in the change that makes its scenario pass.
+#
+# `server` lists scenarios the revision requires; an entry names a scenario,
+# or one of its checks as `<scenario>:<check-id>`. `not_scored` lists the
+# scenarios the requirement set runs without scoring (an extension, a pending
+# scenario, or one added after the revision shipped); the suite never fails
+# on them, so `check-run.mjs` does.
+server:
+  # `server-stateless` is listed by check, so a regression in any of its
+  # other checks fails the run. Two checks call a diagnostic tool that needs
+  # the client's `sampling` capability and is refused with -32021 when the
+  # request does not declare it; sampling is deprecated by SEP-2577 and not
+  # adopted.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  # A diagnostic tool asks for input while its response streams; a tool asks
+  # for input through an input-required result from #437 on.
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  # A warning on a SHOULD: a server that can change its lists notifies open
+  # `subscriptions/listen` streams. The framework's lists are fixed for the
+  # life of the process, so no `list_changed` is ever sent.
+  - server-stateless:sep-2575-server-sends-tools-list-changed-on-subscription
+  # The framework registers no resources but an app's `ui://` view, served
+  # as HTML, so no `test://` resource or template can be declared.
+  - resources-read-text
+  - resources-read-binary
+  - resources-templates-read
+  # A tool cannot yet return an input-required result, so it cannot ask the
+  # client for elicitation, nor carry request state across rounds; these
+  # arrive with #437. `missing-input-response` and `ignore-extra-params`
+  # fail on a warning only, since their elicitation fixture tool is missing.
+  - input-required-result-basic-elicitation
+  - input-required-result-request-state
+  - input-required-result-multiple-input-requests
+  - input-required-result-multi-round
+  - input-required-result-missing-input-response
+  - input-required-result-non-tool-request
+  - input-required-result-result-type
+  - input-required-result-tampered-state
+  - input-required-result-capability-check
+  - input-required-result-ignore-extra-params
+  # Sampling and roots are deprecated by SEP-2577 and not adopted, so no tool
+  # asks the client for a sampled message or its roots.
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots
+not_scored:
+  # The framework takes a tool's input as a Zod shape, which it lists as
+  # JSON Schema; a tool cannot declare the raw JSON Schema 2020-12 document
+  # the fixture names (`$defs`, `$anchor`, `if`/`then`/`else`). Pending in
+  # the suite.
+  - json-schema-2020-12
+  # Tasks moved out of the core protocol into the `io.modelcontextprotocol/tasks`
+  # extension (SEP-2663), which the framework does not adopt. Extension
+  # scenarios; `tasks-status-notifications` passes, having nothing to check.
+  - tasks-lifecycle
+  - tasks-capability-negotiation
+  - tasks-wire-fields
+  - tasks-request-state-removal
+  - tasks-mrtr-input
+  - tasks-request-headers
+  - tasks-dispatch-and-envelope
+  - tasks-required-task-error
+  - tasks-mrtr-composition

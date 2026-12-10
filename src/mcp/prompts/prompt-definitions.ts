@@ -11,6 +11,15 @@ import type { CompletionConfig } from '#src/mcp/models/model-definitions.js'
 
 export type FormStrategyType = 'stateless' | 'hybrid' | 'stateful'
 
+/** One argument a prompt takes in `prompts/get`, as `prompts/list` lists it. */
+export interface PromptArgument {
+  name: string
+  title?: string
+  description?: string
+  /** A `prompts/get` without it is refused with invalid params before the prompt runs. */
+  required?: boolean
+}
+
 export interface ExtractionExample {
   input: string
   output: Record<string, unknown>
