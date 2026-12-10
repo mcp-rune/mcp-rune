@@ -8,7 +8,9 @@
  * `createServer` reach the tool's listing and the server's identity; and a
  * 2025-11-25 client is listed the same output schemas as a 2026-07-28 one
  * and receives the same structured content, an object, which the SDK's own
- * client validates against the listed schema.
+ * client validates against the listed schema. The server refuses a complete
+ * result whose structured content does not validate against the tool's
+ * output schema, with an error result.
  */
 
 import http from 'node:http'
@@ -71,6 +73,33 @@ class ShelveTool extends BaseTool {
   }
   override async execute(): Promise<ToolResult> {
     return textResult('Shelved')
+  }
+}
+
+class CountShelvesTool extends BaseTool {
+  static override requiresAuth = false
+  static readonly schema = {
+    type: 'object',
+    properties: { shelves: { type: 'integer' } },
+    required: ['shelves']
+  }
+  override get name(): string {
+    return 'count_shelves'
+  }
+  override get title(): string {
+    return 'Count Shelves'
+  }
+  override get baseDescription(): string {
+    return 'Count the shelves'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return {}
+  }
+  override get outputSchema() {
+    return CountShelvesTool.schema
+  }
+  override async execute(): Promise<ToolResult> {
+    return this.structuredResponse({ shelves: 'many' })
   }
 }
 
@@ -248,4 +277,20 @@ it('a 2025-11-25 client lists the same output schemas and receives object struct
     await legacy.close()
     await modern.close()
   }
+})
+
+it('the server answers a complete result whose structured content does not validate with an error result', async () => {
+  const toolRegistry = new ToolRegistry({
+    models: {},
+    toolClasses: { count_shelves: CountShelvesTool }
+  })
+  const mcpUrl = await serve((request) =>
+    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+  )
+
+  const result = await resultOf(postModernRpc(mcpUrl, 'tools/call', { name: 'count_shelves' }))
+
+  expect(result.isError).toBe(true)
+  expect(result.structuredContent).toBeUndefined()
+  expect(JSON.stringify(result.content)).toContain('count_shelves')
 })
