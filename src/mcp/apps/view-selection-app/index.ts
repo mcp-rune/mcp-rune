@@ -171,7 +171,7 @@ export function createViewSelectionApp({
       if (entry.mode === 'filter') {
         const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${
           Object.keys(entry.filters).length
-        } filter(s). Materialize to prune individual rows.`
+        } filter(s). Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
         return {
           content: [
             {
@@ -224,8 +224,9 @@ export function createViewSelectionApp({
         ids: entry.ids,
         totalRecords: entry.total,
         rendersViews,
-        context:
-          'Each row has an × to remove it from the selection; "Clear selection" empties the entry. Use bulk_action_models with these IDs to act on them.'
+        context: 'Use bulk_action_models with these IDs to act on them.',
+        viewContext:
+          'Each row has an × to remove it from the selection; "Clear selection" empties the entry.'
       })
 
       return {

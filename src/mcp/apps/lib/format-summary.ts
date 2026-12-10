@@ -19,6 +19,12 @@ export interface AppSummaryInput {
   totalPages?: number
   totalRecords?: number
   context?: string
+  /**
+   * What the user can do in the view, such as the controls it offers. Said
+   * as is when the host renders views, as a condition when that is unknown,
+   * and not at all when it does not, where no such control exists.
+   */
+  viewContext?: string
   /** Whether the host renders views; absent when it is not known. */
   rendersViews?: boolean
 }
@@ -36,6 +42,7 @@ export function formatAppSummary({
   totalPages,
   totalRecords,
   context,
+  viewContext,
   rendersViews
 }: AppSummaryInput): string {
   const idPreview = ids.slice(0, 20).map(String).join(', ')
@@ -44,7 +51,10 @@ export function formatAppSummary({
   const pageInfo =
     page !== undefined && totalPages !== undefined ? ` (page ${page}/${totalPages})` : ''
   const totalSuffix = total !== count ? ` of ${total}` : ''
-  const ctx = context ? ` ${context}` : ''
+  const ctx = [context, viewSentence(viewContext, rendersViews)]
+    .filter(Boolean)
+    .map((part) => ` ${part}`)
+    .join('')
   const records = `${count}${totalSuffix} records`
   const details = `${ctx} ids: [${idPreview}${idEllipsis}]. `
 
@@ -68,6 +78,11 @@ export function formatAppSummary({
     `The ${toolName} MCP App view may not have been shown, since this host did not say whether it renders views: ` +
     `give the user the count and the ids, not every field, and offer to present any record in full.`
   )
+}
+
+function viewSentence(viewContext: string | undefined, rendersViews: boolean | undefined) {
+  if (!viewContext || rendersViews === false) return undefined
+  return rendersViews === true ? viewContext : `If the view was shown: ${viewContext}`
 }
 
 /** Extract ids from a heterogeneous records array. Falls back to '?' for missing ids. */

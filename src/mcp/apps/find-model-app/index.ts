@@ -200,7 +200,8 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
         totalPages,
         totalRecords,
         rendersViews,
-        context: `Search context: ${queryContext}. Users may select records and click Send Selection (Replace or Add) — if they later refer to "selected" records, call get_selection to retrieve the stored IDs.`
+        context: `Search context: ${queryContext}.`,
+        viewContext: `Users may select records and click Send Selection (Replace or Add) — if they later refer to "selected" records, call get_selection to retrieve the stored IDs.`
       })
 
       return {

@@ -159,6 +159,42 @@ describe('a host that does not render views', () => {
     expect(text).toMatch(/present these records to the user/i)
   })
 
+  it('a host that does not render views is told of no control that exists only in a view', async () => {
+    const VIEW_CONTROL =
+      /\bclick|×|Send Selection|Clear selection|\bbuttons?\b|\bchips?\b|\bpanel\b|App UI|\brows?\b/i
+    const connected = await connect(DOES_NOT_RENDER)
+    const callTool = async (name: string, args: Record<string, unknown>) =>
+      textOf((await connected.callTool({ name, arguments: args })) as CallToolResult)
+    const added = await callTool('add_to_selection', { model: 'book', ids: ['1', '2'] })
+    const { selectionId } = JSON.parse(added).selection
+    const answers: Record<string, string> = {
+      add_to_selection: added,
+      find_model_app: await callTool('find_model_app', { model: 'book' }),
+      show_model_app: await callTool('show_model_app', { model: 'book', ids: ['1'] }),
+      'view_selection_app, every selection': await callTool('view_selection_app', {}),
+      'view_selection_app, one selection': await callTool('view_selection_app', { selectionId }),
+      'view_selection_app, unknown selection': await callTool('view_selection_app', {
+        selectionId: 'gone'
+      }),
+      get_selection: await callTool('get_selection', { selectionId }),
+      remove_from_selection: await callTool('remove_from_selection', { selectionId, ids: ['2'] }),
+      clear_selection: await callTool('clear_selection', { selectionId }),
+      get_form_data: await callTool('get_form_data', {})
+    }
+    const listedAppTools = [...(await listedTools(DOES_NOT_RENDER)).keys()].filter((name) =>
+      appRegistry.getToolNames().includes(name)
+    )
+    const called = Object.keys(answers).map((name) => name.split(',')[0])
+    expect(listedAppTools.filter((name) => !called.includes(name))).toEqual([
+      'materialize_selection'
+    ])
+
+    const mentions = Object.entries(answers)
+      .filter(([, text]) => VIEW_CONTROL.test(text))
+      .map(([tool, text]) => `${tool}: ${text.match(VIEW_CONTROL)![0]}`)
+    expect(mentions).toEqual([])
+  })
+
   it('a host that does not render views is not listed the tools only a view calls', async () => {
     const unknown = await listedTools(UNKNOWN)
     const viewOnly = [...unknown].filter(([, visibility]) => !visibility.includes('model'))
