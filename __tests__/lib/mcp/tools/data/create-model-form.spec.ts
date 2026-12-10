@@ -119,7 +119,7 @@ describe('create_model asking for missing fields', () => {
                 title: { type: 'string', title: 'Title', description: 'The title on the cover' },
                 status: { type: 'string', enum: ['reading', 'completed'] },
                 pages: { type: 'integer' },
-                signed: { type: 'boolean', title: 'Signed by the author' }
+                signed: { type: 'boolean', title: 'Signed by the author', default: false }
               }
             }
           }
@@ -160,7 +160,7 @@ describe('create_model asking for missing fields', () => {
     expect(asked.required).toEqual(['title', 'status', 'pages'])
   })
 
-  it('a boolean field left unanswered in the form is created false', async () => {
+  it('a boolean field left unanswered in the form is created with the false the form showed', async () => {
     const { result: first } = await create()
 
     const { result } = await create({

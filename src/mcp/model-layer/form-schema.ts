@@ -21,7 +21,8 @@
  * `enumValues`. An association, a JSON, binary or deployer kind, an array of
  * anything else, and an attribute declared `secret` are never asked for: the
  * specification forbids a secret in a form. Every field asked for is
- * required but a boolean, which a form cannot leave unanswered.
+ * required but a boolean, which the form shows preset to `false`, the value
+ * an answer leaving it unset records.
  */
 
 import type { ZodTypeAny } from 'zod'
@@ -39,11 +40,6 @@ export interface ModelForm {
   readonly secret: string[]
   /** The form as a flat Zod object, each field titled by its `label` and described by its `description`. */
   readonly schema: z.ZodObject
-  /**
-   * The value a field the user left unanswered takes: `false` for each
-   * boolean, since a checkbox left unticked sends nothing.
-   */
-  readonly unanswered: Record<string, unknown>
 }
 
 const DEFAULT_RATING_MAX = 5
@@ -84,7 +80,7 @@ function fieldOf(definition: AttributeDefinition): ZodTypeAny | undefined {
     case 'rating':
       return ratingField(definition)
     case 'boolean':
-      return z.boolean().optional()
+      return z.boolean().default(false)
     case 'array':
       return values ? z.array(z.enum(values)) : undefined
     default:
@@ -105,7 +101,6 @@ export function formOf(model: ModelClassLike, names: readonly string[]): ModelFo
   const unaskable: string[] = []
   const secret: string[] = []
   const shape: Record<string, ZodTypeAny> = {}
-  const unanswered: Record<string, unknown> = {}
   for (const name of names) {
     const definition = Object.hasOwn(attributes, name) ? attributes[name] : undefined
     const field = definition && typeof definition === 'object' ? fieldOf(definition) : undefined
@@ -116,7 +111,6 @@ export function formOf(model: ModelClassLike, names: readonly string[]): ModelFo
     }
     fields.push(name)
     shape[name] = described(field, definition!)
-    if (definition!.type === 'boolean') unanswered[name] = false
   }
-  return { fields, unaskable, secret, schema: z.object(shape), unanswered }
+  return { fields, unaskable, secret, schema: z.object(shape) }
 }

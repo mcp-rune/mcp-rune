@@ -7,7 +7,7 @@
  * described by `description`, and those it cannot: an attribute of a kind no
  * flat form expresses, one the model does not declare, and one declared
  * `secret`, which the specification forbids asking for in a form. Every field
- * asked for is required but a boolean.
+ * asked for is required but a boolean, which the form shows preset to `false`.
  */
 
 import { createModelLayer } from '#src/mcp/model-layer/model-layer.js'
@@ -94,5 +94,13 @@ describe('the form for a set of fields', () => {
 
   it('every field asked for is required but a boolean', () => {
     expect(requestedSchema(['title', 'signed', 'pages']).required).toEqual(['title', 'pages'])
+  })
+
+  it('a boolean field is shown preset to false, the value an answer leaving it unset records', () => {
+    expect(requestedSchema(['signed']).properties.signed).toEqual({
+      type: 'boolean',
+      default: false
+    })
+    expect(formFor(['signed']).schema.parse({})).toEqual({ signed: false })
   })
 })

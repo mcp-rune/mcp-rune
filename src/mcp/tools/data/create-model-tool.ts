@@ -123,7 +123,7 @@ export class CreateModelTool extends SaveModelBaseTool {
         const form = this.formFor(model, asked)
         const answer = this.inputResponse(MISSING_FIELDS, form.schema)
         if (answer && answer.action !== 'accept') return this.unansweredResult(asked, answer.action)
-        if (answer) values = { ...attributes, ...form.unanswered, ...answer.content }
+        if (answer) values = { ...attributes, ...answer.content }
       }
 
       let data: Record<string, unknown>

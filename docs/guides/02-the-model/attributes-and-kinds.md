@@ -126,7 +126,7 @@ All 17 kinds are registered in `src/mcp/models/kinds/` — one file per built-in
 | `text` | `textarea` | `text` | `A book about software craft.` | Yes |
 | `integer` | `number` | `integer` | `42` | Yes |
 | `decimal` | `number` | `number` | `3.14` | Yes |
-| `boolean` | `checkbox` | `boolean` | `Yes` / `No` | Yes, never required |
+| `boolean` | `checkbox` | `boolean` | `Yes` / `No` | Yes, preset to `false`, never required |
 | `date` | `date` | `date` | `2026-05-28` | Yes |
 | `datetime` | `datetime-local` | `datetime` | `2026-05-28T14:30:00.000Z` | Yes |
 | `time` | `time` | `time` | `14:30` | No |
