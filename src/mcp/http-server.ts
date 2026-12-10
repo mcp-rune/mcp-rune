@@ -40,6 +40,9 @@
  * prompts and apps in the registries it names declare `requiredScopes`, and
  * a token lacking an operation's scopes is refused with 403
  * `insufficient_scope` (see `src/mcp/scope-enforcement.ts` and ADR 0019).
+ * With `scopes.filterLists`, each request's server is built for the scopes
+ * its token grants (`grantedScopes` on the request the `createServer` option
+ * receives), so it lists only what they satisfy.
  *
  * Implements:
  * - MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25, stateless)
@@ -89,7 +92,7 @@ import { createSecurityHeadersMiddleware } from './middleware/security-headers.j
 import { createStatusRouter } from './middleware/status-router.js'
 import type { PromptRegistry } from './prompts/prompt-registry.js'
 import { type RequestStateOptions, requestStateSealing } from './request-state.js'
-import type { ScopeEnforcement } from './scope-enforcement.js'
+import { grantedScopesOf, type ScopeEnforcement } from './scope-enforcement.js'
 
 interface McpConfig {
   name: string
@@ -138,8 +141,10 @@ interface HttpServerConfig {
    * tools, prompts and apps declare `requiredScopes`, and the implications
    * the authorization server's scopes follow:
    * `{ toolRegistry, promptRegistry, appRegistry, implications: { 'tasks:write': ['tasks:read'] } }`.
-   * Omitted, every valid token may call every operation. See
-   * `src/mcp/scope-enforcement.ts`.
+   * Omitted, every valid token may call every operation. Add
+   * `filterLists: true` to list each caller only what its token's scopes
+   * satisfy; the `createServer` option then passes the request's
+   * `grantedScopes` on to `createServer`. See `src/mcp/scope-enforcement.ts`.
    */
   scopes?: ScopeEnforcement
   /**
@@ -240,12 +245,13 @@ export class HttpServer {
 
     this.mcpHandler = createHttpRequestHandler(
       ({ era, client, auth }) => {
-        const server = this.mcp.createServer({
+        const server = this._buildServer({
           transport: 'streamable-http',
           sessionId: undefined as never,
           era,
           client,
           ...(auth?.principal !== undefined && { principal: auth.principal }),
+          ...(auth?.grantedScopes && { grantedScopes: auth.grantedScopes }),
           getAccessToken: () => this._tokenForBackend(auth)
         })
         if (this.oauth) declareClientCredentialsExtension(server)
@@ -480,20 +486,50 @@ export class HttpServer {
     }
     await this.mcpHandler.handle(req, res, req.body, {
       token: authReq.requestAccessToken ?? '',
-      ...(authReq.principal !== undefined && { principal: authReq.principal })
+      ...(authReq.principal !== undefined && { principal: authReq.principal }),
+      ...(authReq.grantedScopes && { grantedScopes: authReq.grantedScopes })
     })
   }
 
   /**
+   * Build the server for one request with the `createServer` option. With
+   * `scopes.filterLists`, a server not filtered by the request's granted
+   * scopes would hold operations the middleware let through as unknown, so
+   * it is refused. The errors name no scope: a request's reply carries them.
+   */
+  private _buildServer(request: McpServerRequest): McpServerHandle {
+    const server = this.mcp.createServer(request)
+    if (!this._scopes?.filterLists) return server
+    const filteredBy = grantedScopesOf(server)
+    if (!filteredBy) {
+      throw new Error(
+        "HttpServer scopes.filterLists: the createServer option must pass the request's " +
+          'grantedScopes on to createServer, which builds a server holding only what they satisfy.'
+      )
+    }
+    if (!sameScopes(filteredBy, request.grantedScopes ?? [])) {
+      throw new Error(
+        'HttpServer scopes.filterLists: the createServer option built a server for other scopes ' +
+          "than the request grants; pass each request's own grantedScopes on to createServer, " +
+          'never a fixed set or a server built for another request.'
+      )
+    }
+    return server
+  }
+
+  /**
    * Build one server, as a request would, and close it: a configuration that
-   * boot validation or a tool-flow extension refuses throws here.
+   * boot validation or a tool-flow extension refuses throws here. With
+   * `scopes.filterLists` it is built for a scope no token grants, so a
+   * callback that passes a fixed set of scopes throws here too.
    */
   private async _buildOnce(): Promise<void> {
-    const server = this.mcp.createServer({
+    const server = this._buildServer({
       transport: 'streamable-http',
       sessionId: undefined as never,
       era: 'modern',
       client: {},
+      ...(this._scopes?.filterLists && { grantedScopes: [START_UP_SCOPE] }),
       getAccessToken: async () => {
         throw new Error('No request is being served.')
       }
@@ -506,6 +542,14 @@ export class HttpServer {
    * refused; resolves once the server listens.
    */
   async start(): Promise<void> {
+    const toolRegistry = this._scopes?.toolRegistry
+    if (this._scopes?.filterLists && toolRegistry && !toolRegistry.getDeclaredScopes) {
+      throw new Error(
+        'HttpServer scopes.filterLists: scopes.toolRegistry must give getDeclaredScopes(name), ' +
+          "a tool's static requiredScopes, to tell which tools a caller is listed; " +
+          'pass the ToolRegistry itself.'
+      )
+    }
     await this._buildOnce()
     const authMode = this.oauth ? 'oauth' : 'token'
 
@@ -617,4 +661,12 @@ export class HttpServer {
 
     process.exit(0)
   }
+}
+
+const START_UP_SCOPE = 'mcp-rune:start-up-check'
+
+function sameScopes(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a)
+  const right = new Set(b)
+  return left.size === right.size && [...left].every((scope) => right.has(scope))
 }

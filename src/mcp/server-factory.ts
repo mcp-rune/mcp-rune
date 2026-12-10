@@ -16,6 +16,10 @@
  * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
  * data layer configured on the `ToolRegistry` serves tools and apps alike.
  *
+ * Given `grantedScopes`, the server is built for one caller: it holds only
+ * the tools, prompts and apps those scopes satisfy, and anything else is
+ * answered as a name it does not know.
+ *
  * `HttpServer` calls it once per request and `StdioServer` once per
  * connection. Boot validation and the tool-flow extensions run once per set
  * of registries and are remembered, so a per-request build only registers
@@ -30,7 +34,11 @@ import type {
   ToolFlowExtensionContext,
   ToolFlowExtensionMap
 } from '#src/mcp/extensions/tool-flow.js'
-import { missingRequiredArguments, type PromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import {
+  missingRequiredArguments,
+  type PromptRegistry,
+  promptsGrantedBy
+} from '#src/mcp/prompts/prompt-registry.js'
 import {
   createProtocolServer,
   declareLoggingCapability,
@@ -50,6 +58,7 @@ import { formatReport } from '#src/mcp/schema/format-report.js'
 import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
 import type { Issue, ModelClassLike } from '#src/mcp/schema/types.js'
 import { validateRegistries } from '#src/mcp/schema/validate-registries.js'
+import { markFilteredBy } from '#src/mcp/scope-enforcement.js'
 import type { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { setMcpClientContext } from '#src/runtime/error-tracking.js'
 import * as logger from '#src/runtime/logger.js'
@@ -104,6 +113,16 @@ interface CreateServerConfig {
    * one caller is served.
    */
   principal?: string
+  /**
+   * The scopes the request's token grants, expanded by their implications,
+   * which `HttpServer` passes on its request when its `scopes.filterLists`
+   * is on. Given, the server holds only the tools, prompts and apps whose
+   * `requiredScopes` they satisfy, so its lists hold only those and a call,
+   * get or read of anything else is answered as an unknown name; the lists
+   * then vary by caller, so `cache.scope` must not be `public`. Absent, every
+   * definition is served.
+   */
+  grantedScopes?: readonly string[]
   /**
    * How long, and by whom, a revision 2026-07-28 client may reuse
    * `server/discover` and the lists (`ttlMs` and `cacheScope`). Five minutes
@@ -287,9 +306,17 @@ export function createServer({
   toolFlowExtensions,
   getAccessToken,
   principal,
+  grantedScopes,
   validate = 'throw',
   cache = {}
 }: CreateServerConfig): McpServerHandle {
+  if (grantedScopes && cache.scope === 'public') {
+    throw new Error(
+      'createServer: lists filtered by grantedScopes (HttpServer scopes.filterLists) vary by ' +
+        "caller, so cache: { scope: 'public' } would let a shared cache serve one caller's " +
+        "lists to another. Leave cache.scope out, or set it to 'private'."
+    )
+  }
   const extraContext = prepareRegistries({
     name,
     toolRegistry,
@@ -300,6 +327,11 @@ export function createServer({
   })
 
   const mcpServer = createProtocolServer({ name, version, ...(icons && { icons }) }, cache)
+  if (grantedScopes) markFilteredBy(mcpServer, grantedScopes)
+  const servedPrompts =
+    grantedScopes && promptRegistry
+      ? promptsGrantedBy(promptRegistry, grantedScopes)
+      : promptRegistry
   if (era === 'modern') declareLoggingCapability(mcpServer)
 
   const clientName = client.name ?? 'unknown'
@@ -327,14 +359,11 @@ export function createServer({
   // TOOL REGISTRATION
   // ============================================================================
 
-  // Inject app tool names into server context for dynamic exclusion in workflow renderer
-  if (appRegistry) {
-    toolRegistry.serverContext.appToolNames = appRegistry.getToolNames()
-  }
-
   toolRegistry.registerTools(mcpServer, {
     getAccessToken,
-    logContext
+    logContext,
+    ...(grantedScopes && { grantedScopes }),
+    ...(appRegistry && { appToolNames: appRegistry.getToolNames(grantedScopes) })
   })
 
   // ============================================================================
@@ -346,23 +375,24 @@ export function createServer({
       createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
       ...(principal !== undefined && { principal }),
       ...(client.rendersViews !== undefined && { rendersViews: client.rendersViews }),
+      ...(grantedScopes && { grantedScopes }),
       extraContext
     })
-    appRegistry.registerResources(
-      mcpServer,
-      cache.ttlMs === undefined ? {} : { ttlMs: cache.ttlMs }
-    )
+    appRegistry.registerResources(mcpServer, {
+      ...(cache.ttlMs !== undefined && { ttlMs: cache.ttlMs }),
+      ...(grantedScopes && { grantedScopes })
+    })
   }
 
   // ============================================================================
   // PROMPT HANDLERS (on underlying server -- needs custom list augmentation)
   // ============================================================================
 
-  if (promptRegistry) {
+  if (servedPrompts) {
     declarePromptCapabilities(mcpServer)
 
     setListPromptsHandler(mcpServer, async () => {
-      const prompts = promptRegistry.getDefinitions()
+      const prompts = servedPrompts.getDefinitions()
       logger.info('ListPromptsRequestSchema handler invoked', {
         ...logContext,
         service: 'mcp-prompts',
@@ -381,11 +411,11 @@ export function createServer({
           handler: 'GetPromptRequestSchema',
           prompt: promptName
         })
-        return promptRegistry.getPrompt(promptName, args)
+        return servedPrompts.getPrompt(promptName, args)
       },
-      (promptName) => promptRegistry.getPromptClass(promptName) !== null,
+      (promptName) => servedPrompts.getPromptClass(promptName) !== null,
       (promptName, args) => {
-        const promptClass = promptRegistry.getPromptClass(promptName)
+        const promptClass = servedPrompts.getPromptClass(promptName)
         return promptClass ? missingRequiredArguments(promptClass, args) : []
       }
     )
@@ -395,7 +425,7 @@ export function createServer({
   // COMPLETION HANDLERS (on underlying server -- custom logic)
   // ============================================================================
 
-  if (promptRegistry) {
+  if (servedPrompts) {
     setCompletionHandler(mcpServer, async ({ ref, argument }) => {
       logger.info('CompleteRequestSchema handler invoked', {
         ...logContext,
@@ -411,7 +441,7 @@ export function createServer({
         return { completion: { values: [], hasMore: false } }
       }
 
-      const promptClass = promptRegistry.getPromptClass(ref.name!)
+      const promptClass = servedPrompts.getPromptClass(ref.name!)
       if (!promptClass) {
         return { completion: { values: [], hasMore: false } }
       }

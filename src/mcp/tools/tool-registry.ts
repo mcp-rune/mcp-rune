@@ -61,11 +61,12 @@ import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import type { FormSummaryRenderer } from '#src/mcp/prompts/form-strategies/form-strategy-definitions.js'
 import { assertServerHandle, registerTool } from '#src/mcp/protocol/index.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import { grantsAll } from '#src/oauth2/scopes.js'
 import * as logger from '#src/runtime/logger.js'
 import * as tracing from '#src/runtime/tracing.js'
 
 import type { DomainRegistry } from '../domain/registry.js'
-import type { PromptRegistry } from '../prompts/prompt-registry.js'
+import { type PromptRegistry, promptsGrantedBy } from '../prompts/prompt-registry.js'
 import type {
   BaseTool,
   ScopeRegistries,
@@ -238,6 +239,12 @@ export interface ToolRegistryConfig {
 // ============================================================================
 // ToolRegistry
 // ============================================================================
+
+/** What one request's tool instances read: the prompts and the context as its caller sees them. */
+interface ServedTo {
+  promptRegistry: PromptRegistry | undefined
+  serverContext: ServerContext
+}
 
 export class ToolRegistry {
   readonly serverContext: Record<string, unknown>
@@ -424,28 +431,56 @@ export class ToolRegistry {
    * - Custom interceptors in between
    * - The answers a retry carries merged into its arguments by the tool's
    *   `completeArgs`, before every interceptor
+   *
+   * Given `grantedScopes`, the scopes a caller's token grants expanded by
+   * their implications, only the tools whose `static requiredScopes` they
+   * satisfy are registered, and each tool reads the prompt registry as that
+   * caller sees it (`promptsGrantedBy`) and the tools it is listed as
+   * `serverContext.listedToolNames`. `appToolNames`, the app tools the
+   * caller is listed, reach each tool as `serverContext.appToolNames`.
    */
   registerTools(
     mcpServer: McpServerHandle,
     options: {
       getAccessToken: () => Promise<string>
       logContext?: Record<string, unknown>
+      grantedScopes?: readonly string[]
+      appToolNames?: readonly string[]
     }
   ): void {
     assertServerHandle(mcpServer, 'ToolRegistry.registerTools')
-    const { getAccessToken, logContext = {} } = options
+    const { getAccessToken, logContext = {}, grantedScopes, appToolNames } = options
     const enabledTools = this._getEnabledTools()
+    const listedTools = Object.entries(this._toolClasses).filter(
+      ([toolName, ToolCls]) =>
+        enabledTools.has(toolName) &&
+        (!grantedScopes || grantsAll(grantedScopes, ToolCls.requiredScopes))
+    )
+    const served: ServedTo = {
+      promptRegistry:
+        grantedScopes && this._promptRegistry
+          ? promptsGrantedBy(this._promptRegistry, grantedScopes)
+          : this._promptRegistry,
+      serverContext: {
+        ...(this.serverContext as ServerContext),
+        ...(appToolNames && { appToolNames }),
+        ...(grantedScopes && {
+          listedToolNames: new Set([
+            ...listedTools.map(([toolName]) => toolName),
+            ...(appToolNames ?? [])
+          ])
+        })
+      }
+    }
 
-    for (const [toolName, ToolCls] of Object.entries(this._toolClasses)) {
-      if (!enabledTools.has(toolName)) continue
-
+    for (const [toolName, ToolCls] of listedTools) {
       // Create definition instance and validate schema. A schema that cannot
       // serialize is a programming error, never an operational condition —
       // fail the boot loudly instead of silently shipping a server with the
       // tool missing.
       let defInstance: BaseTool
       try {
-        defInstance = this._createInstance(ToolCls)
+        defInstance = this._createInstance(ToolCls, served)
         validateToolInputSchema(toolName, defInstance.inputSchema)
       } catch (err) {
         const error = err as Error
@@ -468,8 +503,8 @@ export class ToolRegistry {
         extra?: ToolHandlerExtra
       ): Promise<ToolCallResult> => {
         const instance = ToolCls.requiresAuth
-          ? await this._createAuthenticatedInstance(ToolCls, getAccessToken)
-          : this._createInstance(ToolCls)
+          ? await this._createAuthenticatedInstance(ToolCls, getAccessToken, served)
+          : this._createInstance(ToolCls, served)
 
         instance._extra = extra
         return instance.execute(args)
@@ -483,7 +518,7 @@ export class ToolRegistry {
         args: Record<string, unknown>,
         extra?: ToolHandlerExtra
       ): Promise<ToolCallResult> => {
-        const completed = this._completeArgs(ToolCls, args ?? {}, extra)
+        const completed = this._completeArgs(ToolCls, args ?? {}, extra, served)
         return tracing.traceToolCall(toolName, completed, () => wrappedHandler(completed, extra))
       }
 
@@ -534,6 +569,15 @@ export class ToolRegistry {
     return this._toolClasses[toolName]?.requiredScopesFor(args, registries) ?? []
   }
 
+  /**
+   * The OAuth scopes the named tool declares (its `static requiredScopes`),
+   * by which a list filtered by the caller's scopes holds it; none for a tool
+   * this registry does not hold.
+   */
+  getDeclaredScopes(toolName: string): readonly string[] {
+    return this._toolClasses[toolName]?.requiredScopes ?? []
+  }
+
   private _getEnabledTools(): Set<string> {
     if (!this._enabledTools) {
       const tools = Object.keys(this._toolClasses).filter((name) => {
@@ -552,22 +596,29 @@ export class ToolRegistry {
   private _completeArgs(
     ToolCls: ToolClass,
     args: Record<string, unknown>,
-    extra: ToolHandlerExtra | undefined
+    extra: ToolHandlerExtra | undefined,
+    served: ServedTo
   ): Record<string, unknown> {
     if (!extra?.inputResponses) return args
-    const instance = this._createInstance(ToolCls)
+    const instance = this._createInstance(ToolCls, served)
     instance._extra = extra
     return instance.completeArgs(args)
   }
 
   /** Create a tool instance without auth (for definitions or no-auth tools) */
-  private _createInstance(ToolCls: ToolClass): BaseTool {
+  private _createInstance(
+    ToolCls: ToolClass,
+    { promptRegistry, serverContext }: ServedTo = {
+      promptRegistry: this._promptRegistry,
+      serverContext: this.serverContext as ServerContext
+    }
+  ): BaseTool {
     return new ToolCls({
       logger: this._logger,
       models: this._models,
       modelLayer: this._modelLayer,
-      promptRegistry: this._promptRegistry,
-      serverContext: this.serverContext as ServerContext,
+      promptRegistry,
+      serverContext,
       domainRegistry: this._domainRegistry,
       summaryStrategies: this._summaryStrategies,
       summaryRenderer: this._summaryRenderer
@@ -611,7 +662,11 @@ export class ToolRegistry {
   /** Create a tool instance with a DataLayer constructed from the request's access token. */
   private async _createAuthenticatedInstance(
     ToolCls: ToolClass,
-    getAccessToken: () => Promise<string>
+    getAccessToken: () => Promise<string>,
+    { promptRegistry, serverContext }: ServedTo = {
+      promptRegistry: this._promptRegistry,
+      serverContext: this.serverContext as ServerContext
+    }
   ): Promise<BaseTool> {
     const dataLayer = await this.createDataLayer(getAccessToken)
     const analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
@@ -621,8 +676,8 @@ export class ToolRegistry {
       models: this._models,
       modelLayer: this._modelLayer,
       analysisLayer,
-      promptRegistry: this._promptRegistry,
-      serverContext: this.serverContext as ServerContext,
+      promptRegistry,
+      serverContext,
       domainRegistry: this._domainRegistry,
       summaryStrategies: this._summaryStrategies,
       summaryRenderer: this._summaryRenderer

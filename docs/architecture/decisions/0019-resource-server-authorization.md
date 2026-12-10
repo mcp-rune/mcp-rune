@@ -12,6 +12,8 @@ Revision 2026-07-28 of the MCP authorization specification asks a server acting 
 
 Three questions had to be settled: where an operation's requirement is declared, where it is judged, and how a broader scope satisfies a narrower one.
 
+With scopes judged, `tools/list`, `prompts/list` and `resources/list` still listed every operation to every caller, including those its token could never call, and each one the model tried cost a refused call. The specification lets a server list each caller what it may use, and asks that a list which varies by caller be cached `private`.
+
 The same revision settles how a client finds and validates the authorization server. Protected Resource Metadata (RFC 9728) names it in `authorization_servers`; the client builds the RFC 8414 or OpenID Connect Discovery URL from that issuer identifier, and must reject a metadata document whose `issuer` is not identical to it (RFC 8414 §3.3). Before redirecting, the client records that issuer, and compares the `iss` the authorization response carries against it (RFC 9207). The specification asks nothing of a resource server beyond its own metadata and token validation.
 
 `createOAuthRouter` (`src/mcp/middleware/oauth-router.ts`) named the MCP server's own origin in `authorization_servers` and proxied the upstream metadata at that origin, with the endpoints rewritten to its own `/oauth/*` routes but the upstream `issuer` kept. A client that validates the issuer had to reject the document it was sent to; one that did not was steered through a proxy whose `iss` it could never match.
@@ -39,6 +41,18 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - **The 401 challenge carries `scope`**: the operation's scopes, or the minimal set for an operation that declares none.
 - **Implications are an explicit map, followed transitively**: `{ 'tasks:admin': ['tasks:write'], 'tasks:write': ['tasks:read'] }` lets a `tasks:admin` token call a tool requiring `tasks:read`. The comparison lives in `src/oauth2/scopes.ts`.
 - **`scopes_supported` is `oauth.scopes` without `offline_access`.** `offline_access` governs refresh-token issuance between client and authorization server and grants nothing on this resource, so it is never advertised, never put in a challenge, and never required, even if an operation declares it.
+
+### Lists filtered by scope
+
+**A deployer may list each caller only the tools, prompts and apps its token's scopes satisfy; off by default, and when on, whatever a caller is not listed is answered as a name the server does not know.**
+
+- **The trade-off is incremental step-up.** Protected Resource Metadata advertises the minimal set, and a client asks for a broader scope only when a call is refused, which it never makes for an operation it is not shown. Filtering therefore suits a deployment whose authorization server grants a user every scope they hold at sign-in, and is opt-in: `filterLists: true` on `HttpServer`'s `scopes` option.
+- **The server is built for the caller.** The auth middleware expands the token's scopes by the implications, and `HttpServer` hands them to the `createServer` option as `grantedScopes`, which passes them on to `createServer`. The server built for the request registers only the tools and apps whose declared scopes they satisfy, only the views those apps serve, and reads prompts through a view of the prompt registry that holds only the prompts they satisfy, for `prompts/list`, `prompts/get`, `completion/complete` and every tool that reads prompts. A tool is listed by its static `requiredScopes`; the scopes its `requiredScopesFor` adds for one call are judged per call, as without the option.
+- **Listing and calling agree, and a refusal reveals nothing.** The middleware requires no scope for an operation the granted scopes would not list, and none for a prompt they would not list when a tool's call names it, so the request reaches the server built for it, which does not hold the operation and answers with the specification's error for an unknown name. A `403` naming the operation's scopes would confirm that it exists, and which scopes reach it. An unauthenticated request is granted nothing, so its 401 challenge names the basic set whatever it names.
+- **Nothing the caller receives names what it is not listed.** The framework's own text is written for the caller: the tools read prompts through the view, the workflow tools are handed, per request, the tools the caller is listed, warn against substituting only those app tools, and offer only the workflows whose every step, and every tool their guidance sends the model to, the caller is listed; any other workflow is answered as one that does not exist.
+- **A server not filtered for the request is refused.** With the option on, an operation the middleware let through as unknown would be served by a server that holds it, so `HttpServer` checks that the server the `createServer` option built was filtered by the request's granted scopes, and fails the request otherwise; `start()` builds one server first, for a scope no token grants, so a callback that drops `grantedScopes` or passes a fixed set rejects `start()`, and one that hands a request a server built for another, as a cache of servers might, fails that request without serving it.
+- **The lists vary by caller, so they are never shared.** They are `private`, as by default, and `createServer` refuses `grantedScopes` with `cache: { scope: 'public' }`, which rejects `start()` (ADR 0021). An app's view is read `private` in a filtered server, since whether a caller may read it depends on its token.
+- **A deployment that declares no scope lists what it lists without the option**, since every definition's empty requirement is satisfied; so does stdio, which has no token and passes no granted scopes.
 
 ### Authorization server discovery
 
@@ -172,6 +186,10 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 
 **Declare requirements in one map on `HttpServer`** (`{ add_task: ['tasks:write'] }`) — rejected. It separates the requirement from the operation it guards, so renaming or adding a tool can leave it unguarded without any sign at the definition.
 
+**Filter lists by default** — rejected. Behind an authorization server that grants the minimal set at sign-in, a user would never see, and so never step up to, an operation needing more.
+
+**Refuse a call to a hidden operation with `403` and a challenge, as for a listed one** — rejected. It keeps step-up for a client that knows the name, but tells any caller which operations exist and which scopes reach them, which hiding the list exists to withhold; a deployment that needs step-up leaves the option off.
+
 **`scopes_supported` as the union of every declared scope** — rejected. A client with no challenge requests `scopes_supported`, so listing everything would ask every user for every permission up front, which the specification's minimal-set guidance exists to prevent.
 
 **Let a deployer opt out of token exchange and forward the client's token** (`allowTokenPassthrough: true`, reported at start-up) — rejected. It ships a switch for a specification MUST NOT, and every deployer who flips it to get started keeps it; the `backendToken` function covers every authorization server the opt-out was for.
@@ -196,7 +214,8 @@ Reopen when a deployer's tool needs a user-authorized token for a service other 
 
 - A server that declares scopes and passes `scopes` starts refusing tokens that lack them: a breaking change for deployers who add declarations, flagged in the CHANGELOG.
 - Scope enforcement requires the authorization server to return `scope` in its introspection response, which RFC 7662 makes optional. A token whose response omits it holds no scope: it is refused every scoped operation with `403 insufficient_scope`, which step-up cannot clear, and still calls every operation that declares none.
-- `tools/list` and `prompts/list` still show operations a token cannot call; filtering lists by scope is not part of this decision.
+- Without `filterLists`, `tools/list`, `prompts/list` and `resources/list` show operations a token cannot call, and a client learns what an operation needs from its `403`. With it, a caller sees only what it may use, and cannot step up to an operation it is not shown.
+- With `filterLists`, while a prompt is hidden from a caller, no text a prompt registry writes reaches it, since a deployer's may name that prompt: the guide list and the required prompts' restrictions in the `create_model` and `update_model` descriptions are written from the granted prompts, in the format `BasePromptRegistry` uses, the bulk recommendations are left out, and an unknown guide gets the default error. A caller granted every prompt is served the registry's own text.
 - Built-in tools and apps declare no scopes of their own; a bundled tool that reads a prompt requires that prompt's. A deployer guards one by subclassing a tool (`static override requiredScopes`) or re-registering an app with `requiredScopes` set.
 - An app's UI resource (`resources/read`) is not guarded: it is the app's static bundle, the same for every token, and the scope guards the app's tool call, which is where data is read or written. A deployer who serves record data or other guarded content as a resource, or through a resource template, must not rely on scope enforcement for it until `resources/read` is guarded.
 - `resources/list` and `resources/templates/list`, like the other catalogues, are not guarded.

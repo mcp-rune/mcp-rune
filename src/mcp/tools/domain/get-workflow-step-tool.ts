@@ -58,11 +58,13 @@ export class GetWorkflowStepTool extends BaseDomainTool {
       step: number
     }
 
-    const w = (await this.domainRegistry.getWorkflow(workflowName)) as unknown as
+    const w = (await this.offeredWorkflow(workflowName)) as unknown as
       | WorkflowDefinition
       | undefined
     if (!w) {
-      const all = (await this.domainRegistry.getAllWorkflows()) as unknown as WorkflowDefinition[]
+      const all = this.offeredWorkflows(
+        await this.domainRegistry.getAllWorkflows()
+      ) as unknown as WorkflowDefinition[]
       const names = all.map((wf) => `\`${wf.name}\``).join(', ')
       return this.formatResponse(`Workflow "${workflowName}" not found. Available: ${names}`)
     }
@@ -75,8 +77,7 @@ export class GetWorkflowStepTool extends BaseDomainTool {
       )
     }
 
-    const appToolNames =
-      ((this.serverContext as Record<string, unknown>)?.appToolNames as string[]) ?? []
+    const appToolNames = this.serverContext.appToolNames ?? []
     const parts: string[] = []
 
     if (info.groupType === 'loop') {

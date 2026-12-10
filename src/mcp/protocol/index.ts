@@ -115,6 +115,8 @@ export interface RequestAuth {
   token: string
   /** The caller an active token names; absent in token mode. */
   principal?: string
+  /** The scopes the token grants, expanded by the implications, when lists are filtered by them. */
+  grantedScopes?: readonly string[]
 }
 
 /** What a builder is told about the request, or the stdio connection, it builds a server for. */

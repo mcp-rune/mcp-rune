@@ -18,6 +18,7 @@
  */
 
 import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
+import { grantsAll } from '#src/oauth2/scopes.js'
 
 import type { BasePrompt } from '../prompts/base-prompt.js'
 import type { PromptArgument } from './prompt-definitions.js'
@@ -148,6 +149,129 @@ export function missingRequiredArguments(
   return argumentsDeclaredBy(promptClass)
     .filter((argument) => argument.required && !Object.hasOwn(args, argument.name))
     .map((argument) => argument.name)
+}
+
+/**
+ * `registry` as a caller granted `grantedScopes`, already expanded by their
+ * implications, sees it: a prompt whose `requiredScopes` those scopes do not
+ * satisfy is absent from every lookup and every list of names, models or
+ * classes, so a tool reading prompts through the view answers it as an
+ * unknown one. While a prompt is hidden, nothing the view answers is the
+ * registry's own text, which may name it: the guide list and the required
+ * prompts' restrictions are written from the granted definitions, in the
+ * format `BasePromptRegistry` writes them, the bulk recommendations are
+ * absent, and an unknown prompt gets the default error. With nothing hidden,
+ * and for the stats, the registry answers.
+ */
+export function promptsGrantedBy(
+  registry: PromptRegistry,
+  grantedScopes: readonly string[]
+): PromptRegistry {
+  const granted = <T extends PromptClass>(promptClass: T | null | undefined): T | null =>
+    promptClass && grantsAll(grantedScopes, promptClass.requiredScopes ?? []) ? promptClass : null
+  const grantedName = (name: string): boolean => granted(registry.getPromptClass(name)) !== null
+  const view: PromptRegistry = {
+    getDefinitions: () => registry.getDefinitions().filter(({ name }) => grantedName(name)),
+    getPrompt: (name, args) => {
+      if (!grantedName(name)) throw new Error(`Prompt "${name}" not found in registry.`)
+      return registry.getPrompt(name, args)
+    },
+    getPromptClass: (name) => granted(registry.getPromptClass(name))
+  }
+  if (registry.getModelBoundClasses) {
+    const classes = registry.getModelBoundClasses.bind(registry)
+    view.getModelBoundClasses = () =>
+      Object.fromEntries(
+        Object.entries(classes()).filter(([, promptClass]) => granted(promptClass))
+      )
+  }
+  if (registry.getPromptClassByModel) {
+    const byModel = registry.getPromptClassByModel.bind(registry)
+    view.getPromptClassByModel = (model) => granted(byModel(model))
+  }
+  if (registry.getPromptNameByModel) {
+    const nameByModel = registry.getPromptNameByModel.bind(registry)
+    view.getPromptNameByModel = (model) => {
+      const name = nameByModel(model)
+      return name !== null && grantedName(name) ? name : null
+    }
+  }
+  if (registry.getAllPromptNames) {
+    const names = registry.getAllPromptNames.bind(registry)
+    view.getAllPromptNames = () => names().filter(grantedName)
+  }
+  if (registry.getPromptInstance) {
+    const instance = registry.getPromptInstance.bind(registry)
+    view.getPromptInstance = (name, args) => (grantedName(name) ? instance(name, args) : null)
+  }
+  if (registry.getFormSchema) {
+    const formSchema = registry.getFormSchema.bind(registry)
+    view.getFormSchema = (name) => {
+      if (!grantedName(name)) throw new Error(`Unknown prompt: ${name}`)
+      return formSchema(name)
+    }
+  }
+  const hidesAny = (): boolean => registry.getDefinitions().some(({ name }) => !grantedName(name))
+  const grantedModel = (model: string): boolean => {
+    const name = registry.getPromptNameByModel?.(model)
+    if (name !== undefined) return name !== null && grantedName(name)
+    return granted(registry.getPromptClassByModel?.(model)) !== null
+  }
+  const grantedEntry = (entry: unknown): boolean => {
+    const name = Array.isArray(entry)
+      ? entry[0]
+      : (entry as { name?: unknown } | null | undefined)?.name
+    return typeof name === 'string' && grantedName(name)
+  }
+  const grantedMap = (map: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(map).filter(([, name]) => typeof name === 'string' && grantedName(name))
+    )
+  const unlessHiding = <K extends keyof PromptRegistry>(
+    method: K,
+    whileHiding: NonNullable<PromptRegistry[K]>
+  ): void => {
+    const own = registry[method]
+    if (typeof own !== 'function') return
+    const bound = (own as (...args: unknown[]) => unknown).bind(registry)
+    Object.assign(view, {
+      [method]: (...args: unknown[]) =>
+        hidesAny() ? (whileHiding as (...args: unknown[]) => unknown)(...args) : bound(...args)
+    })
+  }
+
+  if (registry.getStats) view.getStats = registry.getStats.bind(registry)
+  unlessHiding('getPromptRequiredModels', () =>
+    registry.getPromptRequiredModels!().filter(grantedModel)
+  )
+  unlessHiding('getRequiredPrompts', () => registry.getRequiredPrompts!().filter(grantedEntry))
+  unlessHiding('getBulkRecommendedPrompts', () =>
+    registry.getBulkRecommendedPrompts!().filter(grantedEntry)
+  )
+  unlessHiding('getPromptMap', () => grantedMap(registry.getPromptMap!()))
+  unlessHiding('getBulkRecommendations', () => null)
+  unlessHiding('getUnknownPromptError', (name: string) => `Unknown prompt: ${name}`)
+  unlessHiding('getRequiredPromptRestrictions', () => {
+    const modelOf = new Map(
+      Object.entries(registry.getPromptMap?.() ?? {}).map(([model, name]) => [name, model])
+    )
+    const lines = registry
+      .getDefinitions()
+      .filter(({ name, required }) => required === true && grantedName(name))
+      .map(
+        ({ name }) =>
+          `- "${modelOf.get(name) ?? name}" - First call get_prompt_guide(guide_name: "${name}")`
+      )
+    return lines.length > 0 ? lines.join('\n') : null
+  })
+  unlessHiding('getToolDocDescriptionList', () =>
+    registry
+      .getDefinitions()
+      .filter(({ name }) => grantedName(name))
+      .map(({ name, description }) => `- "${name}" - ${description ?? ''}`)
+      .join('\n')
+  )
+  return view
 }
 
 interface RegistryEntry {

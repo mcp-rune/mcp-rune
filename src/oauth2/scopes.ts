@@ -49,3 +49,8 @@ export function missingScopes(
   const satisfied = expandImpliedScopes(granted, implications)
   return resourceScopes(required).filter((scope) => !satisfied.has(scope))
 }
+
+/** Whether `granted`, already expanded by its implications, satisfies every one of `required`. */
+export function grantsAll(granted: Iterable<string>, required: readonly string[]): boolean {
+  return missingScopes(granted, required).length === 0
+}

@@ -88,9 +88,11 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
 
     // Exact workflow lookup
     if (workflow) {
-      const w = (await registry.getWorkflow(workflow)) as unknown as WorkflowDefinition | undefined
+      const w = (await this.offeredWorkflow(workflow)) as unknown as WorkflowDefinition | undefined
       if (!w) {
-        const all = (await registry.getAllWorkflows()) as unknown as WorkflowDefinition[]
+        const all = this.offeredWorkflows(
+          await registry.getAllWorkflows()
+        ) as unknown as WorkflowDefinition[]
         const names = all.map((wf) => `\`${wf.name}\``).join(', ')
         return this.formatResponse(`Workflow "${workflow}" not found. Available: ${names}`)
       }
@@ -99,7 +101,9 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
 
     // Tag filtering
     if (tag) {
-      const results = (await registry.getWorkflowsByTag(tag)) as unknown as WorkflowDefinition[]
+      const results = this.offeredWorkflows(
+        await registry.getWorkflowsByTag(tag)
+      ) as unknown as WorkflowDefinition[]
       if (results.length === 0) {
         return this.formatResponse(`No workflows found with tag "${tag}".`)
       }
@@ -116,7 +120,9 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
 
     // Goal search
     if (goal) {
-      const results = (await registry.suggestWorkflow(goal)) as unknown as WorkflowDefinition[]
+      const results = this.offeredWorkflows(
+        await registry.suggestWorkflow(goal)
+      ) as unknown as WorkflowDefinition[]
       if (results.length === 0) {
         return this.formatResponse(await this._formatNoResults(goal))
       }
@@ -132,7 +138,9 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
     }
 
     // No params -- list all
-    const all = (await registry.getAllWorkflows()) as unknown as WorkflowDefinition[]
+    const all = this.offeredWorkflows(
+      await registry.getAllWorkflows()
+    ) as unknown as WorkflowDefinition[]
     if (all.length === 0) {
       return this.formatResponse('No workflows defined.')
     }
@@ -148,8 +156,7 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
    * the first step's tool in detail.
    */
   private _formatWorkflow(w: WorkflowDefinition): string {
-    const appToolNames =
-      ((this.serverContext as Record<string, unknown>)?.appToolNames as string[]) ?? []
+    const appToolNames = this.serverContext.appToolNames ?? []
     const parts: string[] = []
 
     // Overview: title, description, tags, models
@@ -199,7 +206,9 @@ Available workflows include troubleshooting guides, configuration walkthroughs, 
 
   private async _formatNoResults(goal: string): Promise<string> {
     this.requireDomainRegistry()
-    const all = (await this.domainRegistry.getAllWorkflows()) as unknown as WorkflowDefinition[]
+    const all = this.offeredWorkflows(
+      await this.domainRegistry.getAllWorkflows()
+    ) as unknown as WorkflowDefinition[]
     const lines = [`No workflows found matching "${goal}".`, '']
     if (all.length > 0) {
       lines.push('Available workflows:')

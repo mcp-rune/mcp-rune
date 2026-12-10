@@ -9,12 +9,16 @@
  * - a prompt returns text, or a message list with image and embedded-resource content
  * - collision detection: duplicate name fails fast with both contributor keys
  * - collision detection: duplicate model fails fast with the conflicting prompt name
+ * - the view a caller granted some scopes sees names no prompt it may not read
  */
 
 import { describe, expect, it } from 'vitest'
 
 import { BasePrompt } from '../../../../src/mcp/prompts/base-prompt.js'
-import { BasePromptRegistry } from '../../../../src/mcp/prompts/prompt-registry.js'
+import {
+  BasePromptRegistry,
+  promptsGrantedBy
+} from '../../../../src/mcp/prompts/prompt-registry.js'
 import type { PromptMessage } from '../../../../src/mcp/protocol/protocol-definitions.js'
 
 class BookPrompt extends BasePrompt {
@@ -184,5 +188,79 @@ describe('BasePromptRegistry', () => {
       expect(registry.ownerOf('book')).toBe('core')
       expect(registry.ownerOf('unknown')).toBeUndefined()
     })
+  })
+})
+
+describe('promptsGrantedBy', () => {
+  class SecretPrompt extends BasePrompt {
+    static override requiredScopes = ['secrets:read']
+    override get promptContent(): string {
+      return 'secret'
+    }
+  }
+
+  class PublicPrompt extends BasePrompt {
+    override get promptContent(): string {
+      return 'public'
+    }
+  }
+
+  class NamingRegistry extends BasePromptRegistry {
+    override getBulkRecommendations(): string | null {
+      return '- "secret_model" - call get_prompt_guide(guide_name: "secret_prompt")'
+    }
+    getUnknownPromptError(name: string): string {
+      return `Unknown prompt ${name}; try one of ${this.getAllPromptNames().join(', ')}`
+    }
+  }
+
+  function registry(): NamingRegistry {
+    const prompts = new NamingRegistry()
+    prompts.register('secret_prompt', SecretPrompt, {
+      description: 'Secret guide',
+      model: 'secret_model',
+      required: true
+    })
+    prompts.register('public_prompt', PublicPrompt, {
+      description: 'Public guide',
+      model: 'public_model',
+      required: true
+    })
+    return prompts
+  }
+
+  it('names no prompt, nor its model, that the granted scopes do not reach, in anything the view answers', () => {
+    const view = promptsGrantedBy(registry(), [])
+
+    const answers = JSON.stringify([
+      view.getDefinitions(),
+      view.getAllPromptNames?.(),
+      view.getRequiredPromptRestrictions?.(),
+      view.getBulkRecommendations?.(),
+      view.getPromptRequiredModels?.(),
+      view.getRequiredPrompts?.(),
+      view.getPromptMap?.(),
+      view.getBulkRecommendedPrompts?.(),
+      view.getToolDocDescriptionList?.(),
+      view.getUnknownPromptError?.('missing_prompt')
+    ])
+
+    expect(answers).not.toMatch(/secret/)
+    expect(view.getRequiredPromptRestrictions?.()).toBe(
+      '- "public_model" - First call get_prompt_guide(guide_name: "public_prompt")'
+    )
+    expect(view.getPromptRequiredModels?.()).toEqual(['public_model'])
+    expect(view.getPromptMap?.()).toEqual({ public_model: 'public_prompt' })
+  })
+
+  it("passes the registry's own descriptions through to a caller granted every prompt", () => {
+    const prompts = registry()
+    const view = promptsGrantedBy(prompts, ['secrets:read'])
+
+    expect(view.getRequiredPromptRestrictions?.()).toBe(prompts.getRequiredPromptRestrictions())
+    expect(view.getBulkRecommendations?.()).toBe(prompts.getBulkRecommendations())
+    expect(view.getUnknownPromptError?.('missing_prompt')).toBe(
+      prompts.getUnknownPromptError('missing_prompt')
+    )
   })
 })

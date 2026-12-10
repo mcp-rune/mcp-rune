@@ -52,7 +52,7 @@ interface WorkflowDefinition {
 
 interface RenderOptions {
   headingLevel?: string
-  appToolNames?: string[]
+  appToolNames?: readonly string[]
 }
 
 /**
@@ -299,6 +299,19 @@ export function renderWorkflowList(workflows: WorkflowDefinition[], heading: str
 }
 
 // ---- Helpers ---------------------------------------------------------------
+
+/** Every tool the rendering of `workflow` names: its steps' tools and the tools its guidance sends the model to. */
+export function toolsNamedBy(workflow: {
+  steps: ReadonlyArray<{ tool?: string; changeset?: { requiresPlan?: unknown } | null }>
+  draftRequired?: boolean
+}): string[] {
+  const tools = workflow.steps.flatMap((step) => (step.tool ? [step.tool] : []))
+  if (workflow.steps.length > 0) tools.push('get_workflow_step')
+  if (workflow.draftRequired || workflow.steps.some((step) => step.changeset?.requiresPlan)) {
+    tools.push('preview_mutation_plan')
+  }
+  return tools
+}
 
 /** Collect a step group (loop or parallel) from adjacent steps with the same group key. */
 export function collectStepGroup(
