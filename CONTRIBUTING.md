@@ -54,18 +54,15 @@ Two kinds of test exercise the protocol on the wire rather than through mocks:
 
 ## Versioning policy
 
-The package follows [Semantic Versioning](https://semver.org/) from 1.0.0, with no notice period: a breaking change ships in the next major release, and no earlier release has to deprecate what it replaces.
-What a tier promises is stated once, in [Subpath imports → Stability tiers](docs/guides/11-reference/subpath-imports.md#stability-tiers); [`src/stability-tiers.ts`](src/stability-tiers.ts) declares the tier of every subpath and experimental symbol.
+The package follows [Semantic Versioning](https://semver.org/) from 1.0.0, with no notice period: a breaking change ships in the next major release, and no earlier release has to deprecate what it replaces. What a tier promises is stated once, in [Subpath imports → Stability tiers](docs/guides/11-reference/subpath-imports.md#stability-tiers); [`src/stability-tiers.ts`](src/stability-tiers.ts) declares the tier of every subpath and experimental symbol.
 
 - **Stable.** A breaking change ships only in a major release. A deprecation, when one is given, is a courtesy: the symbol is marked `@deprecated` and the changelog names it. Nothing requires one, and a major release may remove what was never deprecated.
 - **Experimental.** May break in any minor release, never in a patch. The changelog names each such break under its own `### BREAKING` heading, with what to do.
 - **Internal.** Changes in any release without a note.
 
-A change is **breaking** when it removes or renames an export, narrows the input an export accepts, widens or changes the type or shape of what it returns, changes a default behaviour, or raises the Node engine floor.
-A change is **not breaking** when it adds an export, an optional input or a field to an output, when it fixes a bug by restoring documented behaviour, or when it touches something internal.
+A change is **breaking** when it removes or renames an export, narrows the input an export accepts, widens or changes the type or shape of what it returns, changes a default behaviour, or raises the Node engine floor. A change is **not breaking** when it adds an export, an optional input or a field to an output, when it fixes a bug by restoring documented behaviour, or when it touches something internal.
 
-Until 1.0.0 is tagged, the practice before the policy continues: every release may break the stable tier, and the changelog names each break.
-The policy takes effect at the 1.0.0 release.
+Until 1.0.0 is tagged, the practice before the policy continues: every release may break the stable tier, and the changelog names each break. The policy takes effect at the 1.0.0 release.
 
 A pull request that changes a public export says which tier it is in and, when it breaks, which release type it needs; it carries the `breaking` label and a changelog entry under `### BREAKING`.
 

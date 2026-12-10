@@ -133,10 +133,7 @@ Only when both are green do you tag and push. The one thing `verify:release` can
 
 ## Versioning
 
-Strict SemVer from 1.0.0, no notice period: a stable-tier break ships in a major release, an experimental-tier break may ship in a minor release and is named in the changelog under `### BREAKING`.
-Before 1.0.0 is tagged, every release may break.
-The full policy, including what counts as breaking, is in CONTRIBUTING.md under "Versioning policy"; the tiers are declared in `src/stability-tiers.ts`.
-Check a change's tier before choosing the release type.
+Strict SemVer from 1.0.0, no notice period: a stable-tier break ships in a major release, an experimental-tier break may ship in a minor release and is named in the changelog under `### BREAKING`. Before 1.0.0 is tagged, every release may break. The full policy, including what counts as breaking, is in CONTRIBUTING.md under "Versioning policy"; the tiers are declared in `src/stability-tiers.ts`. Check a change's tier before choosing the release type.
 
 ## Decision records
 
