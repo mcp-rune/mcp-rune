@@ -142,7 +142,11 @@ export interface ToolHandlerExtra {
    * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   requestState?: JsonValue
-  /** The ways this call's client can be asked for input; none when absent. */
+  /**
+   * The ways this call's client can be asked for input; none when absent.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+   */
   elicitationModes?: readonly ElicitationMode[]
 }
 
@@ -336,6 +340,8 @@ export class BaseTool {
    * `execute` receives what the hooks left. A tool that takes values from
    * `inputResponse` into its arguments merges them here, never in `execute`.
    * The default returns `args` unchanged.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   completeArgs(args: Record<string, unknown>): Record<string, unknown> {
     return args
@@ -528,6 +534,8 @@ export class BaseTool {
    * counting as form only, and the server has a channel to reach it, which a
    * 2025-11-25 client over HTTP does not. A tool asks through `requireInput`
    * only when this holds, and otherwise answers without asking.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected canAsk(mode: ElicitationMode): boolean {
     return this._extra?.elicitationModes?.includes(mode) ?? false

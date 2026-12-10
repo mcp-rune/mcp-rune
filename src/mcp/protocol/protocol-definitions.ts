@@ -241,7 +241,11 @@ export interface UrlElicitationRequest {
   }
 }
 
-/** How a client can ask the user for input: a form it shows, or a URL the user opens. */
+/**
+ * How a client can ask the user for input: a form it shows, or a URL the user opens.
+ *
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+ */
 export type ElicitationMode = 'form' | 'url'
 
 /**
