@@ -121,18 +121,26 @@ describe('machine clients', () => {
     await Promise.all(served.splice(0).map((server) => server.close()))
   })
 
-  it('an unauthenticated caller cannot obtain a token from the server', async () => {
+  it('a POST to the former machine-token route is answered 404 and reaches no authorization server', async () => {
     const server = await serve()
     server.authServer.registerClient('bookshelf-server', 'secret', 'books:read')
 
     const formerRoute = await fetch(`${server.baseUrl}/mcp/m2m/token`, { method: 'POST' })
+
+    expect(formerRoute.status).toBe(404)
+    expect(server.authServer.tokensIssued).toBe(0)
+  })
+
+  it('the token proxy refuses a client-credentials request that carries no client authentication', async () => {
+    const server = await serve()
+    server.authServer.registerClient('bookshelf-server', 'secret', 'books:read')
+
     const tokenProxy = await fetch(`${server.baseUrl}/oauth/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'client_credentials' }).toString()
     })
 
-    expect(formerRoute.status).toBe(404)
     expect(tokenProxy.status).toBe(401)
     expect(await tokenProxy.json()).toEqual({ error: 'invalid_client' })
     expect(server.authServer.tokensIssued).toBe(0)
