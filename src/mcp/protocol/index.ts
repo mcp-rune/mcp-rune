@@ -580,7 +580,7 @@ function elicitationModes(server: McpServer, ctx: ServerContext): ElicitationMod
 /**
  * Whether a tool call's result asks for input rather than completing.
  *
- * @experimental
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
  */
 export function isInputRequiredResult(result: ToolCallResult): result is InputRequiredResult {
   return (result as { resultType?: unknown }).resultType === 'input_required'

@@ -247,14 +247,14 @@ export type ElicitationMode = 'form' | 'url'
 /**
  * One request for input a tool sends the client.
  *
- * @experimental
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type InputRequest = FormElicitationRequest | UrlElicitationRequest
 
 /**
  * The requests for input of one result, keyed by names the tool chooses.
  *
- * @experimental
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type InputRequests = Record<string, InputRequest>
 
@@ -265,7 +265,7 @@ export type InputRequests = Record<string, InputRequest>
  * the server seals it before it leaves, so the client can read it but cannot
  * alter it. At least one of the two is present.
  *
- * @experimental
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
  */
 export interface InputRequiredResult {
   resultType: 'input_required'
@@ -292,7 +292,7 @@ export interface PromptMessage {
  * Who may reuse a cacheable result: `public` may be shared across callers and
  * by shared caches, `private` only by the caller it was served to.
  *
- * @experimental
+ * @experimental Follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type CacheScope = 'public' | 'private'
 
@@ -301,7 +301,7 @@ export type CacheScope = 'public' | 'private'
  * result (`ttlMs` and `cacheScope` on the wire). A field left out takes the
  * framework's default: five minutes, `private`.
  *
- * @experimental
+ * @experimental Follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced. Its tier is declared in `src/stability-tiers.ts`.
  */
 export interface CacheHint {
   /** Milliseconds the result stays fresh; a non-negative integer, `0` meaning stale at once. */

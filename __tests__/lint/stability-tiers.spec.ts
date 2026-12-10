@@ -23,6 +23,7 @@ import ts from 'typescript'
 import { EXPERIMENTAL_SYMBOLS, SUBPATH_TIERS } from '#src/stability-tiers.js'
 
 const SOURCE_ROOT = path.resolve('src')
+const TIERS_POINTER = 'Its tier is declared in `src/stability-tiers.ts`.'
 
 interface PackageJson {
   exports: Record<string, { types: string }>
@@ -55,6 +56,7 @@ const NAMED_DECLARATION = new Set([
 
 interface TaggedDeclaration {
   name: string
+  comment: string
   topLevel: ts.Node
   file: string
 }
@@ -64,16 +66,17 @@ function experimentalDeclarations(program: ts.Program): TaggedDeclaration[] {
   for (const sourceFile of program.getSourceFiles()) {
     if (!sourceFile.fileName.startsWith(SOURCE_ROOT)) continue
     const visit = (node: ts.Node): void => {
-      if (
-        NAMED_DECLARATION.has(node.kind) &&
-        ts.getJSDocTags(node).some((tag) => tag.tagName.text === 'experimental')
-      ) {
+      const tag = NAMED_DECLARATION.has(node.kind)
+        ? ts.getJSDocTags(node).find(({ tagName }) => tagName.text === 'experimental')
+        : undefined
+      if (tag) {
         const name = ts.getNameOfDeclaration(node as ts.Declaration)?.getText(sourceFile) ?? '?'
         const owner = node.parent
         const isMember =
           (ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner)) && owner.name
         tagged.push({
           name: isMember ? `${owner.name!.text}.${name}` : name,
+          comment: ts.getTextOfJSDocComment(tag.comment) ?? '',
           topLevel: isMember ? owner : node,
           file: path.relative(process.cwd(), sourceFile.fileName)
         })
@@ -134,6 +137,13 @@ describe('lint/stability-tiers', () => {
 
   it('every subpath of exports declares one stability tier', () => {
     expect(Object.keys(SUBPATH_TIERS).sort()).toEqual([...entries.keys()].sort())
+  })
+
+  it('an @experimental tag states its reason and names the module that declares the tiers', () => {
+    const unexplained = tagged.filter(
+      ({ comment }) => !comment.endsWith(TIERS_POINTER) || !/\w.*\.\s/.test(comment)
+    )
+    expect(unexplained.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })
 
   it('a symbol tagged @experimental is exported by a public subpath', () => {

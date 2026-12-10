@@ -133,13 +133,13 @@ export interface ToolHandlerExtra {
   /**
    * The client's answers to the input the previous round of this call asked for, unvalidated.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   inputResponses?: Record<string, unknown>
   /**
    * The state the previous round of this call returned, its seal verified.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   requestState?: JsonValue
   /** The ways this call's client can be asked for input; none when absent. */
@@ -542,7 +542,7 @@ export class BaseTool {
    * minutes, from another principal, or on a call to another tool or with
    * other arguments. Never ask a form for a secret.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected requireInput(inputRequests: InputRequests, state?: JsonValue): InputRequiredResult {
     if (Object.keys(inputRequests).length === 0 && state === undefined) {
@@ -560,7 +560,7 @@ export class BaseTool {
    * object of strings, numbers, booleans and enums. Pass the same schema to
    * `inputResponse` to read the answer.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected elicit(message: string, schema: z.ZodObject): FormElicitationRequest {
     return formElicitation(message, schema)
@@ -572,7 +572,7 @@ export class BaseTool {
    * `undefined` when this call carries no answer to it, or the content does
    * not match `schema`; a tool then asks again.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected inputResponse<S extends ZodTypeAny>(
     key: string,
@@ -584,7 +584,7 @@ export class BaseTool {
   /**
    * The state the previous round of this call handed to `requireInput`; `undefined` on its first round.
    *
-   * @experimental
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected requestState<T extends JsonValue = JsonValue>(): T | undefined {
     return this._extra?.requestState as T | undefined

@@ -19,7 +19,7 @@ import * as logger from '#src/runtime/logger.js'
 /**
  * The `requestState` option of `HttpServer` and `StdioServer`.
  *
- * @experimental
+ * @experimental Holds one key, and a key ring that rotates without failing the requests in flight is an open design question. Its tier is declared in `src/stability-tiers.ts`.
  */
 export interface RequestStateOptions {
   /**
