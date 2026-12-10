@@ -96,6 +96,7 @@ function truncate(text, maxLength = 160) {
 }
 
 function renderWorkflows(workflows) {
+  let describedCards = 0
   panel.innerHTML = ''
   countEl.innerHTML = `<span class="dash">—</span>${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
 
@@ -119,11 +120,13 @@ function renderWorkflows(workflows) {
     section.appendChild(head)
 
     for (const workflow of group.workflows) {
-      const card = document.createElement('div')
+      const card = document.createElement('button')
+      card.type = 'button'
       card.className = 'mr-wf-card'
+      card.setAttribute('aria-label', `Run ${workflow.title}`)
       card.addEventListener('click', () => launchWorkflow(workflow.name, workflow.title))
 
-      const top = document.createElement('div')
+      const top = document.createElement('span')
       top.className = 'mr-wf-top'
 
       const name = document.createElement('span')
@@ -146,13 +149,15 @@ function renderWorkflows(workflows) {
 
       card.appendChild(top)
 
-      const desc = document.createElement('p')
+      const desc = document.createElement('span')
       desc.className = 'mr-wf-desc'
+      desc.id = `wf-desc-${++describedCards}`
+      card.setAttribute('aria-describedby', desc.id)
       desc.textContent = truncate(workflow.description)
       card.appendChild(desc)
 
       if (workflow.tags?.length) {
-        const tags = document.createElement('div')
+        const tags = document.createElement('span')
         tags.className = 'mr-wf-tags'
         for (const tag of workflow.tags) {
           const t = document.createElement('span')

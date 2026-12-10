@@ -11,13 +11,14 @@
  */
 
 import { App } from '../../shared/apps-client.js'
-import { escapeHtml } from '../../shared/helpers.js'
+import { escapeHtml, shownSummary } from '../../shared/helpers.js'
 import {
   initApp,
   showStatus,
   clearStatus,
   showLoadError,
-  readToolResult
+  readToolResult,
+  announce
 } from '../../shared/app-init.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
@@ -126,6 +127,7 @@ function renderTable(schema, records) {
   selectAllCb.type = 'checkbox'
   selectAllCb.id = 'select-all'
   selectAllCb.className = 'mr-check'
+  selectAllCb.setAttribute('aria-label', `Select all ${schema.title.toLowerCase()} on this page`)
   selectAllCb.addEventListener('change', (e) => selection.toggleAll(e.target.checked))
   selectAllTh.appendChild(selectAllCb)
   headerRow.appendChild(selectAllTh)
@@ -135,6 +137,9 @@ function renderTable(schema, records) {
     th.textContent = col.label
     headerRow.appendChild(th)
   }
+  const openTh = document.createElement('th')
+  openTh.className = 'open'
+  headerRow.appendChild(openTh)
   thead.appendChild(headerRow)
   table.appendChild(thead)
 
@@ -142,6 +147,7 @@ function renderTable(schema, records) {
   for (const record of records) {
     const tr = document.createElement('tr')
     tr.dataset.id = record.id
+    const label = recordLabel(record, schema)
 
     const cbTd = document.createElement('td')
     cbTd.className = 'check'
@@ -149,6 +155,7 @@ function renderTable(schema, records) {
     cb.type = 'checkbox'
     cb.className = 'mr-check'
     cb.dataset.id = record.id
+    cb.setAttribute('aria-label', `Select ${label}`)
     cb.addEventListener('change', (e) => {
       selection.toggleRecord(record.id, e.target.checked)
     })
@@ -162,6 +169,20 @@ function renderTable(schema, records) {
       tr.appendChild(td)
     }
 
+    const openTd = document.createElement('td')
+    openTd.className = 'open'
+    const openBtn = document.createElement('button')
+    openBtn.type = 'button'
+    openBtn.className = 'mr-open'
+    openBtn.textContent = '→'
+    openBtn.setAttribute('aria-label', `Open ${label}`)
+    openBtn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      openEditForm(record.id)
+    })
+    openTd.appendChild(openBtn)
+    tr.appendChild(openTd)
+
     tr.addEventListener('click', () => {
       openEditForm(record.id)
     })
@@ -172,6 +193,14 @@ function renderTable(schema, records) {
 
   container.innerHTML = ''
   container.appendChild(table)
+}
+
+/** The name a row's controls give its record: the first column's value, or its id. */
+function recordLabel(record, schema) {
+  const first = schema.columns[0] && record[schema.columns[0].name]
+  if (typeof first === 'string' && first.trim()) return first
+  if (typeof first === 'number') return String(first)
+  return `record ${record.id}`
 }
 
 function renderPagination(pagination) {
@@ -203,6 +232,7 @@ async function fetchPage(page, overrides = {}) {
 
   try {
     const args = { model: modelName, page }
+    if (currentPagination?.per_page) args.per_page = currentPagination.per_page
     if (nextQuery) args.query = nextQuery
     if (Object.keys(nextFilters).length > 0) args.filters = nextFilters
 
@@ -228,6 +258,14 @@ async function fetchPage(page, overrides = {}) {
     renderTable(listSchema, currentRecords)
     renderPagination(data.pagination)
     clearStatus(statusBar)
+    announce(
+      shownSummary({
+        shown: currentRecords.length,
+        total: currentPagination?.total ?? currentRecords.length,
+        model: modelName,
+        page: currentPage
+      })
+    )
   } catch (err) {
     showStatus(statusBar, 'Error: ' + err.message, 'error')
   }

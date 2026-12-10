@@ -44,6 +44,11 @@
 
 .mr-wf-card {
   position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -85,6 +90,7 @@
   white-space: nowrap;
 }
 .mr-wf-card:hover .mr-wf-launch,
+.mr-wf-card:focus-visible .mr-wf-launch,
 .mr-wf-card.active .mr-wf-launch {
   opacity: 1;
 }
