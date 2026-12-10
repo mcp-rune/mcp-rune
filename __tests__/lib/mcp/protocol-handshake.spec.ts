@@ -702,6 +702,14 @@ describe('which hosts are served views', () => {
     expect(await listed(host)).toContain('shelve_book_app_data')
   }, 20000)
 
+  it('a 2025-11-25 client over stdio that does not declare the Apps extension gets the text fallback', async () => {
+    const terminal = await opened(connectOverStdio(STDIO_SERVER))
+
+    expect(terminal.initializeResult()).toMatchObject({ protocolVersion: LEGACY_REVISION })
+    expect(await shown(terminal)).toMatch(/the user has not seen them/)
+    expect(await listed(terminal)).not.toContain('shelve_book_app_data')
+  }, 20000)
+
   it('a 2025-11-25 request over HTTP is served as a host whose support is unknown', async () => {
     const host = await opened(connectOverHttp(await serveOverHttp(), { rendersViews: true }))
 
