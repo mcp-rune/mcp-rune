@@ -127,6 +127,40 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
       expect(result.content[0].text).toContain('duration')
     })
 
+    describe('the missing-fields result', () => {
+      const models = {
+        activity: { api: { endpoint: 'activities' }, required: ['title', 'duration'] }
+      }
+      const missingFieldsText = async (promptRegistry?: Record<string, unknown>) => {
+        const tool = new CreateModelTool({
+          dataLayer: new ModelService({ apiClient: mockApiClient, models, logger: mockLogger }),
+          models,
+          ...(promptRegistry && { promptRegistry })
+        })
+        const result = await tool.execute({ model: 'activity', attributes: {} })
+        return result.content[0].text
+      }
+
+      it('tells the assistant to ask the user for the missing fields and call again with them', async () => {
+        expect(await missingFieldsText()).toBe(
+          'Missing required fields: title, duration. ' +
+            'Ask the user for title, duration, then call create_model again with them in attributes.'
+        )
+      })
+
+      it('names the guide to call when the model has a form-strategy guide', async () => {
+        const text = await missingFieldsText({
+          getPromptNameByModel: (model: string) => (model === 'activity' ? 'create_activity' : null)
+        })
+
+        expect(text).toBe(
+          'Missing required fields: title, duration. ' +
+            'Ask the user for title, duration, then call create_model again with them in attributes. ' +
+            'For a guided form, call get_prompt_guide with guide_name "create_activity".'
+        )
+      })
+    })
+
     it('should return error for unknown model', async () => {
       const tool = new CreateModelTool({
         dataLayer: new ModelService({
