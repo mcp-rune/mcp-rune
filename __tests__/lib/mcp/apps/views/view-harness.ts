@@ -62,6 +62,8 @@ export type HostContext = NonNullable<ConstructorParameters<typeof AppBridge>[3]
 export interface MountOptions {
   /** Sent at `ui/initialize`; none, as a host that passes neither theme nor styles. */
   hostContext?: HostContext
+  /** The colour scheme the user's system prefers, which `prefers-color-scheme` reads; light by default. */
+  prefersColorScheme?: 'light' | 'dark'
 }
 
 export interface MountedView {
@@ -192,7 +194,7 @@ function hostTransport(host: Window, view: Window): Transport {
 export async function mountView(
   html: string,
   callTool: CallTool,
-  { hostContext }: MountOptions = {}
+  { hostContext, prefersColorScheme = 'light' }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
   if (!moduleScript) throw new Error('View HTML carries no inline module script')
@@ -203,7 +205,8 @@ export async function mountView(
       enableJavaScriptEvaluation: true,
       suppressInsecureJavaScriptEnvironmentWarning: true,
       handleDisabledFileLoadingAsSuccess: true,
-      enableIframePageLoading: true
+      enableIframePageLoading: true,
+      device: { prefersColorScheme }
     }
   })
   const iframe = host.document.createElement('iframe')

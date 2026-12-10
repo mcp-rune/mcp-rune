@@ -1106,7 +1106,8 @@ describe('the policy each view declares', () => {
 /**
  * A view takes its colours from the host's style variables, falls back to
  * the framework's palette for the host's theme where the host passes none,
- * and lets a deployer's `themeOverrides` win over both (ADR 0022). Each test
+ * or for the system's preferred scheme where the host passes no theme, and
+ * lets a deployer's `themeOverrides` win over all of them (ADR 0022). Each test
  * reads the colour a user sees: the computed background and text colour of
  * the view's body, and the text and rule colour of its first row.
  */
@@ -1157,8 +1158,12 @@ describe('the host theme', () => {
     }
   }
 
-  function openFind(server: Server, hostContext: HostContext) {
-    return open(server, 'find_model_app', { model: 'book' }, { hostContext })
+  function openFind(
+    server: Server,
+    hostContext: HostContext,
+    prefersColorScheme: MountOptions['prefersColorScheme'] = 'light'
+  ) {
+    return open(server, 'find_model_app', { model: 'book' }, { hostContext, prefersColorScheme })
   }
 
   it("a view rendered in a dark host uses the host's colours", async () => {
@@ -1200,6 +1205,22 @@ describe('the host theme', () => {
     const { view } = await openFind(server, DARK_HOST)
 
     expect((await coloursOf(view)).body).toEqual({ background: '#fdf6e3', text: '#faf9f5' })
+  })
+
+  it("a deployer's theme overrides win over the dark palette of a system that prefers dark", async () => {
+    const server = await startServer({
+      themeOverrides: { cssVariables: { '--app-bg': '#fdf6e3' } }
+    })
+    const { view } = await openFind(server, {}, 'dark')
+
+    expect((await coloursOf(view)).body).toEqual({ background: '#fdf6e3', text: '#f4f4f7' })
+  })
+
+  it("a host's light theme shows the light palette on a system that prefers dark", async () => {
+    const server = await startServer()
+    const { view } = await openFind(server, { theme: 'light' }, 'dark')
+
+    expect((await coloursOf(view)).body).toEqual({ background: '#ffffff', text: '#16161c' })
   })
 })
 
