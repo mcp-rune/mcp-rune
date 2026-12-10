@@ -137,6 +137,8 @@ function createMockMcpServer() {
     registerTool: vi.fn((name: string, config: unknown, handler: ToolHandler) => {
       registeredTools.set(name, { config, handler })
     }),
+    /** The low-level server, where request state verification is installed. */
+    server: { use: vi.fn() },
     registeredTools,
     /** The registered tool, called the way the SDK calls it: with its request context. */
     getHandler(name: string) {
@@ -156,6 +158,7 @@ function requestContext(extra: ToolHandlerExtra = {}) {
     mcpReq: {
       signal: extra.signal ?? new AbortController().signal,
       _meta: extra._meta,
+      requestState: () => undefined,
       notify,
       log: async (level: string, data: unknown, logger?: string) =>
         notify({ method: 'notifications/message', params: { level, data, logger } } as never)

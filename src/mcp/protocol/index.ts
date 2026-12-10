@@ -32,11 +32,14 @@
  * Both entries serve revisions 2026-07-28 and 2025-11-25 from one builder,
  * with no session: the HTTP handler builds a server per request, the stdio
  * entry one per connection, and each tells the builder the request's era,
- * the client it names and the auth the framework attached (ADR 0021).
+ * the client it names and the auth the framework attached (ADR 0021). Each
+ * entry seals the request state its servers' tools return with the key it is
+ * given, bound to the principal, the tool and its arguments, for ten minutes.
  *
  * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
  */
 
+import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import {
@@ -46,18 +49,27 @@ import {
 } from '@modelcontextprotocol/ext-apps/server'
 import { toNodeHandler } from '@modelcontextprotocol/node'
 import {
+  acceptedContent,
   type AuthInfo,
   type CacheHint as SdkCacheHint,
   type CallToolResult,
   CLIENT_INFO_META_KEY,
   createMcpHandler,
+  createRequestStateCodec,
+  type ElicitRequest,
+  type ElicitRequestURLParams,
   type GetPromptResult,
   type Implementation,
+  type InputRequests as SdkInputRequests,
+  inputRequired,
+  type InputRequiredResult as SdkInputRequiredResult,
+  inputResponse,
   type McpRequestContext,
   McpServer,
   type PromptMessage as SdkPromptMessage,
   ProtocolError,
   ProtocolErrorCode,
+  type RequestStateCodec,
   type ServerContext,
   type ServerNotification,
   type ToolAnnotations as SdkToolAnnotations
@@ -69,13 +81,21 @@ import type {
   CacheHint,
   CacheScope,
   ClientIdentity,
+  ElicitationResponse,
+  ElicitationSchema,
+  FormElicitationRequest,
+  InputRequest,
+  InputRequiredResult,
+  JsonValue,
   McpServerHandle,
   PromptMessage,
   ProtocolEra,
   ProtocolTransport,
   ToolAnnotations,
+  ToolCallResult,
   ToolNotification,
-  ToolResult
+  ToolResult,
+  UrlElicitationRequest
 } from './protocol-definitions.js'
 
 /** The credentials a transport authenticated a request with. */
@@ -141,12 +161,16 @@ export interface ToolCallExtra {
   signal?: AbortSignal
   sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
+  /** The client's answers to the requests for input the previous round asked, as it sent them. */
+  inputResponses?: Record<string, unknown>
+  /** The state the previous round returned, unsealed after its seal was verified. */
+  requestState?: JsonValue
 }
 
 export type ToolCallHandler = (
   args: Record<string, unknown>,
   extra?: ToolCallExtra
-) => Promise<ToolResult>
+) => Promise<ToolCallResult>
 
 export interface ToolRegistration {
   description?: string
@@ -184,6 +208,114 @@ const LIST_METHODS = [
 ] as const
 
 const builtServers = new WeakSet<McpServerHandle>()
+
+/** How long a sealed request state is accepted after it was minted: ten minutes. */
+export const REQUEST_STATE_TTL_SECONDS: number = 600
+
+/** The fewest bytes a request state key may have. */
+export const REQUEST_STATE_MIN_KEY_BYTES: number = 32
+
+/** What an entry seals the request state of its servers' tools with. */
+export interface RequestStateSealing {
+  /**
+   * The HMAC-SHA256 key, at least `REQUEST_STATE_MIN_KEY_BYTES` long. Every
+   * process that may receive a tool call's retry must hold the same key.
+   */
+  key: Uint8Array
+}
+
+type StateCodec = RequestStateCodec<JsonValue>
+
+const CALL_BINDING = Symbol('mcp-rune.requestStateBinding')
+
+type BoundContext = ServerContext & { [CALL_BINDING]?: string }
+
+const stateCodecs = new WeakMap<McpServer, StateCodec>()
+const statefulCallServers = new WeakSet<McpServer>()
+const statelessLegacyServers = new WeakSet<McpServer>()
+
+/**
+ * The codec sealing request state with `sealing.key`: HMAC-SHA256 over the
+ * state, its expiry and a tag of the call it belongs to (`callBinding`). The
+ * client can read a sealed state but not alter it, move it to another call
+ * or present it after it expires.
+ */
+function stateCodec(sealing: RequestStateSealing): StateCodec {
+  return createRequestStateCodec<JsonValue>({
+    key: sealing.key,
+    ttlSeconds: REQUEST_STATE_TTL_SECONDS,
+    bind: (ctx) => {
+      const binding = (ctx as BoundContext)[CALL_BINDING]
+      if (binding === undefined) throw new Error('unbound')
+      return binding
+    }
+  })
+}
+
+/** A JSON text in which every object's keys are sorted, so equal values serialize alike. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0
+    )
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+/**
+ * The call a request state belongs to: the principal the request was
+ * authenticated as (none over stdio and in token mode), the tool it names
+ * and a SHA-256 digest of its arguments. The client's answers and the state
+ * itself travel beside the arguments, not in them, so a retry carrying them
+ * names the same call.
+ */
+function callBinding(ctx: ServerContext, params: unknown): string {
+  const { name, arguments: args } = (params ?? {}) as { name?: unknown; arguments?: unknown }
+  const principal = (ctx.http?.authInfo?.extra as RequestExtra | undefined)?.auth.principal ?? ''
+  const digest = createHash('sha256')
+    .update(canonicalJson(args ?? {}))
+    .digest('base64url')
+  return JSON.stringify([principal, name, digest])
+}
+
+function invalidRequestState(): ProtocolError {
+  return new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid or expired requestState', {
+    reason: 'invalid_request_state'
+  })
+}
+
+/**
+ * Bind every `tools/call` on `server` to its call, and refuse with `-32602`,
+ * before the tool runs, a request state that is malformed, altered, expired,
+ * minted for another call or another principal, or that no key of this
+ * server can verify. The refusal is the same whichever check failed.
+ */
+function bindToolCalls(server: McpServer): void {
+  if (statefulCallServers.has(server)) return
+  statefulCallServers.add(server)
+  server.server.use('tools/call', async (request, ctx, next) => {
+    const bound: BoundContext = { ...ctx, [CALL_BINDING]: callBinding(ctx, request.params) }
+    const state = ctx.mcpReq.requestState()
+    if (state !== undefined) {
+      const codec = stateCodecs.get(server)
+      try {
+        if (codec === undefined || typeof state !== 'string') throw invalidRequestState()
+        await codec.verify(state, bound)
+      } catch {
+        throw invalidRequestState()
+      }
+    }
+    return next(request, bound)
+  })
+}
+
+/** Seal the request state of `server`'s tools with `codec`; an entry calls it for every server it serves. */
+function sealRequestState(server: McpServer, codec: StateCodec): McpServer {
+  stateCodecs.set(server, codec)
+  return server
+}
 
 /**
  * Build a server with no tools, prompts or resources registered yet. On a
@@ -250,17 +382,23 @@ interface RequestExtra {
  * `extra` also carries the client the body names, so `build` reads them per
  * request.
  */
-export function createHttpRequestHandler(build: ServerBuilder): HttpRequestHandler {
+export function createHttpRequestHandler(
+  build: ServerBuilder,
+  sealing: RequestStateSealing
+): HttpRequestHandler {
+  const codec = stateCodec(sealing)
   const handler = createMcpHandler(
     async (ctx: McpRequestContext) => {
       const extra = ctx.authInfo?.extra as RequestExtra | undefined
-      return sdkServer(
+      const server = sdkServer(
         await build({
           era: ctx.era,
           client: extra?.client ?? {},
           ...(extra?.auth && { auth: extra.auth })
         })
       )
+      if (ctx.era === 'legacy') statelessLegacyServers.add(server)
+      return sealRequestState(server, codec)
     },
     { legacy: 'stateless' }
   )
@@ -288,7 +426,11 @@ export function createHttpRequestHandler(build: ServerBuilder): HttpRequestHandl
  * then falls back to `initialize` sends first, with the client that opening
  * message names.
  */
-export function serveStdioConnection(build: ServerBuilder): StdioConnection {
+export function serveStdioConnection(
+  build: ServerBuilder,
+  sealing: RequestStateSealing
+): StdioConnection {
+  const codec = stateCodec(sealing)
   const transport = new StdioServerTransport()
   let client: ClientIdentity = {}
   let deliver: StdioServerTransport['onmessage']
@@ -305,7 +447,10 @@ export function serveStdioConnection(build: ServerBuilder): StdioConnection {
         })
     }
   })
-  return serveStdio(async ({ era }) => sdkServer(await build({ era, client })), { transport })
+  return serveStdio(
+    async ({ era }) => sealRequestState(sdkServer(await build({ era, client })), codec),
+    { transport }
+  )
 }
 
 /**
@@ -339,8 +484,13 @@ function objectSchema(shape: Record<string, unknown> | undefined): z.ZodObject |
  * which sends nothing while the server declares no `logging` capability, so
  * it reaches no client and the call goes on.
  */
-function toolCallExtra(ctx: ServerContext): ToolCallExtra {
+async function toolCallExtra(server: McpServer, ctx: ServerContext): Promise<ToolCallExtra> {
+  const state = ctx.mcpReq.requestState()
+  const codec = stateCodecs.get(server)
   return {
+    ...(ctx.mcpReq.inputResponses && { inputResponses: ctx.mcpReq.inputResponses }),
+    ...(typeof state === 'string' &&
+      codec && { requestState: await codec.verify(state, ctx as BoundContext) }),
     signal: ctx.mcpReq.signal,
     _meta: ctx.mcpReq._meta as ToolCallExtra['_meta'],
     sendNotification: (notification) =>
@@ -354,18 +504,126 @@ function toolCallExtra(ctx: ServerContext): ToolCallExtra {
   }
 }
 
-/** Register a tool; its `inputSchema` validates the arguments before `handler` runs. */
+/** Whether a tool call's result asks for input rather than completing. */
+export function isInputRequiredResult(result: ToolCallResult): result is InputRequiredResult {
+  return (result as { resultType?: unknown }).resultType === 'input_required'
+}
+
+/**
+ * The error result a 2025-11-25 client over HTTP gets for a tool that asks
+ * for input: that revision is served there without a session, so the server
+ * has no channel for the `elicitation/create` request (ADR 0021).
+ */
+function unreachableInputResult(): CallToolResult {
+  return {
+    content: [
+      {
+        type: 'text',
+        text:
+          "This tool needs input from the user through the client's `elicitation` capability, " +
+          'which the server cannot reach for a client speaking revision 2025-11-25 over HTTP: ' +
+          'that revision is served without a session, so the server cannot send the client an ' +
+          '`elicitation/create` request. Call it from a client speaking revision 2026-07-28, ' +
+          'or over stdio.'
+      }
+    ],
+    isError: true
+  }
+}
+
+function sdkInputRequest(request: InputRequest): ElicitRequest {
+  return request.params.mode === 'url'
+    ? (inputRequired.elicitUrl({
+        message: request.params.message,
+        url: request.params.url
+      }) as ElicitRequest)
+    : (request as ElicitRequest)
+}
+
+/**
+ * The SDK's input-required result for `result`, its state sealed for the
+ * call `ctx` is bound to. A server no entry seals has no key, so a tool
+ * returning state there fails.
+ */
+async function askForInput(
+  server: McpServer,
+  ctx: ServerContext,
+  result: InputRequiredResult
+): Promise<SdkInputRequiredResult | CallToolResult> {
+  if (statelessLegacyServers.has(server)) return unreachableInputResult()
+  const codec = stateCodecs.get(server)
+  if (result.requestState !== undefined && codec === undefined) {
+    throw new Error(
+      'This tool returned request state, which only a server served by HttpServer or StdioServer can seal.'
+    )
+  }
+  const inputRequests: SdkInputRequests | undefined =
+    result.inputRequests &&
+    Object.fromEntries(
+      Object.entries(result.inputRequests).map(([key, request]) => [key, sdkInputRequest(request)])
+    )
+  return inputRequired({
+    ...(inputRequests && { inputRequests }),
+    ...(result.requestState !== undefined && {
+      requestState: await codec!.mint(result.requestState, ctx as BoundContext)
+    })
+  })
+}
+
+/**
+ * Register a tool; its `inputSchema` validates the arguments before
+ * `handler` runs. A request state the call carries is verified before the
+ * tool runs and reaches it unsealed; one the tool returns is sealed.
+ */
 export function registerTool(
   server: McpServerHandle,
   name: string,
   registration: ToolRegistration,
   handler: ToolCallHandler
 ): void {
-  sdkServer(server).registerTool(
+  const sdk = sdkServer(server)
+  bindToolCalls(sdk)
+  sdk.registerTool(
     name,
     { ...registration, inputSchema: objectSchema(registration.inputSchema) ?? z.object({}) },
-    (args: Record<string, unknown>, ctx: ServerContext) => handler(args, toolCallExtra(ctx))
+    async (args: Record<string, unknown>, ctx: ServerContext) => {
+      const result = await handler(args, await toolCallExtra(sdk, ctx))
+      return isInputRequiredResult(result) ? askForInput(sdk, ctx, result) : result
+    }
   )
+}
+
+/**
+ * A request for the user to fill in a form whose fields `schema`, a Zod
+ * object of strings, numbers, booleans and enums, describes. Throws a
+ * `TypeError` for a shape a form cannot express.
+ */
+export function formElicitation(message: string, schema: z.ZodObject): FormElicitationRequest {
+  const request = inputRequired.elicit({ message, requestedSchema: schema }) as ElicitRequest
+  return {
+    method: 'elicitation/create',
+    params: {
+      message,
+      requestedSchema: (request.params as { requestedSchema: ElicitationSchema }).requestedSchema
+    }
+  }
+}
+
+/**
+ * The client's answer to the request for input named `key`, from the
+ * answers a retry carries: `undefined` when it is missing, is not an answer
+ * to a form, or, accepted, does not match `schema`.
+ */
+export function readElicitationResponse<S extends ZodTypeAny>(
+  responses: Record<string, unknown> | undefined,
+  key: string,
+  schema: S
+): ElicitationResponse<z.infer<S>> | undefined {
+  const response = inputResponse(responses, key)
+  if (response.kind !== 'elicit') return undefined
+  if (response.action !== 'accept') return { action: response.action }
+  const content = acceptedContent(responses, key, schema)
+  return content === undefined ? undefined : { action: 'accept', content: content as z.infer<S> }
 }
 
 /** Register an MCP App's tool, with the `_meta.ui` that links it to its view. */
@@ -489,3 +747,8 @@ type _ProtocolEraFitsTheSdk = Fits<ProtocolEra, McpRequestContext['era']>
 type _SdkEraFitsTheFramework = Fits<McpRequestContext['era'], ProtocolEra>
 type _SdkClientInfoFitsTheFramework = Fits<Implementation, ClientIdentity>
 type _CacheScopeFitsTheSdk = Fits<CacheScope, NonNullable<SdkCacheHint['cacheScope']>>
+type _FormElicitationFitsTheSdk = Fits<FormElicitationRequest, ElicitRequest>
+type _UrlElicitationFitsTheSdk = Fits<
+  UrlElicitationRequest['params'],
+  Omit<ElicitRequestURLParams, 'elicitationId'>
+>

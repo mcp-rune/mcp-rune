@@ -9,6 +9,10 @@
  * SDK directly, so its scenario fails and the revision's baseline names the
  * reason.
  *
+ * Its input-required fixtures ask through `BaseTool.requireInput`, read the
+ * answers with `inputResponse` and their state with `requestState`, so the
+ * suite's tampered-state scenario exercises the seal a deployer gets.
+ *
  * It also serves one app, whose `ui://` view is the only resource the
  * framework models, so the `caching` scenario can read the hints of
  * `resources/list`, `resources/templates/list` and `resources/read`.
@@ -26,7 +30,7 @@ import type { PromptMessage } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolCallResult, ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
 
 const PNG =
@@ -115,6 +119,97 @@ class HeaderTool extends BaseTool {
   }
 }
 
+/**
+ * A fixture tool that asks for input: `ask` returns its input-required
+ * result, or its complete result once the answers it needs have arrived.
+ */
+function askingTool(name: string, ask: (tool: AskingTool) => ToolCallResult): typeof BaseTool {
+  return class extends AskingTool {
+    override get name(): string {
+      return name
+    }
+    override async execute(): Promise<ToolCallResult> {
+      return ask(this)
+    }
+  }
+}
+
+class AskingTool extends BaseTool {
+  static override requiresAuth = false
+  override get baseDescription(): string {
+    return 'Asks the user for input before it completes'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return {}
+  }
+  answer<S extends ZodTypeAny>(key: string, schema: S) {
+    return this.inputResponse(key, schema)
+  }
+  ask(...args: Parameters<BaseTool['requireInput']>) {
+    return this.requireInput(...args)
+  }
+  form(message: string, schema: z.ZodObject) {
+    return this.elicit(message, schema)
+  }
+  state<T extends Record<string, string | number>>(): T | undefined {
+    return this.requestState<T>()
+  }
+}
+
+const NAME = z.object({ name: z.string() })
+const OK = z.object({ ok: z.boolean() })
+const COLOR = z.object({ color: z.string() })
+
+const askName = (tool: AskingTool): ToolCallResult => {
+  const answer = tool.answer('user_name', NAME)
+  return answer?.action === 'accept'
+    ? textResult(`Hello, ${answer.content.name}!`)
+    : tool.ask({ user_name: tool.form('What is your name?', NAME) })
+}
+
+const askConfirmation = (tool: AskingTool): ToolCallResult => {
+  const answer = tool.answer('confirm', OK)
+  return answer?.action === 'accept' && tool.state<{ round: number }>()?.round === 1
+    ? textResult(`state-ok: confirmed ${answer.content.ok}`)
+    : tool.ask({ confirm: tool.form('Please confirm', OK) }, { round: 1 })
+}
+
+const askInTwoSteps = (tool: AskingTool): ToolCallResult => {
+  const state = tool.state<{ step: number; name: string }>()
+  const color = tool.answer('step2', COLOR)
+  if (state?.step === 2 && color?.action === 'accept') {
+    return textResult(`${state.name} likes ${color.content.color}`)
+  }
+  const name = tool.answer('step1', NAME)
+  if (state?.step === 1 && name?.action === 'accept') {
+    return tool.ask(
+      { step2: tool.form('Step 2: What is your favorite color?', COLOR) },
+      { step: 2, name: name.content.name }
+    )
+  }
+  return tool.ask({ step1: tool.form('Step 1: What is your name?', NAME) }, { step: 1, name: '' })
+}
+
+const inputRequiredTools = {
+  test_input_required_result_elicitation: askingTool(
+    'test_input_required_result_elicitation',
+    askName
+  ),
+  test_input_required_result_request_state: askingTool(
+    'test_input_required_result_request_state',
+    askConfirmation
+  ),
+  test_input_required_result_multi_round: askingTool(
+    'test_input_required_result_multi_round',
+    askInTwoSteps
+  ),
+  test_input_required_result_tampered_state: askingTool(
+    'test_input_required_result_tampered_state',
+    askConfirmation
+  ),
+  test_streaming_elicitation: askingTool('test_streaming_elicitation', askName)
+}
+
 const toolClasses = {
   test_simple_text: fixtureTool('test_simple_text', 'Returns simple text', async () =>
     textResult('This is a simple text response for testing.')
@@ -164,7 +259,8 @@ const toolClasses = {
   }),
   test_tool_with_progress: ProgressTool,
   test_logging_tool: LoggingTool,
-  test_header_tool: HeaderTool
+  test_header_tool: HeaderTool,
+  ...inputRequiredTools
 }
 
 class SimplePrompt extends BasePrompt {

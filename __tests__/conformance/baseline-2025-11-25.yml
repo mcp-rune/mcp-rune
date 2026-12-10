@@ -19,12 +19,15 @@ server:
   # The scenario sets the log level first (-32601), and a tool has no public
   # way to send `notifications/message` to the client.
   - tools-call-with-logging
-  # A tool has no way to send a request to the client (`ToolHandlerExtra`
-  # carries notifications only), so it cannot ask for sampling
-  # (`sampling/createMessage`).
+  # Sampling is deprecated by SEP-2577 and not adopted, so no tool asks the
+  # client for a sampled message (`sampling/createMessage`).
   - tools-call-sampling
-  # A tool has no way to send a request to the client, so it cannot ask for
-  # elicitation (`elicitation/create`); the next two scenarios likewise.
+  # The endpoint serves 2025-11-25 statelessly over HTTP (ADR 0021), so it
+  # has no channel to send the client the `elicitation/create` request a tool
+  # asking for input needs: such a tool answers this client an error result
+  # naming the capability, and the server builds none of the fixture tools
+  # these scenarios call. A 2025-11-25 client over stdio is asked. The next
+  # two scenarios likewise.
   - tools-call-elicitation
   - elicitation-sep1034-defaults
   - elicitation-sep1330-enums

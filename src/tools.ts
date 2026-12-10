@@ -63,9 +63,22 @@ export type {
   AudioContent,
   BlobResourceContents,
   ContentAnnotations,
+  ElicitationBooleanField,
+  ElicitationField,
+  ElicitationMultiSelectField,
+  ElicitationNumberField,
+  ElicitationResponse,
+  ElicitationSchema,
+  ElicitationSingleSelectField,
+  ElicitationStringField,
   EmbeddedResource,
+  FormElicitationRequest,
   Icon,
   ImageContent,
+  InputRequest,
+  InputRequests,
+  InputRequiredResult,
+  JsonValue,
   LoggingLevel,
   LoggingMessageNotification,
   ProgressNotification,
@@ -73,9 +86,11 @@ export type {
   TextContent,
   TextResourceContents,
   ToolAnnotations,
+  ToolCallResult,
   ToolContent,
   ToolNotification,
-  ToolResult
+  ToolResult,
+  UrlElicitationRequest
 } from './mcp/tools/tool-result.js'
-export { textError, textResult } from './mcp/tools/tool-result.js'
+export { isInputRequiredResult, textError, textResult } from './mcp/tools/tool-result.js'
 export { validateToolInputSchema } from './mcp/tools/validators.js'

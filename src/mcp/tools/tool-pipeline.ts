@@ -16,7 +16,7 @@
  */
 
 import type { ToolHandlerExtra } from './base-tool.js'
-import type { ToolResult } from './tool-result.js'
+import type { ToolCallResult, ToolResult } from './tool-result.js'
 
 // ============================================================================
 // Types
@@ -55,8 +55,14 @@ export interface ToolInterceptor {
   /**
    * Runs after successful execute().
    * Return the result (possibly transformed) or void to pass through.
+   * The result is complete, or asks the client for input before the tool
+   * can complete (`isInputRequiredResult`); the client then calls the tool
+   * again, and every hook runs again on that call.
    */
-  after?(ctx: ToolContext, result: ToolResult): ToolResult | void | Promise<ToolResult | void>
+  after?(
+    ctx: ToolContext,
+    result: ToolCallResult
+  ): ToolCallResult | void | Promise<ToolCallResult | void>
 
   /**
    * Runs on execute() error.
@@ -74,7 +80,7 @@ export interface ToolInterceptor {
 export type ToolHandler = (
   args: Record<string, unknown>,
   extra?: ToolHandlerExtra
-) => Promise<ToolResult>
+) => Promise<ToolCallResult>
 
 /**
  * Wrap a tool handler with an interceptor chain.
@@ -100,7 +106,10 @@ export function wrapToolHandler(
 ): ToolHandler {
   if (interceptors.length === 0) return handler
 
-  return async (args: Record<string, unknown>, extra?: ToolHandlerExtra): Promise<ToolResult> => {
+  return async (
+    args: Record<string, unknown>,
+    extra?: ToolHandlerExtra
+  ): Promise<ToolCallResult> => {
     const ctx: ToolContext = {
       toolName,
       args: { ...args },
@@ -109,7 +118,7 @@ export function wrapToolHandler(
       extra
     }
 
-    let result: ToolResult
+    let result: ToolCallResult
     try {
       // Run before hooks in order
       for (const interceptor of interceptors) {

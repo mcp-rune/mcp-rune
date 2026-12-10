@@ -1,7 +1,8 @@
 /**
  * A bookshelf MCP server built only from the framework's own registries: a
  * tool that reads its arguments, a tool that fails, a tool that reports its
- * progress, a tool that sends a log message, a prompt and an app with a
+ * progress, a tool that sends a log message, a tool that asks the user to
+ * confirm before it completes, a prompt and an app with a
  * `ui://` resource. The protocol handshake tests serve it over Streamable HTTP
  * in process and over stdio from a child process, to clients of both revisions.
  *
@@ -19,7 +20,7 @@ import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-def
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolCallResult, ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
 
 export const SERVER_NAME = 'bookshelf'
@@ -98,6 +99,44 @@ class NoteBookTool extends BaseTool {
   }
 }
 
+const RESERVATION = z.object({ confirm: z.boolean() })
+
+/**
+ * Reserves a book once the user confirms. Its first round asks, carrying the
+ * title it read as state; the retry reads the answer and that state back.
+ */
+export class ReserveBookTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'reserve_book'
+  }
+  override get baseDescription(): string {
+    return 'Reserve a book, once the user confirms'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { title: z.string() }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolCallResult> {
+    const answer = this.inputResponse('confirmation', RESERVATION)
+    const reserving = this.requestState<{ title: string }>()
+    if (answer === undefined || reserving === undefined) {
+      return this.requireInput(
+        { confirmation: this.elicit(`Reserve "${args.title}"?`, RESERVATION) },
+        { title: String(args.title) }
+      )
+    }
+    if (answer.action !== 'accept') {
+      const outcome = answer.action === 'decline' ? 'declined' : 'cancelled'
+      return textResult(`The reservation of "${reserving.title}" was ${outcome}`)
+    }
+    return textResult(
+      answer.content.confirm
+        ? `Reserved "${reserving.title}"`
+        : `"${reserving.title}" was not reserved`
+    )
+  }
+}
+
 class BookPrompt extends BasePrompt {
   override get promptContent(): string {
     return "Ask for the book's title, then its author."
@@ -114,7 +153,8 @@ const toolRegistry = new ToolRegistry({
     find_book: FindBookTool,
     rate_book: RateBookTool,
     shelve_books: ShelveBooksTool,
-    note_book: NoteBookTool
+    note_book: NoteBookTool,
+    reserve_book: ReserveBookTool
   }
 })
 

@@ -19,9 +19,6 @@ server:
   # adopted.
   - server-stateless:sep-2575-server-rejects-undeclared-capability
   - server-stateless:sep-2575-missing-capability-http-400
-  # A diagnostic tool asks for input while its response streams; a tool asks
-  # for input through an input-required result from #437 on.
-  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
   # A warning on a SHOULD: a server that can change its lists notifies open
   # `subscriptions/listen` streams. The framework's lists are fixed for the
   # life of the process, so no `list_changed` is ever sent.
@@ -31,24 +28,17 @@ server:
   - resources-read-text
   - resources-read-binary
   - resources-templates-read
-  # A tool cannot yet return an input-required result, so it cannot ask the
-  # client for elicitation, nor carry request state across rounds; these
-  # arrive with #437. `missing-input-response` and `ignore-extra-params`
-  # fail on a warning only, since their elicitation fixture tool is missing.
-  - input-required-result-basic-elicitation
-  - input-required-result-request-state
-  - input-required-result-multiple-input-requests
-  - input-required-result-multi-round
-  - input-required-result-missing-input-response
+  # A prompt cannot ask for input: `prompts/get` answers from the prompt's
+  # content, which takes no answers. Input requests are offered to tools.
   - input-required-result-non-tool-request
-  - input-required-result-result-type
-  - input-required-result-tampered-state
-  - input-required-result-capability-check
-  - input-required-result-ignore-extra-params
-  # Sampling and roots are deprecated by SEP-2577 and not adopted, so no tool
-  # asks the client for a sampled message or its roots.
+  # Sampling and roots are deprecated by SEP-2577 and not adopted, so a tool
+  # asks the client for a form or a URL only, never a sampled message or its
+  # roots. `multiple-input-requests` asks for all three in one result, and
+  # `capability-check` declares only `sampling` and expects a sampling request.
   - input-required-result-basic-sampling
   - input-required-result-basic-list-roots
+  - input-required-result-multiple-input-requests
+  - input-required-result-capability-check
 not_scored:
   # The framework takes a tool's input as a Zod shape, which it lists as
   # JSON Schema; a tool cannot declare the raw JSON Schema 2020-12 document

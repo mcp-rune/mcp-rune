@@ -12,6 +12,8 @@ import type { ToolFlowExtensionMap } from '#src/mcp/extensions/tool-flow.js'
 import type { HttpExtensionMap } from '#src/mcp/extensions/types.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import type { CacheHint } from '#src/mcp/protocol/protocol-definitions.js'
+import type { RequestStateOptions } from '#src/mcp/request-state.js'
+import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { OAuthService } from '#src/oauth2/service.js'
@@ -38,7 +40,9 @@ export async function serveOAuthHttpServer({
   toolRegistry = () => new ToolRegistry({ models: {}, toolClasses: {} }),
   appRegistry,
   toolFlowExtensions,
-  cache
+  cache,
+  scopes,
+  requestState
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -49,6 +53,10 @@ export async function serveOAuthHttpServer({
   toolFlowExtensions?: ToolFlowExtensionMap
   /** The cache hints every request's server is built with; the framework's defaults when absent. */
   cache?: CacheHint
+  /** Scope enforcement over the tools served, given them; none by default. */
+  scopes?: (tools: ToolRegistry) => ScopeEnforcement
+  /** The key sealing request state; a per-process key by default. */
+  requestState?: RequestStateOptions
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -82,7 +90,9 @@ export async function serveOAuthHttpServer({
           ...(cache && { cache })
         })
     },
-    extensions
+    extensions,
+    ...(scopes && { scopes: scopes(tools) }),
+    ...(requestState && { requestState })
   })
   listener.on('request', httpServer.app)
 

@@ -46,6 +46,7 @@ function registeredToolNames(registry: ToolRegistry): string[] {
   const names: string[] = []
   registry.registerTools(
     {
+      server: { use: () => {} },
       registerTool: (name: string) => {
         names.push(name)
       }

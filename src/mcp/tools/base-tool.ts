@@ -13,7 +13,16 @@ import {
   type ModelLayerFactory
 } from '#src/mcp/model-layer/model-layer.js'
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
-import type { ToolAnnotations, ToolNotification } from '#src/mcp/protocol/protocol-definitions.js'
+import { formElicitation, readElicitationResponse } from '#src/mcp/protocol/index.js'
+import type {
+  ElicitationResponse,
+  FormElicitationRequest,
+  InputRequests,
+  InputRequiredResult,
+  JsonValue,
+  ToolAnnotations,
+  ToolNotification
+} from '#src/mcp/protocol/protocol-definitions.js'
 import { storeOperation } from '#src/runtime/vector-storage.js'
 
 import type { AppRegistry } from '../apps/lib/registry.js'
@@ -111,13 +120,17 @@ export interface ToolDependencies {
   summaryRenderer?: FormSummaryRenderer
 }
 
-import type { ToolResult } from './tool-result.js'
+import type { ToolCallResult, ToolResult } from './tool-result.js'
 
 /** Subset of SDK RequestHandlerExtra exposed to tools via the pipeline */
 export interface ToolHandlerExtra {
   signal?: AbortSignal
   sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
+  /** The client's answers to the input the previous round of this call asked for, unvalidated. */
+  inputResponses?: Record<string, unknown>
+  /** The state the previous round of this call returned, its seal verified. */
+  requestState?: JsonValue
 }
 
 /** Error with optional HTTP response data */
@@ -269,8 +282,11 @@ export class BaseTool {
     return { ...(this.constructor as typeof BaseTool).defaultAnnotations }
   }
 
-  /** Execute tool logic (override in subclasses) */
-  async execute(_args: Record<string, unknown>): Promise<ToolResult> {
+  /**
+   * Execute tool logic (override in subclasses). Returns the call's result,
+   * or `this.requireInput(...)` to ask the user for input first.
+   */
+  async execute(_args: Record<string, unknown>): Promise<ToolCallResult> {
     throw new Error('Tool must implement execute method')
   }
 
@@ -426,6 +442,53 @@ export class BaseTool {
       method: 'notifications/progress',
       params: { progressToken: token, ...params }
     })
+  }
+
+  /**
+   * Ask the client for input before the call can complete. The client
+   * fulfils `inputRequests` and calls the tool again with the same
+   * arguments, its answers, which `inputResponse` reads, and `state`, which
+   * `requestState` reads. The server seals `state` before it reaches the
+   * client, which can read it but not alter it, and refuses it after ten
+   * minutes, from another principal, or on a call to another tool or with
+   * other arguments. Never ask a form for a secret.
+   */
+  protected requireInput(inputRequests: InputRequests, state?: JsonValue): InputRequiredResult {
+    if (Object.keys(inputRequests).length === 0 && state === undefined) {
+      throw new Error(`${this.name}: requireInput needs a request for input or a state`)
+    }
+    return {
+      resultType: 'input_required',
+      ...(Object.keys(inputRequests).length > 0 && { inputRequests }),
+      ...(state !== undefined && { requestState: state })
+    }
+  }
+
+  /**
+   * A request for the user to fill in a form `schema` describes: a Zod
+   * object of strings, numbers, booleans and enums. Pass the same schema to
+   * `inputResponse` to read the answer.
+   */
+  protected elicit(message: string, schema: z.ZodObject): FormElicitationRequest {
+    return formElicitation(message, schema)
+  }
+
+  /**
+   * The user's answer to the request for input named `key`: accepted with
+   * its content validated against `schema`, declined, or cancelled.
+   * `undefined` when this call carries no answer to it, or the content does
+   * not match `schema`; a tool then asks again.
+   */
+  protected inputResponse<S extends ZodTypeAny>(
+    key: string,
+    schema: S
+  ): ElicitationResponse<z.infer<S>> | undefined {
+    return readElicitationResponse(this._extra?.inputResponses, key, schema)
+  }
+
+  /** The state the previous round of this call handed to `requireInput`; `undefined` on its first round. */
+  protected requestState<T extends JsonValue = JsonValue>(): T | undefined {
+    return this._extra?.requestState as T | undefined
   }
 
   /** Abort signal from the client request (if available) */
