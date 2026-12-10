@@ -10,7 +10,7 @@ Any server built on mcp-rune's `HttpServer` (`src/mcp/http-server.ts`) with OAut
 - **Proxies** authorization-server metadata (RFC 8414), Dynamic Client Registration (RFC 7591), authorize/token endpoints (RFC 6749), and forwards PKCE (RFC 7636) and resource indicators (RFC 8707) parameters transparently to an upstream authorization server.
 - Validates bearer tokens on `/mcp` via token introspection against the authorization server.
 
-The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server; the MCP server is a thin, spec-compliant façade.
+The MCP server never issues tokens. A client without a user obtains its token at the authorization server with the client-credentials grant and its own credentials, bound to this server's resource. All user authentication and token issuance happens on the authorization server; the MCP server is a thin, spec-compliant façade.
 
 ## RFC Map
 

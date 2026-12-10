@@ -23,7 +23,6 @@
  * - GET  /oauth/authorize                           - Redirect to authorization server (RFC 6749)
  * - POST /oauth/token                               - Proxy token requests (RFC 6749)
  * - POST /oauth/register                            - Proxy DCR (RFC 7591)
- * - POST /mcp/m2m/token                             - Machine-to-machine token endpoint
  *
  * CIMD (Client ID Metadata Document) was previously served here. It is now an
  * opt-in extension — see `src/extensions/cimd/` and `docs/guides/extensions.md`.
@@ -421,52 +420,6 @@ export function createOAuthRouter({
         })
 
         res.status(status).json(data)
-      }
-    })
-  )
-
-  /** Machine-to-Machine token endpoint - Client Credentials grant */
-  router.post(
-    '/mcp/m2m/token',
-    asyncHandler(async (_req: Request, res: Response) => {
-      try {
-        const tokenResponse = await oauth.getClientCredentialsToken()
-
-        logger.info('M2M token issued', {
-          service: mcpName,
-          expiresIn: tokenResponse.expires_in
-        })
-
-        res.json(tokenResponse)
-      } catch (err) {
-        const error = err as Error & { code?: string }
-        logger.error('M2M token request failed', {
-          service: mcpName,
-          error: error.message
-        })
-
-        // Handle common OAuth2 errors
-        if (error.code === 'invalid_client') {
-          res.status(401).json({
-            error: 'invalid_client',
-            error_description: 'Client authentication failed. Check OAuth2 credentials.'
-          })
-          return
-        }
-
-        if (error.code === 'unauthorized_client') {
-          res.status(403).json({
-            error: 'unauthorized_client',
-            error_description:
-              'Client is not authorized for Client Credentials grant. Enable this grant type in authorization server.'
-          })
-          return
-        }
-
-        res.status(500).json({
-          error: 'server_error',
-          error_description: 'Failed to obtain access token'
-        })
       }
     })
   )
