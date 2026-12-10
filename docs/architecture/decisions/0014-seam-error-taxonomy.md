@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-03
-- Related: #348, #369, [ADR-0011](0011-search-config-is-registry-level.md)
+- Related: #348, #369, epic #409, [ADR-0011](0011-search-config-is-registry-level.md)
 
 ## Context
 
@@ -12,11 +12,12 @@ The seam file promised "throws domain errors; tools catch and format for MCP" bu
 
 **Backend failures cross the seam as a typed taxonomy, translated exactly once, at the adapter boundary, with the failing model's convention.**
 
-- `src/mcp/data-layer/errors.ts` (re-exported from the seam file and the public subpath): `DataLayerError` base carrying `model`, `RecordNotFoundError` (`model` + `recordId`), and `ApiRequestError` (`status` + `messages` already parsed through the model's convention). The original rejection rides along as `cause`.
+- `src/mcp/data-layer/errors.ts` (re-exported from the seam file and the public subpath): `DataLayerError` base carrying `model`, `RecordNotFoundError` (`model` + `recordId`), and `ApiRequestError` (`status` + `messages` already parsed through the model's convention), and `MissingRequiredFieldsError` (`missingFields`), which refuses a create lacking required fields before it reaches the backend. The original rejection rides along as `cause`.
 - `ModelService` wraps every `ApiClient` call in one translation point (`_call` → `translateApiError`): a record-scoped 404 becomes `RecordNotFoundError`; any other HTTP failure becomes `ApiRequestError` with the body parsed by `modelConfig.api.convention ?? defaultConvention`; rejections without a `response` (network failures, timeouts) pass through untouched. `dispatch` translates with the default convention — it has no model.
 - **The `ApiClient` throw shape is a declared contract** (`ApiClientHttpError` in `src/core/api-client.ts`) instead of an implicit axios assumption scattered across consumers. Implementations that reject differently forfeit typed errors, visibly.
 - `BaseTool.formatError` renders `error.message` and logs the taxonomy `status`; its convention-parsing path — the wrong-convention one — is deleted, along with every private `HttpError` duck-type in tools.
-- The in-memory stub throws `RecordNotFoundError`, so adapter-swapped tests exercise the same error contract as production.
+- **Every adapter refuses a create lacking required fields with `MissingRequiredFieldsError`**, `ModelService` and the in-memory stub alike, so a tool can tell that refusal from any other failure of any adapter and ask the user for the fields (`create_model`, ADR 0021).
+- The in-memory stub throws `RecordNotFoundError` and `MissingRequiredFieldsError`, so adapter-swapped tests exercise the same error contract as production.
 
 ## Options considered
 
@@ -29,6 +30,5 @@ The seam file promised "throws domain errors; tools catch and format for MCP" bu
 ## Consequences
 
 - BREAKING: error classes and message formats reaching projection code change (`Record not found: book/999` → `No book found with id "999"`); consumers that duck-typed `error.response` must read `ApiRequestError.status`/`messages`.
-- Task 3's guard extension gains its natural home: `MissingRequiredFieldsError` migrates into `errors.ts` when the data-layer lint gate lands.
-- Custom `DataLayer` adapters have a taxonomy to throw — the stub demonstrates the minimum contract.
+- Custom `DataLayer` adapters have a taxonomy to throw — the stub demonstrates the minimum contract, including `MissingRequiredFieldsError` for a create `create_model` should ask the user to complete.
 - Error-parsing behavior is tested where it lives: `translateApiError` unit tests carry the convention scenarios; `formatError` tests only rendering.
