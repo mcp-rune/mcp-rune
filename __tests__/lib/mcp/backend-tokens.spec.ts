@@ -31,6 +31,7 @@ import {
   BACKEND_RESOURCE,
   bearer,
   postModernRpc,
+  postRpc,
   rpcMessages,
   type ServedOAuthHttpServer,
   serveOAuthHttpServer
@@ -186,6 +187,25 @@ describe('backend tokens in OAuth mode', () => {
       ])
     }
   )
+
+  it("a 2025-11-25 tool call reaches the backend with the exchanged token, never the client's", async () => {
+    const served = await serve()
+    const clientToken = userToken(served)
+
+    const [message] = await rpcMessages(
+      await postRpc(
+        `${served.server.baseUrl}/mcp`,
+        'tools/call',
+        { name: 'who_am_i', arguments: {} },
+        { ...bearer(clientToken), 'mcp-protocol-version': '2025-11-25' }
+      )
+    )
+
+    expect(readerIn(message!.result as CallResult).sub).toBe('ada')
+    expect(served.server.authServer.exchanges).toHaveLength(1)
+    expect(served.backend.requests).toHaveLength(1)
+    expect(served.backend.requests[0]!.tokenDigest).not.toBe(digestOf(clientToken))
+  })
 
   it('a tool call reaches a backend that accepts only its own audience', async () => {
     const served = await serve()
