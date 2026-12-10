@@ -252,7 +252,7 @@ new HttpServer({
 })
 ```
 
-`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
 
 ## Rate limiting and requests
 

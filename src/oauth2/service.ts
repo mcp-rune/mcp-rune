@@ -129,11 +129,41 @@ function backendTargetOf(backend: BackendTokenTarget): BackendTokenTarget {
   return { ...backend }
 }
 
-function refuseOwnResource(backend: BackendTokenTarget | null, resourceUri: string | null): void {
-  if (backend?.resource !== undefined && backend.resource === resourceUri) {
-    throw new Error(
-      `The backend's resource is this server's own resource (${resourceUri}): a token for it is the client's token by another name`
-    )
+/**
+ * A resource URI in the form two spellings of the same resource share
+ * (RFC 3986 §6.2.2–6.2.3): scheme and host lower-cased, a default port
+ * dropped, and no trailing slash on the path.
+ * A value that is not an absolute URI is returned as it is.
+ */
+function normalizedResource(value: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    return value
+  }
+  return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`
+}
+
+/**
+ * Refuse a backend whose `resource` or `audience` identifies this server: its
+ * own resource however it is spelled, or the client ID its tokens' audience
+ * names. A token for that target is the client's token by another name.
+ */
+function refuseOwnResource(
+  backend: BackendTokenTarget | null,
+  resourceUri: string | null,
+  clientId: string
+): void {
+  const ownResource = resourceUri === null ? null : normalizedResource(resourceUri)
+  for (const field of ['resource', 'audience'] as const) {
+    const value = backend?.[field]
+    if (value === undefined) continue
+    if (value === clientId || normalizedResource(value) === ownResource) {
+      throw new Error(
+        `The backend's ${field} (${value}) identifies this server: a token for it is the client's token by another name`
+      )
+    }
   }
 }
 
@@ -181,7 +211,7 @@ export class OAuthService {
       validateResourceUri(this.resourceUri)
     }
     this.backend = options.backend ? backendTargetOf(options.backend) : null
-    refuseOwnResource(this.backend, this.resourceUri)
+    refuseOwnResource(this.backend, this.resourceUri, this.clientId)
     this.config = null
 
     // Security: HTTP is only allowed for local development
@@ -218,7 +248,7 @@ export class OAuthService {
   applyDefaultResourceUri(uri: string): void {
     if (this.resourceUri) return
     validateResourceUri(uri)
-    refuseOwnResource(this.backend, uri)
+    refuseOwnResource(this.backend, uri, this.clientId)
     this.resourceUri = uri
   }
 

@@ -4,9 +4,10 @@
  * `OAuthService.backendToken` exchanges the token a client presented for one
  * issued for the backend, at the authorization server this server discovers,
  * and caches it by principal and the client token's digest. The contract
- * here: the target is the backend's, never this server's own resource; only a
- * bearer access token is accepted from the exchange; and no token, the
- * client's or the backend's, is ever a key of the cache.
+ * here: the target is the backend's, never this server however its resource
+ * or audience is spelled; only a bearer access token is accepted from the
+ * exchange; and no token, the client's or the backend's, is ever a key of the
+ * cache.
  */
 
 import { HttpServer } from '#src/mcp/http-server.js'
@@ -58,26 +59,52 @@ describe('token exchange for the backend', () => {
     return { oauth, authServer }
   }
 
-  it("a backend resource equal to this server's own resource is refused at construction", () => {
-    expect(() =>
-      service({ resourceUri: MCP_RESOURCE, backend: { resource: MCP_RESOURCE } })
-    ).toThrow("The backend's resource is this server's own resource")
+  it.each([
+    { resourceUri: MCP_RESOURCE, backend: { resource: MCP_RESOURCE } },
+    { resourceUri: MCP_RESOURCE, backend: { resource: 'http://localhost:3000/mcp/' } },
+    { resourceUri: MCP_RESOURCE, backend: { resource: 'HTTP://LOCALHOST:3000/mcp' } },
+    {
+      resourceUri: 'https://mcp.example/mcp',
+      backend: { resource: 'https://mcp.example:443/mcp' }
+    },
+    { resourceUri: MCP_RESOURCE, backend: { audience: MCP_RESOURCE } },
+    { resourceUri: MCP_RESOURCE, backend: { audience: 'http://Localhost:3000/mcp/' } },
+    { resourceUri: MCP_RESOURCE, backend: { audience: 'bookshelf-server' } },
+    { backend: { audience: 'bookshelf-server' } }
+  ])(
+    'a backend that identifies this server, however it is spelled, is refused at construction (%j)',
+    (options) => {
+      expect(() => service(options)).toThrow('identifies this server')
+    }
+  )
 
-    const injected = service({ backend: { resource: MCP_RESOURCE } })
-    expect(
-      () =>
-        new HttpServer({
-          port: 3000,
-          baseUrl: 'http://localhost:3000',
-          oauth: injected,
-          mcp: {
-            name: 'bookshelf',
-            createServer: () => {
-              throw new Error('not built')
+  it.each([{ resource: 'http://localhost:3000/mcp/' }, { audience: 'HTTP://localhost:3000/mcp' }])(
+    'a backend that identifies the resource HttpServer injects is refused at construction (%j)',
+    (backend) => {
+      const injected = service({ backend })
+      expect(
+        () =>
+          new HttpServer({
+            port: 3000,
+            baseUrl: 'http://localhost:3000',
+            oauth: injected,
+            mcp: {
+              name: 'bookshelf',
+              createServer: () => {
+                throw new Error('not built')
+              }
             }
-          }
-        })
-    ).toThrow("The backend's resource is this server's own resource")
+          })
+      ).toThrow('identifies this server')
+    }
+  )
+
+  it.each([
+    { resource: 'http://localhost:3000/api' },
+    { resource: 'http://localhost:3001/mcp' },
+    { audience: 'bookshelf-api' }
+  ])('a backend on another resource or audience is accepted (%j)', (backend) => {
+    expect(service({ resourceUri: MCP_RESOURCE, backend }).backend).toEqual(backend)
   })
 
   it('a backend naming neither a resource nor an audience, or a resource that is not an absolute URI, is refused at construction', () => {
