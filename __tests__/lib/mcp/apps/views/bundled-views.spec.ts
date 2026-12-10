@@ -1365,6 +1365,26 @@ describe('accessible names', () => {
     expect(unnamed).toEqual([])
   })
 
+  it('every column header of a list table names its column', async () => {
+    const server = await startServer()
+    const selectionId = await selectBooks(server, ['1'])
+    const unnamed: string[] = []
+
+    for (const [toolName, args] of [
+      ['find_model_app', { model: 'book' }],
+      ['view_selection_app', { selectionId }]
+    ] as const) {
+      const { screen } = await open(server, toolName, args)
+      await screen.findByRole('cell', { name: 'Dune' })
+      const headers = screen.getAllByRole('columnheader')
+      for (const header of screen.queryAllByRole('columnheader', { name: hasNoWord })) {
+        unnamed.push(`${toolName}: column ${headers.indexOf(header) + 1} of ${headers.length}`)
+      }
+    }
+
+    expect(unnamed).toEqual([])
+  })
+
   it("each filter row's remove button is named for the filter it removes", async () => {
     const server = await startServer()
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
