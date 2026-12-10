@@ -89,6 +89,8 @@ export interface AppDefinition {
    */
   searchGroups?: readonly string[]
   name: string
+  /** The app tool's title in `tools/list`. Default: `name`. */
+  title?: string
   description: string
   toolDescription?: string
   /**
@@ -386,6 +388,7 @@ export class AppRegistry {
         mcpServer,
         app.toolName,
         {
+          title: app.title ?? app.name,
           description:
             rendersViews === false
               ? (app.toolDescriptionWithoutViews ?? app.toolDescription)

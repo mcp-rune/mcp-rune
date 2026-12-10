@@ -5,6 +5,7 @@ export const datetime: Partial<KindDescriptor> = {
   label: 'Date & time',
   htmlInputType: 'datetime-local',
   promptType: 'datetime',
+  jsonSchema: () => ({ type: 'string', description: 'An ISO 8601 date and time' }),
   parse: parseDate,
   describe: (v) => {
     const d = parseDate(v)

@@ -87,7 +87,7 @@ describe('api-extensions/custom-actions — end-to-end registration', () => {
     it('list_models output includes actions metadata when models declare them', async () => {
       const tool = new ListModelsTool({ models })
       const result = await tool.execute()
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = result.structuredContent.models
       expect(parsed[0].actions).toEqual([
         { name: 'publish', method: 'POST', description: undefined }
       ])
@@ -122,7 +122,7 @@ describe('api-extensions/custom-actions — end-to-end registration', () => {
       // bag carries *configuration* (what actions exist).
       const tool = new ListModelsTool({ models })
       const result = await tool.execute()
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = result.structuredContent.models
       expect(parsed[0].actions).toBeDefined()
     })
 
@@ -136,7 +136,7 @@ describe('api-extensions/custom-actions — end-to-end registration', () => {
       }
       const tool = new ListModelsTool({ models: noActionsModels })
       const result = await tool.execute()
-      const parsed = JSON.parse(result.content[0].text)
+      const parsed = result.structuredContent.models
       expect(parsed[0].actions).toBeUndefined()
     })
   })

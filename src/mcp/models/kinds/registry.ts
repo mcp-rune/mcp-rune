@@ -6,6 +6,8 @@
  * DOM-free. Built-in kinds register from `./index.ts`.
  */
 
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
+
 import { enumMembershipError } from './helpers.js'
 
 export interface KindOpts {
@@ -42,6 +44,12 @@ export interface KindDescriptor {
   serialize(internal: unknown, opts?: KindOpts): unknown
   toInput(internal: unknown, opts?: KindOpts): string
   fromInput(raw: string, opts?: KindOpts): unknown
+  /**
+   * The JSON Schema of the kind's value as the backend sends it, before
+   * `parse`, without `null`: a model's record schema allows `null` for every
+   * attribute. A kind that declares none leaves its attributes unconstrained.
+   */
+  jsonSchema?(opts?: KindOpts): JsonSchema
 }
 
 /**

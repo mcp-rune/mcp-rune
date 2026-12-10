@@ -25,6 +25,10 @@ export class FindSimilarOperationsTool extends BaseOperationsTool {
     return 'find_similar_operations'
   }
 
+  override get title(): string {
+    return 'Find Similar Operations'
+  }
+
   override get baseDescription(): string {
     return 'Search past CRUD operations by semantic similarity. Use to find related work, compare approaches, or recall what was done.'
   }

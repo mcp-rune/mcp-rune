@@ -29,6 +29,10 @@ export class ClusterOperationsTool extends BaseOperationsTool {
     return 'cluster_operations'
   }
 
+  override get title(): string {
+    return 'Cluster Operations'
+  }
+
   override get baseDescription(): string {
     return 'Group recent CRUD operations by semantic similarity. Identifies patterns and outlier operations.'
   }

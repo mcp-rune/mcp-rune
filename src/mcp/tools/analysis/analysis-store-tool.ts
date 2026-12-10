@@ -29,6 +29,10 @@ export class AnalysisStoreTool extends BaseAnalysisTool {
     return 'analysis_store'
   }
 
+  override get title(): string {
+    return 'Store Analysis Findings'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,

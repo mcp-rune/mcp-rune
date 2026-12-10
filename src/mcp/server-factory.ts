@@ -42,6 +42,7 @@ import {
 import type {
   CacheHint,
   ClientIdentity,
+  Icon,
   McpServerHandle,
   ProtocolEra
 } from '#src/mcp/protocol/protocol-definitions.js'
@@ -58,6 +59,11 @@ import { setSessionContext } from '#src/runtime/tracing.js'
 interface CreateServerConfig {
   name: string
   version: string
+  /**
+   * Icons a client may show for the server, served in its identity: the
+   * `serverInfo` of `initialize` and of a 2026-07-28 result's `_meta`.
+   */
+  icons?: Icon[]
   transport: string
   /**
    * The revision the server serves: `modern` (2026-07-28) or `legacy`
@@ -267,6 +273,7 @@ function validateOnce({
 export function createServer({
   name,
   version,
+  icons,
   transport,
   era = 'legacy',
   client = {},
@@ -288,7 +295,7 @@ export function createServer({
     validate
   })
 
-  const mcpServer = createProtocolServer({ name, version }, cache)
+  const mcpServer = createProtocolServer({ name, version, ...(icons && { icons }) }, cache)
   if (era === 'modern') declareLoggingCapability(mcpServer)
 
   const clientName = client.name ?? 'unknown'

@@ -63,6 +63,10 @@ export class GetDomainContextTool extends BaseDomainTool {
     return 'get_domain_context'
   }
 
+  override get title(): string {
+    return 'Get Domain Context'
+  }
+
   override get baseDescription(): string {
     return `Get domain knowledge for a model or concept. Returns field semantics, cross-entity relationships, applicable business rules, and related workflows.
 

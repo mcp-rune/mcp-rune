@@ -1,8 +1,11 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
+
 import { BaseTool } from '../base-tool.js'
 import type { ToolResult } from '../tool-result.js'
+import { DELETE_MODEL_OUTPUT_SCHEMA } from './output-schemas.js'
 
 /**
  * Tool for deleting records.
@@ -13,6 +16,14 @@ import type { ToolResult } from '../tool-result.js'
 export class DeleteModelTool extends BaseTool {
   override get name(): string {
     return 'delete_model'
+  }
+
+  override get title(): string {
+    return 'Delete Record'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return DELETE_MODEL_OUTPUT_SCHEMA
   }
 
   override get baseDescription(): string {
@@ -68,7 +79,7 @@ export class DeleteModelTool extends BaseTool {
         userId: user_id
       })
 
-      return this.formatResponse({ success: true, deleted: { model, record_id } })
+      return this.structuredResponse({ success: true, deleted: { model, record_id } })
     } catch (error) {
       return this.formatError(error as Error)
     }

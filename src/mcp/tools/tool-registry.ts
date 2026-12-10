@@ -415,6 +415,7 @@ export class ToolRegistry {
    * Register all enabled tools on an McpServer instance.
    *
    * Each tool is registered with:
+   * - its title, icons and output schema, when it declares them
    * - Zod input schema validation
    * - Auth wrapping per tool category
    * - Tracing via traceToolCall (outermost wrapper)
@@ -487,9 +488,12 @@ export class ToolRegistry {
         mcpServer,
         toolName,
         {
+          ...(defInstance.title !== undefined && { title: defInstance.title }),
           description: defInstance.description,
           inputSchema: defInstance.inputSchema,
-          annotations: defInstance.annotations
+          ...(defInstance.outputSchema && { outputSchema: defInstance.outputSchema }),
+          annotations: defInstance.annotations,
+          ...(defInstance.icons && { icons: defInstance.icons })
         },
         tracedHandler
       )

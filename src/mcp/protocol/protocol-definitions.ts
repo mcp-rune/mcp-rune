@@ -107,7 +107,10 @@ export type ToolContent =
 
 /**
  * What a tool call returns. A failure the model should see and correct is a
- * result with `isError: true`, not a thrown error.
+ * result with `isError: true`, not a thrown error. `structuredContent` is an
+ * object, as revision 2025-11-25 requires; a tool declaring an output schema
+ * returns one that validates against it, with its serialized JSON as the
+ * text, since some hosts show the model only one of the two.
  */
 export interface ToolResult {
   content: ToolContent[]
@@ -125,6 +128,17 @@ export type JsonValue =
   | null
   | JsonValue[]
   | { [key: string]: JsonValue }
+
+/**
+ * A JSON Schema, draft 2020-12, the dialect `tools/list` declares schemas in.
+ * A tool's `outputSchema` describes an object, so its root has
+ * `type: 'object'`: revision 2025-11-25 allows no other structured content.
+ */
+export interface JsonSchema {
+  type?: string | string[]
+  description?: string
+  [keyword: string]: unknown
+}
 
 export interface ElicitationStringField {
   type: 'string'

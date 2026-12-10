@@ -50,6 +50,10 @@ export class AnalysisActTool extends SaveModelBaseTool {
     return 'analysis_act'
   }
 
+  override get title(): string {
+    return 'Act on Analysed Records'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,

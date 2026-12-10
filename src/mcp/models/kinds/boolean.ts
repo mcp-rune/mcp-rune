@@ -4,6 +4,7 @@ export const boolean: Partial<KindDescriptor> = {
   label: 'Yes/No',
   htmlInputType: 'checkbox',
   promptType: 'boolean',
+  jsonSchema: () => ({ type: 'boolean' }),
   parse: (v) => v === true || v === 'true' || v === 1 || v === '1',
   serialize: (v) => Boolean(v),
   describe: (v) => (v ? 'Yes' : 'No'),

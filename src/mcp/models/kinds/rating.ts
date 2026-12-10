@@ -4,6 +4,7 @@ export const rating: Partial<KindDescriptor> = {
   label: 'Rating',
   htmlInputType: 'number',
   promptType: 'integer',
+  jsonSchema: () => ({ type: 'number' }),
   parse: (v) => Number(v) || 0,
   describe: (v, opts) => {
     const max = opts?.max ?? 5

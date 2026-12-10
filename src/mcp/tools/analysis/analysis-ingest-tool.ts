@@ -63,6 +63,10 @@ export class AnalysisIngestTool extends BaseAnalysisTool {
     return 'analysis_ingest'
   }
 
+  override get title(): string {
+    return 'Ingest Records for Analysis'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,

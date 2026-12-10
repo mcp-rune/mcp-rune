@@ -53,7 +53,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const result = await tool.execute()
 
       expect(result.isError).toBeFalsy()
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content.length).toBe(2)
 
       const modelNames = content.map((m) => m.name)
@@ -79,7 +79,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].belongs_to).toEqual(['theme'])
       expect(content[0].has_many).toEqual(['books'])
     })
@@ -98,7 +98,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].belongs_to).toBeUndefined()
       expect(content[0].has_many).toBeUndefined()
     })
@@ -125,7 +125,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].filterable_search).toEqual({
         available: true,
         filter_count: 2,
@@ -150,7 +150,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].enum_fields).toEqual(['status', 'priority'])
       // Must be an array of strings, not objects with enum values
       expect(content[0].enum_fields.every((f) => typeof f === 'string')).toBe(true)
@@ -168,7 +168,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].parent).toBe('title')
       expect(content[0].standalone).toBe(false)
     })
@@ -185,7 +185,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].standalone).toBeUndefined()
       expect(content[0].parent).toBeUndefined()
     })
@@ -210,7 +210,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].actions).toEqual([
         { name: 'publish', method: 'POST', description: 'Publish a book' },
         { name: 'archive', method: 'POST', description: 'Archive a book' }
@@ -229,7 +229,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].actions).toBeUndefined()
     })
 
@@ -247,7 +247,7 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
       const tool = new ListModelsTool({ models: mockModels })
       const result = await tool.execute()
 
-      const content = JSON.parse(result.content[0].text)
+      const content = result.structuredContent.models
       expect(content[0].filterable_search).toBeUndefined()
     })
   })

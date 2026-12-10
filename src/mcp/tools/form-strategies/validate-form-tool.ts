@@ -18,6 +18,10 @@ export class ValidateFormTool extends BaseFormStrategyTool {
     return 'validate_form'
   }
 
+  get title(): string {
+    return 'Validate Form'
+  }
+
   get baseDescription(): string {
     return `Validate form fields before submission. Returns errors, warnings, computed values, and readiness status.
 

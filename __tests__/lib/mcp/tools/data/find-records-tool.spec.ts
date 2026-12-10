@@ -54,9 +54,9 @@ describe('FindRecordsTool', () => {
         fields: ['name', 'status']
       })
 
-      const data = JSON.parse(result.content[0].text)
-      expect(data).toEqual({ id: '1', name: 'Test', status: 'active' })
-      expect(data.extra).toBeUndefined()
+      const { record } = result.structuredContent
+      expect(record).toEqual({ id: '1', name: 'Test', status: 'active' })
+      expect(record.extra).toBeUndefined()
     })
 
     it('should return only requested fields for multi-record search', async () => {
@@ -71,13 +71,13 @@ describe('FindRecordsTool', () => {
         fields: ['name']
       })
 
-      const data = JSON.parse(result.content[0].text)
-      expect(data).toEqual([
+      const { records } = result.structuredContent
+      expect(records).toEqual([
         { id: '1', name: 'Brand A' },
         { id: '2', name: 'Brand B' }
       ])
-      expect(data[0].status).toBeUndefined()
-      expect(data[0].extra).toBeUndefined()
+      expect(records[0].status).toBeUndefined()
+      expect(records[0].extra).toBeUndefined()
     })
 
     it('should return all fields when fields param is omitted', async () => {
@@ -89,8 +89,7 @@ describe('FindRecordsTool', () => {
         record_id: '1'
       })
 
-      const data = JSON.parse(result.content[0].text)
-      expect(data).toEqual(fullRecord)
+      expect(result.structuredContent).toEqual({ model: 'brand', record: fullRecord })
     })
   })
 })

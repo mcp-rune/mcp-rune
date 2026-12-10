@@ -19,6 +19,10 @@ export class GetFormSummaryTool extends BaseFormStrategyTool {
     return 'get_form_summary'
   }
 
+  get title(): string {
+    return 'Get Form Summary'
+  }
+
   get baseDescription(): string {
     return `Get a server-generated summary of form fields before submission.
 

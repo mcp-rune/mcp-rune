@@ -44,6 +44,10 @@ export class SuggestWorkflowTool extends BaseDomainTool {
     return 'suggest_workflow'
   }
 
+  override get title(): string {
+    return 'Suggest Workflow'
+  }
+
   override get baseDescription(): string {
     return `Get a structured multi-step workflow for a goal. Returns a roadmap of all steps plus the first step in detail. Use get_workflow_step to advance through subsequent steps.
 

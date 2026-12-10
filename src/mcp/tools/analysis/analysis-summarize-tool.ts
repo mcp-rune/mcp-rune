@@ -35,6 +35,10 @@ export class AnalysisSummarizeTool extends BaseAnalysisTool {
     return 'analysis_summarize'
   }
 
+  override get title(): string {
+    return 'Summarize Analysis Session'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,
