@@ -1224,6 +1224,14 @@ const READING_REVIEW: WorkflowPanelEntry = {
   tags: ['analysis']
 }
 
+/** The element a control names in `aria-controls`. */
+function controlledBy(control: HTMLElement): HTMLElement {
+  const id = control.getAttribute('aria-controls')
+  const controlled = id ? control.ownerDocument.getElementById(id) : null
+  if (!controlled) throw new Error('The control names no element it controls')
+  return controlled
+}
+
 describe('keyboard', () => {
   it('a list row opens its record from the keyboard', async () => {
     const server = await startServer()
@@ -1352,14 +1360,6 @@ describe('announcements', () => {
     )
   })
 
-  /** The element a control names in `aria-controls`. */
-  function controlledBy(control: HTMLElement): HTMLElement {
-    const id = control.getAttribute('aria-controls')
-    const controlled = id ? control.ownerDocument.getElementById(id) : null
-    if (!controlled) throw new Error('The control names no element it controls')
-    return controlled
-  }
-
   it('the filters button reports whether its popover is open', async () => {
     const server = await startServer()
     const { screen } = await open(server, 'find_model_app', { model: 'book' })
@@ -1372,5 +1372,65 @@ describe('announcements', () => {
 
     fireEvent.click(apply)
     expect(screen.getByRole('button', { name: /Filters/, expanded: false })).toBe(filters)
+  })
+})
+
+/**
+ * The find view's filter popover by keyboard: closing it, by Apply, Clear all
+ * or Escape, hands focus back to the Filters button that opened it, and
+ * removing a filter row hands focus to the next row or to "+ Add filter".
+ * Without it, focus is left on a hidden or removed control, and the next Tab
+ * starts again from the top of the view.
+ */
+describe('the filter popover', () => {
+  async function openFilters() {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book' })
+    await screen.findByRole('cell', { name: 'Dune' })
+    const filters = screen.getByRole('button', { name: /Filters/ })
+    pressEnter(filters)
+    const popover = within(controlledBy(filters))
+    return { view, screen, filters, popover, focused: () => view.document.activeElement }
+  }
+
+  it('applying filters returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+
+    pressEnter(popover.getByRole('button', { name: 'Apply' }))
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('clearing all filters returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+
+    pressEnter(popover.getByRole('button', { name: 'Clear all' }))
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('Escape closes the popover and returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+    const field = popover.getByRole('combobox', { name: 'Filter field' })
+    field.focus()
+
+    fireEvent.keyDown(field, { key: 'Escape' })
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('removing a filter moves focus to the next filter, or to "+ Add filter" after the last', async () => {
+    const { popover, focused } = await openFilters()
+    pressEnter(popover.getByRole('button', { name: '+ Add filter' }))
+    const [, second] = popover.getAllByRole('combobox', { name: 'Filter field' })
+
+    pressEnter(popover.getByRole('button', { name: 'Remove filter Status' }))
+    expect(focused()).toBe(second)
+
+    pressEnter(popover.getByRole('button', { name: 'Remove filter Rating' }))
+    expect(focused()).toBe(popover.getByRole('button', { name: '+ Add filter' }))
   })
 })

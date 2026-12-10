@@ -56,15 +56,21 @@ export function createFilterPopover({
   }
 
   function close() {
+    const focusWasInside = panel.contains(panel.ownerDocument.activeElement)
     panel.style.display = 'none'
     trigger.setAttribute('aria-expanded', 'false')
+    if (focusWasInside) trigger.focus()
+  }
+
+  function isOpen() {
+    return panel.style.display !== 'none' && Boolean(panel.style.display)
   }
 
   function toggle() {
-    if (panel.style.display === 'none' || !panel.style.display) {
-      open()
-    } else {
+    if (isOpen()) {
       close()
+    } else {
+      open()
     }
   }
 
@@ -114,7 +120,9 @@ export function createFilterPopover({
     removeBtn.textContent = '×'
     removeBtn.addEventListener('click', (e) => {
       e.stopPropagation()
+      const nextFocus = row.nextElementSibling?.querySelector('select.field-type') ?? addBtn
       row.remove()
+      nextFocus.focus()
     })
     row.appendChild(removeBtn)
 
@@ -234,6 +242,15 @@ export function createFilterPopover({
     e.stopPropagation()
     toggle()
   })
+
+  for (const target of [trigger, panel]) {
+    target.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !isOpen()) return
+      e.preventDefault()
+      close()
+      trigger.focus()
+    })
+  }
 
   addBtn.addEventListener('click', () => {
     appendRow(null, getDefinitions() || {}, getCurrentFilters() || {})
