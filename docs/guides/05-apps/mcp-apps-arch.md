@@ -625,23 +625,26 @@ async function fetchPage(page) {
 
 ### Theming
 
-`src/mcp/apps/shared/base.css` ships one tokenized system with two themes. Light is the default (apps embed in light host surfaces); dark activates via `[data-theme='dark']` on the document root or automatically through `prefers-color-scheme`:
+`src/mcp/apps/shared/base.css` ships one tokenized system, and every view stylesheet reads only its tokens. Each token resolves through the host's style variable, with the framework's palette for the host's theme as the fallback:
 
 ```css
-:root,
-[data-theme='light'] {
-  --app-bg: #ffffff;
-  --surface: #fafafb;
-  --line-2: #dcdce4;
-  --ink: #16161c; /* primary text; --ink-2 … --ink-4 step down */
-  --acc: #6b4fe6; /* violet accent */
-  --acc-2: #5b3fd6;
-  --acc-tint: rgba(124, 92, 255, 0.09);
-  --radius-md: 8px;
+:where(:root) {
+  --app-bg: var(--color-background-primary, #ffffff);
+  --ink: var(--color-text-primary, #16161c); /* --ink-2 … --ink-4 step down */
+  --line: var(--color-border-tertiary, #e9e9ef);
+  --ring: var(--color-ring-primary, #6b4fe6); /* the focus outline */
+  --radius-md: var(--border-radius-md, 8px);
+  --acc: #6b4fe6; /* no host variable: the accent is the framework's */
 }
 ```
 
-Two override channels stack on top of these tokens. The host pushes its style variables via `applyHostStyleVariables()` at runtime, and the deployment brands every app at serve time through the registry seam: `themeOverrides.cssVariables` writes a `:root { … }` block, `themeOverrides.css` is appended verbatim, and `headerIcon` is sugar for setting the `--header-icon` variable — all injected before `</head>` by `AppRegistry.injectIntoHead()`.
+A view's colours, borders, focus ring, radii, border width, shadow, weights and body and title sizes come from three places, first match wins:
+
+1. **The deployer**: `themeOverrides.cssVariables` writes the framework's tokens in a `:root { … }` block injected before `</head>` by `AppRegistry.injectIntoHead()`. The token blocks in `base.css` sit in `:where()`, so this block wins in either theme. `themeOverrides.css` is appended verbatim, and `headerIcon` is sugar for the `--header-icon` variable.
+2. **The host**: `applyHostStyleVariables()` writes the variables the host passes (`--color-background-primary`, `--color-text-primary`, …) on the root at `ui/initialize` and on every `ui/notifications/host-context-changed`, and each token takes the host's value.
+3. **The framework's palette** for the theme on the root: dark when `applyDocumentTheme()` sets `[data-theme='dark']`, or when the host sets no theme and `prefers-color-scheme` is dark; light otherwise.
+
+The mapping is in `base.css`, one host variable per token, and ADR 0022 states the precedence.
 
 ---
 
