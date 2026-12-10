@@ -101,7 +101,7 @@ A stable type may name an experimental one: a stable result type may hold an exp
 - A new export is stable unless it meets the experimental rule, and then it is tagged `@experimental` and listed in `src/stability-tiers.ts`, with its reason, in the same change.
 - An experimental symbol becomes stable in a minor release, when the contract it follows is final and has shipped in a host, or its design question is settled and it has a consumer: the tag and its entry go, and the changelog says so.
 - A stable symbol becomes experimental only in a major release, as a breaking change.
-- `__tests__/lint/stability-tiers.spec.ts` fails when a subpath of `exports` has no tier, when a symbol is tagged `@experimental` without an entry or without its reason, when a public member whose type is experimental is not tagged, and when an entry names a symbol that is not tagged or that its subpaths do not export.
+- `__tests__/lint/stability-tiers.spec.ts` fails when a subpath of `exports` has no tier, when a symbol is tagged `@experimental` without an entry or without its reason, when a public member whose type is experimental is not tagged, and when an entry names a symbol that is not tagged, or names other subpaths than those that export it.
 
 ## Why subpath imports
 

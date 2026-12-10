@@ -262,17 +262,18 @@ describe('lint/stability-tiers', () => {
     expect(unlisted.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })
 
-  it('a symbol listed as experimental is tagged and exported by the subpaths it names', () => {
-    const misplaced = Object.entries(EXPERIMENTAL_SYMBOLS).flatMap(([name, { subpaths }]) =>
-      subpaths
-        .filter(
-          (subpath) =>
-            !tagged.some(
-              (declaration) => declaration.name === name && declaration.subpaths.includes(subpath)
-            )
+  it('a symbol listed as experimental is tagged and reached by exactly the subpaths it names', () => {
+    const mismatched = Object.entries(EXPERIMENTAL_SYMBOLS).flatMap(([name, { subpaths }]) => {
+      const reaching = [
+        ...new Set(
+          tagged.filter((declaration) => declaration.name === name).flatMap((d) => d.subpaths)
         )
-        .map((subpath) => `${name} (${subpath})`)
-    )
-    expect(misplaced).toEqual([])
+      ].sort()
+      const listed = [...subpaths].sort()
+      return reaching.join() === listed.join()
+        ? []
+        : [`${name}: listed ${listed.join(', ')}, reached by ${reaching.join(', ') || 'none'}`]
+    })
+    expect(mismatched).toEqual([])
   })
 })
