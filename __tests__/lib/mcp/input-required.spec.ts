@@ -310,6 +310,18 @@ describe('the key sealing request state', () => {
     expect(message.result.content).toEqual([{ type: 'text', text: 'Reserved "Dune"' }])
   })
 
+  it('a key of one repeated byte is refused at construction', () => {
+    expect(
+      () =>
+        new HttpServer({
+          port: 0,
+          accessToken: 'bookshelf-token',
+          requestState: { key: 'a'.repeat(32) },
+          mcp: { name: SERVER_NAME, createServer: createBookshelfServer }
+        })
+    ).toThrow('requestState.key is one byte repeated')
+  })
+
   it('a key shorter than 32 bytes is refused at construction', () => {
     expect(
       () =>

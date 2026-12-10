@@ -113,7 +113,7 @@ interface HttpServerConfig {
   scopes?: ScopeEnforcement
   /**
    * The key sealing the request state a tool hands the client when it asks
-   * for input: `{ key }`, at least 32 bytes, the same on every process
+   * for input: `{ key }`, at least 32 random bytes (`openssl rand -base64 32`), the same on every process
    * serving this endpoint. Omitted, each process draws a random key and
    * warns, and a retry reaching another process is refused. See
    * `src/mcp/request-state.ts`.

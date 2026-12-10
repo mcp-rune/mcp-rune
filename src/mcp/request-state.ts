@@ -19,8 +19,11 @@ import * as logger from '#src/runtime/logger.js'
 /** The `requestState` option of `HttpServer` and `StdioServer`. */
 export interface RequestStateOptions {
   /**
-   * The HMAC-SHA256 key, at least 32 bytes; a string is read as UTF-8, so a
-   * base64 text of 32 random bytes (`openssl rand -base64 32`) serves. Every
+   * The HMAC-SHA256 key: random bytes, at least 32 of them, such as the
+   * base64 text `openssl rand -base64 32` prints, which is read as UTF-8. A
+   * passphrase or a word repeated to length is not a key: whoever guesses it
+   * can forge any state. Only the length, and a key of one repeated byte, are
+   * refused; whether the bytes are random cannot be told from them. Every
    * process behind one endpoint holds the same key; replacing it refuses the
    * retries of input requests in flight, for at most ten minutes.
    */
@@ -30,7 +33,8 @@ export interface RequestStateOptions {
 /**
  * The sealing an entry uses: the configured key, or, without one, a random
  * key for this process, announced by a warning when `warnWithoutKey` is set.
- * Throws when the configured key is shorter than 32 bytes.
+ * Throws when the configured key is shorter than 32 bytes, or is one byte
+ * repeated, which 32 random bytes are with odds of one in 2^248.
  */
 export function requestStateSealing(
   options: RequestStateOptions | undefined,
@@ -41,7 +45,8 @@ export function requestStateSealing(
       logger.warn(
         `${server}: no requestState.key is configured, so the request state tools hand the client ` +
           'is sealed with a random key of this process. A retry that reaches another process is ' +
-          'refused: set requestState.key, the same on every process, when more than one serves this endpoint.',
+          'refused: when more than one serves this endpoint, set requestState.key on every process ' +
+          'to the same 32 random bytes, such as the output of `openssl rand -base64 32`.',
         { service: server }
       )
     }
@@ -51,6 +56,11 @@ export function requestStateSealing(
   if (key.byteLength < REQUEST_STATE_MIN_KEY_BYTES) {
     throw new Error(
       `${server}: requestState.key must be at least ${REQUEST_STATE_MIN_KEY_BYTES} bytes, got ${key.byteLength}.`
+    )
+  }
+  if (key.every((byte) => byte === key[0])) {
+    throw new Error(
+      `${server}: requestState.key is one byte repeated; use random bytes, such as the output of \`openssl rand -base64 32\`.`
     )
   }
   return { key: Uint8Array.from(key) }

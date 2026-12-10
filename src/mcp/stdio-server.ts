@@ -38,7 +38,7 @@ interface StdioServerConfig {
   mcp: McpConfig
   /**
    * The key sealing the request state a tool hands the client when it asks
-   * for input: `{ key }`, at least 32 bytes. Omitted, the process draws a
+   * for input: `{ key }`, at least 32 random bytes (`openssl rand -base64 32`). Omitted, the process draws a
    * random key, which suits stdio: the one process serving the connection
    * receives every retry. See `src/mcp/request-state.ts`.
    */

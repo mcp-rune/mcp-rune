@@ -122,7 +122,7 @@ An app's `ui://` view is its static bundle, the same for every caller, so `resou
 
 A tool that [asks the user for input](../04-tools/tool-creation.md#asking-the-user-for-input) hands the client a request state, which comes back on the client's retry. The server seals it with HMAC-SHA256 under the `requestState` option's key, bound to the caller, the tool and its arguments, for ten minutes, and refuses a state that fails any of those checks with `-32602`, before the tool runs.
 
-Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store, at least 32 bytes:
+Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store: at least 32 random bytes, never a passphrase, since whoever guesses the key can forge any state:
 
 ```ts file=examples/transport-07.ts
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
@@ -145,7 +145,7 @@ await new HttpServer({
 }).start()
 ```
 
-`openssl rand -base64 32` makes one. A key shorter than 32 bytes is refused when the server is constructed. Without the option, each process draws a random key at start and `HttpServer` logs a warning naming `requestState.key`: one process seals and verifies correctly, but a retry reaching another process, or the same one after a restart, is refused. `StdioServer` takes the same option and warns about nothing, since the one process serving a stdio connection receives every retry.
+`openssl rand -base64 32` makes one; its base64 text is read as UTF-8, 44 bytes. A key shorter than 32 bytes, or one byte repeated, is refused when the server is constructed; whether a key's bytes are otherwise random cannot be told from them, so choosing them is the deployer's part. Without the option, each process draws a random key at start and `HttpServer` logs a warning naming `requestState.key`: one process seals and verifies correctly, but a retry reaching another process, or the same one after a restart, is refused. `StdioServer` takes the same option and warns about nothing, since the one process serving a stdio connection receives every retry.
 
 To rotate the key, deploy the new one to every process. A state sealed under the old key is refused, so an input request in flight at that moment, at most ten minutes old, fails once and the user calls the tool again.
 
