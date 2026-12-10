@@ -83,7 +83,7 @@ interface CreateServerConfig {
   /**
    * @deprecated There is no session: ignored, and always `undefined` in the
    * request `HttpServer` and `StdioServer` hand their `createServer` option.
-   * Removed once the published scaffolder no longer passes it.
+   * Removed before 1.0.0.
    */
   sessionId?: string
   toolRegistry: ToolRegistry

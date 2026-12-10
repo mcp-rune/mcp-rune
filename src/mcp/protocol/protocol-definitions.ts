@@ -430,7 +430,7 @@ export interface McpServerRequest {
    * @deprecated There is no session: always `undefined`, and `createServer`
    * ignores it. Typed `never` so a callback written for the session-shaped
    * request, as every published scaffolder generates, still compiles. Removed
-   * once the scaffolder no longer generates it.
+   * before 1.0.0.
    */
   sessionId: never
 }

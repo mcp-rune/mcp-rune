@@ -74,7 +74,7 @@ Form elicitation was evaluated against the form-strategy tools and the model-for
 ## Consequences
 
 - The seam's handshake- and session-shaped exports, `onClientInitialized`, `createHttpSessionTransport` and `createStdioTransport` (ADR 0020), are gone; the client identity each request carries and the per-request entries replace them. `HttpServer.sessions`, `SessionManager`, `SessionEntry` and `HttpSessionTransport` are removed, and the `/health` route no longer reports active sessions.
-- `sessionId` stays, deprecated, on the callback's request (always `undefined`, typed `never`) and on `createServer`'s options (ignored), so projects from the published scaffolder still compile; it goes once the scaffolder no longer generates it and the docs' pinned `runeCli` is bumped.
+- `sessionId` stays, deprecated, on the callback's request (always `undefined`, typed `never`) and on `createServer`'s options (ignored), so projects from the published scaffolder still compile; it is removed before 1.0.0, since `./server` is stable from then on and removing it later would need a major release; the scaffolder stops generating it and the docs' pinned `runeCli` is bumped first.
 - A tool's result widens to `ToolCallResult`, a complete result or an input-required one, so an interceptor reading a result's `content` tells them apart with `isInputRequiredResult` first.
 - A multi-process deployment sets one `requestState.key` on every process, or a retry reaching another process is refused.
 - `server/discover` and `subscriptions/listen` are classified for scope enforcement, `initialize` and `ping` stay classified for 2025 traffic, the removed methods stay unhandled and unclassified, and the rate limiter's keys do not change (ADR 0019).
