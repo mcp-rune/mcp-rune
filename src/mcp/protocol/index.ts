@@ -89,6 +89,7 @@ import type {
   CacheHint,
   CacheScope,
   ClientIdentity,
+  ElicitationMode,
   ElicitationResponse,
   ElicitationSchema,
   FormElicitationRequest,
@@ -175,6 +176,8 @@ export interface ToolCallExtra {
   inputResponses?: Record<string, unknown>
   /** The state the previous round returned, unsealed after its seal was verified. */
   requestState?: JsonValue
+  /** The ways the server can ask this call's client for input; empty when it can ask none. */
+  elicitationModes: ElicitationMode[]
 }
 
 export type ToolCallHandler = (
@@ -530,6 +533,7 @@ async function toolCallExtra(server: McpServer, ctx: ServerContext): Promise<Too
   const state = ctx.mcpReq.requestState()
   const codec = stateCodecs.get(server)
   return {
+    elicitationModes: elicitationModes(server, ctx),
     ...(ctx.mcpReq.inputResponses && { inputResponses: ctx.mcpReq.inputResponses }),
     ...(typeof state === 'string' &&
       codec && { requestState: await codec.verify(state, ctx as BoundContext) }),
@@ -544,6 +548,33 @@ async function toolCallExtra(server: McpServer, ctx: ServerContext): Promise<Too
           )
         : ctx.mcpReq.notify(notification)
   }
+}
+
+/**
+ * The elicitation modes the client of the call `ctx` declared, where the
+ * server has a channel to ask it: the capabilities of a 2026-07-28 request's
+ * envelope, or of the `initialize` that opened a 2025-11-25 stdio
+ * connection. A 2025-11-25 request over HTTP has no channel, so none. A
+ * declaration naming neither mode is form only, as the specification reads it.
+ */
+function elicitationModes(server: McpServer, ctx: ServerContext): ElicitationMode[] {
+  if (statelessLegacyServers.has(server)) return []
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined
+  // A stand-in a unit test hands `registerTools` may hold only `use`.
+  const connection: { getClientCapabilities?: () => unknown } = server.server
+  const declared = (
+    envelope === undefined
+      ? connection.getClientCapabilities?.()
+      : envelope[CLIENT_CAPABILITIES_META_KEY]
+  ) as { elicitation?: unknown } | undefined
+  const elicitation = declared?.elicitation
+  if (elicitation === null || typeof elicitation !== 'object') return []
+  const { form, url } = elicitation as { form?: unknown; url?: unknown }
+  if (form === undefined && url === undefined) return ['form']
+  return [
+    ...(form !== undefined ? (['form'] as const) : []),
+    ...(url !== undefined ? (['url'] as const) : [])
+  ]
 }
 
 /** Whether a tool call's result asks for input rather than completing. */

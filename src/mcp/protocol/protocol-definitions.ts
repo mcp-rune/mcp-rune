@@ -241,6 +241,9 @@ export interface UrlElicitationRequest {
   }
 }
 
+/** How a client can ask the user for input: a form it shows, or a URL the user opens. */
+export type ElicitationMode = 'form' | 'url'
+
 /** One request for input a tool sends the client. */
 export type InputRequest = FormElicitationRequest | UrlElicitationRequest
 

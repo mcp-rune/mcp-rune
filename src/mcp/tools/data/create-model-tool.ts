@@ -1,11 +1,29 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { ModelForm } from '#src/mcp/model-layer/model-layer.js'
 import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 
+import { MissingRequiredFieldsError } from '../../data-layer/errors.js'
 import { SaveModelBaseTool } from '../save-model-base-tool.js'
-import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import type { ToolAnnotations, ToolCallResult, ToolResult } from '../tool-result.js'
 import { CREATE_MODEL_OUTPUT_SCHEMA } from './output-schemas.js'
+
+const MISSING_FIELDS = 'missing_fields'
+
+/** The most fields one form asks for: the limit Claude's clients document. */
+const MAX_FORM_FIELDS = 64
+
+interface AskedFields {
+  asked: string[]
+}
+
+function askedFields(state: unknown): string[] | undefined {
+  const asked = (state as Partial<AskedFields> | undefined)?.asked
+  return Array.isArray(asked) && asked.every((field) => typeof field === 'string')
+    ? asked
+    : undefined
+}
 
 /**
  * Tool for creating new records.
@@ -15,6 +33,13 @@ import { CREATE_MODEL_OUTPUT_SCHEMA } from './output-schemas.js'
  *
  * Supports parent_path for creating nested resources
  * (e.g., parent_path="titles/42/assets").
+ *
+ * When the data layer refuses the create for missing required fields and
+ * the call's client can show a form, the tool asks the user for them in one
+ * form and creates the record on the retry with the answers. It asks only
+ * when a form can hold every missing field: none is secret or of a kind a
+ * flat form cannot express, and there are at most 64. Every other refusal
+ * is answered with an error result naming the fields.
  */
 export class CreateModelTool extends SaveModelBaseTool {
   override get name(): string {
@@ -73,7 +98,7 @@ export class CreateModelTool extends SaveModelBaseTool {
     }
   }
 
-  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+  override async execute(args: Record<string, unknown>): Promise<ToolCallResult> {
     try {
       const service = this.requireDataLayer()
 
@@ -90,20 +115,90 @@ export class CreateModelTool extends SaveModelBaseTool {
           ? { ...(user_id && { userId: user_id }), ...(parent_path && { parentPath: parent_path }) }
           : undefined
 
-      const data = await service.create(model, attributes, options)
+      let values = attributes
+      const asked = askedFields(this.requestState())
+      if (asked) {
+        const form = this.formFor(model, asked)
+        const answer = this.inputResponse(MISSING_FIELDS, form.schema)
+        if (answer && answer.action !== 'accept') return this.unansweredResult(asked, answer.action)
+        if (answer) values = { ...attributes, ...form.unanswered, ...answer.content }
+      }
+
+      let data: Record<string, unknown>
+      try {
+        data = await service.create(model, values, options)
+      } catch (error) {
+        if (error instanceof MissingRequiredFieldsError) {
+          return this.askForMissingFields(model, error)
+        }
+        throw error
+      }
 
       this.storeToolMemory({
         toolName: 'create_model',
-        toolArgs: { model, attributes },
+        toolArgs: { model, attributes: values },
         toolOutput: data,
         userId: user_id
       })
 
       return this.structuredResponse({ status: 'created', model, id: data.id })
     } catch (error) {
-      // MissingRequiredFieldsError and every other DataLayerError render via
-      // formatError, which already surfaces the message the seam produced.
       return this.formatError(error as Error)
+    }
+  }
+
+  private formFor(model: string, fields: readonly string[]): ModelForm {
+    return this.modelLayer!(model).formFor(fields)
+  }
+
+  private askForMissingFields(model: string, error: MissingRequiredFieldsError): ToolCallResult {
+    const form = this.formFor(model, error.missingFields)
+    const fitsOneForm =
+      form.unaskable.length === 0 && form.fields.length > 0 && form.fields.length <= MAX_FORM_FIELDS
+    if (!fitsOneForm || !this.canAsk('form')) {
+      return this.missingFieldsResult(model, error.missingFields)
+    }
+    return this.requireInput(
+      {
+        [MISSING_FIELDS]: this.elicit(
+          `Fill in the fields this ${model} needs before it can be created.`,
+          form.schema
+        )
+      },
+      { asked: form.fields } satisfies AskedFields
+    )
+  }
+
+  private missingFieldsResult(model: string, fields: readonly string[]): ToolResult {
+    const prompt = this.getRequiredPromptName(model)
+    const guided = prompt
+      ? ` For a guided form, call get_prompt_guide with guide_name "${prompt}".`
+      : ''
+    return {
+      content: [
+        {
+          type: 'text',
+          text:
+            `Missing required fields: ${fields.join(', ')}. Ask the user for them, ` +
+            `then call create_model again with them in attributes.${guided}`
+        }
+      ],
+      isError: true
+    }
+  }
+
+  private unansweredResult(fields: readonly string[], action: 'decline' | 'cancel'): ToolResult {
+    const outcome = action === 'decline' ? 'declined' : 'dismissed'
+    return {
+      content: [
+        {
+          type: 'text',
+          text:
+            `Missing required fields: ${fields.join(', ')}. The user ${outcome} the form asking ` +
+            'for them, so nothing was created.'
+        }
+      ],
+      isError: true
     }
   }
 }

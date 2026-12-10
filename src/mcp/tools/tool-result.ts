@@ -7,6 +7,7 @@ export type {
   ContentAnnotations,
   ElicitationBooleanField,
   ElicitationField,
+  ElicitationMode,
   ElicitationMultiSelectField,
   ElicitationNumberField,
   ElicitationResponse,

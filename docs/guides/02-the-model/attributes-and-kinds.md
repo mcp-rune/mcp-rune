@@ -120,25 +120,27 @@ A deployer extends this taxonomy through a single declarative channel — the `k
 
 All 17 kinds are registered in `src/mcp/models/kinds/` — one file per built-in kind. Browser-side display rendering (`render()`) for kinds whose output is more than `helpers.text(String(value))` lives in `src/mcp/apps/shared/kind-renderers.ts`.
 
-| Kind       | `htmlInputType`  | `promptType` | `describe` example               |
-| ---------- | ---------------- | ------------ | -------------------------------- |
-| `string`   | `text`           | `string`     | `Clean Code`                     |
-| `text`     | `textarea`       | `text`       | `A book about software craft.`   |
-| `integer`  | `number`         | `integer`    | `42`                             |
-| `decimal`  | `number`         | `number`     | `3.14`                           |
-| `boolean`  | `checkbox`       | `boolean`    | `Yes` / `No`                     |
-| `date`     | `date`           | `date`       | `2026-05-28`                     |
-| `datetime` | `datetime-local` | `datetime`   | `2026-05-28T14:30:00.000Z`       |
-| `time`     | `time`           | `time`       | `14:30`                          |
-| `enum`     | `select`         | `enum`       | `In Progress` (humanized)        |
-| `array`    | `text`           | `array`      | `Physical, Pdf` (humanized join) |
-| `uuid`     | `text`           | `uuid`       | `550e8400-e29b-41d4-…`           |
-| `json`     | `textarea`       | `object`     | `{"foo":1}`                      |
-| `color`    | `color`          | `string`     | `#0a84ff`                        |
-| `email`    | `email`          | `string`     | `alice@example.com`              |
-| `url`      | `url`            | `string`     | `https://example.com`            |
-| `base64`   | `text`           | `string`     | `(binary)`                       |
-| `rating`   | `number`         | `integer`    | `3/5`                            |
+| Kind | `htmlInputType` | `promptType` | `describe` example | Asked in a form |
+| --- | --- | --- | --- | --- |
+| `string` | `text` | `string` | `Clean Code` | Yes |
+| `text` | `textarea` | `text` | `A book about software craft.` | Yes |
+| `integer` | `number` | `integer` | `42` | Yes |
+| `decimal` | `number` | `number` | `3.14` | Yes |
+| `boolean` | `checkbox` | `boolean` | `Yes` / `No` | Yes, never required |
+| `date` | `date` | `date` | `2026-05-28` | Yes |
+| `datetime` | `datetime-local` | `datetime` | `2026-05-28T14:30:00.000Z` | Yes |
+| `time` | `time` | `time` | `14:30` | No |
+| `enum` | `select` | `enum` | `In Progress` (humanized) | Yes |
+| `array` | `text` | `array` | `Physical, Pdf` (humanized join) | With `enumValues`, as a multi-select |
+| `uuid` | `text` | `uuid` | `550e8400-e29b-41d4-…` | No |
+| `json` | `textarea` | `object` | `{"foo":1}` | No |
+| `color` | `color` | `string` | `#0a84ff` | No |
+| `email` | `email` | `string` | `alice@example.com` | Yes |
+| `url` | `url` | `string` | `https://example.com` | Yes |
+| `base64` | `text` | `string` | `(binary)` | No |
+| `rating` | `number` | `integer` | `3/5` | Yes |
+
+The last column is what `create_model` can ask the user for when a create lacks required fields and the client shows forms ([tools guide](../04-tools/tool-creation.md#asking-the-user-for-input)): a form holds only flat strings, numbers, booleans and enums. An attribute declared `secret: true`, such as a password, an API key, an access token or payment details, is never asked for in a form, whatever its kind, since the specification forbids it; a create missing one answers with the missing fields instead.
 
 The `htmlInputType` column is the kind's own default; any attribute definition carrying `enumValues` widens its input through `resolveInputType` regardless of kind — `select` for scalar kinds, `checkbox_group` when the kind is `array`.
 

@@ -33,7 +33,7 @@ import type { AssociationConfig } from '#src/mcp/models/model-definitions.js'
 import type { ModelConfig, ModelsRegistry } from '../../models/model-definitions.js'
 import type { BaseConvention } from '../api-conventions/base-convention.js'
 import { defaultConvention, jsonApiConvention } from '../api-conventions/index.js'
-import { translateApiError } from '../errors.js'
+import { MissingRequiredFieldsError, translateApiError } from '../errors.js'
 import type { CrudAction, EndpointResolverConfig } from './endpoint-resolver.js'
 import { EndpointResolver, MissingParentError } from './endpoint-resolver.js'
 
@@ -73,16 +73,7 @@ export class ModelReadOnlyError extends Error {
   }
 }
 
-/** Thrown when required fields are missing for a create operation. */
-export class MissingRequiredFieldsError extends Error {
-  readonly missingFields: string[]
-
-  constructor(missingFields: string[]) {
-    super(`Missing required fields: ${missingFields.join(', ')}`)
-    this.name = 'MissingRequiredFieldsError'
-    this.missingFields = missingFields
-  }
-}
+export { MissingRequiredFieldsError }
 
 /** Thrown when a model name is not found in the registry. */
 export class UnknownModelError extends Error {
@@ -132,7 +123,7 @@ export class ModelService implements DataLayer {
     const requiredFields = modelConfig.required ?? []
     const missingFields = requiredFields.filter((field: string) => attributes[field] === undefined)
     if (missingFields.length > 0) {
-      throw new MissingRequiredFieldsError(missingFields)
+      throw new MissingRequiredFieldsError(missingFields, { model })
     }
 
     let endpoint: string

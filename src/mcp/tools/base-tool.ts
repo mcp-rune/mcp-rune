@@ -15,6 +15,7 @@ import {
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import { formElicitation, readElicitationResponse } from '#src/mcp/protocol/index.js'
 import type {
+  ElicitationMode,
   ElicitationResponse,
   FormElicitationRequest,
   Icon,
@@ -133,6 +134,8 @@ export interface ToolHandlerExtra {
   inputResponses?: Record<string, unknown>
   /** The state the previous round of this call returned, its seal verified. */
   requestState?: JsonValue
+  /** The ways this call's client can be asked for input; none when absent. */
+  elicitationModes?: readonly ElicitationMode[]
 }
 
 /** Error with optional HTTP response data */
@@ -496,6 +499,17 @@ export class BaseTool {
       method: 'notifications/progress',
       params: { progressToken: token, ...params }
     })
+  }
+
+  /**
+   * Whether this call's client can be asked for input in `mode`: it declared
+   * the `elicitation` capability with that mode, an empty declaration
+   * counting as form only, and the server has a channel to reach it, which a
+   * 2025-11-25 client over HTTP does not. A tool asks through `requireInput`
+   * only when this holds, and otherwise answers without asking.
+   */
+  protected canAsk(mode: ElicitationMode): boolean {
+    return this._extra?.elicitationModes?.includes(mode) ?? false
   }
 
   /**

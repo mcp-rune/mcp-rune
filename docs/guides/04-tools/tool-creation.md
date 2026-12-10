@@ -755,6 +755,7 @@ export class DeleteBookTool extends BaseTool {
 }
 ```
 
+- **`this.canAsk(mode)`** says whether this call's client can be asked in `'form'` or `'url'` mode: it declared the `elicitation` capability with that mode, an empty declaration counting as form, and the server can reach it, which it cannot for a 2025-11-25 client over HTTP. Check it before `requireInput` and answer without asking when it is false: a 2026-07-28 client asked for a mode it did not declare is refused with `-32021`, and a 2025-11-25 client over HTTP gets an error result, where the tool could have answered.
 - **`this.elicit(message, schema)`** builds a form request from a Zod object whose fields are strings, numbers, booleans or enums; a nested shape throws. Pass the same schema to `inputResponse`.
 - **`this.inputResponse(key, schema)`** returns `{ action: 'accept', content }` with the content validated against the schema, `{ action: 'decline' }`, `{ action: 'cancel' }`, or `undefined` when the call carries no answer to `key` or the content does not match. On `undefined`, ask again: the client may retry without an answer, and the specification asks a server to request missing input again rather than fail.
 - **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A call can carry an answer and no state, since nothing stops a client sending one, so a tool treats either missing as the first round, as the example does. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
@@ -772,6 +773,8 @@ export class DeleteBookTool extends BaseTool {
 | 2026-07-28, over HTTP or stdio | The client receives the input-required result and retries with the answers. It must declare the `elicitation` capability on the request; otherwise the call is refused with `-32021`. |
 | 2025-11-25, over stdio | The server sends the client an `elicitation/create` request for each form and calls the tool again with the answers; the tool is written once for both. |
 | 2025-11-25, over HTTP | The endpoint serves this revision without a session, so the server cannot send the client a request. The call answers an error result saying the server cannot reach the client's `elicitation` capability. |
+
+**`create_model` asks for missing fields.** When the data layer refuses a create for missing required fields and `canAsk('form')` holds, the bundled `create_model` asks the user for them in one form, built from the model's attributes, and creates the record on the retry with the answers. It asks only when one form holds every missing field: none is of a kind a flat form cannot express, none is declared `secret`, and there are at most 64. Every other call answers as before, with an error result naming the fields. A data layer a deployer writes refuses such a create with `MissingRequiredFieldsError`, exported from `@mcp-rune/mcp-rune/data-layer`, for the tool to ask. Which kinds a form holds is listed in the [kinds table](../02-the-model/attributes-and-kinds.md#built-in-kinds); the form-strategy tools and the model-form app remain the path for guided and complex models ([ADR 0021](../../architecture/decisions/0021-transport.md#which-bundled-tool-asks)).
 
 An interceptor's `after` hook sees the input-required result as a kind of its own; `isInputRequiredResult(result)` tells it apart from a complete result, which alone has `content`.
 
@@ -802,6 +805,7 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 | `zodEnum(values)` | Build a Zod enum from a value list (falls back to `z.string()` when empty) |
 | `truncateString(s, n)` | Truncate string to max length |
 | `sanitizeResponseData(data)` | The text of `formatResponse` and `structuredResponse`; JSON stringify by default |
+| `canAsk(mode)` | Whether this call's client can be asked for input in `'form'` or `'url'` mode |
 | `requireInput(requests, state)` | Ask the client for input before completing ([Asking the user for input](#asking-the-user-for-input)) |
 | `elicit(message, schema)` | A form request built from a flat Zod object |
 | `inputResponse(key, schema)` | The user's answer to a request, validated against the schema |
