@@ -5,8 +5,11 @@
  * server serves as the app's `ui://` resource) loaded in a happy-dom iframe,
  * with the host side of the MCP Apps protocol played by the Apps package's own
  * `AppBridge`: the `ui/initialize` handshake, tool input, tool result, and the
- * `tools/call` requests the view makes back, and the `ui/update-model-context`
- * requests through which a view hands the model what a tool answered it.
+ * `tools/call` requests the view makes back, the `ui/update-model-context`
+ * requests through which a view hands the model what a tool answered it, the
+ * `ui/message` requests it sends the conversation, and the host context (theme
+ * and style variables) sent at `ui/initialize` and, when a test changes it, as
+ * `ui/notifications/host-context-changed`.
  *
  * Contract: the harness is a host that renders views, so its client declares
  * the MCP Apps extension (`renderingHostClient`). `openApp` behaves like a host rendering an app tool — it finds the
@@ -53,6 +56,16 @@ export interface ToolCall {
 
 export type CallTool = (call: ToolCall) => Promise<CallToolResult>
 
+/** What a host tells a view of itself: its theme and its style variables, such as `--color-background-primary`. */
+export type HostContext = NonNullable<ConstructorParameters<typeof AppBridge>[3]>['hostContext']
+
+export interface MountOptions {
+  /** Sent at `ui/initialize`; none, as a host that passes neither theme nor styles. */
+  hostContext?: HostContext
+  /** The colour scheme the user's system prefers, which `prefers-color-scheme` reads; light by default. */
+  prefersColorScheme?: 'light' | 'dark'
+}
+
 export interface MountedView {
   /** The view's document; query it by role, label and text. */
   document: Document
@@ -60,8 +73,12 @@ export interface MountedView {
   toolCalls: ToolCall[]
   /** The text of every context update the view handed the model, in order. */
   modelContext: string[]
+  /** The text of every message the view sent the conversation, in order. */
+  messages: string[]
   sendToolInput(args: Record<string, unknown>): Promise<void>
   sendToolResult(result: CallToolResult): Promise<void>
+  /** Change what the host tells the view of itself, as a host whose theme changes does. */
+  setHostContext(hostContext: NonNullable<HostContext>): void
   /** Resolves with the view's next call to `name`, or rejects after the `waitFor` timeout. */
   waitForToolCall(name: string): Promise<ToolCall>
   /** What the view wrote to its console, for diagnosing a view that did not render. */
@@ -128,7 +145,7 @@ export function assertBundleBuilt(appName: string): void {
 }
 
 /** Every app under `src/mcp/apps` that ships a view, by the bundle name it builds to. */
-function appsWithViews(): string[] {
+export function appsWithViews(): string[] {
   return fs
     .readdirSync(APPS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -174,7 +191,11 @@ function hostTransport(host: Window, view: Window): Transport {
 }
 
 /** Mount a view's HTML in an iframe and complete the Apps handshake with it. */
-export async function mountView(html: string, callTool: CallTool): Promise<MountedView> {
+export async function mountView(
+  html: string,
+  callTool: CallTool,
+  { hostContext, prefersColorScheme = 'light' }: MountOptions = {}
+): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
   if (!moduleScript) throw new Error('View HTML carries no inline module script')
 
@@ -184,7 +205,8 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
       enableJavaScriptEvaluation: true,
       suppressInsecureJavaScriptEnvironmentWarning: true,
       handleDisabledFileLoadingAsSuccess: true,
-      enableIframePageLoading: true
+      enableIframePageLoading: true,
+      device: { prefersColorScheme }
     }
   })
   const iframe = host.document.createElement('iframe')
@@ -195,10 +217,12 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
 
   const toolCalls: ToolCall[] = []
   const modelContext: string[] = []
+  const messages: string[] = []
   const bridge = new AppBridge(
     null,
     { name: 'view-harness', version: '1.0.0' },
-    { updateModelContext: { text: {} } }
+    { updateModelContext: { text: {} } },
+    { hostContext }
   )
   bridge.oncalltool = async (params) => {
     const call = { name: params.name, arguments: params.arguments ?? {} }
@@ -208,6 +232,12 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
   bridge.onupdatemodelcontext = async ({ content }) => {
     for (const block of content ?? []) {
       if (block.type === 'text') modelContext.push(block.text)
+    }
+    return {}
+  }
+  bridge.onmessage = async ({ content }) => {
+    for (const block of content) {
+      if (block.type === 'text') messages.push(block.text)
     }
     return {}
   }
@@ -251,11 +281,15 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
     document: view.document as unknown as Document,
     toolCalls,
     modelContext,
+    messages,
     async sendToolInput(args) {
       await bridge.sendToolInput({ arguments: args })
     },
     async sendToolResult(result) {
       await bridge.sendToolResult(result)
+    },
+    setHostContext(next) {
+      bridge.setHostContext(next)
     },
     async waitForToolCall(name) {
       const seen = toolCalls.length
@@ -284,7 +318,8 @@ export async function mountView(html: string, callTool: CallTool): Promise<Mount
 export async function openApp(
   client: Client,
   toolName: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options: MountOptions = {}
 ): Promise<MountedView> {
   const { tools } = await client.listTools()
   const tool = tools.find((t) => t.name === toolName)
@@ -294,7 +329,11 @@ export async function openApp(
 
   const { contents } = await client.readResource({ uri: resourceUri })
   const html = (contents[0] as { text: string }).text
-  const view = await mountView(html, (call) => client.callTool(call) as Promise<CallToolResult>)
+  const view = await mountView(
+    html,
+    (call) => client.callTool(call) as Promise<CallToolResult>,
+    options
+  )
   await view.sendToolInput(args)
   await view.sendToolResult(
     (await client.callTool({ name: toolName, arguments: args })) as CallToolResult

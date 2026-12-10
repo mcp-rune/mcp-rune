@@ -14,6 +14,8 @@ Claude (web, desktop, mobile), ChatGPT and VS Code render views, read `_meta.ui`
 
 The framework checked nothing. Every app tool answered as if its view were on screen: its summary told the model the user could see the records and must not repeat them, and marked the payload `transient`, so in a host without views the user saw nothing, the model was told not to say it, and a harness honouring the marking could drop the only copy. App-only tools, the pickers and the forms were listed to every host. No app declared a policy, and every view linked its font from Google Fonts, which the default policy and VS Code block.
 
+The dated revision has the host pass its theme and a fixed set of style variables (`--color-background-*`, `--color-text-*`, `--color-border-*`, `--color-ring-*`, fonts, weights, text sizes, radii, border width, shadows), any subset of them, and asks a view to fall back for each one it uses. It says nothing of accessibility; Claude's design guidelines ask for WCAG AA, keyboard navigation and text alternatives. The views wrote the host's variables on the root and read none of them, so a view in a dark host took the framework's dark palette, not the host's; a record opened on a mouse click only; several controls had no accessible name; and a new page of results replaced the rows silently. Each view carries its own copy of the Apps runtime and its schema library, most of its size, and nothing noticed a bundle grow.
+
 No record owned the apps as a theme: ADR 0010 owns how kinds reach the iframe, ADR 0011 the data access the apps share with the tools, ADR 0020 the browser-side seam. This record is the apps', and later apps decisions amend it.
 
 ## Decision
@@ -32,6 +34,12 @@ Every app handler's context carries `rendersViews`, so a deployer's app words it
 
 **Fonts are inherited, not loaded.** A view's `--font-sans` and `--font-mono` fall back to the platform's system stacks; a host that passes its own variables sets them on the root, so its font wins.
 
+**A view takes the host's theme; the deployer, then the host, then the framework's palette.** Every token in `shared/base.css` reads one host variable, with the framework's value for the theme on the root as its fallback: colours, borders, the focus ring, radii, border width, the shadow, weights and the body and title sizes. The view stylesheets read only the tokens. The host passes no accent, so the accent and its shades are the framework's. The token blocks sit in `:where()`, so a deployer's `themeOverrides`, written to `:root` after the stylesheet, win over the host's variables and the palette in either theme. A host that changes its theme re-colours an open view through `ui/notifications/host-context-changed`.
+
+**Accessibility targets WCAG 2.2 AA**, the level Claude's guidelines require, since the specification sets none. Every control has an accessible name; every record and workflow opens from a native button, reachable by keyboard; every focused control shows an outline in the host's ring colour; each list view announces what it shows after a page, a refresh or a filter through one polite live region; a control that opens a popover reports whether it is open, and the popover closes on Escape and hands focus back to it. Every text colour in the framework's light and dark palettes meets 4.5:1 on every background and tint it is drawn on, so a host that passes no colours still gets AA; the accent fills its button with a darker shade than the accent text, since no one violet reaches 4.5:1 both under white text and on the dark background. A test computes the contrast of every such pair from `shared/base.css`.
+
+**Each bundle stays within 275 kB.** A view is its own document under a policy that loads nothing from elsewhere, so each bundle carries its own copy of the Apps runtime and its schema library. Measured on `@modelcontextprotocol/ext-apps` 2.0.4 after `npm ci`, the bundles are 228-253 kB (the find view the largest, at 252.1 kB); the budget is the largest rounded up to the next 25 kB, and a test over the built bundles fails when one exceeds it. Raise it only with a new measurement recorded here.
+
 **Draft features stay out until a dated revision includes them.** Each, when it reopens, is done in the browser-side seam (`apps-client.js`) and `AppDefinition`:
 
 - Tools provided by the view (`appCapabilities.tools`): reopen when a dated revision includes them and a view has state the model should change.
@@ -48,10 +56,14 @@ Every app handler's context carries `rendersViews`, so a deployer's app words it
 - **Bundle the font into each view**: rejected. The default policy has no `font-src` and VS Code's allows no `data:` font, so a bundled font is blocked where it would matter.
 - **Declare Google Fonts in each view's policy**: rejected. It is a request per view to a third party for a typeface the host already sets.
 - **Put `_meta.ui` on the `resources/list` entry as well**: deferred with the draft features above.
+- **One `light-dark()` declaration per token**: not used. The light and dark blocks give the same result under the `data-theme` and `color-scheme` that `applyDocumentTheme` sets, and the test DOM evaluates them, while it does not evaluate `light-dark()`.
+- **Load the Apps runtime once, from a CDN, for every view**: rejected. It is an origin every view must declare, and a request per view to a third party that a host may block.
 
 ## Consequences
 
 - A host that declares the extension sees today's views and wording; a host that declares capabilities without it gets text and a shorter tool list; a 2025-11-25 host over HTTP gets every tool and a result true whether or not it rendered the view.
 - A deployer's app with a view that collects input sets `listedWithoutViews: false`, and one that loads anything from the network declares it in `ui.csp`, or the host blocks it.
 - A view keeps the platform's font wherever the host passes none.
+- A view looks like its host; a deployer's override of a token replaces the host's value as well as the framework's.
+- A deployer's view meets the same target only if it follows the same rules; the bundled views' tests state them.
 - **Reopen the unknown case** when the framework serves 2025-11-25 over HTTP with a session again (ADR 0021), which would carry the `initialize` capabilities to later requests.

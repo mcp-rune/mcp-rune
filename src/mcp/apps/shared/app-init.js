@@ -38,6 +38,16 @@ export function showStatus(statusBar, message, type = 'info') {
   statusBar.className = 'mr-statusbar ' + type
 }
 
+/**
+ * Say what a list now shows through the view's live region, the visually
+ * hidden `#announcer` its markup carries, so a screen reader announces a new
+ * page, a refresh or a filter that replaced the rows.
+ */
+export function announce(message) {
+  const region = document.getElementById('announcer')
+  if (region) region.textContent = message
+}
+
 export function clearStatus(statusBar) {
   statusBar.removeAttribute('role')
   statusBar.className = 'mr-statusbar'

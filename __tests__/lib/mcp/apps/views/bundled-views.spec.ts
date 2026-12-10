@@ -47,7 +47,11 @@ import { fireEvent, waitFor, within } from '@testing-library/dom'
 import type { ApiClient } from '#src/core/api-client.js'
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import { createWorkflowPanelApp } from '#src/mcp/apps/workflow-panel-app/index.js'
+import type { ThemeOverrides } from '#src/mcp/apps/lib/registry.js'
+import {
+  createWorkflowPanelApp,
+  type WorkflowPanelEntry
+} from '#src/mcp/apps/workflow-panel-app/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { StubFixtures } from '#src/mcp/data-layer/stub.js'
 import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
@@ -63,7 +67,9 @@ import { configureLogging } from '#src/runtime/logger.js'
 import {
   assertEveryBundleBuilt,
   bundleHtml,
+  type HostContext,
   type MountedView,
+  type MountOptions,
   mountView,
   openApp,
   renderingHostClient
@@ -71,7 +77,16 @@ import {
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
-  static override extensions = { search: { lookup: { fields: ['title'] } } }
+  static override extensions = {
+    search: {
+      lookup: { fields: ['title'] },
+      filters: {
+        status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] },
+        rating: { type: 'integer_range', label: 'Rating' },
+        author: { type: 'text', label: 'Author' }
+      }
+    }
+  }
   static override attributes = {
     title: { type: 'string', label: 'Title', required: true },
     author: { type: 'string', label: 'Author' },
@@ -118,11 +133,15 @@ interface Server {
 async function startServer({
   fixtures = BOOKS,
   workflowPanel = false,
+  workflows = [],
   models = MODELS,
+  themeOverrides,
   wrapDataLayer
 }: {
   fixtures?: StubFixtures
   workflowPanel?: boolean
+  workflows?: WorkflowPanelEntry[]
+  themeOverrides?: ThemeOverrides
   models?: Record<string, typeof BaseModel>
   wrapDataLayer?: (dataLayer: DataLayer) => DataLayer
 } = {}): Promise<Server> {
@@ -136,9 +155,13 @@ async function startServer({
     dataLayer: wrapDataLayer ? () => store : dataLayer,
     createApiClient: unusedApiClient
   })
-  const appRegistry = createDefaultAppRegistry({ modelClasses: models, namespace: 'bookshelf' })
+  const appRegistry = createDefaultAppRegistry({
+    modelClasses: models,
+    namespace: 'bookshelf',
+    themeOverrides
+  })
   if (workflowPanel) {
-    for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
+    for (const app of createWorkflowPanelApp({ workflows, namespace: 'bookshelf' })) {
       appRegistry.registerApp(app)
     }
   }
@@ -160,8 +183,13 @@ async function startServer({
 
 const views: MountedView[] = []
 
-async function open(server: Server, toolName: string, args: Record<string, unknown>) {
-  const view = await openApp(server.client, toolName, args)
+async function open(
+  server: Server,
+  toolName: string,
+  args: Record<string, unknown>,
+  options: MountOptions = {}
+) {
+  const view = await openApp(server.client, toolName, args, options)
   views.push(view)
   return { view, screen: within(view.document.body) }
 }
@@ -1072,5 +1100,398 @@ describe('the policy each view declares', () => {
     expect(read.sort()).toEqual(viewNames())
     expect(undeclared).toEqual([])
     expect(uncovered).toEqual([])
+  })
+})
+
+/**
+ * A view takes its colours from the host's style variables, falls back to
+ * the framework's palette for the host's theme where the host passes none,
+ * or for the system's preferred scheme where the host passes no theme, and
+ * lets a deployer's `themeOverrides` win over all of them (ADR 0022). Each test
+ * reads the colour a user sees: the computed background and text colour of
+ * the view's body, and the text and rule colour of its first row.
+ */
+describe('the host theme', () => {
+  type StyleVariables = NonNullable<NonNullable<HostContext>['styles']>['variables']
+
+  const DARK_HOST: NonNullable<HostContext> = {
+    theme: 'dark',
+    styles: {
+      variables: {
+        '--color-background-primary': '#262624',
+        '--color-text-primary': '#faf9f5',
+        '--color-text-secondary': '#c2c0b6',
+        '--color-border-tertiary': '#3e3e38'
+      } as StyleVariables
+    }
+  }
+  const LIGHT_HOST: NonNullable<HostContext> = {
+    theme: 'light',
+    styles: {
+      variables: {
+        '--color-background-primary': '#faf9f5',
+        '--color-text-primary': '#141413',
+        '--color-text-secondary': '#3d3d3a',
+        '--color-border-tertiary': '#e8e6dc'
+      } as StyleVariables
+    }
+  }
+
+  /** A colour as six-digit hex, since the bundle's minifier shortens `#ffffff` to `#fff`. */
+  function hex(colour: string): string {
+    const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(colour)
+    return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : colour
+  }
+
+  function bodyColours(view: MountedView) {
+    const style = view.document.defaultView!.getComputedStyle(view.document.body)
+    return { background: hex(style.backgroundColor), text: hex(style.color) }
+  }
+
+  /** The colours of the find view's body and of its first record's cell, once it shows. */
+  async function coloursOf(view: MountedView) {
+    const cell = await within(view.document.body).findByRole('cell', { name: 'Dune' })
+    const row = view.document.defaultView!.getComputedStyle(cell)
+    return {
+      body: bodyColours(view),
+      row: { text: hex(row.color), rule: hex(row.borderBottomColor) }
+    }
+  }
+
+  function openFind(
+    server: Server,
+    hostContext: HostContext,
+    prefersColorScheme: MountOptions['prefersColorScheme'] = 'light'
+  ) {
+    return open(server, 'find_model_app', { model: 'book' }, { hostContext, prefersColorScheme })
+  }
+
+  it("a view rendered in a dark host uses the host's colours", async () => {
+    const server = await startServer()
+    const { view } = await openFind(server, DARK_HOST)
+
+    expect(await coloursOf(view)).toEqual({
+      body: { background: '#262624', text: '#faf9f5' },
+      row: { text: '#c2c0b6', rule: '#3e3e38' }
+    })
+  })
+
+  it("a view in a host that passes no style variables uses the framework's palette for the host's theme", async () => {
+    const server = await startServer()
+    const dark = await openFind(server, { theme: 'dark' })
+    const light = await openFind(server, { theme: 'light' })
+
+    expect((await coloursOf(dark.view)).body).toEqual({ background: '#0e0e14', text: '#f4f4f7' })
+    expect((await coloursOf(light.view)).body).toEqual({ background: '#ffffff', text: '#16161c' })
+  })
+
+  it('a host that changes its theme re-colours an open view', async () => {
+    const server = await startServer()
+    const { view } = await openFind(server, LIGHT_HOST)
+    expect((await coloursOf(view)).body).toEqual({ background: '#faf9f5', text: '#141413' })
+
+    view.setHostContext(DARK_HOST)
+
+    await waitFor(
+      () => expect(bodyColours(view)).toEqual({ background: '#262624', text: '#faf9f5' }),
+      { container: view.document.body }
+    )
+  })
+
+  it("a deployer's theme overrides win over the host's variables", async () => {
+    const server = await startServer({
+      themeOverrides: { cssVariables: { '--app-bg': '#fdf6e3' } }
+    })
+    const { view } = await openFind(server, DARK_HOST)
+
+    expect((await coloursOf(view)).body).toEqual({ background: '#fdf6e3', text: '#faf9f5' })
+  })
+
+  it("a deployer's theme overrides win over the dark palette of a system that prefers dark", async () => {
+    const server = await startServer({
+      themeOverrides: { cssVariables: { '--app-bg': '#fdf6e3' } }
+    })
+    const { view } = await openFind(server, {}, 'dark')
+
+    expect((await coloursOf(view)).body).toEqual({ background: '#fdf6e3', text: '#f4f4f7' })
+  })
+
+  it("a host's light theme shows the light palette on a system that prefers dark", async () => {
+    const server = await startServer()
+    const { view } = await openFind(server, { theme: 'light' }, 'dark')
+
+    expect((await coloursOf(view)).body).toEqual({ background: '#ffffff', text: '#16161c' })
+  })
+})
+
+/**
+ * Press Enter on a control the way a keyboard user does: it must take focus,
+ * and Enter then activates it. happy-dom implements no activation behaviour,
+ * so the click a browser dispatches for Enter on a focused native button is
+ * dispatched here, and only for a native button.
+ */
+function pressEnter(control: HTMLElement) {
+  control.focus()
+  expect(control.ownerDocument.activeElement).toBe(control)
+  fireEvent.keyDown(control, { key: 'Enter' })
+  if (control.tagName === 'BUTTON') fireEvent.click(control)
+  fireEvent.keyUp(control, { key: 'Enter' })
+}
+
+const READING_REVIEW: WorkflowPanelEntry = {
+  name: 'reading_review',
+  title: 'Reading review',
+  description: 'Review the books read this month',
+  tags: ['analysis']
+}
+
+/** The element a control names in `aria-controls`. */
+function controlledBy(control: HTMLElement): HTMLElement {
+  const id = control.getAttribute('aria-controls')
+  const controlled = id ? control.ownerDocument.getElementById(id) : null
+  if (!controlled) throw new Error('The control names no element it controls')
+  return controlled
+}
+
+describe('keyboard', () => {
+  it('a list row opens its record from the keyboard', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book' })
+
+    pressEnter(await screen.findByRole('button', { name: 'Open Hyperion' }))
+
+    expect((await view.waitForToolCall('edit_model_app')).arguments).toEqual({
+      model: 'book',
+      record_id: '2'
+    })
+  })
+
+  it('a workflow card launches its workflow from the keyboard', async () => {
+    const server = await startServer({ workflowPanel: true, workflows: [READING_REVIEW] })
+    const { view, screen } = await open(server, 'workflow_panel_app', {})
+
+    pressEnter(await screen.findByRole('button', { name: 'Run Reading review' }))
+
+    await waitFor(
+      () => expect(view.messages.join('\n')).toMatch(/"Reading review" workflow.*reading_review/),
+      { container: view.document.body }
+    )
+  })
+})
+
+describe('accessible names', () => {
+  const NAMED_ROLES = [
+    'button',
+    'checkbox',
+    'textbox',
+    'combobox',
+    'spinbutton',
+    'searchbox',
+    'link',
+    'radio'
+  ] as const
+
+  type Screen = ReturnType<typeof within>
+  type Args = Record<string, unknown> | ((selectionId: string) => Record<string, unknown>)
+
+  /** Every bundled view, opened with records, and what to do once it shows them. */
+  const OPENED_VIEWS: Array<[string, Args, (screen: Screen) => Promise<unknown>]> = [
+    [
+      'find_model_app',
+      { model: 'book' },
+      async (screen) => {
+        await screen.findByRole('cell', { name: 'Dune' })
+        fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+        fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+        fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+        return screen.findByRole('spinbutton', { name: 'Rating from' })
+      }
+    ],
+    [
+      'show_model_app',
+      { model: 'book', ids: ['1'] },
+      (screen) => screen.findByText('Frank Herbert')
+    ],
+    ['pick_model_app', { model: 'book', query: 'dune' }, (screen) => screen.findByText('Dune')],
+    ['multi_pick_model_app', { model: 'book' }, (screen) => screen.findByText('Hyperion')],
+    [
+      'new_model_app',
+      { model: 'book', mode: 'form' },
+      (screen) => screen.findByRole('heading', { name: 'Create Books' })
+    ],
+    [
+      'edit_model_app',
+      { model: 'book', record_id: '1' },
+      (screen) => screen.findByDisplayValue('Dune')
+    ],
+    [
+      'view_selection_app',
+      (selectionId) => ({ selectionId }),
+      (screen) => screen.findByRole('cell', { name: 'Dune' })
+    ],
+    [
+      'view_selection_app',
+      () => ({}),
+      (screen) => screen.findAllByRole('button', { name: 'Open' })
+    ],
+    [
+      'workflow_panel_app',
+      {},
+      (screen) => screen.findByRole('button', { name: 'Run Reading review' })
+    ]
+  ]
+
+  const hasNoWord = (name: string) => !/[\p{L}\p{N}]/u.test(name)
+
+  it('every control in a bundled view has an accessible name in words, not a bare glyph', async () => {
+    const server = await startServer({ workflowPanel: true, workflows: [READING_REVIEW] })
+    const selectionId = await selectBooks(server, ['1', '2'])
+    const unnamed: string[] = []
+
+    for (const [toolName, args, ready] of OPENED_VIEWS) {
+      const { screen } = await open(
+        server,
+        toolName,
+        typeof args === 'function' ? args(selectionId) : args
+      )
+      await ready(screen)
+      for (const role of NAMED_ROLES) {
+        for (const control of screen.queryAllByRole(role, { name: hasNoWord })) {
+          unnamed.push(`${toolName}: ${role} ${control.outerHTML.slice(0, 120)}`)
+        }
+      }
+    }
+
+    expect(unnamed).toEqual([])
+  })
+
+  it('every column header of a list table names its column', async () => {
+    const server = await startServer()
+    const selectionId = await selectBooks(server, ['1'])
+    const unnamed: string[] = []
+
+    for (const [toolName, args] of [
+      ['find_model_app', { model: 'book' }],
+      ['view_selection_app', { selectionId }]
+    ] as const) {
+      const { screen } = await open(server, toolName, args)
+      await screen.findByRole('cell', { name: 'Dune' })
+      const headers = screen.getAllByRole('columnheader')
+      for (const header of screen.queryAllByRole('columnheader', { name: hasNoWord })) {
+        unnamed.push(`${toolName}: column ${headers.indexOf(header) + 1} of ${headers.length}`)
+      }
+    }
+
+    expect(unnamed).toEqual([])
+  })
+
+  it("each filter row's remove button is named for the filter it removes", async () => {
+    const server = await startServer()
+    const { screen } = await open(server, 'find_model_app', { model: 'book' })
+    await screen.findByRole('cell', { name: 'Dune' })
+    fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add filter' }))
+
+    const rows = screen.getAllByRole('combobox', { name: 'Filter field' })
+    expect(
+      ['Status', 'Rating', 'Author'].map((field, index) =>
+        rows[index].parentElement!.contains(
+          screen.getByRole('button', { name: `Remove filter ${field}` })
+        )
+      )
+    ).toEqual([true, true, true])
+  })
+})
+
+describe('announcements', () => {
+  it('paging a list announces the records it now shows', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book', per_page: 1 })
+    await screen.findByRole('cell', { name: 'Dune' })
+
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+
+    await waitFor(
+      () =>
+        expect(screen.getAllByRole('status').map((region) => region.textContent)).toContain(
+          'Showing 1 of 2 books, page 2'
+        ),
+      { container: view.document.body }
+    )
+  })
+
+  it('the filters button reports whether its popover is open', async () => {
+    const server = await startServer()
+    const { screen } = await open(server, 'find_model_app', { model: 'book' })
+    await screen.findByRole('cell', { name: 'Dune' })
+    const filters = screen.getByRole('button', { name: /Filters/, expanded: false })
+
+    fireEvent.click(filters)
+    expect(screen.getByRole('button', { name: /Filters/, expanded: true })).toBe(filters)
+    const apply = within(controlledBy(filters)).getByRole('button', { name: 'Apply' })
+
+    fireEvent.click(apply)
+    expect(screen.getByRole('button', { name: /Filters/, expanded: false })).toBe(filters)
+  })
+})
+
+/**
+ * The find view's filter popover by keyboard: closing it, by Apply, Clear all
+ * or Escape, hands focus back to the Filters button that opened it, and
+ * removing a filter row hands focus to the next row or to "+ Add filter".
+ * Without it, focus is left on a hidden or removed control, and the next Tab
+ * starts again from the top of the view.
+ */
+describe('the filter popover', () => {
+  async function openFilters() {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book' })
+    await screen.findByRole('cell', { name: 'Dune' })
+    const filters = screen.getByRole('button', { name: /Filters/ })
+    pressEnter(filters)
+    const popover = within(controlledBy(filters))
+    return { view, screen, filters, popover, focused: () => view.document.activeElement }
+  }
+
+  it('applying filters returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+
+    pressEnter(popover.getByRole('button', { name: 'Apply' }))
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('clearing all filters returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+
+    pressEnter(popover.getByRole('button', { name: 'Clear all' }))
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('Escape closes the popover and returns focus to the Filters button', async () => {
+    const { filters, popover, focused } = await openFilters()
+    const field = popover.getByRole('combobox', { name: 'Filter field' })
+    field.focus()
+
+    fireEvent.keyDown(field, { key: 'Escape' })
+
+    expect(filters.getAttribute('aria-expanded')).toBe('false')
+    expect(focused()).toBe(filters)
+  })
+
+  it('removing a filter moves focus to the next filter, or to "+ Add filter" after the last', async () => {
+    const { popover, focused } = await openFilters()
+    pressEnter(popover.getByRole('button', { name: '+ Add filter' }))
+    const [, second] = popover.getAllByRole('combobox', { name: 'Filter field' })
+
+    pressEnter(popover.getByRole('button', { name: 'Remove filter Status' }))
+    expect(focused()).toBe(second)
+
+    pressEnter(popover.getByRole('button', { name: 'Remove filter Rating' }))
+    expect(focused()).toBe(popover.getByRole('button', { name: '+ Add filter' }))
   })
 })

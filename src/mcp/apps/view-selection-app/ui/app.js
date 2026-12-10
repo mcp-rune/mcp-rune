@@ -13,13 +13,14 @@
  */
 
 import { App } from '../../shared/apps-client.js'
-import { humanize } from '../../shared/helpers.js'
+import { humanize, shownSummary } from '../../shared/helpers.js'
 import {
   initApp,
   showStatus,
   clearStatus,
   showLoadError,
-  readToolResult
+  readToolResult,
+  announce
 } from '../../shared/app-init.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
@@ -171,6 +172,10 @@ function renderTable(schema, records) {
   }
   const actionTh = document.createElement('th')
   actionTh.className = 'remove'
+  const actionThLabel = document.createElement('span')
+  actionThLabel.className = 'mr-visually-hidden'
+  actionThLabel.textContent = 'Remove'
+  actionTh.appendChild(actionThLabel)
   headerRow.appendChild(actionTh)
   thead.appendChild(headerRow)
   table.appendChild(thead)
@@ -233,7 +238,19 @@ async function callShared(name, args) {
 async function refresh(args) {
   clearStatus(statusBar)
   const data = await callShared('view_selection_app', args)
-  if (data) render(data)
+  if (!data) return
+  render(data)
+  announce(shownNow(data))
+}
+
+function shownNow(data) {
+  if (data.view === 'summary') return `${(data.selections || []).length} active selection(s)`
+  if (data.view === 'filter') return `${data.total || 0} record(s) match the selection's filters`
+  if (data.view === 'ids') {
+    const shown = (data.records || []).length
+    return shownSummary({ shown, total: data.total || shown, model: data.model })
+  }
+  return 'This selection has expired or was cleared'
 }
 
 const statusBar = document.getElementById('status-bar')
