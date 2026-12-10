@@ -417,21 +417,24 @@ npm run build:apps:find-model-app
 
 ## Theming
 
-Every app ships `src/mcp/apps/shared/base.css` — one tokenized system with two themes. Light is the default; dark mirrors it via a `prefers-color-scheme: dark` media query, and a host can force either by setting `[data-theme]` on the document root:
+Every app ships `src/mcp/apps/shared/base.css`, one tokenized system that looks like its host. Each token reads the host's style variable, and falls back to the framework's palette for the host's theme where the host passes none:
 
 ```css
-:root,
-[data-theme='light'] {
-  --acc: #6b4fe6; /* violet accent */
-  --acc-2: #5b3fd6;
-  --acc-tint: rgba(124, 92, 255, 0.09);
-  --acc-line: rgba(124, 92, 255, 0.3);
-  --ink: #16161c; /* text scale: --ink … --ink-4 */
-  --surface: #fafafb; /* surfaces: --surface, --surface-2 */
-  --line: #e9e9ef; /* borders: --line … --line-3 */
-  /* status colors (--mint / --amber / --rose), radii, fonts … */
+:where(:root) {
+  --app-bg: var(--color-background-primary, #ffffff); /* surfaces: --surface, --surface-2 */
+  --ink: var(--color-text-primary, #16161c); /* text scale: --ink … --ink-4 */
+  --line: var(--color-border-tertiary, #e9e9ef); /* borders: --line … --line-3 */
+  --ring: var(--color-ring-primary, #6b4fe6); /* the focus outline */
+  --acc: #6b4fe6; /* violet accent: hosts pass none */
+  /* status colors (--mint / --amber / --rose), radii, border width, shadow, weights, sizes … */
 }
 ```
+
+What a view looks like comes from three places, first match wins:
+
+1. **Your `themeOverrides`**, below: they write the framework's tokens, and win over the host in either theme.
+2. **The host's style variables**: colours, borders, focus ring, radii, border width, shadow, weights and text sizes, applied at start and again whenever the host's theme changes.
+3. **The framework's palette** for the host's theme: dark when the host says so, or when it says nothing and the platform prefers dark; light otherwise.
 
 Deployers restyle every app through the `themeOverrides` and `headerIcon` options on `createDefaultAppRegistry` (or `AppRegistry` directly) — no build step:
 
@@ -461,7 +464,7 @@ const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-The registry injects these as a `<style>` block (a `:root { … }` override plus the raw CSS) before `</head>` when serving each app's HTML resource. On top of that, apps also honor host-pushed styling at runtime via `onhostcontextchanged` (`applyDocumentTheme`, `applyHostStyleVariables`).
+The registry injects these as a `<style>` block (a `:root { … }` override plus the raw CSS) before `</head>` when serving each app's HTML resource. An override of a token such as `--app-bg` replaces the host's colour as well as the framework's, so override only what your brand needs; the accent is the usual one.
 
 ### Fonts
 
