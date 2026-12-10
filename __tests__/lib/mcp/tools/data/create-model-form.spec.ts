@@ -265,6 +265,22 @@ describe('create_model asking for missing fields', () => {
     ])
   })
 
+  it('a retry answering a required text field empty is asked again', async () => {
+    const { result: first } = await create()
+
+    const { result } = await create({
+      inputResponses: {
+        missing_fields: { action: 'accept', content: { ...ANSWERS, title: '', signed: true } }
+      },
+      requestState: first.requestState
+    })
+
+    expect(result.resultType).toBe('input_required')
+    expect(
+      result.inputRequests.missing_fields.params.requestedSchema.properties.title
+    ).toMatchObject({ minLength: 1 })
+  })
+
   it('create_model answers the missing fields as before when the client declares no elicitation', async () => {
     const message = await create({ capabilities: {} })
 

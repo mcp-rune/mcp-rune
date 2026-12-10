@@ -96,6 +96,14 @@ describe('the form for a set of fields', () => {
     expect(requestedSchema(['title', 'signed', 'pages']).required).toEqual(['title', 'pages'])
   })
 
+  it('a text field asked for cannot be answered empty', () => {
+    expect(requestedSchema(['title', 'summary']).properties).toMatchObject({
+      title: { type: 'string', minLength: 1 },
+      summary: { type: 'string', minLength: 1 }
+    })
+    expect(formFor(['title']).schema.safeParse({ title: '' }).success).toBe(false)
+  })
+
   it('a boolean field is shown preset to false, the value an answer leaving it unset records', () => {
     expect(requestedSchema(['signed']).properties.signed).toEqual({
       type: 'boolean',

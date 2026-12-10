@@ -22,7 +22,7 @@
  * anything else, and an attribute declared `secret` are never asked for: the
  * specification forbids a secret in a form. Every field asked for is
  * required but a boolean, which the form shows preset to `false`, the value
- * an answer leaving it unset records.
+ * an answer leaving it unset records. A text field cannot be answered empty.
  */
 
 import type { ZodTypeAny } from 'zod'
@@ -64,7 +64,7 @@ function fieldOf(definition: AttributeDefinition): ZodTypeAny | undefined {
     case 'string':
     case 'text':
     case 'enum':
-      return values ? z.enum(values) : z.string()
+      return values ? z.enum(values) : z.string().min(1)
     case 'email':
       return z.email()
     case 'url':
