@@ -579,7 +579,7 @@ export class MyGenericTool extends BaseTool {}
 
 A tool declares the name a person reads with `get title()`, and icons a client may show beside it with `static icons`; both reach `tools/list`. Every bundled tool declares a title. A server's own icons are the `icons` option of `createServer`, served in its identity. No icon is derived from a model, since models carry none and one tool serves every model.
 
-A tool whose result has a shape a client can rely on declares it with `get outputSchema()`, a JSON Schema whose root is an object, and answers through `this.structuredResponse(data)`. The result's `structuredContent` is `data`, and its one text block is `data` serialized as JSON, so a host that shows the model only one of the two shows the same thing:
+A tool whose result has a shape a client can rely on declares it with `get outputSchema()`, a JSON Schema whose root is an object, and answers through `this.structuredResponse(data)`. The result's `structuredContent` is `data`, and its one text block is `sanitizeResponseData(data)`, by default `data` serialized as JSON, so a host that shows the model only one of the two shows the same thing; an override of `sanitizeResponseData`, such as one truncating a long result, shapes the text only:
 
 ```ts file=src/tools/shelf-summary-tool.ts
 import { BaseTool, type JsonSchema, type ToolResult } from '@mcp-rune/mcp-rune/tools'
@@ -793,7 +793,7 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 | `requireDataLayer()` | Returns `this.dataLayer`, or throws `"Not authenticated. Please authenticate first."` when the tool ran without auth |
 | `this.dataLayer` | The per-request `DataLayer` seam (present when `requiresAuth = true`) |
 | `formatResponse(data)` | Wrap successful response |
-| `structuredResponse(data, { meta })` | A result whose `structuredContent` is `data` and whose one text block is `data` serialized ([Titles, icons and structured output](#titles-icons-and-structured-output)) |
+| `structuredResponse(data, { meta })` | A result whose `structuredContent` is `data` and whose one text block is `sanitizeResponseData(data)` ([Titles, icons and structured output](#titles-icons-and-structured-output)) |
 | `formatError(error)` | Formats a seam error into an LLM-facing error result — backend failures arrive as typed `DataLayerError` subclasses with messages already parsed through the model's convention |
 | `storeToolMemory(params)` | Fire-and-forget vector storage of tool operations |
 | `validateModel(name)` | Check model exists in config |
@@ -801,7 +801,7 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 | `getModelNames()` / `getWritableModelNames()` | List available model names (all / write-enabled) |
 | `zodEnum(values)` | Build a Zod enum from a value list (falls back to `z.string()` when empty) |
 | `truncateString(s, n)` | Truncate string to max length |
-| `sanitizeResponseData(data)` | JSON stringify for display |
+| `sanitizeResponseData(data)` | The text of `formatResponse` and `structuredResponse`; JSON stringify by default |
 | `requireInput(requests, state)` | Ask the client for input before completing ([Asking the user for input](#asking-the-user-for-input)) |
 | `elicit(message, schema)` | A form request built from a flat Zod object |
 | `inputResponse(key, schema)` | The user's answer to a request, validated against the schema |

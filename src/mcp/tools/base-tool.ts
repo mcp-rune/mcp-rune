@@ -434,19 +434,20 @@ export class BaseTool {
   }
 
   /**
-   * A result whose one text block is `data` serialized as JSON and whose
-   * `structuredContent` is that JSON read back, so a client or host that
-   * reads only one of the two sees the same thing, and the output schema
-   * judges what the client receives.
+   * A result whose `structuredContent` is `data` as JSON carries it, and
+   * whose one text block is `sanitizeResponseData` of that value: by
+   * default its complete serialization, so a client or host that reads
+   * only one of the two sees the same thing. An override of
+   * `sanitizeResponseData`, such as a truncating one, shapes the text only.
    */
   structuredResponse(
     data: Record<string, unknown>,
     { meta }: { meta?: Record<string, unknown> } = {}
   ): ToolResult {
-    const text = this.sanitizeResponseData(data)
+    const structuredContent = JSON.parse(JSON.stringify(data)) as Record<string, unknown>
     return {
-      content: [{ type: 'text', text }],
-      structuredContent: JSON.parse(text) as Record<string, unknown>,
+      content: [{ type: 'text', text: this.sanitizeResponseData(structuredContent) }],
+      structuredContent,
       ...(meta && { _meta: meta })
     }
   }

@@ -16,6 +16,9 @@
  * convention passes the backend's `meta` through as it is, so a nested
  * `page`, a `null` total or a string total still returns the records.
  *
+ * A tool overriding `sanitizeResponseData` shapes the text only: the
+ * structured content stays the complete value.
+ *
  * The schemas are checked here with an independent JSON Schema 2020-12
  * validator, not the one the server uses.
  */
@@ -23,6 +26,7 @@
 import { Ajv2020 } from 'ajv/dist/2020.js'
 
 import type { ApiClient } from '#src/core/api-client.js'
+import { sanitizeResponseData } from '#src/core/helpers.js'
 import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
 import { createModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
@@ -305,5 +309,32 @@ describe('a model on the default convention', () => {
     expect(result.isError).toBeFalsy()
     expect(result.structuredContent).toEqual({ model: 'reader', record: READER })
     expect(ajv.compile(instance.outputSchema!)(result.structuredContent)).toBe(true)
+  })
+})
+
+describe("a tool's own sanitizeResponseData", () => {
+  it('a tool overriding sanitizeResponseData with the truncating helper still returns its complete structured content', async () => {
+    class TruncatingFindRecords extends DATA_TOOL_CLASSES.find_records {
+      override sanitizeResponseData(data: unknown): string {
+        return sanitizeResponseData(data)
+      }
+    }
+    const records = bookshelfRecords()
+    records.genres = Array.from({ length: 2000 }, (_, index) => ({ id: index + 1, name: 'Saga' }))
+    const models = BOOKSHELF_MODELS
+    const instance = new TruncatingFindRecords({
+      models,
+      modelLayer: createModelLayerFactory(models),
+      dataLayer: new ModelService({ apiClient: bookshelfApiClient(records), models })
+    })
+
+    const result = (await instance.execute({ model: 'genre' })) as ToolResult
+    const text = (result.content[0] as { text: string }).text
+
+    expect(result.isError).toBeFalsy()
+    expect((result.structuredContent as { records: unknown[] }).records).toHaveLength(2000)
+    expect(ajv.compile(instance.outputSchema!)(result.structuredContent)).toBe(true)
+    expect(text).toBe(sanitizeResponseData(result.structuredContent))
+    expect(text).toContain('[TRUNCATED')
   })
 })
