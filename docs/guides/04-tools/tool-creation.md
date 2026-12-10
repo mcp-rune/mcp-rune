@@ -575,6 +575,103 @@ import { BaseTool } from './base-tool.js'
 export class MyGenericTool extends BaseTool {}
 ```
 
+## Titles, icons and structured output
+
+A tool declares the name a person reads with `get title()`, and icons a client may show beside it with `static icons`; both reach `tools/list`. Every bundled tool declares a title. A server's own icons are the `icons` option of `createServer`, served in its identity. No icon is derived from a model, since models carry none and one tool serves every model.
+
+A tool whose result has a shape a client can rely on declares it with `get outputSchema()`, a JSON Schema whose root is an object, and answers through `this.structuredResponse(data)`. The result's `structuredContent` is `data`, and its one text block is `data` serialized as JSON, so a host that shows the model only one of the two shows the same thing:
+
+```ts file=src/tools/shelf-summary-tool.ts
+import { BaseTool, type JsonSchema, type ToolResult } from '@mcp-rune/mcp-rune/tools'
+
+const SHELF_SUMMARY: JsonSchema = {
+  type: 'object',
+  properties: {
+    total: { type: 'integer', description: 'How many books are on the shelf' },
+    reading: { type: 'integer', description: 'How many of them are being read' }
+  },
+  required: ['total', 'reading']
+}
+
+export class ShelfSummaryTool extends BaseTool {
+  static icons = [{ src: 'https://bookshelf.example/icons/shelf.svg', mimeType: 'image/svg+xml' }]
+
+  get name() {
+    return 'shelf_summary'
+  }
+
+  get title() {
+    return 'Shelf Summary'
+  }
+
+  get baseDescription() {
+    return 'Count the books on the shelf, and how many are being read.'
+  }
+
+  get inputSchema() {
+    return {}
+  }
+
+  get outputSchema() {
+    return SHELF_SUMMARY
+  }
+
+  async execute(): Promise<ToolResult> {
+    const dataLayer = this.requireDataLayer()
+    const shelf = await dataLayer.listNormalized('book')
+    const reading = await dataLayer.listNormalized('book', { status: 'reading' })
+    return this.structuredResponse({
+      total: shelf.pagination.total,
+      reading: reading.pagination.total
+    })
+  }
+}
+```
+
+```js file=src/tools/shelf-summary-tool.js
+import { BaseTool } from '@mcp-rune/mcp-rune/tools'
+const SHELF_SUMMARY = {
+  type: 'object',
+  properties: {
+    total: { type: 'integer', description: 'How many books are on the shelf' },
+    reading: { type: 'integer', description: 'How many of them are being read' }
+  },
+  required: ['total', 'reading']
+}
+export class ShelfSummaryTool extends BaseTool {
+  static icons = [{ src: 'https://bookshelf.example/icons/shelf.svg', mimeType: 'image/svg+xml' }]
+  get name() {
+    return 'shelf_summary'
+  }
+  get title() {
+    return 'Shelf Summary'
+  }
+  get baseDescription() {
+    return 'Count the books on the shelf, and how many are being read.'
+  }
+  get inputSchema() {
+    return {}
+  }
+  get outputSchema() {
+    return SHELF_SUMMARY
+  }
+  async execute() {
+    const dataLayer = this.requireDataLayer()
+    const shelf = await dataLayer.listNormalized('book')
+    const reading = await dataLayer.listNormalized('book', { status: 'reading' })
+    return this.structuredResponse({
+      total: shelf.pagination.total,
+      reading: reading.pagination.total
+    })
+  }
+}
+```
+
+- **The server checks every complete result against the schema.** A result whose `structuredContent` does not validate reaches the client as an error result, never as data that breaks the promise. An error result (`isError: true`) and an input-required result are not checked.
+- **Return the same schema object on every call**, as the module constant above does: the server compiles a schema once per object.
+- **The data tools declare theirs.** `list_models` answers `{ models }`; `find_records` answers `{ model, record }` for an id and `{ model, records, pagination }` for a list, the record typed by its model's attributes and kinds; `create_model`, `update_model`, `delete_model` and `bulk_action_models` answer their status objects. In a record, every attribute also allows `null`, none is required, since `fields` picks a subset, and properties the model does not declare are allowed. A backend value its attribute's kind contradicts fails the `find_records` call with an error result naming the model, the attribute and the kind ([ADR 0020](../../architecture/decisions/0020-one-seam-around-the-mcp-sdk.md)).
+- **A deployer's kind** describes the value the backend sends with `jsonSchema(opts)`; a kind that declares none leaves its attributes unconstrained in the record schemas.
+
 ## Asking the user for input
 
 A tool can ask the user for input before it completes: a confirmation, a choice, a missing detail. `execute` returns `this.requireInput(requests, state)` instead of a result. The client shows each request to the user, then calls the tool again with the same arguments, the user's answers and the state. On that call `this.inputResponse(key, schema)` reads an answer and `this.requestState()` the state:
@@ -696,6 +793,7 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 | `requireDataLayer()` | Returns `this.dataLayer`, or throws `"Not authenticated. Please authenticate first."` when the tool ran without auth |
 | `this.dataLayer` | The per-request `DataLayer` seam (present when `requiresAuth = true`) |
 | `formatResponse(data)` | Wrap successful response |
+| `structuredResponse(data, { meta })` | A result whose `structuredContent` is `data` and whose one text block is `data` serialized ([Titles, icons and structured output](#titles-icons-and-structured-output)) |
 | `formatError(error)` | Formats a seam error into an LLM-facing error result — backend failures arrive as typed `DataLayerError` subclasses with messages already parsed through the model's convention |
 | `storeToolMemory(params)` | Fire-and-forget vector storage of tool operations |
 | `validateModel(name)` | Check model exists in config |
@@ -715,6 +813,9 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 | --- | --- |
 | `static requiresAuth` / `requiresVectorStorage` / `requiresAnalysisStorage` / `requiresDomainRegistry` / `requiresPromptRegistry` | Dependency flags — override when the tool departs from its base's default |
 | `static defaultAnnotations` / `get annotations()` | MCP tool annotations (read-only / destructive / idempotent hints) |
+| `get title()` | The name a person reads where a client shows the tool |
+| `static icons` | Icons a client may show beside the tool |
+| `get outputSchema()` | The JSON Schema every complete result's `structuredContent` validates against |
 | `getUsageRules()` | Add behavioral rules to description |
 
 ## Best Practices
@@ -802,6 +903,7 @@ This is fire-and-forget — it never blocks the tool response. The `sessionId` i
 
 - [ ] Create tool class with required methods (`name`, `baseDescription`, `inputSchema`, `execute`)
 - [ ] Pick the right base class (`BaseTool` or a family base); override a static `requires*` flag only when the tool departs from its family default
+- [ ] Give it a `title`; when its result has a fixed shape, declare an `outputSchema` and answer through `structuredResponse`
 - [ ] Add to `toolClasses` in your ToolRegistry configuration
 - [ ] Add comprehensive tests
 - [ ] Document in tool descriptions what it does, when to use it, and constraints

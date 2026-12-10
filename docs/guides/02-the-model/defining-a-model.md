@@ -198,7 +198,7 @@ Match it against the four fields above: `description` and `api` are filled with 
 
 **3. Watch the framework adopt it**
 
-Re-run the Inspector (or call via stdio JSON-RPC) and invoke `list_models` with `{}`. Expect the tag row right next to book:
+Re-run the Inspector (or call via stdio JSON-RPC) and invoke `list_models` with `{}`. Expect a `tag` entry in its `models`, right next to book:
 
 ```json
 {

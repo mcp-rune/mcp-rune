@@ -33,7 +33,7 @@ Every tool takes a `model:` argument and uses the registry to look up the matchi
 | Tool | What it does | Reaches |
 | --- | --- | --- |
 | `list_models` | Lists every registered model + its schema summary | `this.models` registry only — no I/O |
-| `find_records` | Paginated read for a model, with filters and includes | `this.dataLayer.find` / `.list` |
+| `find_records` | One record by id, or a page of records with filters, as `{ model, record }` or `{ model, records, pagination }` | `this.dataLayer.find` / `.listNormalized` |
 | `create_model` | Validated write — runs schema + association passes | `this.dataLayer.create` |
 | `update_model` | Same as create, but updates by id | `this.dataLayer.update` |
 | `delete_model` | Delete by id | `this.dataLayer.delete` |

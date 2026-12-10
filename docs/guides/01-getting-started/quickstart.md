@@ -65,16 +65,18 @@ Inside the Inspector, call these three in order. Each one reads the `Book` decla
 **1. `list_models` with `{}`** — discovers the `book` schema.
 
 ```json
-[
-  {
-    "name": "book",
-    "endpoint": "books",
-    "description": "A Book record",
-    "attributes": ["name", "description"],
-    "required_attributes": ["name"],
-    "read_only": false
-  }
-]
+{
+  "models": [
+    {
+      "name": "book",
+      "endpoint": "books",
+      "description": "A Book record",
+      "attributes": ["name", "description"],
+      "required_attributes": ["name"],
+      "read_only": false
+    }
+  ]
+}
 ```
 
 **2. `get_prompt_guide` with `{ "guide_name": "book" }`** — the auto-generated creation guide an LLM reads to fill the form. Every word of it is derived from `src/models/book.ts`; no template lives anywhere else.

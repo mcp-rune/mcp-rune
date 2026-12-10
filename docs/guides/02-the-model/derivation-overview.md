@@ -17,19 +17,21 @@ If you finished the [Quickstart](../01-getting-started/quickstart.md) you alread
 In the Inspector, call `list_models` with `{}`. Expect:
 
 ```json
-[
-  {
-    "name": "book",
-    "endpoint": "books",
-    "description": "A Book record",
-    "attributes": ["name", "description"],
-    "required_attributes": ["name"],
-    "read_only": false
-  }
-]
+{
+  "models": [
+    {
+      "name": "book",
+      "endpoint": "books",
+      "description": "A Book record",
+      "attributes": ["name", "description"],
+      "required_attributes": ["name"],
+      "read_only": false
+    }
+  ]
+}
 ```
 
-Three things on this row are derived: `endpoint` from `static api.endpoint`, `attributes` from the `static attributes` map, and `required_attributes` from the `required: true` flag on `name`. You didn't write any of them into a registry — `list_models` reads the class itself.
+Three things on this entry are derived: `endpoint` from `static api.endpoint`, `attributes` from the `static attributes` map, and `required_attributes` from the `required: true` flag on `name`. You didn't write any of them into a registry — `list_models` reads the class itself.
 
 **2. Prompt guide text — derived from `description` + `attributes`**
 

@@ -72,7 +72,7 @@ npm run typecheck
 
 **3. Observe two derived surfaces**
 
-Restart the Inspector and call `list_models` with `{}`. The `book` row now has a derived `belongs_to` slot the framework synthesised from the association:
+Restart the Inspector and call `list_models` with `{}`. The `book` entry of its `models` now has a derived `belongs_to` slot the framework synthesised from the association:
 
 ```json
 {

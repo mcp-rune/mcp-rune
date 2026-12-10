@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import {
   installLinkedAndBuild,
   jsonOf,
+  modelsOf,
   runScript,
   scaffold,
   textOf,
@@ -102,7 +103,7 @@ describe('docs/guides/01-getting-started/quickstart.md', () => {
   it('list_models returns the documented book schema', async () => {
     await withMcpClient(dir, async (client) => {
       const result = await client.callTool({ name: 'list_models', arguments: {} })
-      expect(jsonOf(result)).toEqual([
+      expect(modelsOf(result)).toEqual([
         {
           name: 'book',
           endpoint: 'books',
