@@ -15,6 +15,7 @@
  *   bookModel.resolveDerivedFields(records)    // → records with author_name copied out
  *   bookModel.recordSchema                     // → the JSON Schema of one book record
  *   bookModel.kindContradiction(record)        // → the first attribute not of its kind
+ *   bookModel.formFor(['title', 'status'])     // → the form asking the user for them
  *
  * Every method operates on the model bound at construction; there is no
  * `(modelName, …)` first argument. ModelLayer is purely synchronous — it
@@ -40,9 +41,10 @@ import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ModelClassLike } from '#src/mcp/schema/types.js'
 
 import { resolveDerivedFields as resolveDerivedFieldsImpl } from './derived-fields.js'
+import { formOf, type ModelForm } from './form-schema.js'
 import { type KindContradiction, kindContradiction, recordSchemaOf } from './record-schema.js'
 
-export type { KindContradiction }
+export type { KindContradiction, ModelForm }
 
 export interface ModelLayer {
   /** The Model class this layer is bound to. */
@@ -69,6 +71,13 @@ export interface ModelLayer {
    * fits `recordSchema`'s attributes.
    */
   kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+
+  /**
+   * The form a client can show the user to fill in `fields` of the bound
+   * model: the fields whose kind a flat form expresses, and those it cannot,
+   * which include every attribute declared `secret`.
+   */
+  formFor(fields: readonly string[]): ModelForm
 }
 
 /**
@@ -88,6 +97,9 @@ export function createModelLayer(model: ModelClassLike): ModelLayer {
     },
     kindContradiction(record) {
       return kindContradiction(model, record)
+    },
+    formFor(fields) {
+      return formOf(model, fields)
     }
   }
 }

@@ -46,7 +46,7 @@ import type {
   NormalizedListResponse,
   PaginationParams
 } from './data-layer.js'
-import { RecordNotFoundError } from './errors.js'
+import { MissingRequiredFieldsError, RecordNotFoundError } from './errors.js'
 import {
   checkFiltersAgainstAttributes,
   checkLinkAgainstAssociations,
@@ -397,7 +397,7 @@ export class InMemoryDataLayer implements DataLayer {
     if (!required?.length) return
     const missing = required.filter((field) => attributes[field] === undefined)
     if (missing.length) {
-      throw new Error(`Missing required fields on ${model}: ${missing.join(', ')}`)
+      throw new MissingRequiredFieldsError(missing, { model })
     }
   }
 

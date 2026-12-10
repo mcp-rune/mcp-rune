@@ -38,6 +38,21 @@ export class RecordNotFoundError extends DataLayerError {
 }
 
 /**
+ * A create refused before it reached the backend because the attributes
+ * lack required fields, named in `missingFields`. Every adapter throws it,
+ * so a tool can ask the user for those fields instead of failing.
+ */
+export class MissingRequiredFieldsError extends DataLayerError {
+  readonly missingFields: string[]
+
+  constructor(missingFields: string[], options: { model?: string } = {}) {
+    super(`Missing required fields: ${missingFields.join(', ')}`, options)
+    this.name = 'MissingRequiredFieldsError'
+    this.missingFields = missingFields
+  }
+}
+
+/**
  * A backend failure other than a record-level 404, with `messages` already
  * parsed through the failing model's convention.
  */

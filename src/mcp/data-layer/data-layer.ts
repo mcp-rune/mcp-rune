@@ -127,7 +127,8 @@ export type NestedValidationResult = NestedValidationSuccess | NestedValidationE
  */
 export interface DataLayer {
   /**
-   * Create a record. Adapters must validate required fields and apply
+   * Create a record. Adapters must validate required fields, refusing
+   * attributes that lack one with `MissingRequiredFieldsError`, and apply
    * the model's convention before dispatching.
    */
   create(

@@ -13,6 +13,7 @@ export type {
 export {
   ApiRequestError,
   DataLayerError,
+  MissingRequiredFieldsError,
   RecordNotFoundError,
   translateApiError
 } from './errors.js'

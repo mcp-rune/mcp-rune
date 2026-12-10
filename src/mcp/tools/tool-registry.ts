@@ -422,6 +422,8 @@ export class ToolRegistry {
    * - Logging via loggingInterceptor
    * - Error catching via errorInterceptor
    * - Custom interceptors in between
+   * - The answers a retry carries merged into its arguments by the tool's
+   *   `completeArgs`, before every interceptor
    */
   registerTools(
     mcpServer: McpServerHandle,
@@ -481,7 +483,8 @@ export class ToolRegistry {
         args: Record<string, unknown>,
         extra?: ToolHandlerExtra
       ): Promise<ToolCallResult> => {
-        return tracing.traceToolCall(toolName, args ?? {}, () => wrappedHandler(args ?? {}, extra))
+        const completed = this._completeArgs(ToolCls, args ?? {}, extra)
+        return tracing.traceToolCall(toolName, completed, () => wrappedHandler(completed, extra))
       }
 
       registerTool(
@@ -544,6 +547,17 @@ export class ToolRegistry {
       this._enabledTools = new Set(tools)
     }
     return this._enabledTools
+  }
+
+  private _completeArgs(
+    ToolCls: ToolClass,
+    args: Record<string, unknown>,
+    extra: ToolHandlerExtra | undefined
+  ): Record<string, unknown> {
+    if (!extra?.inputResponses) return args
+    const instance = this._createInstance(ToolCls)
+    instance._extra = extra
+    return instance.completeArgs(args)
   }
 
   /** Create a tool instance without auth (for definitions or no-auth tools) */

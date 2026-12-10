@@ -15,6 +15,7 @@ import {
 import type { ModelConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import { formElicitation, readElicitationResponse } from '#src/mcp/protocol/index.js'
 import type {
+  ElicitationMode,
   ElicitationResponse,
   FormElicitationRequest,
   Icon,
@@ -133,6 +134,8 @@ export interface ToolHandlerExtra {
   inputResponses?: Record<string, unknown>
   /** The state the previous round of this call returned, its seal verified. */
   requestState?: JsonValue
+  /** The ways this call's client can be asked for input; none when absent. */
+  elicitationModes?: readonly ElicitationMode[]
 }
 
 /** Error with optional HTTP response data */
@@ -318,6 +321,19 @@ export class BaseTool {
   }
 
   /**
+   * The arguments this call runs with once the answers it carries to the
+   * tool's input requests complete them. `ToolRegistry` calls it before the
+   * first interceptor, so every `before` hook sees, and may refuse or
+   * rewrite, a value the user gave as it does any other argument, and
+   * `execute` receives what the hooks left. A tool that takes values from
+   * `inputResponse` into its arguments merges them here, never in `execute`.
+   * The default returns `args` unchanged.
+   */
+  completeArgs(args: Record<string, unknown>): Record<string, unknown> {
+    return args
+  }
+
+  /**
    * Execute tool logic (override in subclasses). Returns the call's result,
    * or `this.requireInput(...)` to ask the user for input first.
    */
@@ -496,6 +512,17 @@ export class BaseTool {
       method: 'notifications/progress',
       params: { progressToken: token, ...params }
     })
+  }
+
+  /**
+   * Whether this call's client can be asked for input in `mode`: it declared
+   * the `elicitation` capability with that mode, an empty declaration
+   * counting as form only, and the server has a channel to reach it, which a
+   * 2025-11-25 client over HTTP does not. A tool asks through `requireInput`
+   * only when this holds, and otherwise answers without asking.
+   */
+  protected canAsk(mode: ElicitationMode): boolean {
+    return this._extra?.elicitationModes?.includes(mode) ?? false
   }
 
   /**

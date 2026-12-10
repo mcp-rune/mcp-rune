@@ -837,14 +837,14 @@ await modelService.action('book', 'publish', {
 | --- | --- | --- |
 | `UnknownModelError` | Model name not in registry | `availableModels: string[]` |
 | `ModelReadOnlyError` | Write CRUD on read-only model | — |
-| `MissingRequiredFieldsError` | Create missing required attrs | `missingFields: string[]` |
 | `MissingParentError` | Nested-only model without parentPath | `model`, `childEndpoint`, `parentModels: string[]` |
 | `DataLayerError` | Base class for every backend-failure error the seam throws | `model?: string` |
 | `RecordNotFoundError` | Record-scoped call the backend answered with 404 | `recordId?: string` (extends `DataLayerError`) |
 | `ApiRequestError` | Any other backend failure with an HTTP response | `status?: number`, `messages: string[]` (extends `DataLayerError`) |
+| `MissingRequiredFieldsError` | Create missing required attrs, thrown by every adapter | `missingFields: string[]` (extends `DataLayerError`) |
 | `UnknownActionError`\* | Action not declared on model | — |
 
-The typed backend-failure taxonomy — `DataLayerError`, `RecordNotFoundError`, `ApiRequestError`, and the `translateApiError` helper — is exported from `@mcp-rune/mcp-rune/data-layer`.
+The typed seam-error taxonomy — `DataLayerError`, `RecordNotFoundError`, `ApiRequestError`, `MissingRequiredFieldsError`, and the `translateApiError` helper — is exported from `@mcp-rune/mcp-rune/data-layer`.
 
 \* `UnknownActionError` is owned by the `custom-actions` extension (`@mcp-rune/mcp-rune/api-extensions/custom-actions`), not by `ModelService`.
 

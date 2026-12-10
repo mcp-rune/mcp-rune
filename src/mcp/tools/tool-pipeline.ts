@@ -49,6 +49,8 @@ export interface ToolInterceptor {
   /**
    * Runs before tool.execute().
    * Can modify ctx.args or ctx.meta. Throw to abort execution.
+   * On a retry carrying answers to the tool's input requests, ctx.args
+   * already holds the values the tool's `completeArgs` took from them.
    */
   before?(ctx: ToolContext): void | Promise<void>
 

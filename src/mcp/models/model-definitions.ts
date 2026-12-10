@@ -32,6 +32,12 @@ export interface AttributeDefinition {
   label?: string
   validation?: Record<string, unknown>
   readOnly?: boolean
+  /**
+   * Whether the value is a secret: a password, an API key, an access token
+   * or payment details. A secret attribute is never asked for in a form the
+   * client shows, which the specification forbids.
+   */
+  secret?: boolean
   /** Whether the field appears in prompts (defaults to true). Read by schema-derivation. */
   prompt_visible?: boolean
   /** Whether the field appears in list views (defaults to true). */
