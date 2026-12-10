@@ -14,6 +14,11 @@
  * principal. `start()` builds one server before it listens, so a
  * configuration boot validation refuses rejects `start()`.
  *
+ * A tool that asks the user for input hands the client a request state,
+ * which comes back on the retry. The `requestState` option's key seals it;
+ * every process behind the endpoint must hold the same key, and without one
+ * each process draws its own and warns (see `src/mcp/request-state.ts`).
+ *
  * Every route but `/health` is rate limited, after authentication: a request with an
  * active token counts against its principal, any other against its address
  * (see `src/mcp/middleware/rate-limit.ts`).
@@ -68,6 +73,7 @@ import { createRequestLoggerMiddleware } from './middleware/request-logger.js'
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js'
 import { createStatusRouter } from './middleware/status-router.js'
 import type { PromptRegistry } from './prompts/prompt-registry.js'
+import { type RequestStateOptions, requestStateSealing } from './request-state.js'
 import type { ScopeEnforcement } from './scope-enforcement.js'
 
 interface McpConfig {
@@ -105,6 +111,14 @@ interface HttpServerConfig {
    * `src/mcp/scope-enforcement.ts`.
    */
   scopes?: ScopeEnforcement
+  /**
+   * The key sealing the request state a tool hands the client when it asks
+   * for input: `{ key }`, at least 32 bytes, the same on every process
+   * serving this endpoint. Omitted, each process draws a random key and
+   * warns, and a retry reaching another process is refused. See
+   * `src/mcp/request-state.ts`.
+   */
+  requestState?: RequestStateOptions
 }
 
 /** Extended request with requestId from request-id middleware. */
@@ -138,7 +152,8 @@ export class HttpServer {
     isProduction,
     corsOrigins,
     extensions,
-    scopes
+    scopes,
+    requestState
   }: HttpServerConfig) {
     if (!oauth && !accessToken) {
       throw new Error('HttpServer requires either oauth (OAuth mode) or accessToken (token mode)')
@@ -174,20 +189,22 @@ export class HttpServer {
       this.oauth.applyDefaultResourceUri(`${this.baseUrl}/mcp`)
     }
 
-    this.mcpHandler = createHttpRequestHandler(({ era, client, auth }) =>
-      this.mcp.createServer({
-        transport: 'streamable-http',
-        sessionId: undefined as never,
-        era,
-        client,
-        ...(auth?.principal !== undefined && { principal: auth.principal }),
-        getAccessToken: async () => {
-          if (!auth?.token) {
-            throw new Error('The request carries no access token for the backend.')
+    this.mcpHandler = createHttpRequestHandler(
+      ({ era, client, auth }) =>
+        this.mcp.createServer({
+          transport: 'streamable-http',
+          sessionId: undefined as never,
+          era,
+          client,
+          ...(auth?.principal !== undefined && { principal: auth.principal }),
+          getAccessToken: async () => {
+            if (!auth?.token) {
+              throw new Error('The request carries no access token for the backend.')
+            }
+            return auth.token
           }
-          return auth.token
-        }
-      })
+        }),
+      requestStateSealing(requestState, { server: mcp.name, warnWithoutKey: true })
     )
 
     // Environment flags -- injected, no process.env reads

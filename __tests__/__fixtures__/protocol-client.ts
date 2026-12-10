@@ -115,18 +115,40 @@ function progressReporter(client: Client): Connection['callToolReportingProgress
   }
 }
 
+/** What the user answers a form the server asks the client to show. */
+export type ElicitationAnswer = (params: {
+  message: string
+}) =>
+  | { action: 'accept'; content: Record<string, string | number | boolean | string[]> }
+  | { action: 'decline' | 'cancel' }
+
 export interface ConnectOptions {
   /** Pins the client to this revision; omitted, the client opens with `initialize`. */
   revision?: string
   /** The name the client gives itself. */
   clientName?: string
+  /** Declares the `elicitation` capability and answers each form with it. */
+  elicitation?: ElicitationAnswer
 }
 
-function newClient({ revision, clientName = 'bookshelf-client' }: ConnectOptions): Client {
-  return new Client(
+function newClient({
+  revision,
+  clientName = 'bookshelf-client',
+  elicitation
+}: ConnectOptions): Client {
+  const client = new Client(
     { name: clientName, version: '1.0.0' },
-    revision ? { versionNegotiation: { mode: { pin: revision } } } : {}
+    {
+      ...(revision && { versionNegotiation: { mode: { pin: revision } } }),
+      ...(elicitation && { capabilities: { elicitation: { form: {} } } })
+    }
   )
+  if (elicitation) {
+    client.setRequestHandler('elicitation/create', async (request) =>
+      elicitation(request.params as { message: string })
+    )
+  }
+  return client
 }
 
 /** Connects to `mcpUrl`, sending `headers`, such as a bearer token, on every request. */

@@ -1,7 +1,8 @@
 /**
  * The protocol vocabulary the framework owns.
  *
- * Every type a public subpath exports for tool results, their content, prompt
+ * Every type a public subpath exports for tool results, their content, a
+ * tool's requests for input and the answers to them, prompt
  * messages, cache hints, tool annotations, the notifications a tool sends,
  * the server handle, the transport it connects to, and what a server built
  * for one request is told
@@ -115,6 +116,133 @@ export interface ToolResult {
   _meta?: Record<string, unknown>
   [key: string]: unknown
 }
+
+/** A value JSON can carry. */
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
+export interface ElicitationStringField {
+  type: 'string'
+  title?: string
+  description?: string
+  minLength?: number
+  maxLength?: number
+  format?: 'email' | 'uri' | 'date' | 'date-time'
+  default?: string
+}
+
+export interface ElicitationNumberField {
+  type: 'number' | 'integer'
+  title?: string
+  description?: string
+  minimum?: number
+  maximum?: number
+  default?: number
+}
+
+export interface ElicitationBooleanField {
+  type: 'boolean'
+  title?: string
+  description?: string
+  default?: boolean
+}
+
+/** A choice of one value, each listed bare or with a title. */
+export type ElicitationSingleSelectField =
+  | { type: 'string'; title?: string; description?: string; enum: string[]; default?: string }
+  | {
+      type: 'string'
+      title?: string
+      description?: string
+      oneOf: Array<{ const: string; title: string }>
+      default?: string
+    }
+
+/** A choice of several values, each listed bare or with a title. */
+export type ElicitationMultiSelectField = {
+  type: 'array'
+  title?: string
+  description?: string
+  minItems?: number
+  maxItems?: number
+  default?: string[]
+} & (
+  | { items: { type: 'string'; enum: string[] } }
+  | { items: { anyOf: Array<{ const: string; title: string }> } }
+)
+
+/** One field of a form a client shows the user; revision 2026-07-28 allows nothing nested. */
+export type ElicitationField =
+  | ElicitationStringField
+  | ElicitationNumberField
+  | ElicitationBooleanField
+  | ElicitationSingleSelectField
+  | ElicitationMultiSelectField
+
+/** The flat object schema of the form a client shows the user. */
+export interface ElicitationSchema {
+  type: 'object'
+  properties: Record<string, ElicitationField>
+  required?: string[]
+  [key: string]: unknown
+}
+
+/**
+ * Ask the user to fill in a form. Never for a secret: a password, an API
+ * key, an access token or payment details go through a URL the user opens.
+ */
+export interface FormElicitationRequest {
+  method: 'elicitation/create'
+  params: {
+    mode?: 'form'
+    /** Why the input is needed, shown to the user. */
+    message: string
+    requestedSchema: ElicitationSchema
+  }
+}
+
+/** Ask the user to open a URL and complete an interaction there, out of the client's sight. */
+export interface UrlElicitationRequest {
+  method: 'elicitation/create'
+  params: {
+    mode: 'url'
+    message: string
+    url: string
+  }
+}
+
+/** One request for input a tool sends the client. */
+export type InputRequest = FormElicitationRequest | UrlElicitationRequest
+
+/** The requests for input of one result, keyed by names the tool chooses. */
+export type InputRequests = Record<string, InputRequest>
+
+/**
+ * What a tool returns to ask for input before it can complete: the client
+ * fulfils `inputRequests` and calls the tool again with the same arguments
+ * and the answers. `requestState` is handed back to the tool on that call;
+ * the server seals it before it leaves, so the client can read it but cannot
+ * alter it. At least one of the two is present.
+ */
+export interface InputRequiredResult {
+  resultType: 'input_required'
+  inputRequests?: InputRequests
+  requestState?: JsonValue
+}
+
+/** What a tool call returns: a complete result, or a request for input. */
+export type ToolCallResult = ToolResult | InputRequiredResult
+
+/** The user's answer to one request for input: accepted with its content, declined, or dismissed. */
+export type ElicitationResponse<Content = Record<string, unknown>> =
+  | { action: 'accept'; content: Content }
+  | { action: 'decline' }
+  | { action: 'cancel' }
 
 /** One message of a prompt: who says it, and one block of content. */
 export interface PromptMessage {

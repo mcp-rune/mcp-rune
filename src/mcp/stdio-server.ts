@@ -21,9 +21,11 @@
  * @see https://modelcontextprotocol.io/specification/draft/basic/authorization
  */
 
-import { serveStdioConnection } from '#src/mcp/protocol/index.js'
+import { type RequestStateSealing, serveStdioConnection } from '#src/mcp/protocol/index.js'
 import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import * as logger from '#src/runtime/logger.js'
+
+import { type RequestStateOptions, requestStateSealing } from './request-state.js'
 
 interface McpConfig {
   name: string
@@ -34,13 +36,21 @@ interface McpConfig {
 interface StdioServerConfig {
   accessToken: string
   mcp: McpConfig
+  /**
+   * The key sealing the request state a tool hands the client when it asks
+   * for input: `{ key }`, at least 32 bytes. Omitted, the process draws a
+   * random key, which suits stdio: the one process serving the connection
+   * receives every retry. See `src/mcp/request-state.ts`.
+   */
+  requestState?: RequestStateOptions
 }
 
 export class StdioServer {
   private accessToken: string
   private mcp: McpConfig
+  private sealing: RequestStateSealing
 
-  constructor({ accessToken, mcp }: StdioServerConfig) {
+  constructor({ accessToken, mcp, requestState }: StdioServerConfig) {
     if (!accessToken) {
       throw new Error(
         'StdioServer requires accessToken from environment. ' +
@@ -51,6 +61,7 @@ export class StdioServer {
 
     this.accessToken = accessToken
     this.mcp = mcp
+    this.sealing = requestStateSealing(requestState, { server: mcp.name, warnWithoutKey: false })
   }
 
   /** Get access token from environment */
@@ -72,7 +83,10 @@ export class StdioServer {
     }
     await this.mcp.createServer({ ...request, era: 'modern', client: {} }).close()
 
-    serveStdioConnection(({ era, client }) => this.mcp.createServer({ ...request, era, client }))
+    serveStdioConnection(
+      ({ era, client }) => this.mcp.createServer({ ...request, era, client }),
+      this.sealing
+    )
 
     logger.info(`${this.mcp.name} (stdio) running`, { service: this.mcp.name })
   }

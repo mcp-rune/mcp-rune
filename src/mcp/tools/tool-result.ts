@@ -1,12 +1,26 @@
 import type { ToolResult } from '#src/mcp/protocol/protocol-definitions.js'
 
+export { isInputRequiredResult } from '#src/mcp/protocol/index.js'
 export type {
   AudioContent,
   BlobResourceContents,
   ContentAnnotations,
+  ElicitationBooleanField,
+  ElicitationField,
+  ElicitationMultiSelectField,
+  ElicitationNumberField,
+  ElicitationResponse,
+  ElicitationSchema,
+  ElicitationSingleSelectField,
+  ElicitationStringField,
   EmbeddedResource,
+  FormElicitationRequest,
   Icon,
   ImageContent,
+  InputRequest,
+  InputRequests,
+  InputRequiredResult,
+  JsonValue,
   LoggingLevel,
   LoggingMessageNotification,
   ProgressNotification,
@@ -14,9 +28,11 @@ export type {
   TextContent,
   TextResourceContents,
   ToolAnnotations,
+  ToolCallResult,
   ToolContent,
   ToolNotification,
-  ToolResult
+  ToolResult,
+  UrlElicitationRequest
 } from '#src/mcp/protocol/protocol-definitions.js'
 
 export function textResult(text: string, meta?: Record<string, unknown>): ToolResult {

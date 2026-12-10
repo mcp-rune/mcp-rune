@@ -77,7 +77,7 @@ import type {
 import { errorInterceptor, loggingInterceptor } from './interceptors.js'
 import type { ToolInterceptor } from './tool-pipeline.js'
 import { wrapToolHandler } from './tool-pipeline.js'
-import type { ToolResult } from './tool-result.js'
+import type { ToolCallResult } from './tool-result.js'
 import { validateToolInputSchema } from './validators.js'
 
 /**
@@ -463,7 +463,7 @@ export class ToolRegistry {
       const coreHandler = async (
         args: Record<string, unknown>,
         extra?: ToolHandlerExtra
-      ): Promise<ToolResult> => {
+      ): Promise<ToolCallResult> => {
         const instance = ToolCls.requiresAuth
           ? await this._createAuthenticatedInstance(ToolCls, getAccessToken)
           : this._createInstance(ToolCls)
@@ -479,7 +479,7 @@ export class ToolRegistry {
       const tracedHandler = async (
         args: Record<string, unknown>,
         extra?: ToolHandlerExtra
-      ): Promise<ToolResult> => {
+      ): Promise<ToolCallResult> => {
         return tracing.traceToolCall(toolName, args ?? {}, () => wrappedHandler(args ?? {}, extra))
       }
 
