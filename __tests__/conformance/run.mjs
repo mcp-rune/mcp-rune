@@ -8,9 +8,11 @@
  * shipped, run at that revision's wire version) with `baseline-<revision>.yml`
  * as the expected failures. It stops the server and removes the suite's
  * output. A scenario failing outside its revision's baseline fails the run,
- * and so does a baseline entry that now passes, a baseline entry no scenario
- * result of its revision matches (unless one scenario was requested), and a
- * revision for which no scenario ran. Every revision runs even when an
+ * a scenario the requirement set runs without scoring included (the
+ * baseline's `not_scored` list), and so does a baseline entry that now
+ * passes, a baseline entry no scenario result of its revision matches
+ * (unless one scenario was requested), and a revision for which no scenario
+ * ran. Every revision runs even when an
  * earlier one failed.
  *
  * Usage: `npm run test:conformance` (extra arguments go to the suite's CLI,
@@ -105,6 +107,7 @@ try {
       revision,
       outputDir: revisionOutput,
       baseline: readBaseline(baseline),
+      notScored: readBaseline(baseline, 'not_scored'),
       singleScenario
     })
   }

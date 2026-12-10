@@ -3,8 +3,14 @@
 # framework lacks, or "defect:" with the file and the behaviour at fault.
 # `server.ts` builds the server from public entry points only, so the list
 # describes the framework as a deployer gets it. `run.mjs` fails on a scenario
-# failing outside this list and on an entry here that now passes, so an entry
-# is removed in the change that makes its scenario pass.
+# failing outside these lists and on an entry here that now passes, so an
+# entry is removed in the change that makes its scenario pass.
+#
+# `server` lists scenarios the revision requires; an entry names a scenario,
+# or one of its checks as `<scenario>:<check-id>`. `not_scored` lists the
+# scenarios the requirement set runs without scoring (an extension, a pending
+# scenario, or one added after the revision shipped); the suite never fails
+# on them, so `check-run.mjs` does.
 server:
   # The framework declares no `logging` capability and gives `createServer`
   # no way to declare one, so `logging/setLevel` answers -32601 Method not
@@ -34,3 +40,13 @@ server:
   # 0021), which the revision allows; the scenario opens its streams on a
   # session and reports nothing it can judge without one.
   - server-sse-multiple-streams
+not_scored:
+  # The framework takes a tool's input as a Zod shape, which it lists as
+  # JSON Schema; a tool cannot declare the raw JSON Schema 2020-12 document
+  # the fixture names (`$defs`, `$anchor`, `if`/`then`/`else`). Pending in
+  # the suite.
+  - json-schema-2020-12
+  # Warnings on what a sessionful SSE stream recommends for resumability: a
+  # priming event and a retry field. The endpoint serves 2025-11-25 statelessly
+  # with no session and no resumption (ADR 0021). Pending in the suite.
+  - server-sse-polling

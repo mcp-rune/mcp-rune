@@ -3,8 +3,14 @@
 # framework lacks, or "defect:" with the file and the behaviour at fault.
 # `server.ts` builds the server from public entry points only, so the list
 # describes the framework as a deployer gets it. `run.mjs` fails on a scenario
-# failing outside this list and on an entry here that now passes, so an entry
-# is removed in the change that makes its scenario pass.
+# failing outside these lists and on an entry here that now passes, so an
+# entry is removed in the change that makes its scenario pass.
+#
+# `server` lists scenarios the revision requires; an entry names a scenario,
+# or one of its checks as `<scenario>:<check-id>`. `not_scored` lists the
+# scenarios the requirement set runs without scoring (an extension, a pending
+# scenario, or one added after the revision shipped); the suite never fails
+# on them, so `check-run.mjs` does.
 server:
   # `server-stateless` is listed by check, so a regression in any of its
   # other checks fails the run. Two checks call a diagnostic tool that needs
@@ -43,3 +49,21 @@ server:
   # asks the client for a sampled message or its roots.
   - input-required-result-basic-sampling
   - input-required-result-basic-list-roots
+not_scored:
+  # The framework takes a tool's input as a Zod shape, which it lists as
+  # JSON Schema; a tool cannot declare the raw JSON Schema 2020-12 document
+  # the fixture names (`$defs`, `$anchor`, `if`/`then`/`else`). Pending in
+  # the suite.
+  - json-schema-2020-12
+  # Tasks moved out of the core protocol into the `io.modelcontextprotocol/tasks`
+  # extension (SEP-2663), which the framework does not adopt. Extension
+  # scenarios; `tasks-status-notifications` passes, having nothing to check.
+  - tasks-lifecycle
+  - tasks-capability-negotiation
+  - tasks-wire-fields
+  - tasks-request-state-removal
+  - tasks-mrtr-input
+  - tasks-request-headers
+  - tasks-dispatch-and-envelope
+  - tasks-required-task-error
+  - tasks-mrtr-composition

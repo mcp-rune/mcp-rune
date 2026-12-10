@@ -16,7 +16,7 @@
  * Run by `run.mjs` through `source-loader.mjs`; listens on `PORT`.
  */
 
-import type { ZodTypeAny } from 'zod'
+import { z, type ZodTypeAny } from 'zod'
 
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { HttpServer } from '#src/mcp/http-server.js'
@@ -99,6 +99,22 @@ class LoggingTool extends BaseTool {
   }
 }
 
+class HeaderTool extends BaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'test_header_tool'
+  }
+  override get baseDescription(): string {
+    return 'Echoes a parameter its request mirrors into the Mcp-Param-Region header'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { region: z.string().meta({ 'x-mcp-header': 'Region' }) }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    return textResult(String(args.region))
+  }
+}
+
 const toolClasses = {
   test_simple_text: fixtureTool('test_simple_text', 'Returns simple text', async () =>
     textResult('This is a simple text response for testing.')
@@ -147,7 +163,8 @@ const toolClasses = {
     throw new Error('This tool intentionally returns an error for testing')
   }),
   test_tool_with_progress: ProgressTool,
-  test_logging_tool: LoggingTool
+  test_logging_tool: LoggingTool,
+  test_header_tool: HeaderTool
 }
 
 class SimplePrompt extends BasePrompt {

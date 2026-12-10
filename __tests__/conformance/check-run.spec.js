@@ -25,8 +25,13 @@ afterEach(() => {
   rmSync(outputDir, { recursive: true, force: true })
 })
 
-function scenarioRan(name, directory = outputDir) {
-  mkdirSync(path.join(directory, `server-${name}-2026-12-08T17-17-12-703Z`), { recursive: true })
+function scenarioRan(name, directory = outputDir, statuses = ['SUCCESS']) {
+  const result = path.join(directory, `server-${name}-2026-12-08T17-17-12-703Z`)
+  mkdirSync(result, { recursive: true })
+  writeFileSync(
+    path.join(result, 'checks.json'),
+    JSON.stringify(statuses.map((status, index) => ({ id: `check-${index}`, status })))
+  )
 }
 
 describe('checkRun', () => {
@@ -81,6 +86,33 @@ describe('checkRun', () => {
   })
 })
 
+describe('scenarios the requirement set runs without scoring', () => {
+  it('a scenario failing outside both lists of the baseline fails the run', () => {
+    scenarioRan('json-schema-2020-12', outputDir, ['SUCCESS', 'FAILURE'])
+    scenarioRan('tasks-lifecycle', outputDir, ['WARNING'])
+
+    expect(checkRun({ outputDir, baseline: [], notScored: ['tasks-lifecycle'] })).toEqual([
+      'Scenario "json-schema-2020-12" fails, and its baseline lists it nowhere.'
+    ])
+  })
+
+  it('a not-scored entry fails the run once its scenario passes', () => {
+    scenarioRan('json-schema-2020-12', outputDir, ['SUCCESS'])
+
+    expect(checkRun({ outputDir, baseline: [], notScored: ['json-schema-2020-12'] })).toEqual([
+      'Not-scored entry "json-schema-2020-12" now passes: remove it from the baseline.'
+    ])
+  })
+
+  it('a not-scored entry that matches no scenario that ran fails the run', () => {
+    scenarioRan('ping')
+
+    expect(checkRun({ outputDir, baseline: [], notScored: ['tasks-lifecycle'] })).toEqual([
+      'Baseline entry "tasks-lifecycle" matches no scenario that ran.'
+    ])
+  })
+})
+
 describe('checkRuns', () => {
   it("each revision's run is checked against its own baseline", () => {
     const legacy = path.join(outputDir, '2025-11-25')
@@ -104,6 +136,16 @@ describe('checkRuns', () => {
 })
 
 describe('readBaseline', () => {
+  it('reads the not-scored list apart from the scored one', () => {
+    const file = path.join(outputDir, 'baseline.yml')
+    writeFileSync(file, 'server:\n  - ping\nnot_scored:\n  # why\n  - tasks-lifecycle\n')
+
+    expect([readBaseline(file), readBaseline(file, 'not_scored')]).toEqual([
+      ['ping'],
+      ['tasks-lifecycle']
+    ])
+  })
+
   it('reads every listed scenario and skips the comments', () => {
     const file = path.join(outputDir, 'baseline.yml')
     writeFileSync(file, '# a reason\nserver:\n  # why\n  - ping\n  - tools-list\n')
