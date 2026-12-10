@@ -149,8 +149,8 @@ The server file (`show-model-app/index.ts`):
 
 ```ts file=examples/show-model-app-shape.ts
 // A faithful sketch of the shipped show-model-app's handler. The data the
-// iframe renders travels as JSON in `content[0].text`; `_meta` carries only
-// a short summary string, worded for whether the host renders views.
+// iframe renders travels as JSON in `content[0].text`; the summary, worded
+// for whether the host renders views, is `content[1]`.
 export function createShowModelApp(opts: {
   modelClasses: Record<string, AppModelClass>
   namespace: string
@@ -175,9 +175,13 @@ export function createShowModelApp(opts: {
         rendersViews: context.rendersViews
       })
       return {
-        // The iframe consumes this JSON payload via the host message.
-        content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
-        // The LLM sees only this summary, which says whether the user saw the cards.
+        content: [
+          // The iframe consumes this JSON payload via the host message.
+          { type: 'text', text: JSON.stringify({ schema, records }) },
+          // The model reads this summary, which says whether the user saw the cards.
+          { type: 'text', text: summary }
+        ],
+        // Marks the payload transient, only where the host renders views.
         ...appResponseMeta(summary, context.rendersViews)
       }
     }
@@ -207,7 +211,10 @@ export function createShowModelApp(opts) {
         rendersViews: context.rendersViews
       })
       return {
-        content: [{ type: 'text', text: JSON.stringify({ schema, records }) }],
+        content: [
+          { type: 'text', text: JSON.stringify({ schema, records }) },
+          { type: 'text', text: summary }
+        ],
         ...appResponseMeta(summary, context.rendersViews)
       }
     }
@@ -215,7 +222,7 @@ export function createShowModelApp(opts) {
 }
 ```
 
-The handler fetches data, ships `{ schema, records }` as JSON in `content[0].text` (the channel the iframe reads), and puts only a short human summary in `_meta` via `appResponseMeta(summary, context.rendersViews)`, which marks the payload transient only for a host that renders views. The summary is what the LLM sees: where the host renders views it says the cards already display the records, so the model does not re-narrate them; where it does not, it asks the model to present them.
+The handler fetches data, ships `{ schema, records }` as JSON in `content[0].text` (the channel the iframe reads), and a short summary from `formatAppSummary` in `content[1].text`; `appResponseMeta(summary, context.rendersViews)` marks the payload transient only for a host that renders views, so a harness may drop it from the model's context only where the cards show it. All three are exported from `@mcp-rune/mcp-rune/apps`. The summary says what is true for the host: where it renders views, the cards already display the records, so the model does not re-narrate them; where it does not, the model presents them from the payload; where that is unknown, the model gives the count and the ids.
 
 The iframe (`show-model-app/ui/app.js`) parses the records out of the host message, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
 
@@ -223,7 +230,7 @@ The iframe (`show-model-app/ui/app.js`) parses the records out of the host messa
 
 ## Single-File Custom App
 
-An app's page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's resource declares those origins, and `AppRegistry` declares none. A page that imports the Apps SDK from a CDN therefore never connects to its host: the SDK, your code and your styles all go inline. You write the page as ordinary modules and let a bundler inline them, as the [next section](#vite-bundled-custom-app) shows.
+An app's page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's resource declares those origins in its `ui.csp`, which an app declares on its definition and the bundled apps leave empty. A page that imports the Apps SDK from a CDN therefore never connects to its host: the SDK, your code and your styles all go inline. You write the page as ordinary modules and let a bundler inline them, as the [next section](#vite-bundled-custom-app) shows.
 
 The server side is the `AppDefinition`. `getHtml` returns the built page:
 

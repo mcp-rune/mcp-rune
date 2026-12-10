@@ -1199,7 +1199,7 @@ renderWorkflows(data.workflows)
 ### Summary Block Guidelines
 
 - State the count or summary of what was displayed
-- Word it for what the host renders: `formatAppSummary` takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md))
+- Word it for what the host renders: `formatAppSummary` (exported from `@mcp-rune/mcp-rune/apps`) takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md))
 - Include "Do not repeat or summarize the data" only where the host renders views, to prevent the LLM from echoing JSON
 - Mention interactive capabilities (selection, card clicks, pagination)
 - Keep to 1-3 sentences — the goal is minimal LLM context overhead
