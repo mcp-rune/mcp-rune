@@ -96,6 +96,8 @@ Every symbol the package exports sits in one of three tiers. [`src/stability-tie
 
 A stable type may name an experimental one: a stable result type may hold an experimental variant. A member whose own type is experimental, such as an option of a stable constructor, is tagged `@experimental` too, so the line a deployer writes shows it, and it changes or goes with that type in a minor release.
 
+A tier covers the TypeScript surface: names, signatures and types. A document or wire format the framework serves follows its upstream specification, and when that specification is a draft, a minor release may change it to follow the draft, listed in the changelog. The signature of `cimdExtension` is stable, while the Client ID Metadata Document it serves follows an IETF draft.
+
 ### Moving between tiers
 
 - A new export is stable unless it meets the experimental rule, and then it is tagged `@experimental` and listed in `src/stability-tiers.ts`, with its reason, in the same change.

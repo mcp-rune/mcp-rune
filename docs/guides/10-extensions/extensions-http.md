@@ -264,7 +264,7 @@ Source: [`src/extensions/cimd.ts`](../../../src/extensions/cimd.ts).
 
 ## Stability
 
-`HttpExtension`, `HttpExtensionContext` and the built-in `cimdExtension` are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release.
+`HttpExtension`, `HttpExtensionContext` and the built-in `cimdExtension` are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. The Client ID Metadata Document `cimdExtension` serves follows an IETF draft: its path and fields may change in a minor release to follow the draft, listed in the changelog.
 
 If you publish an extension as a separate package, pin a `peerDependencies` range on the major version you built against:
 
