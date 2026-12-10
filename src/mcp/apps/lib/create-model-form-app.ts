@@ -93,6 +93,8 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
     needsAuth: true,
     name: 'New Record',
     description: 'Interactive form for creating a new record',
+    listedWithoutViews: false,
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Open an interactive form for creating a new record. ` +
@@ -251,6 +253,8 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
     needsAuth: true,
     name: 'Edit Record',
     description: 'Interactive form for editing an existing record',
+    listedWithoutViews: false,
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Show an interactive form for editing an existing record. ` +

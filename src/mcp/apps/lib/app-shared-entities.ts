@@ -60,6 +60,8 @@ export interface AppToolContext {
   formDataStore?: AppFormDataStore
   /** The caller the stores partition by; absent in token mode and over stdio. */
   principal?: string
+  /** Whether the host renders views; absent when it is not known (ADR 0022). */
+  rendersViews?: boolean
 }
 
 /** Column definition for list/search schemas */

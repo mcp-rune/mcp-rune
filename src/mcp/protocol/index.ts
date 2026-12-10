@@ -43,6 +43,8 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import {
+  getUiCapability,
+  type McpUiAppResourceConfig,
   registerAppResource as registerAppsResource,
   registerAppTool as registerAppsTool,
   RESOURCE_MIME_TYPE
@@ -53,7 +55,9 @@ import {
   type AuthInfo,
   type CacheHint as SdkCacheHint,
   type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
+  type ClientCapabilities,
   createMcpHandler,
   createRequestStateCodec,
   type ElicitRequest,
@@ -78,6 +82,7 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { z, type ZodTypeAny } from 'zod'
 
 import type {
+  AppResourcePolicy,
   CacheHint,
   CacheScope,
   ClientIdentity,
@@ -192,7 +197,13 @@ export interface AppResourceRegistration {
 }
 
 export type AppResourceContents = {
-  contents: Array<{ uri: string; mimeType: string; text: string }>
+  contents: Array<{
+    uri: string
+    mimeType: string
+    text: string
+    /** What the view declares to the host, which reads it from this item. */
+    _meta?: { ui?: AppResourcePolicy }
+  }>
 }
 
 /** How long a cacheable result stays fresh when the deployer names no lifetime: five minutes. */
@@ -344,23 +355,40 @@ export function declareLoggingCapability(server: McpServerHandle): void {
 }
 
 /**
- * The client a JSON-RPC message names: the `clientInfo` of a revision
- * 2026-07-28 envelope, or of the `initialize` request that opens a 2025-11-25
- * exchange. A batch names the client of its first message that names one.
+ * Whether capabilities a client declared include the MCP Apps extension
+ * with the app resource MIME type; `undefined` when it declared none.
+ */
+function rendersViewsBy(capabilities: unknown): boolean | undefined {
+  if (typeof capabilities !== 'object' || capabilities === null) return undefined
+  const ui = getUiCapability(capabilities as ClientCapabilities)
+  return Array.isArray(ui?.mimeTypes) && ui.mimeTypes.includes(RESOURCE_MIME_TYPE)
+}
+
+/**
+ * The client a JSON-RPC message names: the `clientInfo` and the capabilities
+ * of a revision 2026-07-28 envelope, or of the `initialize` request that
+ * opens a 2025-11-25 exchange. Any other 2025-11-25 message declares no
+ * capabilities, so whether its host renders views is left unknown. A batch
+ * names the client of its first message that names one.
  */
 function clientNamedBy(body: unknown): ClientIdentity {
   for (const message of Array.isArray(body) ? body : [body]) {
     if (typeof message !== 'object' || message === null) continue
     const { method, params } = message as { method?: unknown; params?: Record<string, unknown> }
     const meta = params?._meta as Record<string, unknown> | undefined
-    const info = (meta?.[CLIENT_INFO_META_KEY] ??
-      (method === 'initialize' ? params?.clientInfo : undefined)) as
+    const opening = method === 'initialize'
+    const info = (meta?.[CLIENT_INFO_META_KEY] ?? (opening ? params?.clientInfo : undefined)) as
       | Partial<Implementation>
       | undefined
-    if (info && typeof info === 'object') {
+    const rendersViews = rendersViewsBy(
+      meta?.[CLIENT_CAPABILITIES_META_KEY] ?? (opening ? params?.capabilities : undefined)
+    )
+    const named = info && typeof info === 'object'
+    if (named || rendersViews !== undefined) {
       return {
-        ...(typeof info.name === 'string' && { name: info.name }),
-        ...(typeof info.version === 'string' && { version: info.version })
+        ...(named && typeof info.name === 'string' && { name: info.name }),
+        ...(named && typeof info.version === 'string' && { version: info.version }),
+        ...(rendersViews !== undefined && { rendersViews })
       }
     }
   }
@@ -442,7 +470,7 @@ export function serveStdioConnection(
         next &&
         ((message) => {
           const named = clientNamedBy(message)
-          if (named.name !== undefined || named.version !== undefined) client = named
+          if (Object.keys(named).length > 0) client = named
           next(message)
         })
     }
@@ -746,6 +774,10 @@ type _SdkStdioTransportFitsTheFramework = Fits<StdioServerTransport, ProtocolTra
 type _ProtocolEraFitsTheSdk = Fits<ProtocolEra, McpRequestContext['era']>
 type _SdkEraFitsTheFramework = Fits<McpRequestContext['era'], ProtocolEra>
 type _SdkClientInfoFitsTheFramework = Fits<Implementation, ClientIdentity>
+type _AppResourcePolicyFitsTheApps = Fits<
+  AppResourcePolicy,
+  NonNullable<NonNullable<McpUiAppResourceConfig['_meta']>['ui']>
+>
 type _CacheScopeFitsTheSdk = Fits<CacheScope, NonNullable<SdkCacheHint['cacheScope']>>
 type _FormElicitationFitsTheSdk = Fits<FormElicitationRequest, ElicitRequest>
 type _UrlElicitationFitsTheSdk = Fits<

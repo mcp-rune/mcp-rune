@@ -52,6 +52,8 @@ export function createMultiPickModelApp({
     needsAuth: true,
     name: 'Multi-Pick Records',
     description: 'Browse and select records from a complete list',
+    listedWithoutViews: false,
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Open a picker to browse and select records from scratch. ` +

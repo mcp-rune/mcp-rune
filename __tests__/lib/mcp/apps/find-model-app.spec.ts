@@ -112,7 +112,10 @@ describe('find_model_app', () => {
 
   it('returns the standard selection hint for the LLM', async () => {
     const dataLayer = fakeDataLayer([{ id: '1' }, { id: '2' }])
-    const result = await findTool.handleToolCall({ model: 'book' }, { dataLayer })
+    const result = await findTool.handleToolCall(
+      { model: 'book' },
+      { dataLayer, rendersViews: true }
+    )
     const hint = result.content.find((c) => c.type === 'text' && !c.text.startsWith('{'))
     expect(hint).toBeDefined()
     expect(hint.text).toMatch(/Displayed 2/)
@@ -121,9 +124,12 @@ describe('find_model_app', () => {
     expect(hint.text).toMatch(/ids: \[/)
   })
 
-  it('tags the payload transient via _meta', async () => {
+  it('tags the payload transient via _meta for a host that renders views', async () => {
     const dataLayer = fakeDataLayer()
-    const result = await findTool.handleToolCall({ model: 'book' }, { dataLayer })
+    const result = await findTool.handleToolCall(
+      { model: 'book' },
+      { dataLayer, rendersViews: true }
+    )
     expect(result._meta?.context?.lifecycle).toBe('transient')
   })
 

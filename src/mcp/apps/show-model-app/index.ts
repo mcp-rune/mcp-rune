@@ -119,11 +119,12 @@ export function createShowModelApp({
     name: 'Show Record',
     description: 'Read-only detail cards for viewing one or more records',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to view one or more specific records as detail cards in an interactive MCP App. ` +
       `Pass explicit IDs, or a selectionId a list/search app returned to view that selection. ` +
-      `Renders an MCP App; the tool result contains a summary only — do not repeat record contents in your reply, and do NOT call find_records afterwards, the cards already display the data. ` +
+      `Renders an MCP App where the host shows views; the result says whether the user can see the cards, and what to tell the user. Do NOT call find_records afterwards for these records: the result carries them. ` +
       `For raw JSON suitable for programmatic processing, use find_records instead. ` +
       `Available models: ${modelNames.join(', ')}.`,
 
@@ -141,7 +142,7 @@ export function createShowModelApp({
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { dataLayer, selectionStore, principal }: AppToolContext = {}
+      { dataLayer, selectionStore, principal, rendersViews }: AppToolContext = {}
     ): Promise<ToolResult> {
       const { model } = args
       let ids = args.ids as string[] | undefined
@@ -240,7 +241,8 @@ export function createShowModelApp({
         count: successIds.length,
         ids: successIds,
         totalRecords: ids.length,
-        context: cappedMessage ?? undefined
+        context: cappedMessage ?? undefined,
+        rendersViews
       })
 
       return {
@@ -254,7 +256,7 @@ export function createShowModelApp({
             text: summary
           }
         ],
-        _meta: appResponseMeta(summary)
+        ...appResponseMeta(summary, rendersViews)
       }
     },
 

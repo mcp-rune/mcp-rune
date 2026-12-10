@@ -137,6 +137,8 @@ export function createPickModelApp({
     searchGroups: groupNames,
     name: 'Pick Record',
     description: 'Type-ahead search to find and select records',
+    listedWithoutViews: false,
+    ui: { prefersBorder: true },
 
     toolDescription: toolDesc,
 

@@ -11,12 +11,19 @@
  * Every server here is the documented minimal configuration: the shipped
  * in-memory data layer, from `createInMemoryDataLayer`, is configured on the
  * tool registry only, and the default apps reach it through `createServer`.
+ * Each is built for a host that declared it renders views, as the harness's
+ * client does.
+ *
+ * The policy guard reads every view the server serves, with the content
+ * security policy its resource declares, and fails on any origin the view
+ * would load from that the policy does not cover: a host enforces the
+ * declared policy and blocks the rest, so the view would break there.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { type CallToolResult, Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { type CallToolResult, type Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { ApiClient } from '#src/core/api-client.js'
@@ -40,7 +47,8 @@ import {
   bundleHtml,
   type MountedView,
   mountView,
-  openApp
+  openApp,
+  renderingHostClient
 } from './view-harness.js'
 
 class Book extends BaseModel {
@@ -119,15 +127,15 @@ async function startServer({
   const server = createServer({
     name: 'bookshelf',
     version: '1.0.0',
-    sessionId: 'view-harness',
     transport: 'in-memory',
+    client: { name: 'view-harness', version: '1.0.0', rendersViews: true },
     toolRegistry,
     appRegistry,
     getAccessToken: async () => 'token'
   })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport)
-  const client = new Client({ name: 'view-harness', version: '1.0.0' })
+  const client = renderingHostClient()
   await client.connect(clientTransport)
   return { client, store }
 }
@@ -476,6 +484,41 @@ describe('showing a record with an association', () => {
   })
 })
 
+/**
+ * A server registering every tool a bundled view can call: the data and
+ * domain tools, the default apps, the workflow panel and the form-data
+ * tools of the center-of-control extension.
+ */
+async function startServerWithEveryTool(): Promise<Client> {
+  const toolRegistry = new ToolRegistry({
+    toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
+    models: MODELS,
+    serverContext: { name: 'Bookshelf' },
+    dataLayer: createInMemoryDataLayer({ fixtures: structuredClone(BOOKS) }),
+    createApiClient: unusedApiClient,
+    domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
+  })
+  const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
+  for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
+    appRegistry.registerApp(app)
+  }
+  const server = createServer({
+    name: 'bookshelf',
+    version: '1.0.0',
+    transport: 'in-memory',
+    client: { name: 'view-harness', version: '1.0.0', rendersViews: true },
+    toolRegistry,
+    appRegistry,
+    toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
+    getAccessToken: async () => 'token'
+  })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  await server.connect(serverTransport)
+  const client = renderingHostClient()
+  await client.connect(clientTransport)
+  return client
+}
+
 describe('tool visibility', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
   const QUOTED_LITERAL = /'([^'\n]*)'|"([^"\n]*)"/g
@@ -498,41 +541,6 @@ describe('tool visibility', () => {
       }
     }
     return literals
-  }
-
-  /**
-   * A server registering every tool a bundled view can call: the data and
-   * domain tools, the default apps, the workflow panel and the form-data
-   * tools of the center-of-control extension.
-   */
-  async function startServerWithEveryTool(): Promise<Client> {
-    const toolRegistry = new ToolRegistry({
-      toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
-      models: MODELS,
-      serverContext: { name: 'Bookshelf' },
-      dataLayer: createInMemoryDataLayer({ fixtures: structuredClone(BOOKS) }),
-      createApiClient: unusedApiClient,
-      domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
-    })
-    const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
-    for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
-      appRegistry.registerApp(app)
-    }
-    const server = createServer({
-      name: 'bookshelf',
-      version: '1.0.0',
-      sessionId: 'view-harness',
-      transport: 'in-memory',
-      toolRegistry,
-      appRegistry,
-      toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
-      getAccessToken: async () => 'token'
-    })
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-    await server.connect(serverTransport)
-    const client = new Client({ name: 'view-harness', version: '1.0.0' })
-    await client.connect(clientTransport)
-    return client
   }
 
   it('every tool a bundled view calls is visible to views', async () => {
@@ -889,5 +897,139 @@ describe('error and empty states', () => {
 
     expect(await screen.findByText('No workflows available')).toBeTruthy()
     expect(screen.queryByText('Loading workflows…')).toBeNull()
+  })
+})
+
+describe('the policy each view declares', () => {
+  const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
+  const REPO_ROOT = path.resolve(APPS_DIR, '../../..')
+  const SCRIPT_BODY = /(<script\b[^>]*>)[\s\S]*?<\/script>/gi
+  const STYLE_BLOCK = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+  const LOADING_TAG = /<(link|script|img|iframe)\b([^>]*)>/gi
+  const URL_ATTRIBUTE = /\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+  const STYLE_ATTRIBUTE = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+  const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi
+  const CSS_IMPORT = /@import\s+(?:url\(\s*)?(['"])([^'"]+)\1/gi
+  const NETWORK_CALL = /\b(fetch|new\s+WebSocket)\s*\(\s*([^,)]*)/g
+
+  interface ResourceCsp {
+    connectDomains?: string[]
+    resourceDomains?: string[]
+    frameDomains?: string[]
+  }
+
+  interface Load {
+    origin: string
+    directive: keyof ResourceCsp
+    by: string
+  }
+
+  /** The origin a reference loads from; none for a relative, `data:` or `blob:` one, or a fragment. */
+  function originOf(reference: string): string | undefined {
+    const ref = reference.trim()
+    if (ref === '' || ref.startsWith('#') || /^(data|blob|about|javascript):/i.test(ref)) {
+      return undefined
+    }
+    if (ref.startsWith('//')) return `//${new URL(`https:${ref}`).host}`
+    if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return new URL(ref).origin
+    return undefined
+  }
+
+  /** Whether a CSP source expression, such as `https://*.example.com`, admits `origin`. */
+  function admits(source: string, origin: string): boolean {
+    const pattern = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*\.)?([^/:]+)(?::(\d+|\*))?\/?$/i.exec(source)
+    if (!pattern) return false
+    const [, scheme, wildcard, host, port] = pattern
+    const schemeless = origin.startsWith('//')
+    const url = new URL(schemeless ? `https:${origin}` : origin)
+    if (scheme && !schemeless && url.protocol !== `${scheme.toLowerCase()}:`) return false
+    const hostname = url.hostname.toLowerCase()
+    const allowed = host!.toLowerCase()
+    const hostMatches = wildcard ? hostname.endsWith(`.${allowed}`) : hostname === allowed
+    const portMatches = port === undefined || port === '*' || url.port === port
+    return hostMatches && portMatches
+  }
+
+  function cssLoads(css: string, by: string): Load[] {
+    return [...css.matchAll(CSS_URL), ...css.matchAll(CSS_IMPORT)].flatMap(([, , reference]) => {
+      const origin = originOf(reference!)
+      return origin ? [{ origin, directive: 'resourceDomains' as const, by }] : []
+    })
+  }
+
+  /** Every origin the served view's markup and styles load from. */
+  function markupLoads(html: string): Load[] {
+    const markup = html.replace(SCRIPT_BODY, '$1</script>')
+    const loads: Load[] = []
+    for (const [, tag, attributes] of markup.matchAll(LOADING_TAG)) {
+      for (const [, double, single, bare] of attributes!.matchAll(URL_ATTRIBUTE)) {
+        const origin = originOf(double ?? single ?? bare!)
+        if (!origin) continue
+        const name = tag!.toLowerCase()
+        const directive = name === 'iframe' ? 'frameDomains' : 'resourceDomains'
+        loads.push({ origin, directive, by: `<${name}>` })
+      }
+    }
+    for (const [, css] of markup.matchAll(STYLE_BLOCK)) loads.push(...cssLoads(css!, '<style>'))
+    for (const [, double, single] of markup.matchAll(STYLE_ATTRIBUTE)) {
+      loads.push(...cssLoads(double ?? single!, 'a style attribute'))
+    }
+    return loads
+  }
+
+  /**
+   * Every origin the view's own sources fetch from or open a socket to, read
+   * from the files its bundle was built from. A call whose address is not a
+   * literal names an origin no policy can be checked against, and is reported
+   * as one.
+   */
+  function scriptLoads(appName: string): Load[] {
+    const manifest = path.join(APPS_DIR, 'dist', `${appName}.inputs.json`)
+    const inputs = JSON.parse(fs.readFileSync(manifest, 'utf8')) as string[]
+    return inputs
+      .filter((input) => /\.(js|ts|mjs)$/.test(input))
+      .flatMap((input) => {
+        const source = fs.readFileSync(path.join(REPO_ROOT, input), 'utf8')
+        return [...source.matchAll(NETWORK_CALL)].flatMap(([, call, argument]) => {
+          const by = `${call!.replace(/\s+/g, ' ')} in ${input}`
+          const literal = /^(['"`])([^'"`$]*)\1$/.exec(argument!.trim())
+          const origin = literal ? originOf(literal[2]!) : 'an address that is not a literal'
+          return origin ? [{ origin, directive: 'connectDomains' as const, by }] : []
+        })
+      })
+  }
+
+  function viewNames(): string[] {
+    return fs
+      .readdirSync(APPS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .filter((name) => fs.existsSync(path.join(APPS_DIR, name, 'ui', 'index.html')))
+      .sort()
+  }
+
+  it('every bundled view declares a policy that covers every origin it loads from', async () => {
+    const client = await startServerWithEveryTool()
+    const { resources } = await client.listResources()
+    const read: string[] = []
+    const undeclared: string[] = []
+    const uncovered: string[] = []
+
+    for (const { uri } of resources.filter((resource) => resource.uri.startsWith('ui://'))) {
+      const appName = uri.split('/').pop()!
+      read.push(appName)
+      const { contents } = await client.readResource({ uri })
+      const item = contents[0] as { text: string; _meta?: { ui?: { csp?: ResourceCsp } } }
+      if (!item._meta?.ui) undeclared.push(appName)
+      const csp = item._meta?.ui?.csp ?? {}
+      for (const load of [...markupLoads(item.text), ...scriptLoads(appName)]) {
+        if ((csp[load.directive] ?? []).some((source) => admits(source, load.origin))) continue
+        uncovered.push(`${appName}: ${load.origin} (${load.by}) is not in its ${load.directive}`)
+      }
+    }
+
+    expect(read.sort()).toEqual(viewNames())
+    expect(undeclared).toEqual([])
+    expect(uncovered).toEqual([])
   })
 })

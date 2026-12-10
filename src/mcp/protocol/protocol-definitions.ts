@@ -335,10 +335,48 @@ export interface ProtocolTransport {
  */
 export type ProtocolEra = 'legacy' | 'modern'
 
-/** The client a request names; either field is absent when the request does not say. */
+/** The client a request names; each field is absent when the request does not say. */
 export interface ClientIdentity {
   name?: string
   version?: string
+  /**
+   * Whether the host renders MCP App views: `true` when the capabilities the
+   * request declares include the Apps extension, `false` when they omit it,
+   * and absent when the request declares none, as a 2025-11-25 request over
+   * HTTP does after its `initialize` (ADR 0022).
+   */
+  rendersViews?: boolean
+}
+
+/**
+ * What an app's view declares to the host on its `resources/read` content
+ * item (`_meta.ui`), after the `UIResourceMeta` of the MCP Apps revision
+ * 2026-01-26. A host enforces the policy and blocks every origin it does not
+ * name; omitted, it applies the specification's restrictive default.
+ */
+export interface AppResourcePolicy {
+  /** The origins the view may reach; every list is empty when omitted. */
+  csp?: {
+    /** Origins for `fetch`, XHR and WebSocket (`connect-src`). */
+    connectDomains?: string[]
+    /** Origins for scripts, stylesheets, images, fonts and media. */
+    resourceDomains?: string[]
+    /** Origins for nested iframes (`frame-src`). */
+    frameDomains?: string[]
+    /** Origins the document's `<base>` may name (`base-uri`). */
+    baseUriDomains?: string[]
+  }
+  /** Browser permissions the view asks the host for. */
+  permissions?: {
+    camera?: Record<string, never>
+    microphone?: Record<string, never>
+    geolocation?: Record<string, never>
+    clipboardWrite?: Record<string, never>
+  }
+  /** A dedicated origin for the view, in the format the host documents; passed through as given. */
+  domain?: string
+  /** `true` asks for a visible border and background, `false` for none; omitted, the host decides. */
+  prefersBorder?: boolean
 }
 
 /**

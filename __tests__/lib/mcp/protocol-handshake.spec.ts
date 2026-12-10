@@ -440,13 +440,13 @@ describe('one endpoint for both revisions over Streamable HTTP', () => {
     expect(builtFor).toContainEqual(
       expect.objectContaining({
         era: 'modern',
-        client: { name: 'modern-client', version: '1.0.0' }
+        client: { name: 'modern-client', version: '1.0.0', rendersViews: false }
       })
     )
     expect(builtFor).toContainEqual(
       expect.objectContaining({
         era: 'legacy',
-        client: { name: 'legacy-client', version: '1.0.0' }
+        client: { name: 'legacy-client', version: '1.0.0', rendersViews: false }
       })
     )
   })
@@ -644,6 +644,67 @@ describe('stdio connections', () => {
 
     await expect(connection.endInput!(3000)).resolves.toBe(true)
   }, 20000)
+})
+
+describe('which hosts are served views', () => {
+  const SHOWN = /user can see these records/
+  const MAY_NOT_BE_SHOWN = /may not have been shown/
+  const connections: Connection[] = []
+
+  afterEach(async () => {
+    await Promise.all(connections.splice(0).map((connection) => connection.close()))
+    await closeListener()
+  })
+
+  async function opened(connection: Promise<Connection>): Promise<Connection> {
+    connections.push(await connection)
+    return connections.at(-1)!
+  }
+
+  async function shown(connection: Connection): Promise<string> {
+    const { content } = await connection.client.callTool({ name: 'show_book_app', arguments: {} })
+    return (content as Array<{ text: string }>)[0]!.text
+  }
+
+  async function listed(connection: Connection): Promise<string[]> {
+    return (await connection.client.listTools()).tools.map((tool) => tool.name)
+  }
+
+  it('a 2026-07-28 request that declares the Apps extension is served views', async () => {
+    const mcpUrl = await serveOverHttp()
+    const host = await opened(
+      connectOverHttp(mcpUrl, { revision: MODERN_REVISION, rendersViews: true })
+    )
+    const terminal = await opened(connectOverHttp(mcpUrl, { revision: MODERN_REVISION }))
+
+    expect(await shown(host)).toMatch(SHOWN)
+    expect(await listed(host)).toContain('shelve_book_app_data')
+    expect(await listed(terminal)).not.toContain('shelve_book_app_data')
+    expect(builtFor).toContainEqual(
+      expect.objectContaining({
+        era: 'modern',
+        client: expect.objectContaining({ rendersViews: true })
+      })
+    )
+  })
+
+  it('a 2025-11-25 client over stdio that declared the Apps extension is served views', async () => {
+    const host = await opened(connectOverStdio(STDIO_SERVER, { rendersViews: true }))
+
+    expect(host.initializeResult()).toMatchObject({ protocolVersion: LEGACY_REVISION })
+    expect(await shown(host)).toMatch(SHOWN)
+    expect(await listed(host)).toContain('shelve_book_app_data')
+  }, 20000)
+
+  it('a 2025-11-25 request over HTTP is served as a host whose support is unknown', async () => {
+    const host = await opened(connectOverHttp(await serveOverHttp(), { rendersViews: true }))
+
+    expect(await shown(host)).toMatch(MAY_NOT_BE_SHOWN)
+    expect(await listed(host)).toContain('shelve_book_app_data')
+    const toolRequests = builtFor.filter(({ client }) => client.name === undefined)
+    expect(toolRequests).not.toEqual([])
+    expect(toolRequests.every(({ client }) => client.rendersViews === undefined)).toBe(true)
+  })
 })
 
 class WhoAmITool extends BaseTool {

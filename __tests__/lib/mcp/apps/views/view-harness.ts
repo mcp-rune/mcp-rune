@@ -8,7 +8,8 @@
  * `tools/call` requests the view makes back, and the `ui/update-model-context`
  * requests through which a view hands the model what a tool answered it.
  *
- * Contract: `openApp` behaves like a host rendering an app tool — it finds the
+ * Contract: the harness is a host that renders views, so its client declares
+ * the MCP Apps extension (`renderingHostClient`). `openApp` behaves like a host rendering an app tool — it finds the
  * tool's `_meta.ui.resourceUri` in `tools/list`, reads that resource from the
  * server, mounts it, sends the tool input, calls the tool and sends its result.
  * Every tool the view calls is recorded in `toolCalls` and forwarded to the
@@ -29,11 +30,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type {
-  CallToolResult,
+import {
+  type CallToolResult,
   Client,
-  JSONRPCMessage,
-  Transport
+  type JSONRPCMessage,
+  type Transport
 } from '@modelcontextprotocol/client'
 import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
 import { waitFor } from '@testing-library/dom'
@@ -66,6 +67,20 @@ export interface MountedView {
   /** What the view wrote to its console, for diagnosing a view that did not render. */
   consoleOutput(): string
   close(): Promise<void>
+}
+
+/** A client that declares the MCP Apps extension, as a host that renders views does. */
+export function renderingHostClient(): Client {
+  return new Client(
+    { name: 'view-harness', version: '1.0.0' },
+    {
+      capabilities: {
+        extensions: {
+          'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] }
+        }
+      }
+    }
+  )
 }
 
 /** A tool result whose single text block is `data` as JSON, the shape every app tool returns. */

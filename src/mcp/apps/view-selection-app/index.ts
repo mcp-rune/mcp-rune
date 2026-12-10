@@ -64,6 +64,7 @@ export function createViewSelectionApp({
     name: 'View Selection',
     description: 'Inspect and manage stored record selections',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to see what's currently selected, drop specific records, or convert a filter-based selection into explicit IDs. ` +
@@ -90,7 +91,8 @@ export function createViewSelectionApp({
         dataLayer,
         modelLayer,
         selectionStore,
-        principal
+        principal,
+        rendersViews
       }: AppToolContext & { modelLayer?: ModelLayerFactory } = {}
     ): Promise<ToolResult> {
       if (!selectionStore) {
@@ -125,7 +127,7 @@ export function createViewSelectionApp({
             },
             { type: 'text', text: summaryText }
           ],
-          _meta: appResponseMeta(summaryText)
+          ...appResponseMeta(summaryText, rendersViews)
         }
       }
 
@@ -137,7 +139,7 @@ export function createViewSelectionApp({
             { type: 'text', text: JSON.stringify({ view: 'empty', selectionId }) },
             { type: 'text', text }
           ],
-          _meta: appResponseMeta(text)
+          ...appResponseMeta(text, rendersViews)
         }
       }
 
@@ -187,7 +189,7 @@ export function createViewSelectionApp({
             },
             { type: 'text', text: summary }
           ],
-          _meta: appResponseMeta(summary)
+          ...appResponseMeta(summary, rendersViews)
         }
       }
 
@@ -221,6 +223,7 @@ export function createViewSelectionApp({
         count: records.length,
         ids: entry.ids,
         totalRecords: entry.total,
+        rendersViews,
         context:
           'Each row has an × to remove it from the selection; "Clear selection" empties the entry. Use bulk_action_models with these IDs to act on them.'
       })
@@ -243,7 +246,7 @@ export function createViewSelectionApp({
           },
           { type: 'text', text: summary }
         ],
-        _meta: appResponseMeta(summary)
+        ...appResponseMeta(summary, rendersViews)
       }
     },
 

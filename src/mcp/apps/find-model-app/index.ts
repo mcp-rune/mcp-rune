@@ -61,11 +61,12 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
     name: 'Find Records',
     description: 'Interactive table for finding records via text search and/or structured filters',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to find records visually in an interactive, paginated table they can filter and select from. ` +
       `Supports an optional text \`query\` (honored for models with a search backend) and structured \`filters\`. ` +
-      `Renders an MCP App; the tool result contains a summary only — do not repeat record contents in your reply. ` +
+      `Renders an MCP App where the host shows views; the result says whether the user can see the records, and what to tell the user. ` +
       `For raw JSON suitable for programmatic processing, use search_records or find_records instead. ` +
       `For large-scale analysis use analysis_ingest. ` +
       `Call get_filters_guide first when the user wants to filter. ` +
@@ -99,7 +100,11 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { dataLayer, modelLayer }: { dataLayer?: DataLayer; modelLayer?: ModelLayerFactory } = {}
+      {
+        dataLayer,
+        modelLayer,
+        rendersViews
+      }: { dataLayer?: DataLayer; modelLayer?: ModelLayerFactory; rendersViews?: boolean } = {}
     ): Promise<ToolResult> {
       const {
         model,
@@ -194,6 +199,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
         page: pagination.page,
         totalPages,
         totalRecords,
+        rendersViews,
         context: `Search context: ${queryContext}. Users may select records and click Send Selection (Replace or Add) — if they later refer to "selected" records, call get_selection to retrieve the stored IDs.`
       })
 
@@ -212,7 +218,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
           },
           { type: 'text', text: summary }
         ],
-        _meta: appResponseMeta(summary)
+        ...appResponseMeta(summary, rendersViews)
       }
     },
 

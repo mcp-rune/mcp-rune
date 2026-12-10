@@ -11,7 +11,8 @@
  * high-level API, after declaring their capabilities.
  *
  * MCP Apps (tools + resources) are registered by the `AppRegistry` through
- * the same seam.
+ * the same seam, told by `client.rendersViews` whether the host renders
+ * their views.
  * App tools get their `DataLayer` from `toolRegistry.createDataLayer`, so the
  * data layer configured on the `ToolRegistry` serves tools and apps alike.
  *
@@ -64,7 +65,12 @@ interface CreateServerConfig {
    * tool's log message reaches a client whose request names a log level.
    */
   era?: ProtocolEra
-  /** The client the request names, for the log, error-tracking and tracing context. */
+  /**
+   * The client the request names, for the log, error-tracking and tracing
+   * context. Its `rendersViews` decides which app tools are registered and
+   * what their results say (ADR 0022); without it the host's support is
+   * unknown, and every app tool is registered.
+   */
   client?: ClientIdentity
   /**
    * @deprecated There is no session: ignored, and always `undefined` in the
@@ -297,6 +303,7 @@ export function createServer({
     appRegistry.registerTools(mcpServer, {
       createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
       ...(principal !== undefined && { principal }),
+      ...(client.rendersViews !== undefined && { rendersViews: client.rendersViews }),
       extraContext
     })
     appRegistry.registerResources(
