@@ -118,6 +118,37 @@ const mcpConfig = {
 
 An app's `ui://` view is its static bundle, the same for every caller, so `resources/read` of it is `public` for the same `ttlMs`, whatever `scope` says; an app's `getHtml` must not vary by caller. A 2025-11-25 result carries no cache fields.
 
+### The request state key
+
+A tool that [asks the user for input](../04-tools/tool-creation.md#asking-the-user-for-input) hands the client a request state, which comes back on the client's retry. The server seals it with HMAC-SHA256 under the `requestState` option's key, bound to the caller, the tool and its arguments, for ten minutes, and refuses a state that fails any of those checks with `-32602`, before the tool runs.
+
+Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store, at least 32 bytes:
+
+```ts file=examples/transport-07.ts
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
+
+await new HttpServer({
+  port: 3000,
+  oauth,
+  mcp: mcpConfig,
+  requestState: { key: process.env.REQUEST_STATE_KEY }
+}).start()
+```
+
+```js file=examples/transport-07.js
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
+await new HttpServer({
+  port: 3000,
+  oauth,
+  mcp: mcpConfig,
+  requestState: { key: process.env.REQUEST_STATE_KEY }
+}).start()
+```
+
+`openssl rand -base64 32` makes one. A key shorter than 32 bytes is refused when the server is constructed. Without the option, each process draws a random key at start and `HttpServer` logs a warning naming `requestState.key`: one process seals and verifies correctly, but a retry reaching another process, or the same one after a restart, is refused. `StdioServer` takes the same option and warns about nothing, since the one process serving a stdio connection receives every retry.
+
+To rotate the key, deploy the new one to every process. A state sealed under the old key is refused, so an input request in flight at that moment, at most ten minutes old, fails once and the user calls the tool again.
+
 ### Rate limits
 
 `HttpServer` rate limits every route it serves but `/health`, after authentication: a request with an active token counts against its principal, across all its tokens and clients (1000 requests per 15 minutes), any other request against its address (1000 per 15 minutes). A limited request is answered `429` with `Retry-After`, so an address at its limit gets no `401` challenge and no metadata until the window ends. Every request is authenticated, rate limited and scope-checked on its own. Behind a reverse proxy, set Express's `trust proxy` on `httpServer.app`, or every caller shares the proxy's address and one count. The [OAuth 2.0 Discovery guide](./oauth2-discovery.md#rate-limiting-and-requests) has the details.

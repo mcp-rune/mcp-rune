@@ -409,6 +409,7 @@ const toolRegistry = new ToolRegistry({
 - `before` hooks run in declared order: `[logging, custom1, custom2, error-catch]`
 - `after` hooks run in reverse order: `[error-catch, custom2, custom1, logging]`
 - `onError` hooks run in reverse order; the first to return a `ToolResult` recovers from the error
+- `after` receives a complete result or a request for input ([Asking the user for input](#asking-the-user-for-input)); `isInputRequiredResult(result)` tells them apart, and only a complete result has `content`
 
 **Built-in interceptors** (applied automatically by ToolRegistry):
 
@@ -574,6 +575,98 @@ import { BaseTool } from './base-tool.js'
 export class MyGenericTool extends BaseTool {}
 ```
 
+## Asking the user for input
+
+A tool can ask the user for input before it completes: a confirmation, a choice, a missing detail. `execute` returns `this.requireInput(requests, state)` instead of a result. The client shows each request to the user, then calls the tool again with the same arguments, the user's answers and the state. On that call `this.inputResponse(key, schema)` reads an answer and `this.requestState()` the state:
+
+```ts file=src/tools/delete-book-tool.ts
+import { z } from 'zod'
+import { BaseTool, textResult } from '@mcp-rune/mcp-rune/tools'
+
+const CONFIRMATION = z.object({ confirm: z.boolean().describe('Delete the book') })
+
+export class DeleteBookTool extends BaseTool {
+  get name() {
+    return 'delete_book'
+  }
+
+  get baseDescription() {
+    return 'Delete a book from the shelf, once the user confirms.'
+  }
+
+  get inputSchema() {
+    return { id: z.string().describe('The id of the book') }
+  }
+
+  async execute(args) {
+    const answer = this.inputResponse('confirmation', CONFIRMATION)
+    if (answer === undefined) {
+      const book = await this.requireDataLayer().find('book', args.id)
+      return this.requireInput(
+        { confirmation: this.elicit(`Delete "${book.title}"?`, CONFIRMATION) },
+        { title: book.title }
+      )
+    }
+    const { title } = this.requestState()
+    if (answer.action !== 'accept' || !answer.content.confirm) {
+      return textResult(`"${title}" stays on the shelf.`)
+    }
+    await this.requireDataLayer().delete('book', args.id)
+    return textResult(`Deleted "${title}".`)
+  }
+}
+```
+
+```js file=src/tools/delete-book-tool.js
+import { z } from 'zod'
+import { BaseTool, textResult } from '@mcp-rune/mcp-rune/tools'
+const CONFIRMATION = z.object({ confirm: z.boolean().describe('Delete the book') })
+export class DeleteBookTool extends BaseTool {
+  get name() {
+    return 'delete_book'
+  }
+  get baseDescription() {
+    return 'Delete a book from the shelf, once the user confirms.'
+  }
+  get inputSchema() {
+    return { id: z.string().describe('The id of the book') }
+  }
+  async execute(args) {
+    const answer = this.inputResponse('confirmation', CONFIRMATION)
+    if (answer === undefined) {
+      const book = await this.requireDataLayer().find('book', args.id)
+      return this.requireInput(
+        { confirmation: this.elicit(`Delete "${book.title}"?`, CONFIRMATION) },
+        { title: book.title }
+      )
+    }
+    const { title } = this.requestState()
+    if (answer.action !== 'accept' || !answer.content.confirm) {
+      return textResult(`"${title}" stays on the shelf.`)
+    }
+    await this.requireDataLayer().delete('book', args.id)
+    return textResult(`Deleted "${title}".`)
+  }
+}
+```
+
+- **`this.elicit(message, schema)`** builds a form request from a Zod object whose fields are strings, numbers, booleans or enums; a nested shape throws. Pass the same schema to `inputResponse`.
+- **`this.inputResponse(key, schema)`** returns `{ action: 'accept', content }` with the content validated against the schema, `{ action: 'decline' }`, `{ action: 'cancel' }`, or `undefined` when the call carries no answer to `key` or the content does not match. On `undefined`, ask again: the client may retry without an answer, and the specification asks a server to request missing input again rather than fail.
+- **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
+- **Never ask a form for a secret.** The specification forbids a password, an API key, an access token or payment details in a form; those go through a URL the user opens, out of the client's sight.
+
+**The state is sealed.** It travels through the client, which the specification treats as an attacker. The server seals it with HMAC-SHA256, bound to the caller the request was authenticated as, the tool and a digest of its arguments, for ten minutes. A state that was altered, has expired, comes from another caller, or arrives on a call to another tool or with other arguments is refused with `-32602`, the same error whichever check failed, before the tool runs. The client can still read the state, so it holds no secret. A retry is judged for scopes like the first call ([ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md)). The key is the `requestState` option of `HttpServer` and `StdioServer`; a deployment running several processes sets the same one on each ([transport guide](../07-auth-and-transport/transport.md#the-request-state-key)).
+
+**Which clients are asked** depends on the revision and the transport ([ADR 0021](../../architecture/decisions/0021-transport.md)):
+
+| Client | What happens |
+| --- | --- |
+| 2026-07-28, over HTTP or stdio | The client receives the input-required result and retries with the answers. It must declare the `elicitation` capability on the request; otherwise the call is refused with `-32021`. |
+| 2025-11-25, over stdio | The server sends the client an `elicitation/create` request for each form and calls the tool again with the answers; the tool is written once for both. |
+| 2025-11-25, over HTTP | The endpoint serves this revision without a session, so the server cannot send the client a request. The call answers an error result saying the server cannot reach the client's `elicitation` capability. |
+
+An interceptor's `after` hook sees the input-required result as a kind of its own; `isInputRequiredResult(result)` tells it apart from a complete result, which alone has `content`.
+
 ## Tool Base Class Methods
 
 ### Required Overrides
@@ -600,6 +693,10 @@ export class MyGenericTool extends BaseTool {}
 | `zodEnum(values)` | Build a Zod enum from a value list (falls back to `z.string()` when empty) |
 | `truncateString(s, n)` | Truncate string to max length |
 | `sanitizeResponseData(data)` | JSON stringify for display |
+| `requireInput(requests, state)` | Ask the client for input before completing ([Asking the user for input](#asking-the-user-for-input)) |
+| `elicit(message, schema)` | A form request built from a flat Zod object |
+| `inputResponse(key, schema)` | The user's answer to a request, validated against the schema |
+| `requestState()` | The state the previous round of this call passed to `requireInput` |
 
 ### Optional Overrides
 
