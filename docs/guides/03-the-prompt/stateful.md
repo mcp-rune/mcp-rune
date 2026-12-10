@@ -246,7 +246,7 @@ The `StatefulFormStrategy` class handles stateful prompts with sections support.
 
 ### `getSections(promptClass)`
 
-Returns section metadata with aggregated fields from groups:
+Returns section metadata with aggregated fields from the groups each section names. It reads `sections` only: a prompt that declares `fieldGroups` and no `sections` has none, and the result is an empty list.
 
 ```js file=src/sections.js
 import { StatefulFormStrategy } from '@mcp-rune/mcp-rune/prompts'
