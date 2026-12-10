@@ -94,14 +94,14 @@ Every symbol the package exports sits in one of three tiers. [`src/stability-tie
 - **Experimental.** Tagged `@experimental` in its JSDoc, followed by its reason in a sentence and the module that declares the tiers, which editors show on hover. It may change or go in a minor release, never in a patch, and the change is listed under **BREAKING** in the changelog with what to do. A symbol is experimental only for a concrete reason to expect a break: it follows an upstream contract that is a draft or was just introduced, or it has no consumer yet and an open design question.
 - **Internal.** Everything `exports` does not reach, and, inside what it reaches, a member whose name starts with `_` or that is tagged `@internal`. It changes in any release without a note. No subpath is internal.
 
-A stable symbol may name an experimental type: a stable result type may hold an experimental variant.
+A stable type may name an experimental one: a stable result type may hold an experimental variant. A member whose own type is experimental, such as an option of a stable constructor, is tagged `@experimental` too, so the line a deployer writes shows it, and it changes or goes with that type in a minor release.
 
 ### Moving between tiers
 
 - A new export is stable unless it meets the experimental rule, and then it is tagged `@experimental` and listed in `src/stability-tiers.ts`, with its reason, in the same change.
 - An experimental symbol becomes stable in a minor release, when the contract it follows is final and has shipped in a host, or its design question is settled and it has a consumer: the tag and its entry go, and the changelog says so.
 - A stable symbol becomes experimental only in a major release, as a breaking change.
-- `__tests__/lint/stability-tiers.spec.ts` fails when a subpath of `exports` has no tier, when a symbol is tagged `@experimental` without an entry or without its reason, and when an entry names a symbol that is not tagged or that its subpaths do not export.
+- `__tests__/lint/stability-tiers.spec.ts` fails when a subpath of `exports` has no tier, when a symbol is tagged `@experimental` without an entry or without its reason, when a public member whose type is experimental is not tagged, and when an entry names a symbol that is not tagged or that its subpaths do not export.
 
 ## Why subpath imports
 

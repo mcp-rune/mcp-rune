@@ -110,6 +110,8 @@ interface CreateServerConfig {
    * framework cannot tell. Declare `scope: 'public'` only when every caller
    * gets the same lists. An app's UI resource is the same for every caller,
    * so its `resources/read` is `public` whatever `scope` says, for `ttlMs`.
+   *
+   * @experimental Carries `CacheHint`, which a minor release may change or remove. Its tier is declared in `src/stability-tiers.ts`.
    */
   cache?: CacheHint
   /**

@@ -6,7 +6,9 @@
  * or experimental, and lists the experimental symbols inside a stable
  * subpath by name, each with the subpaths that export it and its reason.
  * `@experimental` in a symbol's JSDoc is what an editor shows the person
- * calling it, so the tags and that module name the same symbols.
+ * calling it, so the tags and that module name the same symbols. A member
+ * whose type is experimental is tagged too, also when its owner is a config
+ * interface no subpath exports by name but a public signature reaches.
  *
  * The guard reads the tagged declarations from the sources with the compiler
  * options of tsconfig.json, and asks the type checker which subpaths export
@@ -57,8 +59,76 @@ const NAMED_DECLARATION = new Set([
 interface TaggedDeclaration {
   name: string
   comment: string
+  node: ts.Node
   topLevel: ts.Node
   file: string
+}
+
+const MEMBER = new Set([
+  ts.SyntaxKind.MethodDeclaration,
+  ts.SyntaxKind.PropertyDeclaration,
+  ts.SyntaxKind.GetAccessor,
+  ts.SyntaxKind.SetAccessor,
+  ts.SyntaxKind.MethodSignature,
+  ts.SyntaxKind.PropertySignature
+])
+
+function isInternalMember(member: ts.Node): boolean {
+  const name = ts.getNameOfDeclaration(member as ts.Declaration)
+  return (
+    (ts.canHaveModifiers(member) &&
+      (ts.getModifiers(member) ?? []).some(({ kind }) => kind === ts.SyntaxKind.PrivateKeyword)) ||
+    (name !== undefined && (ts.isPrivateIdentifier(name) || name.getText().startsWith('_'))) ||
+    ts.getJSDocTags(member).some(({ tagName }) => tagName.text === 'internal')
+  )
+}
+
+function referencedDeclarations(checker: ts.TypeChecker, node: ts.Node): ts.Declaration[] {
+  const referenced: ts.Declaration[] = []
+  const visit = (child: ts.Node): void => {
+    if (ts.isBlock(child)) return
+    if (MEMBER.has(child.kind) && isInternalMember(child)) return
+    const name = ts.isTypeReferenceNode(child)
+      ? child.typeName
+      : ts.isExpressionWithTypeArguments(child)
+        ? child.expression
+        : ts.isTypeQueryNode(child)
+          ? child.exprName
+          : undefined
+    const symbol = name && checker.getSymbolAtLocation(name)
+    if (symbol) {
+      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+      for (const declaration of target.declarations ?? []) {
+        if (declaration.getSourceFile().fileName.startsWith(SOURCE_ROOT)) {
+          referenced.push(declaration)
+        }
+      }
+    }
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(node, visit)
+  return referenced
+}
+
+function subpathsReaching(
+  checker: ts.TypeChecker,
+  exportedBy: Map<ts.Node, string[]>
+): Map<ts.Node, Set<string>> {
+  const reachedBy = new Map<ts.Node, Set<string>>()
+  const queue: Array<[ts.Node, string]> = []
+  for (const [declaration, subpaths] of exportedBy) {
+    for (const subpath of subpaths) queue.push([declaration, subpath])
+  }
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const [declaration, subpath] = next
+    const reached = reachedBy.get(declaration) ?? new Set()
+    if (reached.has(subpath)) continue
+    reachedBy.set(declaration, reached.add(subpath))
+    for (const referenced of referencedDeclarations(checker, declaration)) {
+      queue.push([referenced, subpath])
+    }
+  }
+  return reachedBy
 }
 
 function experimentalDeclarations(program: ts.Program): TaggedDeclaration[] {
@@ -77,6 +147,7 @@ function experimentalDeclarations(program: ts.Program): TaggedDeclaration[] {
         tagged.push({
           name: isMember ? `${owner.name!.text}.${name}` : name,
           comment: ts.getTextOfJSDocComment(tag.comment) ?? '',
+          node,
           topLevel: isMember ? owner : node,
           file: path.relative(process.cwd(), sourceFile.fileName)
         })
@@ -125,14 +196,41 @@ function createProgram(rootNames: string[]): ts.Program {
 describe('lint/stability-tiers', () => {
   const entries = publicEntries()
   let tagged: Array<TaggedDeclaration & { subpaths: string[] }>
+  let untaggedMembers: string[]
 
   beforeAll(() => {
     const program = createProgram([...entries.values()])
+    const checker = program.getTypeChecker()
     const exportedBy = subpathsExporting(program, entries)
+    const reachedBy = subpathsReaching(checker, exportedBy)
+    const subpathsOf = ({ node, topLevel }: TaggedDeclaration): string[] =>
+      exportedBy.get(topLevel) ??
+      (node === topLevel ? [] : [...(reachedBy.get(topLevel) ?? [])].sort())
     tagged = experimentalDeclarations(program).map((declaration) => ({
       ...declaration,
-      subpaths: exportedBy.get(declaration.topLevel) ?? []
+      subpaths: subpathsOf(declaration)
     }))
+
+    const taggedNodes = new Set(tagged.map(({ node }) => node))
+    const experimentalTypes = new Set(
+      tagged.filter(({ node, topLevel }) => node === topLevel).map(({ node }) => node)
+    )
+    untaggedMembers = []
+    for (const owner of reachedBy.keys()) {
+      if (!(ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) || !owner.name)
+        continue
+      if (taggedNodes.has(owner)) continue
+      for (const member of owner.members) {
+        if (!MEMBER.has(member.kind) || isInternalMember(member) || taggedNodes.has(member))
+          continue
+        const namesExperimentalType = referencedDeclarations(checker, member).some((declaration) =>
+          experimentalTypes.has(declaration)
+        )
+        if (namesExperimentalType) {
+          untaggedMembers.push(`${owner.name.text}.${member.name?.getText() ?? '?'}`)
+        }
+      }
+    }
   }, 120_000)
 
   it('every subpath of exports declares one stability tier', () => {
@@ -146,7 +244,11 @@ describe('lint/stability-tiers', () => {
     expect(unexplained.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })
 
-  it('a symbol tagged @experimental is exported by a public subpath', () => {
+  it('a public member whose type names an experimental type is tagged @experimental', () => {
+    expect(untaggedMembers.sort()).toEqual([])
+  })
+
+  it('a symbol tagged @experimental is exported by a public subpath, or is a member of a type a public signature reaches', () => {
     const unexported = tagged.filter(({ subpaths }) => subpaths.length === 0)
     expect(unexported.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })

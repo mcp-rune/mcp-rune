@@ -41,6 +41,8 @@ interface StdioServerConfig {
    * for input: `{ key }`, at least 32 random bytes (`openssl rand -base64 32`). Omitted, the process draws a
    * random key, which suits stdio: the one process serving the connection
    * receives every retry. See `src/mcp/request-state.ts`.
+   *
+   * @experimental Carries `RequestStateOptions`, which a minor release may change or remove. Its tier is declared in `src/stability-tiers.ts`.
    */
   requestState?: RequestStateOptions
 }

@@ -63,6 +63,9 @@ export const EXPERIMENTAL_SYMBOLS: Readonly<Record<string, ExperimentalSymbol>> 
   'ToolHandlerExtra.inputResponses': { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
   'ToolHandlerExtra.requestState': { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
   RequestStateOptions: { subpaths: ['./server'], reason: REQUEST_STATE_SEALING },
+  'HttpServerConfig.requestState': { subpaths: ['./server'], reason: REQUEST_STATE_SEALING },
+  'StdioServerConfig.requestState': { subpaths: ['./server'], reason: REQUEST_STATE_SEALING },
   CacheHint: { subpaths: ['./server'], reason: CACHE_HINTS },
-  CacheScope: { subpaths: ['./server'], reason: CACHE_HINTS }
+  CacheScope: { subpaths: ['./server'], reason: CACHE_HINTS },
+  'CreateServerConfig.cache': { subpaths: ['./server'], reason: CACHE_HINTS }
 }
