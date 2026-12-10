@@ -94,6 +94,10 @@ Concrete rules:
 - **Update the file-level doc.** Seam files carry prose at the top describing the customization story; a new knob means a new sentence there, not just a JSDoc on the field.
 - **A "how would someone use this?" question is a real gap, not a documentation request.** If you can't answer it by pointing at the seam file alone, add the missing entry point — don't paper over with an external doc.
 
+## Stability tiers
+
+Every subpath of `package.json` `exports` has a tier, stable or experimental, in the table of `docs/guides/11-reference/subpath-imports.md`, which also states what each tier promises. A new subpath gets its row in the same change. A new export is stable unless it follows a draft or just-introduced upstream contract, or has no consumer and an open design question; then its JSDoc carries `@experimental` and the experimental table gets its row with the reason. `__tests__/lint/stability-tiers.spec.ts` holds both tables to the code.
+
 ## App tool naming
 
 Naming rules for new MCP tools and apps (the `<ui-verb>_model_app` / action-verb dichotomy) live in the local `tool-naming` skill at `.claude/skills/tool-naming/SKILL.md`. Invoke it explicitly with `/tool-naming` when you're about to name a NEW tool or app. It is opt-in — it does not auto-fire on every tool-touching edit, only when you ask for naming guidance.

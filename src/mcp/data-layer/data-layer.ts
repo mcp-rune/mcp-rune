@@ -307,9 +307,8 @@ export interface DataLayer {
    *
    * Exposed for ApiExtensions (custom-actions) that compose
    * `pathForType()` and `applyNamespace()` to resolve their own URLs.
-   * Marked unstable: alternative adapters (e.g. a Zodios-backed one) may
-   * not have an `EndpointResolver` at all. Extensions that reach for
-   * this opt out of cross-adapter portability.
+   * An adapter that does not speak HTTP still provides one, as
+   * `InMemoryDataLayer` does, so such an extension runs over any adapter.
    */
   readonly endpointResolver: EndpointResolver
 }

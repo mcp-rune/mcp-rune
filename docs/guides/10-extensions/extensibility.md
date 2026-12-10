@@ -144,7 +144,7 @@ Every extensibility seam in mcp-rune follows the same shape, by design:
 2. **Single registration point.** No discovery, no auto-loading, no plugin scanning. You write your extension; you pass it to the relevant registry.
 3. **Opt-in capabilities.** Extensions declare what they need (`requires: ['apps']`); the host validates at boot.
 4. **Composable, not subsumed.** Composition rules favor adding methods to context bags, prepending to lists, or layering decorators — never inheritance chains. The Center-of-Control extension doesn't subclass `ToolRegistry`; it threads a `FormDataStore` into the context.
-5. **Pre-1.0, no back-compat.** When the framework introduces a new pattern, it deletes the old one. Don't write extensions that assume v0.49 APIs will stick around — track the [CHANGELOG](../../../CHANGELOG.md) at each release.
+5. **Stable seams break only in a major release.** Every seam above is in the stable tier: when the framework replaces a pattern, the old one goes in a major release, listed under **BREAKING** in the [CHANGELOG](../../../CHANGELOG.md). A surface that follows a draft or just-introduced upstream contract is tagged `@experimental` and may change in a minor release; the [stability tiers](../11-reference/subpath-imports.md#stability-tiers) name each one.
 
 If you're writing an extension and the shape feels wrong, push back: the seam is probably misnamed, missing a method, or has the wrong scope. Open an issue with a concrete code sample.
 

@@ -480,11 +480,9 @@ That's a complete extension — interface, factory, registration. No decorators,
 
 ## Stability
 
-The `ApiExtensionContext` shape is **pre-1.0**: it may change in any minor release. Breaking changes will be called out prominently in `CHANGELOG.md` and migration steps will be in the release notes.
+`ApiExtension`, `ApiExtensionContext`, `ModelServiceMixin` and the `ModelService` members a mixin composes (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. Anything prefixed with `_` is internal.
 
-The `ModelService` extension contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`) is also pre-1.0 but is treated as more stable than the context shape: it's what mixin authors compose, and breaking it has a wider blast radius.
-
-Post-1.0, shape changes will be major-version bumps. If you publish an extension as a separate package, pin a `peerDependencies` range that matches the API version you built against:
+If you publish an extension as a separate package, pin a `peerDependencies` range on the major version you built against:
 
 ```json
 {

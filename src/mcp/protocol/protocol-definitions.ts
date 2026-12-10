@@ -244,10 +244,18 @@ export interface UrlElicitationRequest {
 /** How a client can ask the user for input: a form it shows, or a URL the user opens. */
 export type ElicitationMode = 'form' | 'url'
 
-/** One request for input a tool sends the client. */
+/**
+ * One request for input a tool sends the client.
+ *
+ * @experimental
+ */
 export type InputRequest = FormElicitationRequest | UrlElicitationRequest
 
-/** The requests for input of one result, keyed by names the tool chooses. */
+/**
+ * The requests for input of one result, keyed by names the tool chooses.
+ *
+ * @experimental
+ */
 export type InputRequests = Record<string, InputRequest>
 
 /**
@@ -256,6 +264,8 @@ export type InputRequests = Record<string, InputRequest>
  * and the answers. `requestState` is handed back to the tool on that call;
  * the server seals it before it leaves, so the client can read it but cannot
  * alter it. At least one of the two is present.
+ *
+ * @experimental
  */
 export interface InputRequiredResult {
   resultType: 'input_required'
@@ -281,6 +291,8 @@ export interface PromptMessage {
 /**
  * Who may reuse a cacheable result: `public` may be shared across callers and
  * by shared caches, `private` only by the caller it was served to.
+ *
+ * @experimental
  */
 export type CacheScope = 'public' | 'private'
 
@@ -288,6 +300,8 @@ export type CacheScope = 'public' | 'private'
  * How long, and by whom, a revision 2026-07-28 client may reuse a cacheable
  * result (`ttlMs` and `cacheScope` on the wire). A field left out takes the
  * framework's default: five minutes, `private`.
+ *
+ * @experimental
  */
 export interface CacheHint {
   /** Milliseconds the result stays fresh; a non-negative integer, `0` meaning stale at once. */

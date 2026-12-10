@@ -577,7 +577,11 @@ function elicitationModes(server: McpServer, ctx: ServerContext): ElicitationMod
   ]
 }
 
-/** Whether a tool call's result asks for input rather than completing. */
+/**
+ * Whether a tool call's result asks for input rather than completing.
+ *
+ * @experimental
+ */
 export function isInputRequiredResult(result: ToolCallResult): result is InputRequiredResult {
   return (result as { resultType?: unknown }).resultType === 'input_required'
 }

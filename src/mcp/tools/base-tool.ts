@@ -130,9 +130,17 @@ export interface ToolHandlerExtra {
   signal?: AbortSignal
   sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
-  /** The client's answers to the input the previous round of this call asked for, unvalidated. */
+  /**
+   * The client's answers to the input the previous round of this call asked for, unvalidated.
+   *
+   * @experimental
+   */
   inputResponses?: Record<string, unknown>
-  /** The state the previous round of this call returned, its seal verified. */
+  /**
+   * The state the previous round of this call returned, its seal verified.
+   *
+   * @experimental
+   */
   requestState?: JsonValue
   /** The ways this call's client can be asked for input; none when absent. */
   elicitationModes?: readonly ElicitationMode[]
@@ -533,6 +541,8 @@ export class BaseTool {
    * client, which can read it but not alter it, and refuses it after ten
    * minutes, from another principal, or on a call to another tool or with
    * other arguments. Never ask a form for a secret.
+   *
+   * @experimental
    */
   protected requireInput(inputRequests: InputRequests, state?: JsonValue): InputRequiredResult {
     if (Object.keys(inputRequests).length === 0 && state === undefined) {
@@ -549,6 +559,8 @@ export class BaseTool {
    * A request for the user to fill in a form `schema` describes: a Zod
    * object of strings, numbers, booleans and enums. Pass the same schema to
    * `inputResponse` to read the answer.
+   *
+   * @experimental
    */
   protected elicit(message: string, schema: z.ZodObject): FormElicitationRequest {
     return formElicitation(message, schema)
@@ -559,6 +571,8 @@ export class BaseTool {
    * its content validated against `schema`, declined, or cancelled.
    * `undefined` when this call carries no answer to it, or the content does
    * not match `schema`; a tool then asks again.
+   *
+   * @experimental
    */
   protected inputResponse<S extends ZodTypeAny>(
     key: string,
@@ -567,7 +581,11 @@ export class BaseTool {
     return readElicitationResponse(this._extra?.inputResponses, key, schema)
   }
 
-  /** The state the previous round of this call handed to `requireInput`; `undefined` on its first round. */
+  /**
+   * The state the previous round of this call handed to `requireInput`; `undefined` on its first round.
+   *
+   * @experimental
+   */
   protected requestState<T extends JsonValue = JsonValue>(): T | undefined {
     return this._extra?.requestState as T | undefined
   }
