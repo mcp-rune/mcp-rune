@@ -281,6 +281,9 @@ describe('what a result claims the user saw', () => {
       })
     }
     expect(textOf(await call(UNKNOWN, 'workflow_panel_app', {}))).toContain('Shelve a book')
+    expect(textOf(results.find_model_app!)).toContain(
+      'If the view was shown: Users may select records and click Send Selection'
+    )
   })
 
   it('a records payload is marked transient only for a host that renders views', async () => {
