@@ -24,7 +24,9 @@
  * (see `src/mcp/middleware/rate-limit.ts`).
  *
  * Supports two authentication modes:
- * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router)
+ * - **OAuth mode**: Full OAuth2 with token introspection (via oauth-router).
+ *   Every server it builds advertises the OAuth Client Credentials extension:
+ *   a client without a user obtains its token at the authorization server.
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
@@ -43,7 +45,11 @@ import type { Express, NextFunction, Request, Response } from 'express'
 import express from 'express'
 
 import { hintForError } from '#src/core/error-hints.js'
-import { createHttpRequestHandler, type HttpRequestHandler } from '#src/mcp/protocol/index.js'
+import {
+  createHttpRequestHandler,
+  declareClientCredentialsExtension,
+  type HttpRequestHandler
+} from '#src/mcp/protocol/index.js'
 import type { McpServerHandle, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import type { OAuthService } from '#src/oauth2/service.js'
 import {
@@ -192,8 +198,8 @@ export class HttpServer {
     }
 
     this.mcpHandler = createHttpRequestHandler(
-      ({ era, client, auth }) =>
-        this.mcp.createServer({
+      ({ era, client, auth }) => {
+        const server = this.mcp.createServer({
           transport: 'streamable-http',
           sessionId: undefined as never,
           era,
@@ -205,7 +211,10 @@ export class HttpServer {
             }
             return auth.token
           }
-        }),
+        })
+        if (this.oauth) declareClientCredentialsExtension(server)
+        return server
+      },
       requestStateSealing(requestState, { server: mcp.name, warnWithoutKey: true })
     )
 

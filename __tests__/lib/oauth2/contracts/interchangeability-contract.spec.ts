@@ -30,14 +30,7 @@ const mockConfig = {
   scopes: 'read write'
 }
 
-const requiredMethods = [
-  'getValidAccessToken',
-  'startLocalAuthFlow',
-  'getAuthorizationUrlForRemote',
-  'handleRemoteCallback',
-  'getUserInfo',
-  'refreshAccessToken'
-]
+const requiredMethods = ['revokeToken']
 
 describe('OAuthService Interface Contract', () => {
   let validate

@@ -6,6 +6,11 @@
  * `resource`, issued by its `issuer` and to the subject `reader`, names no
  * client, unless the claims it is minted with say otherwise. A token it
  * revoked, or whose `exp` has passed, introspects as inactive.
+ *
+ * The token endpoint grants `client_credentials` to a client registered with
+ * `registerClient` that authenticates with its secret, `client_secret_basic`
+ * or `client_secret_post`, for scopes it was registered with: the token names
+ * the client and no subject. Any other client is refused `invalid_client`.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -34,6 +39,10 @@ export interface AuthorizationServerStub {
   issueToken(scope?: string, claims?: TokenClaims): string
   /** Revoke a token at the authorization server, without telling the resource server. */
   revoke(token: string): void
+  /** Allow the client-credentials grant to `clientId`, authenticated by `secret`, for `scope` at most. */
+  registerClient(clientId: string, secret: string, scope: string): void
+  /** How many tokens its token endpoint has issued. */
+  readonly tokensIssued: number
   close(): Promise<void>
 }
 
@@ -54,6 +63,8 @@ export async function startAuthorizationServerStub(
     }
   >()
   const codes = new Map<string, { scope: string }>()
+  const clients = new Map<string, { secret: string; scope: string }>()
+  let tokensIssued = 0
   const app = express()
   app.use(express.urlencoded({ extended: true }))
   app.use(express.json())
@@ -70,7 +81,7 @@ export async function startAuthorizationServerStub(
     introspection_endpoint: `${url}/oauth/introspect`,
     registration_endpoint: `${url}/oauth/register`,
     response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code'],
+    grant_types_supported: ['authorization_code', 'client_credentials'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
   }
@@ -107,13 +118,47 @@ export async function startAuthorizationServerStub(
     res.redirect(redirect.toString())
   })
 
+  const authenticatedClient = (req: express.Request): string | undefined => {
+    const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')?.[1]
+    const [id, secret] = basic
+      ? Buffer.from(basic, 'base64')
+          .toString()
+          .split(':')
+          .map((part) => decodeURIComponent(part))
+      : [req.body.client_id, req.body.client_secret]
+    return id !== undefined && clients.get(id)?.secret === secret ? id : undefined
+  }
+
   app.post('/oauth/token', (req, res) => {
+    if (req.body.grant_type === 'client_credentials') {
+      const clientId = authenticatedClient(req)
+      if (clientId === undefined) {
+        res.status(401).json({ error: 'invalid_client' })
+        return
+      }
+      const allowed = clients.get(clientId)!.scope.split(' ')
+      const requested: string[] = req.body.scope ? String(req.body.scope).split(' ') : allowed
+      if (!requested.every((scope) => allowed.includes(scope))) {
+        res.status(400).json({ error: 'invalid_scope' })
+        return
+      }
+      const scope = requested.join(' ')
+      tokensIssued++
+      res.json({
+        access_token: issueToken(scope, { sub: null, client_id: clientId }),
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope
+      })
+      return
+    }
     const grant = codes.get(req.body.code)
     if (req.body.grant_type !== 'authorization_code' || !grant) {
       res.status(400).json({ error: 'invalid_grant' })
       return
     }
     codes.delete(req.body.code)
+    tokensIssued++
     res.json({
       access_token: issueToken(grant.scope),
       token_type: 'Bearer',
@@ -150,6 +195,10 @@ export async function startAuthorizationServerStub(
     issuer: metadata.issuer,
     issueToken,
     revoke: (token) => void tokens.delete(token),
+    registerClient: (clientId, secret, scope) => void clients.set(clientId, { secret, scope }),
+    get tokensIssued() {
+      return tokensIssued
+    },
     close: () => new Promise<void>((resolve) => listener.close(() => resolve()))
   }
 }

@@ -48,7 +48,7 @@ That installs no database driver and no tracing or error-tracking SDK. Add the o
 
 | You configure | Install |
 | --- | --- |
-| A Postgres database (OAuth token store, vector storage, analysis) | `npm install pg` |
+| A Postgres database (operation memory, vector storage, analysis) | `npm install pg` |
 | Error tracking (Sentry DSN) | `npm install @sentry/node` |
 | Tracing (Langfuse keys) | `npm install @langfuse/otel @langfuse/tracing "@opentelemetry/sdk-node@<0.300"` |
 | Local embeddings and reranking | `npm install @huggingface/transformers` (installed by default as an optional dependency) |

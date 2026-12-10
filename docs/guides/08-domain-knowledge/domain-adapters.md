@@ -4,7 +4,7 @@
 
 ## Why adapters, not a layer
 
-Layers (`ModelLayer`, `AnalysisLayer`) project _local_ definitions — they always have code to process. A remote domain adapter (PGVector, Qdrant) has **no local config** — items come entirely from a database. Calling that a "layer" would leave an empty `domain-layer/` folder downstream. The adapter pattern (analogous to `BaseTokenStoreAdapter` in `src/oauth2/adapters/`) is a better fit: the interface lives inside the domain module's own `adapters/` folder.
+Layers (`ModelLayer`, `AnalysisLayer`) project _local_ definitions — they always have code to process. A remote domain adapter (PGVector, Qdrant) has **no local config** — items come entirely from a database. Calling that a "layer" would leave an empty `domain-layer/` folder downstream. The adapter pattern is a better fit: the interface lives inside the domain module's own `adapters/` folder.
 
 ## InMemoryDomainAdapter
 

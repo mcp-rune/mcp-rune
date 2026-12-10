@@ -74,7 +74,7 @@ New adapters that transform mcp-rune's generic filter format into specific API s
 
 ### Database Adapters
 
-Token store and memory storage adapters for:
+Memory storage adapters for:
 
 - SQLite (local dev, single-user)
 - MySQL
@@ -100,7 +100,7 @@ The `src/` directory is organized into modules:
 | `core/`       | Config loader, helpers, validators, BaseModel                    |
 | `db/`         | PostgreSQL client                                                |
 | `mcp/`        | Server factory, transports, tools, prompts, apps, search, domain |
-| `oauth2/`     | OAuth 2.1 service and token store                                |
+| `oauth2/`     | OAuth 2.1 resource-server service                                |
 | `oauth2-ref/` | Educational reference implementation                             |
 | `services/`   | Logger, tracing, error tracking, embeddings, memory              |
 

@@ -150,7 +150,7 @@ The published `mcp-rune` package surfaces its capabilities through a flat list o
     ├─ extensions                 HttpExtension contract
     │   ├─ cimd                   Built-in: Client ID Metadata Document
     │   └─ center-of-control      Built-in: OAuth control plane
-    ├─ oauth2                     OAuthService, token store
+    ├─ oauth2                     OAuthService, scopes
     ├─ runtime                    Logger, tracing, error tracking, embeddings,
     │                             vectorStorage, requestContext, toolOutputAdapters
     │   └─ vendor/pgvector        createPgvectorAdapter — pgvector-backed storage

@@ -32,11 +32,6 @@ vi.mock('#src/runtime/logger.js', () => ({
   debug: vi.fn()
 }))
 
-vi.mock('../../../../src/oauth2/token-store.js', () => ({
-  storeTokens: vi.fn(),
-  getTokensBySession: vi.fn()
-}))
-
 import * as client from 'openid-client'
 
 import { extractBearerToken } from '../../../../src/mcp/middleware/oauth-router.js'

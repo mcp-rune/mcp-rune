@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
-- Related: #404, #413, #414, #415, #435, [ADR-0021](0021-transport.md)
+- Related: #404, #409, #413, #414, #415, #435, [ADR-0006](0006-oauth2-ref-maintenance-contract.md), [ADR-0021](0021-transport.md)
 
 ## Context
 
@@ -17,6 +17,10 @@ The same revision settles how a client finds and validates the authorization ser
 `createOAuthRouter` (`src/mcp/middleware/oauth-router.ts`) named the MCP server's own origin in `authorization_servers` and proxied the upstream metadata at that origin, with the endpoints rewritten to its own `/oauth/*` routes but the upstream `issuer` kept. A client that validates the issuer had to reject the document it was sent to; one that did not was steered through a proxy whose `iss` it could never match.
 
 Token validation, rate limiting and sessions had gaps of their own. `OAuthService.introspectToken` (`src/oauth2/service.ts`) checked a token's audience but not its issuer, and keyed its introspection cache on the raw token. The rate limiter covered only `/mcp`, ran before authentication and keyed on a hash of the Authorization header, so a caller sending a different invalid token on each request was never limited, and the metadata, OAuth and status routes had no limit. A stateful session (`src/mcp/middleware/mcp-handler.ts`) answered any valid token that named its id, and a POST naming an unknown session opened a new one instead of the `404` the Streamable HTTP transport requires.
+
+`createOAuthRouter` also mounted `POST /mcp/m2m/token`, which took no client authentication: it requested a token from the authorization server with the MCP server's own client credentials, for this server's resource and `oauth.scopes`, and returned it to the caller. That token passed introspection, so wherever the authorization server allowed the client-credentials grant to the server's own client, anyone who could reach the server could call every operation those scopes allowed, as principal `client_id`. The revision's OAuth Client Credentials extension, stable at 2026-07-28, has a client without a user obtain its token at the authorization server, authenticated by its own credentials; the server only validates that token and may advertise the extension.
+
+`OAuthService` (`src/oauth2/service.ts`) also carried outbound sign-in flows nothing in the framework called: a local flow that opened a browser and listened for the callback, a remote pair that built an authorization URL and handled its callback, a refresh, a user-info fetch and a token lookup. Each requested tokens from this server's own authorization server for this server's own audience, and stored them through a token store (`PostgresqlAdapter`, the `oauth_sessions` table) keyed by an MCP session id, which the endpoint no longer has (ADR 0021).
 
 The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of Client ID Metadata Documents and pre-registration. Under the specification's feature lifecycle policy it stays, as an optional fallback, for at least twelve months after the revision: until 2027-07-28. The server proxied registration at `POST /oauth/register`, and shipped an opt-in `cimd` extension (`src/extensions/cimd.ts`) whose purpose was stated as a testing convenience.
 
@@ -55,6 +59,36 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - **Removal reopens on 2027-07-28**, the earliest date the specification's feature lifecycle allows Dynamic Client Registration to be removed, and is done once a published revision of the specification has removed it. Until then a client configured with the route keeps working.
 - The `cimd` extension stays, with its purpose stated in its module and in the extensions guide: it serves a Client ID Metadata Document on the MCP server's origin, an identity for an OAuth client the deployer operates there. Nothing in the framework reads it, and it is not how MCP clients register, since each hosts its own document. It is kept because it is a published export with a use the specification allows; removing it would break deployers for no gain in compliance.
 - This repository scaffolds no client registration defaults; the guides are where pre-registration and Client ID Metadata Documents are presented.
+
+### Machine clients
+
+**A client without a user obtains its token at the authorization server, with the client-credentials grant and its own credentials; the server issues no token, and advertises the OAuth Client Credentials extension in OAuth mode.**
+
+- `POST /mcp/m2m/token` and `OAuthService.getClientCredentialsToken` are removed. No route issues a token or adds the server's own client credentials to a request it forwards: `POST /oauth/token` passes on only the caller's own client authentication.
+- `HttpServer` declares `io.modelcontextprotocol/oauth-client-credentials` under `capabilities.extensions` on every server it builds in OAuth mode, through the seam's `declareClientCredentialsExtension`, so it appears in `server/discover` and in a 2025-11-25 `initialize` result. Token mode and stdio declare none: they have no token to validate.
+- A machine client's token is introspected, audience- and issuer-checked and scope-judged like any other. It names no `sub`, so its principal is its `client_id` (see Rate limiting).
+- The machine client is registered at the authorization server in its own right, with the grant enabled, tokens bound to this server's resource, and the scopes its tools declare. The server's own client is not one: its credentials authenticate introspection, and an authorization server should not grant it client-credentials tokens for this resource.
+
+### Outbound authorization
+
+**`OAuthService` is the resource server's client of its authorization server and nothing more: discovery, introspection, revocation and the client authentication they use. The session-keyed sign-in flows and the token store are removed.**
+
+- Removed: `startLocalAuthFlow`, `getAuthorizationUrlForRemote`, `handleRemoteCallback`, `refreshAccessToken`, `getUserInfo`, `getValidAccessToken`, the token store functions, `BaseTokenStoreAdapter` and `PostgresqlAdapter`. None served a caller of the framework, none fits a stateless endpoint, and a stdio server takes its credentials from the environment, as the specification advises, rather than open a browser.
+- Migration `001 create_oauth_sessions` stays, since migrations are append-only; nothing reads or writes the table, and a deployment may drop it.
+- The reference implementation (`src/oauth2-ref`) drops its mirror of the removed methods, and its signature-parity suite follows the reduced interface (ADR 0006).
+
+**Third-party authorization through URL-mode elicitation is deferred.** A tool that needs a user's token for a service other than the backend would have the server act as that service's OAuth client. Done right:
+
+- a per-provider OAuth client, registered at that provider, with its redirect on the server's origin;
+- a connect route on the server's origin that signs the browser in at this server's authorization server and compares its `sub` with the principal the elicitation was minted for, as the specification's phishing section requires, before it starts the provider's flow;
+- tokens stored at process scope by principal and provider, shared by every process behind the endpoint, encrypted at rest, and never sent to the client;
+- a tool that answers a URL elicitation whose sealed request state names the provider, and checks the store on the retry.
+
+Reopen when a deployer's tool needs a user-authorized token for a service other than the backend.
+
+**Enterprise-Managed Authorization is deferred.** The extension is stable at revision 2026-07-28 and clients support it; every requirement falls on the authorization server, which exchanges the client's identity assertion (an ID-JAG, through the jwt-bearer grant) for an ordinary token audience-restricted to this server, which the server already accepts. Nothing is built. Reopen to advertise the extension when a deployment's authorization server accepts the jwt-bearer grant with ID-JAGs.
+
+**Sender-constrained tokens (DPoP) are deferred.** DPoP is an Experimental authorization extension and its profile for MCP, SEP-1932, an open draft. Reopen when SEP-1932 is accepted and DPoP reaches Beta, and the authorization server in use issues DPoP-bound tokens.
 
 ### Token validation
 
@@ -96,6 +130,10 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 **Redirect the MCP origin's well-known URLs to the upstream metadata** — rejected. The document reached carries the upstream issuer, not the identifier the client built the URL from, so a validating client rejects it all the same.
 
 **Fall back to RFC 8414 metadata when OpenID Connect Discovery fails** — deliberately left open. It reopens when a deployer needs an authorization server that serves only RFC 8414 metadata. Done right, `OAuthService` tries the `oidc` algorithm, then `oauth2` (the well-known suffix inserted before the issuer's path, RFC 8414 §3.1), validates the `issuer` in either, caches whichever succeeded, and the guide drops the requirement.
+
+**Keep a token route that requires the caller's client authentication** — rejected. A caller able to authenticate as a client can ask the authorization server itself; the route would only make the server a token proxy that the extension does not ask for.
+
+**Reuse the session-keyed sign-in flows for third-party authorization** — rejected. They request tokens for this server's own audience from its own authorization server, and key them by a session the endpoint no longer has; each would have to be rewritten.
 
 **Remove the registration proxy now** — rejected. The specification keeps Dynamic Client Registration until at least 2027-07-28, and a client configured with the route would break with nothing gained before then.
 
@@ -142,3 +180,5 @@ The revision also deprecates Dynamic Client Registration (RFC 7591) in favour of
 - Authentication precedes the limiter, so a flood of distinct invalid tokens from one address costs one introspection per request, past the address limit too: the limiter answers `429` only once the token has been introspected. Bounding that load is the authorization server's or the reverse proxy's job; an address check ahead of introspection would bring back the shared limit for users behind one NAT that keying on the principal removes.
 - Every route but `/health` now answers `429` past its limit; a deployer whose clients share an address, behind a reverse proxy, must trust the proxy so the address is the client's. Flagged in the CHANGELOG.
 - A request is judged on its own: `GET` and `DELETE` on the endpoint answer `405`, and a session id is ignored where it was answered `404`. Flagged in the CHANGELOG.
+- `POST /mcp/m2m/token` answers `404`. A machine client that used it registers at the authorization server and obtains its token there. A breaking change and a security fix, flagged in the CHANGELOG.
+- The sign-in flows, the token store and their exports are gone from `@mcp-rune/mcp-rune/oauth2`, and the `open` dependency with them. Flagged in the CHANGELOG.

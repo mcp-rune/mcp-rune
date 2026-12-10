@@ -173,7 +173,7 @@ async execute(args) {
 
 2. **Its storage backend may have no local config.** A `DataLayer` or `ModelLayer` always projects _local_ definitions. Remote `DomainAdapter` implementations (PGVector, Qdrant) retrieve items from a database — there is nothing local to project. Calling that a "layer" would leave a `domain-layer/` folder empty downstream.
 
-The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/adapters/`), following the OAuth2 `BaseTokenStoreAdapter` pattern rather than the layer pattern.
+The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/adapters/`), following the adapter pattern rather than the layer pattern.
 
 ## The eslint guard
 

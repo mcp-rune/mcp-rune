@@ -15,7 +15,7 @@ It does not present itself as the authorization server. A client fetches the aut
 
 A browser-based client, such as the MCP Inspector, therefore calls the authorization server's metadata, token and registration endpoints cross-origin, with `fetch` from its own page; only the authorization endpoint is reached by a top-level redirect. The authorization server's CORS policy must allow the client's origin on those endpoints, or the browser blocks the responses and sign-in fails before any token is issued. A client that is not a browser page is unaffected.
 
-The MCP server never issues tokens itself (except via the M2M `/mcp/m2m/token` convenience endpoint, which is a thin wrapper around the authorization server's Client Credentials grant). All user authentication and token issuance happens on the authorization server.
+The MCP server never issues tokens. All authentication, of users and of clients without a user, and all token issuance happen on the authorization server (see [Machine clients](#machine-clients)).
 
 `oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients. `OAuthService` discovers the authorization server from it and rejects metadata whose `issuer` differs; Protected Resource Metadata then advertises that `issuer` exactly as the authorization server declares it, since a client compares it character for character (RFC 8414 §3.3). Until the first discovery succeeds, the Protected Resource Metadata route answers `503` with `Retry-After` rather than name an issuer it has not verified; once discovered, the issuer is cached and still served while the authorization server is down.
 
@@ -164,6 +164,40 @@ All three happen between the client and the authorization server; the MCP server
 
 The opt-in `cimd` extension is not part of client registration for MCP clients: an MCP client hosts its own metadata document. The extension serves a Client ID Metadata Document on the MCP server's own origin, for an OAuth client whose identity belongs there. See [Extensions (HTTP)](../10-extensions/extensions-http.md#the-built-in-cimd-extension).
 
+## Machine clients
+
+A client with no user, such as a scheduled job or another service, uses the OAuth Client Credentials extension (`io.modelcontextprotocol/oauth-client-credentials`, stable at revision 2026-07-28). It obtains its access token from the authorization server's token endpoint with the `client_credentials` grant, authenticated by its own credentials, and presents it on `/mcp` like any other token. In OAuth mode `HttpServer` advertises the extension under `capabilities.extensions`, in `server/discover` and in a 2025-11-25 `initialize` result.
+
+At the authorization server, the machine client needs:
+
+- its own registration, with the `client_credentials` grant enabled, a client secret or a key for a JWT assertion (RFC 7523), and never the MCP server's own client;
+- tokens bound to this server's resource, `${baseUrl}/mcp`, sent as `resource` (RFC 8707), so that introspection reports it in `aud`;
+- the scopes the tools it calls declare, when scope enforcement is on.
+
+With the MCP SDK's client, `ClientCredentialsProvider` discovers the authorization server from the server's challenge and requests the token:
+
+```ts
+import {
+  Client,
+  ClientCredentialsProvider,
+  StreamableHTTPClientTransport
+} from '@modelcontextprotocol/client'
+
+const transport = new StreamableHTTPClientTransport(new URL('https://bookshelf.example.com/mcp'), {
+  authProvider: new ClientCredentialsProvider({
+    clientId: process.env.BOOKSHELF_SYNC_CLIENT_ID!,
+    clientSecret: process.env.BOOKSHELF_SYNC_CLIENT_SECRET!,
+    scope: 'books:read',
+    expectedIssuer: 'https://identity.example.com'
+  })
+})
+const client = new Client({ name: 'bookshelf-sync', version: '1.0.0' })
+await client.connect(transport)
+await client.callTool({ name: 'find_records', arguments: { model: 'book' } })
+```
+
+A client-credentials token names no `sub`, so its principal is its `client_id`: its state and its rate count are the client's, across token renewals (see [Rate limiting and requests](#rate-limiting-and-requests)). It is judged against each operation's scopes like any token; a client-credentials client may treat a `403 insufficient_scope` as final rather than ask for more.
+
 ## Token validation
 
 The server introspects every bearer token presented on `/mcp` at the introspection endpoint of the issuer it discovered (RFC 7662), and accepts it only when the response is active and:
@@ -281,6 +315,6 @@ The `scope` parameter holds the scopes the requested operation declares, or, for
 | `src/mcp/middleware/rate-limit.ts` | The one limiter every route but the health route passes, keyed on the principal or the address |
 | `src/mcp/scope-enforcement.ts` | How tools, prompts and apps declare `requiredScopes`, and which scopes a JSON-RPC request needs |
 | `src/oauth2/scopes.ts` | Scope parsing, implications and the missing-scope comparison |
-| `src/oauth2/service.ts` | OAuth client logic: token introspection with the audience and issuer checks, client-credentials grant, resource indicator handling |
+| `src/oauth2/service.ts` | OAuth client logic: discovery of the authorization server, token introspection with the audience and issuer checks, revocation, resource indicator handling |
 | `src/oauth2/token-identity.ts` | The token digest the introspection cache keys on, and the principal an introspection names |
 | `__tests__/lib/mcp/middleware/oauth-router.spec.ts` | Route-level unit tests, including RFC 9728 §3.1 coverage |

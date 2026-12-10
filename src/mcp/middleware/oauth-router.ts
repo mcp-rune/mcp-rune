@@ -16,12 +16,15 @@
  * - GET  /oauth/authorize                           - Redirect to the authorization server (RFC 6749), binding `resource` (RFC 8707)
  * - POST /oauth/token                               - Proxy token requests (RFC 6749), binding `resource` (RFC 8707)
  * - POST /oauth/register                            - Proxy Dynamic Client Registration (RFC 7591), deprecated
- * - POST /mcp/m2m/token                             - Machine-to-machine token endpoint
  *
  * No metadata advertises `/oauth/authorize`, `/oauth/token` or `/oauth/register`:
  * they serve clients configured with them by hand. A Client ID Metadata
  * Document for a client hosted on this server's origin is the opt-in `cimd`
  * extension (`src/extensions/cimd.ts`).
+ *
+ * No route issues a token, or adds this server's own client credentials to a
+ * request it forwards: a client without a user obtains its token at the
+ * authorization server with its own credentials (ADR 0019).
  */
 
 import { URLSearchParams } from 'node:url'
@@ -406,53 +409,6 @@ export function createOAuthRouter({
         })
 
         res.status(status).json(data)
-      }
-    })
-  )
-
-  /** Machine-to-Machine token endpoint - Client Credentials grant */
-  router.post(
-    '/mcp/m2m/token',
-    asyncHandler(async (_req: Request, res: Response) => {
-      try {
-        const tokenResponse = await oauth.getClientCredentialsToken()
-
-        logger.info('M2M token issued', {
-          service: mcpName,
-          expiresIn: tokenResponse.expires_in
-        })
-
-        res.json(tokenResponse)
-      } catch (err) {
-        if (err instanceof AuthorizationServerUnavailableError) throw err
-        const error = err as Error & { code?: string }
-        logger.error('M2M token request failed', {
-          service: mcpName,
-          error: error.message
-        })
-
-        // Handle common OAuth2 errors
-        if (error.code === 'invalid_client') {
-          res.status(401).json({
-            error: 'invalid_client',
-            error_description: 'Client authentication failed. Check OAuth2 credentials.'
-          })
-          return
-        }
-
-        if (error.code === 'unauthorized_client') {
-          res.status(403).json({
-            error: 'unauthorized_client',
-            error_description:
-              'Client is not authorized for Client Credentials grant. Enable this grant type in authorization server.'
-          })
-          return
-        }
-
-        res.status(500).json({
-          error: 'server_error',
-          error_description: 'Failed to obtain access token'
-        })
       }
     })
   )

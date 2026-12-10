@@ -187,7 +187,6 @@
     "cors": "^2.8.5",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
-    "open": "^11.0.0",
     "openid-client": "^6.8.1",
     "supports-color": "^10.2.2",
     "winston": "^3.18.3",

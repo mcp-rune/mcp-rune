@@ -52,14 +52,6 @@ describe('OAuth2 Reference Implementation - Smoke Test', () => {
     expect(OAUTH2_PHASES).toBeDefined()
   })
 
-  it('should export adapter modules', async () => {
-    const { OAuth2LocalFlowHandler, OAuth2UserInfoService } =
-      await import('#src/oauth2-ref/index.js')
-
-    expect(OAuth2LocalFlowHandler).toBeDefined()
-    expect(OAuth2UserInfoService).toBeDefined()
-  })
-
   it('should have interface compatibility with production OAuth2', async () => {
     const config = {
       authServerUrl: 'https://auth.example.com',
@@ -71,12 +63,6 @@ describe('OAuth2 Reference Implementation - Smoke Test', () => {
 
     const service = new OAuth2ReferenceService(config)
 
-    // Verify interface methods exist
-    expect(typeof service.getValidAccessToken).toBe('function')
-    expect(typeof service.startLocalAuthFlow).toBe('function')
-    expect(typeof service.getAuthorizationUrlForRemote).toBe('function')
-    expect(typeof service.handleRemoteCallback).toBe('function')
-    expect(typeof service.getUserInfo).toBe('function')
-    expect(typeof service.refreshAccessToken).toBe('function')
+    expect(typeof service.revokeToken).toBe('function')
   })
 })

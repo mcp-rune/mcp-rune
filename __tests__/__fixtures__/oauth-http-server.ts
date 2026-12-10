@@ -11,7 +11,7 @@ import type { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import type { ToolFlowExtensionMap } from '#src/mcp/extensions/tool-flow.js'
 import type { HttpExtensionMap } from '#src/mcp/extensions/types.js'
 import { HttpServer } from '#src/mcp/http-server.js'
-import type { CacheHint } from '#src/mcp/protocol/protocol-definitions.js'
+import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import type { RequestStateOptions } from '#src/mcp/request-state.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
@@ -42,7 +42,8 @@ export async function serveOAuthHttpServer({
   toolFlowExtensions,
   cache,
   scopes,
-  requestState
+  requestState,
+  served
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -57,6 +58,8 @@ export async function serveOAuthHttpServer({
   scopes?: (tools: ToolRegistry) => ScopeEnforcement
   /** The key sealing request state; a per-process key by default. */
   requestState?: RequestStateOptions
+  /** Told of every server built for a request, with what the transport passed it. */
+  served?: (request: McpServerRequest) => void
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -79,8 +82,9 @@ export async function serveOAuthHttpServer({
     }),
     mcp: {
       name: 'bookshelf',
-      createServer: (options) =>
-        createServer({
+      createServer: (options) => {
+        served?.(options)
+        return createServer({
           name: 'bookshelf',
           version: '1.0.0',
           ...options,
@@ -89,6 +93,7 @@ export async function serveOAuthHttpServer({
           toolFlowExtensions,
           ...(cache && { cache })
         })
+      }
     },
     extensions,
     ...(scopes && { scopes: scopes(tools) }),
