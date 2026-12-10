@@ -33,20 +33,22 @@
   --line-3: var(--color-border-primary, #c6c6d2);
   --ink: var(--color-text-primary, #16161c);
   --ink-2: var(--color-text-secondary, #43434e);
-  --ink-3: var(--color-text-tertiary, #6c6c7a);
-  --ink-4: var(--color-text-tertiary, #9a9aa8);
+  --ink-3: var(--color-text-tertiary, #6a6a78);
+  --ink-4: var(--color-text-tertiary, #6a6a78);
   --acc: #6b4fe6;
   --acc-2: #5b3fd6;
+  --acc-fill: #6b4fe6;
+  --on-acc: #ffffff;
   --acc-tint: rgba(124, 92, 255, 0.09);
   --acc-line: rgba(124, 92, 255, 0.3);
   --ring: var(--color-ring-primary, #6b4fe6);
-  --mint: var(--color-text-success, #0d8a6a);
+  --mint: var(--color-text-success, #0b765a);
   --mint-tint: var(--color-background-success, rgba(13, 138, 106, 0.1));
   --mint-line: var(--color-border-success, rgba(13, 138, 106, 0.3));
-  --amber: var(--color-text-warning, #9a6a06);
+  --amber: var(--color-text-warning, #8c6005);
   --amber-tint: var(--color-background-warning, rgba(154, 106, 6, 0.1));
   --amber-line: var(--color-border-warning, rgba(154, 106, 6, 0.3));
-  --rose: var(--color-text-danger, #c0392b);
+  --rose: var(--color-text-danger, #bc3729);
   --rose-tint: var(--color-background-danger, rgba(192, 57, 43, 0.1));
   --rose-line: var(--color-border-danger, rgba(192, 57, 43, 0.3));
   --shadow: var(--shadow-md, 0 1px 2px rgba(16, 16, 28, 0.04), 0 8px 30px rgba(16, 16, 28, 0.07));
@@ -78,8 +80,8 @@
     --ink: var(--color-text-primary, #f4f4f7);
     --ink-2: var(--color-text-secondary, #cdcdd6);
     --ink-3: var(--color-text-tertiary, #9090a0);
-    --ink-4: var(--color-text-tertiary, #6a6a78);
-    --acc: #7c5cff;
+    --ink-4: var(--color-text-tertiary, #8e8e9a);
+    --acc: #8a6dff;
     --acc-2: #a78bfa;
     --acc-tint: rgba(124, 92, 255, 0.14);
     --acc-line: rgba(124, 92, 255, 0.38);
@@ -90,7 +92,7 @@
     --amber: var(--color-text-warning, #f0c674);
     --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
     --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
-    --rose: var(--color-text-danger, #e74c3c);
+    --rose: var(--color-text-danger, #e95a4b);
     --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
     --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
     --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
@@ -108,8 +110,8 @@
   --ink: var(--color-text-primary, #f4f4f7);
   --ink-2: var(--color-text-secondary, #cdcdd6);
   --ink-3: var(--color-text-tertiary, #9090a0);
-  --ink-4: var(--color-text-tertiary, #6a6a78);
-  --acc: #7c5cff;
+  --ink-4: var(--color-text-tertiary, #8e8e9a);
+  --acc: #8a6dff;
   --acc-2: #a78bfa;
   --acc-tint: rgba(124, 92, 255, 0.14);
   --acc-line: rgba(124, 92, 255, 0.38);
@@ -120,7 +122,7 @@
   --amber: var(--color-text-warning, #f0c674);
   --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
   --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
-  --rose: var(--color-text-danger, #e74c3c);
+  --rose: var(--color-text-danger, #e95a4b);
   --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
   --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
   --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
@@ -261,13 +263,13 @@ body {
   font-family: var(--font-mono);
 }
 .mr-btn.acc {
-  background: var(--acc);
-  border-color: var(--acc);
-  color: #fff;
+  background: var(--acc-fill);
+  border-color: var(--acc-fill);
+  color: var(--on-acc);
 }
 .mr-btn.acc:hover {
   filter: brightness(1.07);
-  background: var(--acc);
+  background: var(--acc-fill);
 }
 .mr-btn.ghost {
   background: transparent;

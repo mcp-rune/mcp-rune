@@ -69,6 +69,6 @@
 }
 
 .mr-summary-list .meta {
-  color: var(--muted, #888);
+  color: var(--ink-3);
   font-size: 0.9em;
 }
