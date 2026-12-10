@@ -140,7 +140,7 @@ All 17 kinds are registered in `src/mcp/models/kinds/` — one file per built-in
 | `base64` | `text` | `string` | `(binary)` | No |
 | `rating` | `number` | `integer` | `3/5` | Yes |
 
-The last column is what `create_model` can ask the user for when a create lacks required fields and the client shows forms ([tools guide](../04-tools/tool-creation.md#asking-the-user-for-input)): a form holds only flat strings, numbers, booleans and enums. An attribute declared `secret: true`, such as a password, an API key, an access token or payment details, is never asked for in a form, whatever its kind, since the specification forbids it; a create missing one answers with the missing fields instead.
+The last column is what `create_model` can ask the user for when a create lacks required fields and the client shows forms ([tools guide](../04-tools/tool-creation.md#asking-the-user-for-input)): a form holds only flat strings, numbers, booleans and enums. An attribute declared `secret: true`, such as a password, an API key, an access token or payment details, is never asked for in a form, whatever its kind, since the specification forbids it; a create missing one answers with the missing fields instead, saying the secret has to be supplied out of band and never typed into the conversation.
 
 The `htmlInputType` column is the kind's own default; any attribute definition carrying `enumValues` widens its input through `resolveInputType` regardless of kind — `select` for scalar kinds, `checkbox_group` when the kind is `array`.
 

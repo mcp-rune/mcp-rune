@@ -250,6 +250,17 @@ describe('create_model asking for missing fields', () => {
     expect(result).toMatchObject(missingFieldsResult('email, api_key'))
   })
 
+  it('a missing secret field is never requested in chat: the result says it must be supplied out of band', async () => {
+    const { result } = await create({ model: 'account', attributes: {} })
+
+    expect(result.content[0].text).toBe(
+      'Missing required fields: email, api_key. ' +
+        'Ask the user for email, then call create_model again with them in attributes. ' +
+        'api_key is secret: never ask the user to type it into this conversation, and do not accept it if they offer; ' +
+        'it has to be supplied out of band, through whatever this deployment provides for credentials.'
+    )
+  })
+
   it('more missing fields than one form may hold are answered as before', async () => {
     const { result } = await create({ model: 'ledger', attributes: {} })
 

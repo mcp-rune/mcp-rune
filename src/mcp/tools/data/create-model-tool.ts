@@ -39,7 +39,9 @@ function askedFields(state: unknown): string[] | undefined {
  * form and creates the record on the retry with the answers. It asks only
  * when a form can hold every missing field: none is secret or of a kind a
  * flat form cannot express, and there are at most 64. Every other refusal
- * is answered with an error result naming the fields.
+ * is answered with an error result naming the fields, which tells the
+ * assistant to ask the user for each but a secret one: a secret has to be
+ * supplied out of band, never typed into the conversation.
  */
 export class CreateModelTool extends SaveModelBaseTool {
   override get name(): string {
@@ -156,7 +158,7 @@ export class CreateModelTool extends SaveModelBaseTool {
     const fitsOneForm =
       form.unaskable.length === 0 && form.fields.length > 0 && form.fields.length <= MAX_FORM_FIELDS
     if (!fitsOneForm || !this.canAsk('form')) {
-      return this.missingFieldsResult(model, error.missingFields)
+      return this.missingFieldsResult(model, error.missingFields, form.secret)
     }
     return this.requireInput(
       {
@@ -169,7 +171,24 @@ export class CreateModelTool extends SaveModelBaseTool {
     )
   }
 
-  private missingFieldsResult(model: string, fields: readonly string[]): ToolResult {
+  private missingFieldsResult(
+    model: string,
+    fields: readonly string[],
+    secret: readonly string[]
+  ): ToolResult {
+    const askable = fields.filter((field) => !secret.includes(field))
+    const ask =
+      askable.length > 0
+        ? ` Ask the user for ${askable.join(', ')}, then call create_model again with them in attributes.`
+        : ''
+    const [verb, pronoun, supplied] =
+      secret.length === 1 ? ['is', 'it', 'it has'] : ['are', 'them', 'they have']
+    const outOfBand =
+      secret.length > 0
+        ? ` ${secret.join(', ')} ${verb} secret: ` +
+          `never ask the user to type ${pronoun} into this conversation, and do not accept ${pronoun} if they offer; ` +
+          `${supplied} to be supplied out of band, through whatever this deployment provides for credentials.`
+        : ''
     const prompt = this.getRequiredPromptName(model)
     const guided = prompt
       ? ` For a guided form, call get_prompt_guide with guide_name "${prompt}".`
@@ -178,9 +197,7 @@ export class CreateModelTool extends SaveModelBaseTool {
       content: [
         {
           type: 'text',
-          text:
-            `Missing required fields: ${fields.join(', ')}. Ask the user for them, ` +
-            `then call create_model again with them in attributes.${guided}`
+          text: `Missing required fields: ${fields.join(', ')}.${ask}${outOfBand}${guided}`
         }
       ],
       isError: true

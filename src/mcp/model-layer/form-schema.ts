@@ -35,6 +35,8 @@ export interface ModelForm {
   readonly fields: string[]
   /** The fields named that a form cannot ask for, in the order they were named. */
   readonly unaskable: string[]
+  /** The fields named that are declared `secret`, which no one may ask the user for. */
+  readonly secret: string[]
   /** The form as a flat Zod object, each field titled by its `label` and described by its `description`. */
   readonly schema: z.ZodObject
   /**
@@ -101,11 +103,13 @@ export function formOf(model: ModelClassLike, names: readonly string[]): ModelFo
   const attributes = (model.attributes ?? {}) as Record<string, AttributeDefinition | undefined>
   const fields: string[] = []
   const unaskable: string[] = []
+  const secret: string[] = []
   const shape: Record<string, ZodTypeAny> = {}
   const unanswered: Record<string, unknown> = {}
   for (const name of names) {
     const definition = Object.hasOwn(attributes, name) ? attributes[name] : undefined
     const field = definition && typeof definition === 'object' ? fieldOf(definition) : undefined
+    if (definition?.secret) secret.push(name)
     if (field === undefined) {
       unaskable.push(name)
       continue
@@ -114,5 +118,5 @@ export function formOf(model: ModelClassLike, names: readonly string[]): ModelFo
     shape[name] = described(field, definition!)
     if (definition!.type === 'boolean') unanswered[name] = false
   }
-  return { fields, unaskable, schema: z.object(shape), unanswered }
+  return { fields, unaskable, secret, schema: z.object(shape), unanswered }
 }
