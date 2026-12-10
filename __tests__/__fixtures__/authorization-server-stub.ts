@@ -208,7 +208,13 @@ export async function startAuthorizationServerStub(
       res.status(400).json({ error: 'invalid_scope' })
       return
     }
-    const scope = requested ? requested.join(' ') : subject.scope
+    const held = subject.scope?.split(' ') ?? []
+    const granted = requested?.filter((scope) => held.includes(scope))
+    if (granted?.length === 0) {
+      res.status(400).json({ error: 'invalid_scope' })
+      return
+    }
+    const scope = granted ? granted.join(' ') : subject.scope
     const { sub, client_id } = subject.claims
     const expiresIn = stub.exchangeExpiresIn
     tokensIssued++

@@ -35,6 +35,11 @@ export const BACKEND_TOKEN_CACHE_MAX_ENTRIES = 1000
  * (RFC 8707, an absolute URI) or its `audience` (a name the authorization
  * server knows it by), at least one of them, and the `scope` to request.
  * Some authorization servers take only `audience`.
+ *
+ * `scope` is requested in every exchange, for every caller, whatever the
+ * client's token was granted. RFC 8693 leaves the issued scope to the
+ * authorization server's policy: it must cap the backend token at what the
+ * subject is entitled to, or every caller reaches the backend with `scope`.
  */
 export interface BackendTokenTarget {
   resource?: string

@@ -237,7 +237,8 @@ At the authorization server, this needs:
 
 - the token-exchange grant (`urn:ietf:params:oauth:grant-type:token-exchange`) allowed to this server's confidential client;
 - subject tokens whose audience is this server, `${baseUrl}/mcp`, accepted for exchange (Keycloak, for one, also requires the subject token's `aud` to name the requesting client);
-- the backend's `resource` or `audience` accepted as a target, with tokens issued for it keeping the user's `sub`, or the client's `client_id` for a machine client. Keycloak's standard token exchange takes `audience` only.
+- the backend's `resource` or `audience` accepted as a target, with tokens issued for it keeping the user's `sub`, or the client's `client_id` for a machine client. Keycloak's standard token exchange takes `audience` only;
+- the issued token's scope capped at what the subject is entitled to. The configured `scope` is requested in every exchange, for every caller, whatever the client's token was granted, and RFC 8693 leaves the scope issued to the authorization server's policy: one that grants whatever this server's client may request hands every caller the backend `scope` in full.
 
 The backend must accept an active token whose audience names the backend, and nothing else: never a token whose audience is this server.
 

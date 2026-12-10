@@ -49,7 +49,8 @@ interface OAuthServiceOptions {
    * The backend tools reach, which `backendToken` exchanges a client's token
    * for (RFC 8693): its `resource` or its `audience`, and the `scope` to
    * request. The authorization server must allow this client the
-   * token-exchange grant.
+   * token-exchange grant, and must cap the issued token's scope at what the
+   * subject is entitled to, since `scope` is requested for every caller.
    */
   backend?: BackendTokenTarget
 }
