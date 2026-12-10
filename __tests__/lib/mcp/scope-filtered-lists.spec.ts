@@ -27,6 +27,7 @@ import { HttpServer } from '#src/mcp/http-server.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
+import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { GetDomainContextTool } from '#src/mcp/tools/domain/get-domain-context-tool.js'
@@ -189,7 +190,8 @@ async function serve({
   tools = toolRegistry,
   prompts = promptRegistry,
   apps = appRegistry,
-  build = (request) => request
+  build = (request) => request,
+  scopeTools = tools
 }: {
   filterLists?: boolean
   implications?: Record<string, readonly string[]>
@@ -198,6 +200,7 @@ async function serve({
   prompts?: BasePromptRegistry
   apps?: AppRegistry
   build?: (request: McpServerRequest) => McpServerRequest
+  scopeTools?: ScopeEnforcement['toolRegistry']
 } = {}): Promise<Served> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -232,7 +235,7 @@ async function serve({
         })
     },
     scopes: {
-      toolRegistry: tools,
+      toolRegistry: scopeTools,
       promptRegistry: prompts,
       appRegistry: apps,
       ...(implications && { implications }),
@@ -626,6 +629,39 @@ describe('lists filtered by the caller scopes', () => {
     })
 
     await expect(httpServer.start()).rejects.toThrow(/filterLists.*grantedScopes/)
+  })
+
+  it('without filterLists, a scope registry that only resolves required scopes still judges every call', async () => {
+    const { url, authServer } = await serve({
+      filterLists: false,
+      scopeTools: { getRequiredScopes: toolRegistry.getRequiredScopes.bind(toolRegistry) }
+    })
+    const reader = authServer.issueToken('tasks:read')
+    const writer = authServer.issueToken('tasks:write')
+
+    for (const era of ERAS) {
+      expect(
+        await resultOf(post(era, url, 'tools/call', { name: 'list_tasks', arguments: {} }, reader))
+      ).toMatchObject({
+        content: [{ text: 'list_tasks done' }]
+      })
+      expect(
+        (await post(era, url, 'tools/call', { name: 'add_task', arguments: {} }, reader)).status
+      ).toBe(403)
+      expect(
+        await resultOf(post(era, url, 'tools/call', { name: 'add_task', arguments: {} }, writer))
+      ).toMatchObject({
+        content: [{ text: 'add_task done' }]
+      })
+    }
+  })
+
+  it('filterLists refuses to start with a scope registry that cannot say which scopes a tool declares', async () => {
+    const { httpServer } = await serve({
+      scopeTools: { getRequiredScopes: toolRegistry.getRequiredScopes.bind(toolRegistry) }
+    })
+
+    await expect(httpServer.start()).rejects.toThrow(/filterLists.*getDeclaredScopes/)
   })
 
   it('without filterLists every caller is listed every tool, prompt and app', async () => {

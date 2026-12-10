@@ -58,8 +58,12 @@ import type { ScopeRegistries } from './tools/base-tool.js'
 import type { ToolRegistry } from './tools/tool-registry.js'
 
 export interface ScopeEnforcement extends ScopeRegistries {
-  /** Tools whose `static requiredScopesFor` guard `tools/call`. */
-  toolRegistry?: Pick<ToolRegistry, 'getRequiredScopes' | 'getDeclaredScopes'>
+  /**
+   * Tools whose `static requiredScopesFor` guard `tools/call`. With
+   * `filterLists`, it must also give `getDeclaredScopes`, or `start()` rejects.
+   */
+  toolRegistry?: Pick<ToolRegistry, 'getRequiredScopes'> &
+    Partial<Pick<ToolRegistry, 'getDeclaredScopes'>>
   /** Each broader scope mapped to the narrower scopes it satisfies; followed transitively. */
   implications?: ScopeImplications
   /**
@@ -138,11 +142,13 @@ const GUARDED_METHODS: ReadonlyMap<string, GuardedMethod> = new Map<string, Guar
     ({ toolRegistry, promptRegistry, appRegistry }, message, grantedScopes) => {
       const name = message.params?.name
       if (typeof name !== 'string') return []
-      const declared = [
-        ...(toolRegistry?.getDeclaredScopes(name) ?? []),
-        ...(appRegistry?.getApp(name)?.requiredScopes ?? [])
-      ]
-      if (grantedScopes && !grantsAll(grantedScopes, declared)) return []
+      if (grantedScopes) {
+        const declared = [
+          ...(toolRegistry?.getDeclaredScopes?.(name) ?? []),
+          ...(appRegistry?.getApp(name)?.requiredScopes ?? [])
+        ]
+        if (!grantsAll(grantedScopes, declared)) return []
+      }
       return [
         ...(toolRegistry?.getRequiredScopes(name, callArguments(message), {
           promptRegistry,

@@ -535,6 +535,14 @@ export class HttpServer {
    * refused; resolves once the server listens.
    */
   async start(): Promise<void> {
+    const toolRegistry = this._scopes?.toolRegistry
+    if (this._scopes?.filterLists && toolRegistry && !toolRegistry.getDeclaredScopes) {
+      throw new Error(
+        'HttpServer scopes.filterLists: scopes.toolRegistry must give getDeclaredScopes(name), ' +
+          "a tool's static requiredScopes, to tell which tools a caller is listed; " +
+          'pass the ToolRegistry itself.'
+      )
+    }
     await this._buildOnce()
     const authMode = this.oauth ? 'oauth' : 'token'
 
