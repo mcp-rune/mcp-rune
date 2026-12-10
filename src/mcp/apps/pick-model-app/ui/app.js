@@ -12,7 +12,8 @@ import {
   showStatus,
   clearStatus,
   showLoadError,
-  readToolResult
+  readToolResult,
+  announce
 } from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'
 
@@ -106,15 +107,14 @@ initApp(app)
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
 function renderHeader() {
-  if (groupName) {
-    document.getElementById('title').textContent = `Search ${groupLabel || humanize(groupName)}`
-    document.getElementById('subtitle').textContent = 'Search across all entity types'
-  } else {
-    const label = humanize(modelName)
-    document.getElementById('title').textContent = `Search ${pluralize(label)}`
-    document.getElementById('subtitle').textContent =
-      `Search by ${searchFields.join(', ') || 'text'}`
-  }
+  const title = groupName
+    ? `Search ${groupLabel || humanize(groupName)}`
+    : `Search ${pluralize(humanize(modelName))}`
+  document.getElementById('title').textContent = title
+  document.getElementById('search-label').textContent = title
+  document.getElementById('subtitle').textContent = groupName
+    ? 'Search across all entity types'
+    : `Search by ${searchFields.join(', ') || 'text'}`
 }
 
 function renderResults(results) {
@@ -296,6 +296,7 @@ async function doSearch(query) {
     currentResults = data.results || []
     renderResults(currentResults)
     clearStatus(statusBar)
+    announce(`${currentResults.length} ${currentResults.length === 1 ? 'result' : 'results'} found`)
   } catch (err) {
     if (thisRequest === requestCounter) {
       showStatus(statusBar, 'Error: ' + err.message, 'error')

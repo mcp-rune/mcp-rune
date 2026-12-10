@@ -92,7 +92,6 @@
 .mr-form input:focus,
 .mr-form textarea:focus,
 .mr-form select:focus {
-  outline: none;
   border-color: var(--acc);
   box-shadow: 0 0 0 3px var(--acc-tint);
 }
@@ -252,7 +251,6 @@
     box-shadow 0.15s;
 }
 .mr-srselect__input:focus {
-  outline: none;
   border-color: var(--acc);
   box-shadow: 0 0 0 3px var(--acc-tint);
 }

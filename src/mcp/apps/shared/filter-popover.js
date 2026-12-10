@@ -52,10 +52,12 @@ export function createFilterPopover({
   function open() {
     syncRowsFromCurrentFilters()
     panel.style.display = 'flex'
+    trigger.setAttribute('aria-expanded', 'true')
   }
 
   function close() {
     panel.style.display = 'none'
+    trigger.setAttribute('aria-expanded', 'false')
   }
 
   function toggle() {
@@ -87,6 +89,7 @@ export function createFilterPopover({
 
     const select = document.createElement('select')
     select.className = 'field-type'
+    select.setAttribute('aria-label', 'Filter field')
     const usedKeys = new Set(getUsedKeys(rowsContainer))
     const allKeys = Object.keys(definitions)
     const optionKeys = allKeys.filter((k) => k === initialName || !usedKeys.has(k))
@@ -109,7 +112,6 @@ export function createFilterPopover({
     removeBtn.type = 'button'
     removeBtn.className = 'btn-remove'
     removeBtn.textContent = '×'
-    removeBtn.title = 'Remove filter'
     removeBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       row.remove()
@@ -119,8 +121,10 @@ export function createFilterPopover({
     function renderValueInput(filterName) {
       valueWrap.innerHTML = ''
       const def = definitions[filterName] || {}
+      const fieldLabel = def.label || (filterName ? humanize(filterName) : 'Filter value')
+      removeBtn.setAttribute('aria-label', `Remove filter ${fieldLabel}`)
       const initialValue = initialName === filterName ? currentFilters[filterName] : undefined
-      const input = buildInput(def, initialValue)
+      const input = buildInput(def, initialValue, fieldLabel)
       valueWrap.appendChild(input)
     }
 
@@ -134,12 +138,13 @@ export function createFilterPopover({
     return Array.from(container.querySelectorAll('select.field-type')).map((s) => s.value)
   }
 
-  function buildInput(definition, initialValue) {
+  function buildInput(definition, initialValue, fieldLabel) {
     const type = definition.type || 'text'
 
     if (Array.isArray(definition.enumValues)) {
       const select = document.createElement('select')
       select.dataset.kind = 'enum'
+      select.setAttribute('aria-label', fieldLabel)
       const blank = document.createElement('option')
       blank.value = ''
       blank.textContent = '— Any —'
@@ -162,9 +167,11 @@ export function createFilterPopover({
       const from = document.createElement('input')
       from.type = inputType
       from.placeholder = 'from'
+      from.setAttribute('aria-label', `${fieldLabel} from`)
       const to = document.createElement('input')
       to.type = inputType
       to.placeholder = 'to'
+      to.setAttribute('aria-label', `${fieldLabel} to`)
 
       if (initialValue && typeof initialValue === 'object') {
         const fromKey = initialValue.from !== undefined ? 'from' : 'min'
@@ -184,6 +191,7 @@ export function createFilterPopover({
     const input = document.createElement('input')
     input.type = 'text'
     input.dataset.kind = type
+    input.setAttribute('aria-label', fieldLabel)
     input.placeholder = escapeHtml(definition.label || '')
     if (initialValue != null) input.value = String(initialValue)
     return input

@@ -5,8 +5,8 @@
  */
 
 import { App } from '../../shared/apps-client.js'
-import { humanize } from '../../shared/helpers.js'
-import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
+import { humanize, shownSummary } from '../../shared/helpers.js'
+import { initApp, showLoadError, readToolResult, announce } from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -215,6 +215,9 @@ function applyFilter(query) {
   }
 
   updateSelectAllCheckbox()
+  announce(
+    shownSummary({ shown: getVisibleItems().length, total: allRecords.length, model: modelName })
+  )
 }
 
 // ─── Event Handlers ─────────────────────────────────────────────────────────

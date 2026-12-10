@@ -1,114 +1,129 @@
 /*
  * mcp-rune — DEFAULT APP THEME
  *
- * One tokenized system, two themes. Shipped as the default stylesheet for
- * every generated app (list, form, picker, panel, …).
+ * One tokenized system shipped as the default stylesheet for every
+ * generated app (list, form, picker, panel, …). Every view stylesheet reads
+ * the framework's tokens below, never a host variable directly.
  *
- *  - Light is the default — apps embed in light host surfaces.
- *  - Dark mirrors the mcp-rune brand site exactly.
- *  - A host can flip the theme by setting [data-theme] on the document root,
- *    or it follows `prefers-color-scheme` automatically.
+ * Each token resolves through the host's style variable (ADR 0022): a host
+ * that passes `--color-background-primary`, `--color-text-primary`, … sets
+ * them on the root, and the token takes the host's value. A variable the
+ * host omits falls back to the framework's palette for the theme on the
+ * root: `[data-theme]`, which the host's theme sets, or else
+ * `prefers-color-scheme`. The host passes no accent, so `--acc` and its
+ * shades stay the framework's.
+ *
+ * The token blocks sit in `:where()` so they weigh nothing: a deployer's
+ * `themeOverrides`, written to `:root` after this stylesheet, win over the
+ * host's variables and the palette in either theme.
  *
  * Fonts are inherited, never loaded: a host that passes `--font-sans` and
  * `--font-mono` sets them on the root after this stylesheet, so its font
  * wins; otherwise a view uses the platform's system stack. A view loads
- * nothing from the network, so its resource declares no CSP domains
- * (ADR 0022).
+ * nothing from the network, so its resource declares no CSP domains.
  */
 
-:root,
-[data-theme='light'] {
-  --host-bg: #f1f1f4;
-  --app-bg: #ffffff;
-  --surface: #fafafb;
-  --surface-2: #f4f4f7;
-  --line: #e9e9ef;
-  --line-2: #dcdce4;
-  --line-3: #c6c6d2;
-  --ink: #16161c;
-  --ink-2: #43434e;
-  --ink-3: #6c6c7a;
-  --ink-4: #9a9aa8;
+:where(:root) {
+  --host-bg: var(--color-background-tertiary, #f1f1f4);
+  --app-bg: var(--color-background-primary, #ffffff);
+  --surface: var(--color-background-secondary, #fafafb);
+  --surface-2: var(--color-background-tertiary, #f4f4f7);
+  --line: var(--color-border-tertiary, #e9e9ef);
+  --line-2: var(--color-border-secondary, #dcdce4);
+  --line-3: var(--color-border-primary, #c6c6d2);
+  --ink: var(--color-text-primary, #16161c);
+  --ink-2: var(--color-text-secondary, #43434e);
+  --ink-3: var(--color-text-tertiary, #6c6c7a);
+  --ink-4: var(--color-text-tertiary, #9a9aa8);
   --acc: #6b4fe6;
   --acc-2: #5b3fd6;
   --acc-tint: rgba(124, 92, 255, 0.09);
   --acc-line: rgba(124, 92, 255, 0.3);
-  --mint: #0d8a6a;
-  --mint-tint: rgba(13, 138, 106, 0.1);
-  --mint-line: rgba(13, 138, 106, 0.3);
-  --amber: #9a6a06;
-  --amber-tint: rgba(154, 106, 6, 0.1);
-  --amber-line: rgba(154, 106, 6, 0.3);
-  --rose: #c0392b;
-  --rose-tint: rgba(192, 57, 43, 0.1);
-  --rose-line: rgba(192, 57, 43, 0.3);
-  --shadow: 0 1px 2px rgba(16, 16, 28, 0.04), 0 8px 30px rgba(16, 16, 28, 0.07);
+  --ring: var(--color-ring-primary, #6b4fe6);
+  --mint: var(--color-text-success, #0d8a6a);
+  --mint-tint: var(--color-background-success, rgba(13, 138, 106, 0.1));
+  --mint-line: var(--color-border-success, rgba(13, 138, 106, 0.3));
+  --amber: var(--color-text-warning, #9a6a06);
+  --amber-tint: var(--color-background-warning, rgba(154, 106, 6, 0.1));
+  --amber-line: var(--color-border-warning, rgba(154, 106, 6, 0.3));
+  --rose: var(--color-text-danger, #c0392b);
+  --rose-tint: var(--color-background-danger, rgba(192, 57, 43, 0.1));
+  --rose-line: var(--color-border-danger, rgba(192, 57, 43, 0.3));
+  --shadow: var(--shadow-md, 0 1px 2px rgba(16, 16, 28, 0.04), 0 8px 30px rgba(16, 16, 28, 0.07));
 
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 11px;
-  --radius-pill: 999px;
+  --radius-sm: var(--border-radius-sm, 5px);
+  --radius-md: var(--border-radius-md, 8px);
+  --radius-lg: var(--border-radius-lg, 11px);
+  --radius-pill: var(--border-radius-full, 999px);
+  --border-width: var(--border-width-regular, 1px);
+
+  --weight-normal: var(--font-weight-normal, 400);
+  --weight-medium: var(--font-weight-medium, 500);
+  --text-body: var(--font-text-sm-size, 14px);
+  --text-title: var(--font-heading-lg-size, 25px);
 
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --host-bg: #07070a;
-    --app-bg: #0e0e14;
-    --surface: #15151c;
-    --surface-2: #1a1a22;
-    --line: #1e1e26;
-    --line-2: #2a2a34;
-    --line-3: #3a3a46;
-    --ink: #f4f4f7;
-    --ink-2: #cdcdd6;
-    --ink-3: #9090a0;
-    --ink-4: #6a6a78;
+  :where(:root:not([data-theme='light'])) {
+    --host-bg: var(--color-background-tertiary, #07070a);
+    --app-bg: var(--color-background-primary, #0e0e14);
+    --surface: var(--color-background-secondary, #15151c);
+    --surface-2: var(--color-background-tertiary, #1a1a22);
+    --line: var(--color-border-tertiary, #1e1e26);
+    --line-2: var(--color-border-secondary, #2a2a34);
+    --line-3: var(--color-border-primary, #3a3a46);
+    --ink: var(--color-text-primary, #f4f4f7);
+    --ink-2: var(--color-text-secondary, #cdcdd6);
+    --ink-3: var(--color-text-tertiary, #9090a0);
+    --ink-4: var(--color-text-tertiary, #6a6a78);
     --acc: #7c5cff;
     --acc-2: #a78bfa;
     --acc-tint: rgba(124, 92, 255, 0.14);
     --acc-line: rgba(124, 92, 255, 0.38);
-    --mint: #7ee2c1;
-    --mint-tint: rgba(126, 226, 193, 0.1);
-    --mint-line: rgba(126, 226, 193, 0.32);
-    --amber: #f0c674;
-    --amber-tint: rgba(240, 198, 116, 0.1);
-    --amber-line: rgba(240, 198, 116, 0.32);
-    --rose: #e74c3c;
-    --rose-tint: rgba(231, 76, 60, 0.12);
-    --rose-line: rgba(231, 76, 60, 0.36);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5);
+    --ring: var(--color-ring-primary, #a78bfa);
+    --mint: var(--color-text-success, #7ee2c1);
+    --mint-tint: var(--color-background-success, rgba(126, 226, 193, 0.1));
+    --mint-line: var(--color-border-success, rgba(126, 226, 193, 0.32));
+    --amber: var(--color-text-warning, #f0c674);
+    --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
+    --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
+    --rose: var(--color-text-danger, #e74c3c);
+    --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
+    --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
+    --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
   }
 }
 
-[data-theme='dark'] {
-  --host-bg: #07070a;
-  --app-bg: #0e0e14;
-  --surface: #15151c;
-  --surface-2: #1a1a22;
-  --line: #1e1e26;
-  --line-2: #2a2a34;
-  --line-3: #3a3a46;
-  --ink: #f4f4f7;
-  --ink-2: #cdcdd6;
-  --ink-3: #9090a0;
-  --ink-4: #6a6a78;
+:where([data-theme='dark']) {
+  --host-bg: var(--color-background-tertiary, #07070a);
+  --app-bg: var(--color-background-primary, #0e0e14);
+  --surface: var(--color-background-secondary, #15151c);
+  --surface-2: var(--color-background-tertiary, #1a1a22);
+  --line: var(--color-border-tertiary, #1e1e26);
+  --line-2: var(--color-border-secondary, #2a2a34);
+  --line-3: var(--color-border-primary, #3a3a46);
+  --ink: var(--color-text-primary, #f4f4f7);
+  --ink-2: var(--color-text-secondary, #cdcdd6);
+  --ink-3: var(--color-text-tertiary, #9090a0);
+  --ink-4: var(--color-text-tertiary, #6a6a78);
   --acc: #7c5cff;
   --acc-2: #a78bfa;
   --acc-tint: rgba(124, 92, 255, 0.14);
   --acc-line: rgba(124, 92, 255, 0.38);
-  --mint: #7ee2c1;
-  --mint-tint: rgba(126, 226, 193, 0.1);
-  --mint-line: rgba(126, 226, 193, 0.32);
-  --amber: #f0c674;
-  --amber-tint: rgba(240, 198, 116, 0.1);
-  --amber-line: rgba(240, 198, 116, 0.32);
-  --rose: #e74c3c;
-  --rose-tint: rgba(231, 76, 60, 0.12);
-  --rose-line: rgba(231, 76, 60, 0.36);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5);
+  --ring: var(--color-ring-primary, #a78bfa);
+  --mint: var(--color-text-success, #7ee2c1);
+  --mint-tint: var(--color-background-success, rgba(126, 226, 193, 0.1));
+  --mint-line: var(--color-border-success, rgba(126, 226, 193, 0.32));
+  --amber: var(--color-text-warning, #f0c674);
+  --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
+  --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
+  --rose: var(--color-text-danger, #e74c3c);
+  --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
+  --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
+  --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
 }
 
 * {
@@ -122,7 +137,8 @@ body {
   background: var(--app-bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-normal);
   line-height: 1.5;
   letter-spacing: -0.006em;
   font-feature-settings:
@@ -146,8 +162,8 @@ body {
 
 .mr-title {
   font-family: var(--font-sans);
-  font-weight: 500;
-  font-size: 25px;
+  font-weight: var(--weight-medium);
+  font-size: var(--text-title);
   letter-spacing: -0.035em;
   line-height: 1.05;
   color: var(--ink);
@@ -209,7 +225,7 @@ body {
 }
 .mr-subtitle b {
   color: var(--acc-2);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 /* ── buttons ─────────────────────────────────────────────────── */
@@ -220,12 +236,12 @@ body {
   height: 36px;
   padding: 0 16px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--line-2);
+  border: var(--border-width) solid var(--line-2);
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   letter-spacing: -0.01em;
   cursor: pointer;
   white-space: nowrap;
@@ -279,7 +295,7 @@ body {
   font-size: 10.5px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  border: 1px solid var(--line-2);
+  border: var(--border-width) solid var(--line-2);
   background: var(--surface);
   color: var(--ink-3);
   line-height: 1;
@@ -377,7 +393,7 @@ input[type='checkbox']:not(.mr-check) {
   font-size: 11.5px;
   letter-spacing: 0.005em;
   display: none;
-  border: 1px solid transparent;
+  border: var(--border-width) solid transparent;
 }
 .mr-statusbar.error {
   display: block;
@@ -420,9 +436,9 @@ input[type='checkbox']:not(.mr-check) {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-4);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   padding: 0 14px 10px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: var(--border-width) solid var(--line-2);
 }
 .mr-table thead th.check,
 .mr-table tbody td.check {
@@ -432,7 +448,7 @@ input[type='checkbox']:not(.mr-check) {
 }
 .mr-table tbody td {
   padding: 13px 14px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--border-width) solid var(--line);
   color: var(--ink-2);
   vertical-align: middle;
 }
@@ -479,7 +495,7 @@ input[type='checkbox']:not(.mr-check) {
 }
 .mr-pager .page b {
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .mr-pgbtn {
   display: inline-flex;
@@ -488,7 +504,7 @@ input[type='checkbox']:not(.mr-check) {
   height: 32px;
   padding: 0 13px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--line-2);
+  border: var(--border-width) solid var(--line-2);
   background: var(--surface);
   color: var(--ink-2);
   font-family: var(--font-sans);
@@ -519,7 +535,7 @@ input[type='checkbox']:not(.mr-check) {
   margin-top: 18px;
   padding: 12px 14px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--mint-line);
+  border: var(--border-width) solid var(--mint-line);
   background: var(--mint-tint);
 }
 .mr-selbar .lead {
@@ -528,7 +544,7 @@ input[type='checkbox']:not(.mr-check) {
   gap: 9px;
   font-size: 13px;
   color: var(--mint);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 .mr-selbar .lead .dot {
   width: 6px;
@@ -541,7 +557,7 @@ input[type='checkbox']:not(.mr-check) {
   width: 30px;
   height: 30px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--mint-line);
+  border: var(--border-width) solid var(--mint-line);
   background: var(--app-bg);
   color: var(--mint);
   display: grid;
@@ -559,10 +575,56 @@ input[type='checkbox']:not(.mr-check) {
   color: var(--acc-2);
   text-decoration: underline;
   cursor: pointer;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
 .mr-selall a:hover {
   color: var(--acc);
+}
+
+/* ── focus ───────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ── accessible-only text (labels, live regions) ─────────────── */
+.mr-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── row open button (last cell of a list row) ───────────────── */
+.mr-table thead th.open,
+.mr-table tbody td.open {
+  width: 44px;
+  padding-left: 0;
+  padding-right: 4px;
+  text-align: right;
+}
+.mr-open {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+}
+.mr-table tbody tr:hover .mr-open,
+.mr-open:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
 }

@@ -49,7 +49,6 @@
   color: var(--ink-4);
 }
 .mr-search input:focus {
-  outline: none;
   border-color: var(--acc);
   box-shadow: 0 0 0 3px var(--acc-tint);
 }
