@@ -14,7 +14,7 @@
 <span class="g">    │   ├─ </span><span class="file">custom-actions                  </span><span class="cm">Built-in: non-CRUD verbs on models</span>
 <span class="g">    │   └─ </span><span class="file">search                          </span><span class="cm">Built-in: SearchService, adapters,</span>
 <span class="g">    │                                      </span><span class="cm">search_records + get_filters_guide tools</span>
-<span class="g">    ├─ </span><span class="file">oauth2                              </span><span class="cm">OAuthService, token store</span>
+<span class="g">    ├─ </span><span class="file">oauth2                              </span><span class="cm">OAuthService, scopes</span>
 <span class="g">    ├─ </span><span class="file">services                            </span><span class="cm">Logger, tracing, error tracking</span>
 <span class="g">    └─ </span><span class="file">db                                  </span><span class="cm">PostgreSQL client</span>
 </div>

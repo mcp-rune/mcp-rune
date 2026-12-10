@@ -25,14 +25,7 @@ describe('Implementation Interchangeability Properties', () => {
   })
 
   // Required interface methods
-  const requiredMethods = [
-    'getValidAccessToken',
-    'startLocalAuthFlow',
-    'getAuthorizationUrlForRemote',
-    'handleRemoteCallback',
-    'getUserInfo',
-    'refreshAccessToken'
-  ]
+  const requiredMethods = ['revokeToken']
 
   it('both implementations instantiate successfully with random valid configs', async () => {
     const prodModule = await import('#src/oauth2/service.js')

@@ -47,7 +47,7 @@ mcp-rune/                              (the framework)
     │   ├─ extensions/                 HttpExtension / ToolFlowExtension hooks
     │   └─ server-factory.ts           createServer composition root
     ├─ src/runtime/                    Logger, tracing, error tracking
-    ├─ src/oauth2/                     OAuthService, token store, RFC-compliant adapters
+    ├─ src/oauth2/                     OAuthService: introspection, scopes
     └─ src/db/                         PostgreSQL client (analysis layer)
 ```
 

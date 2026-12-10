@@ -25,11 +25,6 @@ vi.mock('#src/runtime/error-tracking.js', () => ({
   ErrorCategory: { AUTH: 'auth_error' }
 }))
 
-vi.mock('../../../src/oauth2/token-store.js', () => ({
-  storeTokens: vi.fn(),
-  getTokensBySession: vi.fn()
-}))
-
 import * as client from 'openid-client'
 
 import { captureException } from '#src/runtime/error-tracking.js'

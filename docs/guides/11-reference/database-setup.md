@@ -213,4 +213,3 @@ Servers scaffolded with `rune new` (advanced preset) wire this into the database
 
 - [Database reference](./database-reference.md) — the table-by-table schema reference and the full environment-variable list.
 - [Analysis Memories](../09-retrieval-and-graphrag/analysis-memories.md) — the session lifecycle that uses `analysis_memories` and `ingested_records`.
-- [OAuth 2.0 Discovery](../07-auth-and-transport/oauth2-discovery.md) — the flow that populates `oauth_sessions`.

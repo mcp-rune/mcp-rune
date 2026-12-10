@@ -371,6 +371,22 @@ export function declareLoggingCapability(server: McpServerHandle): void {
   sdkServer(server).server.registerCapabilities({ logging: {} })
 }
 
+/** The OAuth Client Credentials extension's identifier, stable at revision 2026-07-28. */
+const CLIENT_CREDENTIALS_EXTENSION = 'io.modelcontextprotocol/oauth-client-credentials'
+
+/**
+ * Advertise the OAuth Client Credentials extension under
+ * `capabilities.extensions`, in `server/discover` and a 2025-11-25
+ * `initialize` result: a client with no user may obtain its token at the
+ * authorization server with the client-credentials grant. The server only
+ * validates that token, as any other. Call before the server is connected.
+ */
+export function declareClientCredentialsExtension(server: McpServerHandle): void {
+  sdkServer(server).server.registerCapabilities({
+    extensions: { [CLIENT_CREDENTIALS_EXTENSION]: {} }
+  })
+}
+
 /**
  * Whether capabilities a client declared include the MCP Apps extension
  * with the app resource MIME type; `undefined` when it declared none.

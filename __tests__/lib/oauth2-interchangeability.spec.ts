@@ -46,38 +46,8 @@ describe('OAuth2 Interchangeability', () => {
         })
 
         test('has required methods with correct signatures', () => {
-          // Core methods
-          expect(typeof service.getValidAccessToken).toBe('function')
-          expect(typeof service.startLocalAuthFlow).toBe('function')
-
-          // Remote flow methods
-          expect(typeof service.getAuthorizationUrlForRemote).toBe('function')
-          expect(typeof service.handleRemoteCallback).toBe('function')
-
-          // Utility methods
-          expect(typeof service.getUserInfo).toBe('function')
-          expect(typeof service.refreshAccessToken).toBe('function')
-
-          // Check method arity (parameter count)
-          expect(service.getValidAccessToken.length).toBe(1) // sessionId
-          expect(service.startLocalAuthFlow.length).toBe(1) // sessionId
-        })
-
-        test('method signatures are consistent', () => {
-          // Verify all implementations have the same method signatures
-          const methods = [
-            'getValidAccessToken',
-            'startLocalAuthFlow',
-            'getAuthorizationUrlForRemote',
-            'handleRemoteCallback',
-            'getUserInfo',
-            'refreshAccessToken'
-          ]
-
-          for (const method of methods) {
-            expect(service[method]).toBeDefined()
-            expect(typeof service[method]).toBe('function')
-          }
+          expect(typeof service.revokeToken).toBe('function')
+          expect(service.revokeToken.length).toBe(1) // token
         })
 
         test('can be instantiated with minimal config', () => {
@@ -108,31 +78,13 @@ describe('OAuth2 Interchangeability', () => {
   })
 
   describe('Return Type Compatibility', () => {
-    test('getValidAccessToken returns Promise<string|null>', async () => {
+    test('revokeToken returns a Promise', async () => {
       for (const impl of implementations) {
         const module = await import(impl.module)
         const ServiceClass = module[impl.className]
         const service = new ServiceClass(mockConfig)
 
-        // Just verify type signature without calling (to avoid DB/Redis dependencies)
-        expect(typeof service.getValidAccessToken).toBe('function')
-        expect(service.getValidAccessToken.constructor.name).toBe('AsyncFunction')
-      }
-    })
-
-    test('methods return expected types', () => {
-      const expectedReturnTypes = [
-        { method: 'getValidAccessToken', returns: 'Promise<string|null>' },
-        { method: 'startLocalAuthFlow', returns: 'Promise<Object>' },
-        { method: 'getAuthorizationUrlForRemote', returns: 'Promise<Object>' },
-        { method: 'handleRemoteCallback', returns: 'Promise<Object>' },
-        { method: 'getUserInfo', returns: 'Promise<Object>' },
-        { method: 'refreshAccessToken', returns: 'Promise<Object>' }
-      ]
-
-      for (const _expectedType of expectedReturnTypes) {
-        // All methods exist on both implementations
-        expect(true).toBe(true) // Placeholder
+        expect(service.revokeToken.constructor.name).toBe('AsyncFunction')
       }
     })
   })
@@ -194,8 +146,7 @@ describe('OAuth2 Interchangeability', () => {
 
         // Code that uses the service
         expect(oauth.authServerUrl).toBeDefined()
-        expect(typeof oauth.getValidAccessToken).toBe('function')
-        expect(typeof oauth.startLocalAuthFlow).toBe('function')
+        expect(typeof oauth.revokeToken).toBe('function')
 
         return oauth
       }
@@ -215,12 +166,7 @@ describe('OAuth2 Interchangeability', () => {
       const refMethods = Object.getOwnPropertyNames(Object.getPrototypeOf(refService))
 
       // Check that key methods exist in both
-      const requiredMethods = [
-        'getValidAccessToken',
-        'startLocalAuthFlow',
-        'getAuthorizationUrlForRemote',
-        'handleRemoteCallback'
-      ]
+      const requiredMethods = ['revokeToken']
 
       for (const method of requiredMethods) {
         expect(prodMethods).toContain(method)
@@ -264,10 +210,6 @@ describe('OAuth2 Reference Implementation Specific Tests', () => {
     expect(module.OAuth2DiscoveryService).toBeDefined()
     expect(module.OAuth2ClientRegistrationService).toBeDefined()
     expect(module.OAuth2Logger).toBeDefined()
-
-    // Adapters should be exported
-    expect(module.OAuth2LocalFlowHandler).toBeDefined()
-    expect(module.OAuth2UserInfoService).toBeDefined()
   })
 
   test('reference implementation has phase-based logger', async () => {

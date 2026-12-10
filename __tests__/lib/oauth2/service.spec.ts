@@ -1,25 +1,13 @@
 /**
  * OAuth2 Service Tests
  *
- * Tests constructor, buildAuthorizationUrl, refreshAccessToken,
- * getUserInfo, getClientCredentialsToken, revokeToken, introspectToken,
- * and getValidAccessToken.
- *
- * Note: startLocalAuthFlow and handleRemoteCallback are integration-heavy
- * (HTTP server, browser open) and tested separately if needed.
+ * Tests constructor, buildAuthorizationUrl, revokeToken and introspectToken.
  */
 
 // Mock openid-client
 vi.mock('openid-client', () => ({
   discovery: vi.fn(),
   buildAuthorizationUrl: vi.fn(),
-  randomPKCECodeVerifier: vi.fn(() => 'test-verifier'),
-  randomState: vi.fn(() => 'test-state'),
-  calculatePKCECodeChallenge: vi.fn(async () => 'test-challenge'),
-  authorizationCodeGrant: vi.fn(),
-  refreshTokenGrant: vi.fn(),
-  clientCredentialsGrant: vi.fn(),
-  fetchUserInfo: vi.fn(),
   tokenRevocation: vi.fn(),
   tokenIntrospection: vi.fn(),
   skipSubjectCheck: Symbol('skipSubjectCheck'),
@@ -33,16 +21,10 @@ vi.mock('#src/runtime/logger.js', () => ({
   debug: vi.fn()
 }))
 
-vi.mock('../../../src/oauth2/token-store.js', () => ({
-  storeTokens: vi.fn(),
-  getTokensBySession: vi.fn()
-}))
-
 import * as client from 'openid-client'
 
 import { AuthorizationServerUnavailableError, OAuthService } from '../../../src/oauth2/service.js'
 import { tokenDigest } from '../../../src/oauth2/token-identity.js'
-import * as tokenStore from '../../../src/oauth2/token-store.js'
 
 const defaultOptions = {
   authServerUrl: 'http://localhost:4000',
@@ -229,138 +211,6 @@ describe('lib/oauth2/service', () => {
     })
   })
 
-  describe('getAuthorizationUrlForRemote', () => {
-    it('returns authUrl, codeVerifier, and state', async () => {
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      const mockUrl = new URL('http://localhost:4000/authorize')
-      client.buildAuthorizationUrl.mockReturnValue(mockUrl)
-
-      const result = await oauth.getAuthorizationUrlForRemote()
-
-      expect(result.authUrl).toBe(mockUrl)
-      expect(result.codeVerifier).toBe('test-verifier')
-      expect(result.state).toBe('test-state')
-    })
-  })
-
-  describe('refreshAccessToken', () => {
-    it('refreshes and returns new tokens', async () => {
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      client.refreshTokenGrant.mockResolvedValue({
-        access_token: 'new-at',
-        refresh_token: 'new-rt',
-        expires_in: 3600,
-        scope: 'read write'
-      })
-
-      const result = await oauth.refreshAccessToken('old-refresh-token')
-
-      expect(client.refreshTokenGrant).toHaveBeenCalledWith(
-        mockConfig,
-        'old-refresh-token',
-        undefined
-      )
-      expect(result.access_token).toBe('new-at')
-      expect(result.refresh_token).toBe('new-rt')
-      expect(result.expires_in).toBe(3600)
-    })
-
-    it('includes resource parameter when resourceUri is configured (RFC 8707)', async () => {
-      const svc = new OAuthService({
-        ...defaultOptions,
-        resourceUri: 'https://mcp.example.com/mcp'
-      })
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      client.refreshTokenGrant.mockResolvedValue({
-        access_token: 'new-at',
-        refresh_token: 'new-rt',
-        expires_in: 3600,
-        scope: 'read write'
-      })
-
-      await svc.refreshAccessToken('old-refresh-token')
-
-      expect(client.refreshTokenGrant).toHaveBeenCalledWith(mockConfig, 'old-refresh-token', {
-        resource: 'https://mcp.example.com/mcp'
-      })
-    })
-  })
-
-  describe('getUserInfo', () => {
-    it('fetches user info with skipSubjectCheck', async () => {
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      const userInfo = { sub: '123', email: 'test@example.com' }
-      client.fetchUserInfo.mockResolvedValue(userInfo)
-
-      const result = await oauth.getUserInfo('access-token')
-
-      expect(client.fetchUserInfo).toHaveBeenCalledWith(
-        mockConfig,
-        'access-token',
-        client.skipSubjectCheck
-      )
-      expect(result).toEqual(userInfo)
-    })
-  })
-
-  describe('getClientCredentialsToken', () => {
-    it('requests token with client credentials grant', async () => {
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      client.clientCredentialsGrant.mockResolvedValue({
-        access_token: 'cc-token',
-        expires_in: 7200,
-        token_type: 'Bearer',
-        scope: 'read write'
-      })
-
-      const result = await oauth.getClientCredentialsToken()
-
-      expect(client.clientCredentialsGrant).toHaveBeenCalledWith(mockConfig, {
-        scope: 'read write'
-      })
-      expect(result.access_token).toBe('cc-token')
-      expect(result.token_type).toBe('Bearer')
-    })
-
-    it('includes resource parameter when resourceUri is configured (RFC 8707)', async () => {
-      const svc = new OAuthService({
-        ...defaultOptions,
-        resourceUri: 'https://mcp.example.com/mcp'
-      })
-      const mockConfig = {}
-      client.discovery.mockResolvedValue(mockConfig)
-      client.clientCredentialsGrant.mockResolvedValue({
-        access_token: 'cc-token',
-        expires_in: 7200,
-        token_type: 'Bearer',
-        scope: 'read write'
-      })
-
-      await svc.getClientCredentialsToken()
-
-      expect(client.clientCredentialsGrant).toHaveBeenCalledWith(mockConfig, {
-        scope: 'read write',
-        resource: 'https://mcp.example.com/mcp'
-      })
-    })
-
-    it('defaults token_type to Bearer', async () => {
-      client.discovery.mockResolvedValue({})
-      client.clientCredentialsGrant.mockResolvedValue({
-        access_token: 'cc-token',
-        expires_in: 7200
-      })
-
-      const result = await oauth.getClientCredentialsToken()
-      expect(result.token_type).toBe('Bearer')
-    })
-  })
-
   describe('revokeToken', () => {
     it('revokes the token', async () => {
       const mockConfig = {}
@@ -441,110 +291,6 @@ describe('lib/oauth2/service', () => {
         AuthorizationServerUnavailableError
       )
       expect(oauth._introspectionCache.size).toBe(0)
-    })
-  })
-
-  describe('getValidAccessToken', () => {
-    it('returns null when no tokens found', async () => {
-      tokenStore.getTokensBySession.mockResolvedValue(null)
-
-      const result = await oauth.getValidAccessToken('session-1')
-      expect(result).toBeNull()
-    })
-
-    it('returns access token when not expired', async () => {
-      const futureDate = new Date(Date.now() + 30 * 60 * 1000) // 30 min from now
-      tokenStore.getTokensBySession.mockResolvedValue({
-        accessToken: 'valid-token',
-        refreshToken: 'refresh-token',
-        expiresAt: futureDate.toISOString()
-      })
-
-      const result = await oauth.getValidAccessToken('session-1')
-      expect(result).toBe('valid-token')
-    })
-
-    it('refreshes token when about to expire', async () => {
-      const soonDate = new Date(Date.now() + 2 * 60 * 1000) // 2 min (within 5 min buffer)
-      tokenStore.getTokensBySession.mockResolvedValue({
-        userId: 'user-1',
-        accessToken: 'old-token',
-        refreshToken: 'refresh-token',
-        expiresAt: soonDate.toISOString()
-      })
-
-      client.discovery.mockResolvedValue({})
-      client.refreshTokenGrant.mockResolvedValue({
-        access_token: 'new-token',
-        refresh_token: 'new-refresh',
-        expires_in: 3600,
-        scope: 'read write'
-      })
-
-      const result = await oauth.getValidAccessToken('session-1')
-
-      expect(result).toBe('new-token')
-      expect(tokenStore.storeTokens).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userId: 'user-1',
-          accessToken: 'new-token',
-          refreshToken: 'new-refresh'
-        })
-      )
-    })
-
-    it('returns null when expired with no refresh token', async () => {
-      const pastDate = new Date(Date.now() - 60 * 1000)
-      tokenStore.getTokensBySession.mockResolvedValue({
-        accessToken: 'expired-token',
-        refreshToken: null,
-        expiresAt: pastDate.toISOString()
-      })
-
-      const result = await oauth.getValidAccessToken('session-1')
-      expect(result).toBeNull()
-    })
-
-    it('returns null when refresh fails', async () => {
-      const soonDate = new Date(Date.now() + 2 * 60 * 1000)
-      tokenStore.getTokensBySession.mockResolvedValue({
-        userId: 'user-1',
-        accessToken: 'old-token',
-        refreshToken: 'bad-refresh',
-        expiresAt: soonDate.toISOString()
-      })
-
-      client.discovery.mockResolvedValue({})
-      client.refreshTokenGrant.mockRejectedValue(new Error('Invalid refresh token'))
-
-      const result = await oauth.getValidAccessToken('session-1')
-      expect(result).toBeNull()
-    })
-
-    it('preserves old refresh token when new one is not returned', async () => {
-      const soonDate = new Date(Date.now() + 2 * 60 * 1000)
-      tokenStore.getTokensBySession.mockResolvedValue({
-        userId: 'user-1',
-        accessToken: 'old-token',
-        refreshToken: 'original-refresh',
-        expiresAt: soonDate.toISOString()
-      })
-
-      client.discovery.mockResolvedValue({})
-      client.refreshTokenGrant.mockResolvedValue({
-        access_token: 'new-token',
-        refresh_token: null,
-        expires_in: 3600,
-        scope: 'read write'
-      })
-
-      await oauth.getValidAccessToken('session-1')
-
-      expect(tokenStore.storeTokens).toHaveBeenCalledWith(
-        expect.objectContaining({
-          refreshToken: 'original-refresh'
-        })
-      )
     })
   })
 })

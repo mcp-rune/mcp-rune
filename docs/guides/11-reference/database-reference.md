@@ -8,7 +8,7 @@ This chapter is the **schema reference**: which tables exist, what they store, w
 
 | Table | Feature group | Purpose |
 | --- | --- | --- |
-| `oauth_sessions` | `core` | OAuth2 token storage (access/refresh tokens per session) |
+| `oauth_sessions` | `core` | No longer used: nothing reads or writes it. Migration `001` still creates it, since migrations are append-only; an existing table may be dropped. |
 | `tool_memories` | `core` | Semantic operation memory (384-dim embeddings via pgvector) |
 | `analysis_memories` | `analysis` | Analysis findings with embeddings (ephemeral or persistent) |
 | `ingested_records` | `analysis` | Temporary dataset storage plus per-record embeddings (7-day default retention) |
@@ -41,4 +41,3 @@ Colorized console output is auto-detected: on when stderr is a TTY, off when cap
 
 - **[Database setup](./database-setup.md)** — how to run migrations (CLI path and manual path), feature gating, upgrading, and troubleshooting.
 - [Analysis Memories](../09-retrieval-and-graphrag/analysis-memories.md) — the session lifecycle that uses `analysis_memories` and `ingested_records`.
-- [OAuth 2.0 Discovery](../07-auth-and-transport/oauth2-discovery.md) — the flow that populates `oauth_sessions`.

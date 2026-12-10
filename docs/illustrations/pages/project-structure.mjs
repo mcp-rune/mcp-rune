@@ -48,7 +48,7 @@ function buildFrameworkFigure() {
     │   ├─ custom-actions                  Built-in: non-CRUD verbs on models
     │   └─ search                          Built-in: SearchService, adapters,
     │                                      search_records + get_filters_guide tools
-    ├─ oauth2                              OAuthService, token store
+    ├─ oauth2                              OAuthService, scopes
     ├─ services                            Logger, tracing, error tracking
     └─ db                                  PostgreSQL client`
 
@@ -61,7 +61,7 @@ function buildFrameworkFigure() {
     'apps (AppRegistry, generic factories), domain (workflows, ' +
     'knowledge, rules), extensions/cimd (HttpExtension framework + ' +
     'built-in CIMD), api-extensions with custom-actions and search ' +
-    'built-ins, oauth2 (OAuthService, token store), services (logger, ' +
+    'built-ins, oauth2 (OAuthService, scopes), services (logger, ' +
     'tracing, error tracking), and db (PostgreSQL client).'
 
   return { svg: colorizeTree(ascii), alt: altText }

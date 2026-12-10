@@ -320,8 +320,7 @@ describe('authorization server discovery while the authorization server is unava
     const { baseUrl } = await serve()
     const routes: Record<string, () => Promise<Response>> = {
       'GET /.well-known/oauth-protected-resource/mcp': () => protectedResourceMetadata(baseUrl),
-      'POST /mcp': () => postMcp(baseUrl, 'tools/list'),
-      'POST /mcp/m2m/token': () => fetch(`${baseUrl}/mcp/m2m/token`, { method: 'POST' })
+      'POST /mcp': () => postMcp(baseUrl, 'tools/list')
     }
 
     const answers: Record<string, unknown> = {}

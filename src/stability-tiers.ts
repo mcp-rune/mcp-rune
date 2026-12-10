@@ -54,9 +54,6 @@ const CACHE_HINTS =
 const PROTOCOL_ERA =
   'Names the MCP revisions the server serves; a later revision may add a value, which widens what a stable `era` returns.'
 
-const SESSION_KEYED_TOKENS =
-  'The token store, its adapter and the `OAuthService` members that read or write it are keyed by an MCP session, a concept the transport no longer has, and epic #408 reworks them. The rest of `OAuthService` (discovery, authorization URLs, refresh, user info, client credentials, revocation, introspection) and its errors stay stable: none of it reads the token store or calls these members.'
-
 export const EXPERIMENTAL_SYMBOLS: Readonly<Record<string, ExperimentalSymbol>> = {
   InputRequiredResult: { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
   InputRequest: { subpaths: ['./tools'], reason: ASKING_FOR_INPUT },
@@ -80,19 +77,5 @@ export const EXPERIMENTAL_SYMBOLS: Readonly<Record<string, ExperimentalSymbol>> 
   'CreateServerConfig.cache': { subpaths: ['./server'], reason: CACHE_HINTS },
   ProtocolEra: { subpaths: ['./server'], reason: PROTOCOL_ERA },
   'McpServerRequest.era': { subpaths: ['./server'], reason: PROTOCOL_ERA },
-  'CreateServerConfig.era': { subpaths: ['./server'], reason: PROTOCOL_ERA },
-  storeTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  getTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  getTokensBySession: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  deleteTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  deleteExpiredTokens: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  close: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  PostgresqlAdapter: { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  'OAuthService.startLocalAuthFlow': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  'OAuthService.getAuthorizationUrlForRemote': {
-    subpaths: ['./oauth2'],
-    reason: SESSION_KEYED_TOKENS
-  },
-  'OAuthService.handleRemoteCallback': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS },
-  'OAuthService.getValidAccessToken': { subpaths: ['./oauth2'], reason: SESSION_KEYED_TOKENS }
+  'CreateServerConfig.era': { subpaths: ['./server'], reason: PROTOCOL_ERA }
 }
