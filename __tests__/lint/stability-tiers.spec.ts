@@ -1,12 +1,12 @@
 /**
  * Every public export has a stability tier
  *
- * The stability tiers in the subpath imports reference are the package's
- * promise of what a minor release may break. Each subpath of package.json's
- * `exports` is stable or experimental there, and the experimental symbols
- * inside a stable subpath are listed by name, each with the subpath that
- * exports it. `@experimental` in a symbol's JSDoc is what an editor shows the
- * person calling it, so the tag and the table name the same symbols.
+ * `src/stability-tiers.ts` is the package's promise of what a minor release
+ * may break: it gives each subpath of package.json's `exports` a tier, stable
+ * or experimental, and lists the experimental symbols inside a stable
+ * subpath by name, each with the subpaths that export it and its reason.
+ * `@experimental` in a symbol's JSDoc is what an editor shows the person
+ * calling it, so the tags and that module name the same symbols.
  *
  * The guard reads the tagged declarations from the sources with the compiler
  * options of tsconfig.json, and asks the type checker which subpaths export
@@ -20,9 +20,8 @@ import path from 'node:path'
 
 import ts from 'typescript'
 
-const TIERS_PAGE = 'docs/guides/11-reference/subpath-imports.md'
-const PACKAGE_NAME = '@mcp-rune/mcp-rune'
-const TIERS = ['stable', 'experimental']
+import { EXPERIMENTAL_SYMBOLS, SUBPATH_TIERS } from '#src/stability-tiers.js'
+
 const SOURCE_ROOT = path.resolve('src')
 
 interface PackageJson {
@@ -37,51 +36,6 @@ function publicEntries(): Map<string, string> {
       path.resolve('src', path.relative('dist', entry.types).replace(/\.d\.ts$/, '.ts'))
     ])
   )
-}
-
-function tableRows(markdown: string, headerStart: string): string[][] {
-  const lines = markdown.split('\n')
-  const header = lines.findIndex((line) => line.startsWith(headerStart))
-  if (header === -1) throw new Error(`${TIERS_PAGE} has no table starting "${headerStart}"`)
-  const rows: string[][] = []
-  for (const line of lines.slice(header + 2)) {
-    if (!line.startsWith('|')) break
-    rows.push(
-      line
-        .slice(1, -1)
-        .split(' | ')
-        .map((cell) => cell.trim())
-    )
-  }
-  return rows
-}
-
-function codeSpans(cell: string): string[] {
-  return [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]!)
-}
-
-function subpathOf(packageSpecifier: string): string {
-  return packageSpecifier === PACKAGE_NAME
-    ? '.'
-    : `./${packageSpecifier.slice(PACKAGE_NAME.length + 1)}`
-}
-
-function declaredTiers(markdown: string): Map<string, string> {
-  return new Map(
-    tableRows(markdown, '| Subpath | Tier |').map(([specifier, tier]) => [
-      subpathOf(codeSpans(specifier!)[0]!),
-      tier!
-    ])
-  )
-}
-
-function listedExperimental(markdown: string): Map<string, string> {
-  const listed = new Map<string, string>()
-  for (const [, specifier, symbols] of tableRows(markdown, '| Experimental surface |')) {
-    const subpath = subpathOf(codeSpans(specifier!)[0]!)
-    for (const symbol of codeSpans(symbols!)) listed.set(symbol, subpath)
-  }
-  return listed
 }
 
 const NAMED_DECLARATION = new Set([
@@ -166,10 +120,7 @@ function createProgram(rootNames: string[]): ts.Program {
 }
 
 describe('lint/stability-tiers', () => {
-  const markdown = readFileSync(TIERS_PAGE, 'utf8')
   const entries = publicEntries()
-  const tiers = declaredTiers(markdown)
-  const listed = listedExperimental(markdown)
   let tagged: Array<TaggedDeclaration & { subpaths: string[] }>
 
   beforeAll(() => {
@@ -182,9 +133,7 @@ describe('lint/stability-tiers', () => {
   }, 120_000)
 
   it('every subpath of exports declares one stability tier', () => {
-    expect([...tiers.keys()].sort()).toEqual([...entries.keys()].sort())
-    const unknownTiers = [...tiers].filter(([, tier]) => !TIERS.includes(tier))
-    expect(unknownTiers).toEqual([])
+    expect(Object.keys(SUBPATH_TIERS).sort()).toEqual([...entries.keys()].sort())
   })
 
   it('a symbol tagged @experimental is exported by a public subpath', () => {
@@ -192,21 +141,26 @@ describe('lint/stability-tiers', () => {
     expect(unexported.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })
 
-  it('a symbol tagged @experimental in a stable subpath is listed as experimental in the tier table', () => {
+  it('a symbol tagged @experimental in a stable subpath is listed as experimental', () => {
     const unlisted = tagged.filter(
       ({ name, subpaths }) =>
-        !listed.has(name) && !subpaths.some((subpath) => tiers.get(subpath) === 'experimental')
+        !(name in EXPERIMENTAL_SYMBOLS) &&
+        !subpaths.some((subpath) => SUBPATH_TIERS[subpath] === 'experimental')
     )
     expect(unlisted.map(({ name, file }) => `${name} (${file})`)).toEqual([])
   })
 
-  it('a symbol the tier table lists as experimental is tagged and exported by the subpath it names', () => {
-    const misplaced = [...listed].filter(
-      ([name, subpath]) =>
-        !tagged.some(
-          (declaration) => declaration.name === name && declaration.subpaths.includes(subpath)
+  it('a symbol listed as experimental is tagged and exported by the subpaths it names', () => {
+    const misplaced = Object.entries(EXPERIMENTAL_SYMBOLS).flatMap(([name, { subpaths }]) =>
+      subpaths
+        .filter(
+          (subpath) =>
+            !tagged.some(
+              (declaration) => declaration.name === name && declaration.subpaths.includes(subpath)
+            )
         )
+        .map((subpath) => `${name} (${subpath})`)
     )
-    expect(misplaced.map(([name, subpath]) => `${name} (${subpath})`)).toEqual([])
+    expect(misplaced).toEqual([])
   })
 })

@@ -96,7 +96,7 @@ Concrete rules:
 
 ## Stability tiers
 
-Every subpath of `package.json` `exports` has a tier, stable or experimental, in the table of `docs/guides/11-reference/subpath-imports.md`, which also states what each tier promises. A new subpath gets its row in the same change. A new export is stable unless it follows a draft or just-introduced upstream contract, or has no consumer and an open design question; then its JSDoc carries `@experimental` and the experimental table gets its row with the reason. `__tests__/lint/stability-tiers.spec.ts` holds both tables to the code.
+Every subpath of `package.json` `exports` has a tier, stable or experimental, in `src/stability-tiers.ts`; what each tier promises is stated in `docs/guides/11-reference/subpath-imports.md#stability-tiers`. A new subpath gets its tier in the same change. A new export is stable unless it follows a draft or just-introduced upstream contract, or has no consumer and an open design question; then its JSDoc carries `@experimental` and `src/stability-tiers.ts` lists it with the subpaths that export it and the reason. `__tests__/lint/stability-tiers.spec.ts` holds that module to the code.
 
 ## App tool naming
 
