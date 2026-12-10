@@ -15,9 +15,27 @@
  * client does.
  *
  * The policy guard reads every view the server serves, with the content
- * security policy its resource declares, and fails on any origin the view
- * would load from that the policy does not cover: a host enforces the
- * declared policy and blocks the rest, so the view would break there.
+ * security policy its resource declares, and fails on an origin the policy
+ * does not cover: a host enforces the declared policy and blocks the rest,
+ * so the view would break there. It sees what can be read without running
+ * the view:
+ *
+ * - in the served HTML, deployer injections included: the `href` or `src` of
+ *   a `link`, `script`, `img` or `iframe`, and `url()` and `@import` in a
+ *   `<style>` block or a `style` attribute;
+ * - in the sources the bundle was built from (its inputs manifest): the
+ *   address given to `fetch`, `new WebSocket`, `new EventSource`,
+ *   `navigator.sendBeacon` and an XMLHttpRequest's `.open(method, address)`,
+ *   any `.src =` assignment, such as `new Image().src`, and an absolute
+ *   address written in a string's `url(…)` or `src="…"`. Such a call or
+ *   assignment whose address is not a string literal is reported, since no
+ *   policy can be checked against it.
+ *
+ * It does not see an address assembled at run time anywhere else (a
+ * `setAttribute('src', …)`, a style property built from a variable, a
+ * dynamic `import()`, a worker), nor what the Apps runtime under
+ * `node_modules` loads. A view that loads from another origin declares it in
+ * `ui.csp` whether or not this guard sees the load.
  */
 
 import fs from 'node:fs'
@@ -910,7 +928,26 @@ describe('the policy each view declares', () => {
   const STYLE_ATTRIBUTE = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
   const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi
   const CSS_IMPORT = /@import\s+(?:url\(\s*)?(['"])([^'"]+)\1/gi
-  const NETWORK_CALL = /\b(fetch|new\s+WebSocket)\s*\(\s*([^,)]*)/g
+  const SCRIPT_LOADS: Array<{ pattern: RegExp; directive: 'connectDomains' | 'resourceDomains' }> =
+    [
+      {
+        pattern:
+          /\b(?<call>fetch|new\s+WebSocket|new\s+EventSource|navigator\.sendBeacon)\s*\(\s*(?<address>[^,;)\n]*)/g,
+        directive: 'connectDomains'
+      },
+      {
+        pattern: /(?<call>\.open)\s*\(\s*(['"`])[A-Za-z]+\2\s*,\s*(?<address>[^,;)\n]*)/g,
+        directive: 'connectDomains'
+      },
+      {
+        pattern: /(?<call>\.src)\s*=(?!=)\s*(?<address>[^,;)\n]*)/g,
+        directive: 'resourceDomains'
+      },
+      {
+        pattern: /(?<call>url\(|src=)\s*\\?['"]?(?<address>(?:https?:|wss?:)?\/\/[^'"\\)\s]+)/g,
+        directive: 'resourceDomains'
+      }
+    ]
 
   interface ResourceCsp {
     connectDomains?: string[]
@@ -977,12 +1014,15 @@ describe('the policy each view declares', () => {
     return loads
   }
 
-  /**
-   * Every origin the view's own sources fetch from or open a socket to, read
-   * from the files its bundle was built from. A call whose address is not a
-   * literal names an origin no policy can be checked against, and is reported
-   * as one.
-   */
+  /** The origin a script load's address names, or a report that it is not a literal. */
+  function addressOrigin(address: string): string | undefined {
+    const trimmed = address.trim()
+    if (/^(?:https?:|wss?:)?\/\//.test(trimmed)) return originOf(trimmed)
+    const literal = /^(['"`])([^'"`$]*)\1$/.exec(trimmed)
+    return literal ? originOf(literal[2]!) : 'an address that is not a literal'
+  }
+
+  /** Every origin the view's own sources load from, by the forms this file's header lists. */
   function scriptLoads(appName: string): Load[] {
     const manifest = path.join(APPS_DIR, 'dist', `${appName}.inputs.json`)
     const inputs = JSON.parse(fs.readFileSync(manifest, 'utf8')) as string[]
@@ -990,12 +1030,13 @@ describe('the policy each view declares', () => {
       .filter((input) => /\.(js|ts|mjs)$/.test(input))
       .flatMap((input) => {
         const source = fs.readFileSync(path.join(REPO_ROOT, input), 'utf8')
-        return [...source.matchAll(NETWORK_CALL)].flatMap(([, call, argument]) => {
-          const by = `${call!.replace(/\s+/g, ' ')} in ${input}`
-          const literal = /^(['"`])([^'"`$]*)\1$/.exec(argument!.trim())
-          const origin = literal ? originOf(literal[2]!) : 'an address that is not a literal'
-          return origin ? [{ origin, directive: 'connectDomains' as const, by }] : []
-        })
+        return SCRIPT_LOADS.flatMap(({ pattern, directive }) =>
+          [...source.matchAll(pattern)].flatMap(({ groups }) => {
+            const origin = addressOrigin(groups!.address!)
+            const by = `${groups!.call!.replace(/\s+/g, ' ')} in ${input}`
+            return origin ? [{ origin, directive, by }] : []
+          })
+        )
       })
   }
 
