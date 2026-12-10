@@ -20,7 +20,9 @@
  * it, and a harness honouring `transient` could drop the only copy.
  *
  * Also covered: the policy, permissions, border preference and origin an app
- * declares reach the host on the `resources/read` content item.
+ * declares reach the host on the `resources/read` content item, and apps
+ * sharing a view that declare different policies are refused at start-up,
+ * since a view is served with one and the other would be dropped silently.
  */
 
 import { type CallToolResult, Client, InMemoryTransport } from '@modelcontextprotocol/client'
@@ -28,13 +30,14 @@ import { type CallToolResult, Client, InMemoryTransport } from '@modelcontextpro
 import type { ApiClient } from '#src/core/api-client.js'
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import { type AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { createWorkflowPanelApp } from '#src/mcp/apps/workflow-panel-app/index.js'
 import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
 import { InMemoryDomainAdapter } from '#src/mcp/domain/adapters/index.js'
 import { DomainRegistry } from '#src/mcp/domain/registry.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
-import type { ClientIdentity } from '#src/mcp/protocol/protocol-definitions.js'
+import type { AppResourcePolicy, ClientIdentity } from '#src/mcp/protocol/protocol-definitions.js'
+import { SchemaValidationError } from '#src/mcp/schema/schema-validation-error.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { DATA_TOOL_CLASSES } from '#src/mcp/tools/data/index.js'
 import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
@@ -296,7 +299,59 @@ describe('what a result claims the user saw', () => {
   })
 })
 
+function sharedViewApp(toolName: string, ui?: AppResourcePolicy): AppDefinition {
+  return {
+    toolName,
+    resourceUri: 'ui://bookshelf/shelf-app',
+    name: toolName,
+    description: 'Shows a shelf',
+    toolInputSchema: {},
+    ...(ui && { ui }),
+    handleToolCall: async () => textResult('{}'),
+    getHtml: () => '<!doctype html><html><head></head><body>Shelf</body></html>'
+  }
+}
+
+function startWith(apps: AppDefinition[]) {
+  return () =>
+    createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      transport: 'in-memory',
+      toolRegistry: new ToolRegistry({ toolClasses: {}, models: {} }),
+      appRegistry: new AppRegistry(apps),
+      getAccessToken: async () => 'token'
+    })
+}
+
 describe('the policy a view declares', () => {
+  it('apps sharing a view that declare different policies are refused at start-up, naming both and the view', () => {
+    const start = startWith([
+      sharedViewApp('show_shelf_app', { csp: { connectDomains: ['https://first.test'] } }),
+      sharedViewApp('shelve_book_app', { csp: { connectDomains: ['https://second.test'] } })
+    ])
+
+    expect(start).toThrow(SchemaValidationError)
+    expect(start).toThrow(
+      /show_shelf_app and shelve_book_app share the view ui:\/\/bookshelf\/shelf-app but declare different ui policies/
+    )
+  })
+
+  it('apps sharing a view start when they declare the same policy, or one of them declares it', () => {
+    const policy = { prefersBorder: true, csp: { resourceDomains: ['https://cdn.test'] } }
+    const reordered = { csp: { resourceDomains: ['https://cdn.test'] }, prefersBorder: true }
+
+    expect(
+      startWith([
+        sharedViewApp('show_shelf_app', policy),
+        sharedViewApp('shelve_book_app', reordered)
+      ])
+    ).not.toThrow()
+    expect(
+      startWith([sharedViewApp('show_shelf_app', policy), sharedViewApp('shelve_book_app')])
+    ).not.toThrow()
+  })
+
   it("an app's declared policy, permissions and border reach the host on the resource it reads", async () => {
     const ui = {
       csp: {

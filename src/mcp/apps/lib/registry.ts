@@ -121,8 +121,9 @@ export interface AppDefinition {
    * origin (`domain`, in the format each host documents). Served on the
    * `resources/read` content item as `_meta.ui`. A host blocks every origin
    * the policy does not name, so it must cover everything the view loads.
-   * Apps sharing a `resourceUri` share its view, declared by the first of
-   * them that sets `ui`.
+   * Apps sharing a `resourceUri` share its view and its policy: one of them
+   * may declare it, or each the same one; `createServer` refuses at
+   * start-up apps sharing a view that declare different policies.
    */
   ui?: AppResourcePolicy
 }
@@ -318,6 +319,26 @@ export class AppRegistry {
     return groups
   }
 
+  /**
+   * Each pair of apps that share a view but declare different `ui`
+   * policies, the first app to declare one paired with each that differs
+   * from it. Empty when every view has one policy.
+   */
+  getViewPolicyConflicts(): Array<{ resourceUri: string; toolNames: [string, string] }> {
+    const declared = new Map<string, { toolName: string; policy: string }>()
+    const conflicts: Array<{ resourceUri: string; toolNames: [string, string] }> = []
+    for (const [toolName, app] of this._apps) {
+      if (!app.resourceUri || !app.ui) continue
+      const policy = canonicalJson(app.ui)
+      const first = declared.get(app.resourceUri)
+      if (!first) declared.set(app.resourceUri, { toolName, policy })
+      else if (first.policy !== policy) {
+        conflicts.push({ resourceUri: app.resourceUri, toolNames: [first.toolName, toolName] })
+      }
+    }
+    return conflicts
+  }
+
   /** Look up a registered app by tool name. */
   getApp(toolName: string): AppDefinition | undefined {
     return this._apps.get(toolName)
@@ -505,6 +526,18 @@ export class AppRegistry {
     const json = escapeJsonForScript(JSON.stringify(this._kindRenderHints))
     return `<script>window.__MCP_RUNE_KIND_RENDERERS__=${json};</script>`
   }
+}
+
+/** JSON in which every object's keys are sorted, so equal policies compare equal. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
 }
 
 function listedWithoutViews(app: AppDefinition): boolean {

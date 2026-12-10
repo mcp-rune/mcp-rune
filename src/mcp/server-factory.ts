@@ -136,6 +136,36 @@ function unroutedSearchGroups(
   )
 }
 
+function conflictingViewPolicies(appRegistry: AppRegistry | undefined): Issue[] {
+  return (appRegistry?.getViewPolicyConflicts?.() ?? []).map(({ resourceUri, toolNames }) => ({
+    level: 'error' as const,
+    scope: 'app' as const,
+    model: toolNames[1],
+    message:
+      `${toolNames[0]} and ${toolNames[1]} share the view ${resourceUri} ` +
+      'but declare different ui policies, and a view is served with one',
+    hint: `declare the same ui on both, or on one of them only`
+  }))
+}
+
+/**
+ * Refuse, or under `validate: 'warn'` log, apps sharing a view that declare
+ * different policies. Checked once the tool-flow extensions have registered
+ * their apps, so theirs are checked too.
+ */
+function validateViewPolicies(
+  appRegistry: AppRegistry | undefined,
+  validate: CreateServerConfig['validate'],
+  name: string
+): void {
+  if (validate === 'off') return
+  const errors = conflictingViewPolicies(appRegistry)
+  if (errors.length === 0) return
+  const report = { errors, warnings: [] }
+  if (validate === 'warn') logger.warn(formatReport(report), { service: name })
+  else throw new SchemaValidationError(report)
+}
+
 const NO_REGISTRY = {}
 
 /**
@@ -196,6 +226,7 @@ function prepareRegistries(
     }
     applyToolFlowExtensions(toolFlowExtensions, appRegistry, extraContext, name)
   }
+  validateViewPolicies(appRegistry, validate, name)
 
   entries.set(key, extraContext)
   return extraContext
