@@ -263,6 +263,35 @@ describe('backend tokens in OAuth mode', () => {
     expect(served.server.authServer.exchanges).toHaveLength(2)
   })
 
+  it('a backend token whose exchange response carries no expires_in is reused for 60 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const served = await serve()
+    served.server.authServer.exchangeExpiresIn = null
+    const clientToken = userToken(served)
+    const startedAt = Date.now()
+
+    readerIn(await call(served, clientToken))
+    vi.setSystemTime(startedAt + 59_000)
+    readerIn(await call(served, clientToken))
+    const withinTheMinute = served.server.authServer.exchanges.length
+    vi.setSystemTime(startedAt + 61_000)
+    readerIn(await call(served, clientToken))
+
+    expect(withinTheMinute).toBe(1)
+    expect(served.server.authServer.exchanges).toHaveLength(2)
+  })
+
+  it('a backend token that expires within 30 seconds is not reused', async () => {
+    const served = await serve()
+    served.server.authServer.exchangeExpiresIn = 20
+    const clientToken = userToken(served)
+
+    readerIn(await call(served, clientToken))
+    readerIn(await call(served, clientToken))
+
+    expect(served.server.authServer.exchanges).toHaveLength(2)
+  })
+
   it('a new client token from the same user gets a backend token of its own', async () => {
     const served = await serve()
 
