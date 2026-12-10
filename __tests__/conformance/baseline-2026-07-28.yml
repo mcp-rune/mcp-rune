@@ -6,12 +6,20 @@
 # failing outside this list and on an entry here that now passes, so an entry
 # is removed in the change that makes its scenario pass.
 server:
-  # Two of its checks call diagnostic tools the framework cannot build: one
-  # that needs the client's `sampling` capability, refused with -32021 when
-  # the request does not declare it, and one that asks for input while its
-  # response streams. A tool asks for input through an input-required result
-  # from #437 on; sampling is deprecated by SEP-2577 and not adopted.
-  - server-stateless
+  # `server-stateless` is listed by check, so a regression in any of its
+  # other checks fails the run. Two checks call a diagnostic tool that needs
+  # the client's `sampling` capability and is refused with -32021 when the
+  # request does not declare it; sampling is deprecated by SEP-2577 and not
+  # adopted.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  # A diagnostic tool asks for input while its response streams; a tool asks
+  # for input through an input-required result from #437 on.
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  # A warning on a SHOULD: a server that can change its lists notifies open
+  # `subscriptions/listen` streams. The framework's lists are fixed for the
+  # life of the process, so no `list_changed` is ever sent.
+  - server-stateless:sep-2575-server-sends-tools-list-changed-on-subscription
   # The framework registers no resources but an app's `ui://` view, served
   # as HTML, so no `test://` resource or template can be declared.
   - resources-read-text

@@ -4,12 +4,18 @@
  * scenario that never ran (misspelled, or renamed by a suite upgrade).
  *
  * The suite writes one directory per scenario into its output directory,
- * named `server-<scenario>-<timestamp>`.
+ * named `server-<scenario>-<timestamp>`. A baseline entry names a scenario,
+ * or one check of it as `<scenario>:<check-id>`.
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
 
 const RESULT_DIRECTORY = /^server-(.+)-\d{4}-\d{2}-\d{2}T[\d-]+Z$/
+
+/** The scenario a baseline entry names: the whole entry, or what precedes `:<check-id>`. */
+function scenarioOf(entry) {
+  return entry.split(':')[0]
+}
 
 export function readBaseline(file) {
   return readFileSync(file, 'utf8')
@@ -35,7 +41,7 @@ export function checkRun({ outputDir, baseline, singleScenario = false }) {
   if (ran.size === 0) return ['No scenario ran: the suite wrote no result.']
   if (singleScenario) return []
   return baseline
-    .filter((entry) => !ran.has(entry))
+    .filter((entry) => !ran.has(scenarioOf(entry)))
     .map((entry) => `Baseline entry "${entry}" matches no scenario that ran.`)
 }
 

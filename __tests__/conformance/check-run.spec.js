@@ -56,6 +56,22 @@ describe('checkRun', () => {
     expect(checkRun({ outputDir, baseline: ['logging-set-level'] })).toEqual([])
   })
 
+  it('a baseline entry naming one check matches the scenario that ran it', () => {
+    scenarioRan('server-stateless')
+
+    expect(
+      checkRun({
+        outputDir,
+        baseline: [
+          'server-stateless:sep-2575-missing-capability-http-400',
+          'server-stateles:sep-2575-missing-capability-http-400'
+        ]
+      })
+    ).toEqual([
+      'Baseline entry "server-stateles:sep-2575-missing-capability-http-400" matches no scenario that ran.'
+    ])
+  })
+
   it('leaves the baseline unchecked when one scenario was requested', () => {
     scenarioRan('ping')
 
