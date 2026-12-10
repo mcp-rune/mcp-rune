@@ -86,7 +86,7 @@ interface DataLayer {
 
   readonly models: ModelsRegistry
   readonly defaultConvention: BaseConvention
-  readonly endpointResolver: EndpointResolver // unstable; for custom-actions
+  readonly endpointResolver: EndpointResolver // for extensions that resolve their own URLs
 }
 ```
 
@@ -113,7 +113,7 @@ interface DataLayer {
  * @property {(parentModel: string, childResource: string) => NestedValidationResult} validateNestedResource
  * @property {ModelsRegistry} models
  * @property {BaseConvention} defaultConvention  wire-format default resolved at construction
- * @property {EndpointResolver} endpointResolver  unstable; for custom-actions
+ * @property {EndpointResolver} endpointResolver  for extensions that resolve their own URLs
  */
 ```
 

@@ -130,11 +130,23 @@ export interface ToolHandlerExtra {
   signal?: AbortSignal
   sendNotification?: (notification: ToolNotification) => Promise<void>
   _meta?: { progressToken?: string | number; [key: string]: unknown }
-  /** The client's answers to the input the previous round of this call asked for, unvalidated. */
+  /**
+   * The client's answers to the input the previous round of this call asked for, unvalidated.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+   */
   inputResponses?: Record<string, unknown>
-  /** The state the previous round of this call returned, its seal verified. */
+  /**
+   * The state the previous round of this call returned, its seal verified.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+   */
   requestState?: JsonValue
-  /** The ways this call's client can be asked for input; none when absent. */
+  /**
+   * The ways this call's client can be asked for input; none when absent.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+   */
   elicitationModes?: readonly ElicitationMode[]
 }
 
@@ -328,6 +340,8 @@ export class BaseTool {
    * `execute` receives what the hooks left. A tool that takes values from
    * `inputResponse` into its arguments merges them here, never in `execute`.
    * The default returns `args` unchanged.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   completeArgs(args: Record<string, unknown>): Record<string, unknown> {
     return args
@@ -520,6 +534,8 @@ export class BaseTool {
    * counting as form only, and the server has a channel to reach it, which a
    * 2025-11-25 client over HTTP does not. A tool asks through `requireInput`
    * only when this holds, and otherwise answers without asking.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected canAsk(mode: ElicitationMode): boolean {
     return this._extra?.elicitationModes?.includes(mode) ?? false
@@ -533,6 +549,8 @@ export class BaseTool {
    * client, which can read it but not alter it, and refuses it after ten
    * minutes, from another principal, or on a call to another tool or with
    * other arguments. Never ask a form for a secret.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected requireInput(inputRequests: InputRequests, state?: JsonValue): InputRequiredResult {
     if (Object.keys(inputRequests).length === 0 && state === undefined) {
@@ -549,6 +567,8 @@ export class BaseTool {
    * A request for the user to fill in a form `schema` describes: a Zod
    * object of strings, numbers, booleans and enums. Pass the same schema to
    * `inputResponse` to read the answer.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected elicit(message: string, schema: z.ZodObject): FormElicitationRequest {
     return formElicitation(message, schema)
@@ -559,6 +579,8 @@ export class BaseTool {
    * its content validated against `schema`, declined, or cancelled.
    * `undefined` when this call carries no answer to it, or the content does
    * not match `schema`; a tool then asks again.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
    */
   protected inputResponse<S extends ZodTypeAny>(
     key: string,
@@ -567,7 +589,11 @@ export class BaseTool {
     return readElicitationResponse(this._extra?.inputResponses, key, schema)
   }
 
-  /** The state the previous round of this call handed to `requireInput`; `undefined` on its first round. */
+  /**
+   * The state the previous round of this call handed to `requireInput`; `undefined` on its first round.
+   *
+   * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+   */
   protected requestState<T extends JsonValue = JsonValue>(): T | undefined {
     return this._extra?.requestState as T | undefined
   }

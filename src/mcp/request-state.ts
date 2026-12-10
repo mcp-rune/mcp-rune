@@ -16,7 +16,11 @@ import { randomBytes } from 'node:crypto'
 import { REQUEST_STATE_MIN_KEY_BYTES, type RequestStateSealing } from '#src/mcp/protocol/index.js'
 import * as logger from '#src/runtime/logger.js'
 
-/** The `requestState` option of `HttpServer` and `StdioServer`. */
+/**
+ * The `requestState` option of `HttpServer` and `StdioServer`.
+ *
+ * @experimental Holds one key, and a key ring that rotates without failing the requests in flight is an open design question. Its tier is declared in `src/stability-tiers.ts`.
+ */
 export interface RequestStateOptions {
   /**
    * The HMAC-SHA256 key: random bytes, at least 32 of them, such as the

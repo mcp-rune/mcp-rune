@@ -117,6 +117,8 @@ interface HttpServerConfig {
    * serving this endpoint. Omitted, each process draws a random key and
    * warns, and a retry reaching another process is refused. See
    * `src/mcp/request-state.ts`.
+   *
+   * @experimental Carries `RequestStateOptions`, which a minor release may change or remove. Its tier is declared in `src/stability-tiers.ts`.
    */
   requestState?: RequestStateOptions
 }

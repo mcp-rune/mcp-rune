@@ -62,6 +62,7 @@ export {}
 
 | Subpath | What lives there |
 | --- | --- |
+| `@mcp-rune/mcp-rune` | The three base classes, `BaseModel`, `BasePrompt` and `BaseTool`, and the search config types `SearchConfig`, `QueryConfig`, `LookupConfig`. |
 | `@mcp-rune/mcp-rune/core` | Framework primitives — `ApiClient` + `ApiClientHttpError` (types), `Config`, `loadConfig`, `frameworkConfigSchema` (logging/runtime fragment to spread into your schema), env helpers, response helpers, startup tracker. **Does NOT contain `BaseModel`** — that moved to `/models`. |
 | `@mcp-rune/mcp-rune/models` | `BaseModel`; the kinds vocabulary — `getKind`, `kindOptsFrom`, `resolveInputType`, `registerKind`, `UnknownKindError`, `KnownKind`; `AttributeDefinition`, `AssociationConfig`; the boot validators (`validateRegistries`, `SchemaValidationError`); the 17 built-in kind descriptors. |
 | `@mcp-rune/mcp-rune/server` | `StdioServer`, `HttpServer`, `createServer` factory. |
@@ -84,6 +85,25 @@ export {}
 | `@mcp-rune/mcp-rune/runtime/integrations/pgvector` | `createPgvectorAdapter` — `VectorStorageAdapter` backed by Postgres + pgvector. |
 | `@mcp-rune/mcp-rune/db` | `getPool`, `setPool`, `query` — minimal PG client over a `pg.Pool` you construct (install `pg` yourself). |
 | `@mcp-rune/mcp-rune/db/migrations` | Versioned SQL migrations as a JS array plus the drift guards `getPendingMigrations`, `assertMigrationsCurrent`, `PendingMigrationsError` — feed to your migration runner. |
+
+## Stability tiers
+
+Every symbol the package exports sits in one of three tiers. [`src/stability-tiers.ts`](../../../src/stability-tiers.ts) declares the tier of each subpath of `exports`, and lists each experimental symbol inside a stable subpath with the subpaths that export it and the reason it is experimental.
+
+- **Stable.** Removing it, renaming it, or narrowing what it accepts or widening what it returns is a breaking change, made only in a major release and listed under **BREAKING** in [`CHANGELOG.md`](../../../CHANGELOG.md). A minor release only adds to it.
+- **Experimental.** Tagged `@experimental` in its JSDoc, followed by its reason in a sentence and the module that declares the tiers, which editors show on hover. It may change or go in a minor release, never in a patch, and the change is listed under **BREAKING** in the changelog with what to do. A symbol is experimental only for a concrete reason to expect a break: it follows an upstream contract that is a draft or was just introduced, or it has no consumer yet and an open design question.
+- **Internal.** Everything `exports` does not reach, and, inside what it reaches, a member whose name starts with `_` or that is tagged `@internal`. It changes in any release without a note. No subpath is internal.
+
+A stable type may name an experimental one: a stable result type may hold an experimental variant. A member whose own type is experimental, such as an option of a stable constructor, is tagged `@experimental` too, so the line a deployer writes shows it, and it changes or goes with that type in a minor release.
+
+A tier covers the TypeScript surface: names, signatures and types. A document or wire format the framework serves follows its upstream specification, and when that specification is a draft, a minor release may change it to follow the draft, listed in the changelog. The signature of `cimdExtension` is stable, while the Client ID Metadata Document it serves follows an IETF draft.
+
+### Moving between tiers
+
+- A new export is stable unless it meets the experimental rule, and then it is tagged `@experimental` and listed in `src/stability-tiers.ts`, with its reason, in the same change.
+- An experimental symbol becomes stable in a minor release, when the contract it follows is final and has shipped in a host, or its design question is settled and it has a consumer: the tag and its entry go, and the changelog says so.
+- A stable symbol becomes experimental only in a major release, as a breaking change.
+- `__tests__/lint/stability-tiers.spec.ts` fails when a subpath of `exports` has no tier, when a symbol is tagged `@experimental` without an entry or without its reason, when a public member whose type is experimental is not tagged, and when an entry names a symbol that is not tagged, or names other subpaths than those that export it.
 
 ## Why subpath imports
 

@@ -241,13 +241,25 @@ export interface UrlElicitationRequest {
   }
 }
 
-/** How a client can ask the user for input: a form it shows, or a URL the user opens. */
+/**
+ * How a client can ask the user for input: a form it shows, or a URL the user opens.
+ *
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+ */
 export type ElicitationMode = 'form' | 'url'
 
-/** One request for input a tool sends the client. */
+/**
+ * One request for input a tool sends the client.
+ *
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+ */
 export type InputRequest = FormElicitationRequest | UrlElicitationRequest
 
-/** The requests for input of one result, keyed by names the tool chooses. */
+/**
+ * The requests for input of one result, keyed by names the tool chooses.
+ *
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
+ */
 export type InputRequests = Record<string, InputRequest>
 
 /**
@@ -256,6 +268,8 @@ export type InputRequests = Record<string, InputRequest>
  * and the answers. `requestState` is handed back to the tool on that call;
  * the server seals it before it leaves, so the client can read it but cannot
  * alter it. At least one of the two is present.
+ *
+ * @experimental Follows the input-required results MCP revision 2026-07-28 introduced, which few hosts speak yet. Its tier is declared in `src/stability-tiers.ts`.
  */
 export interface InputRequiredResult {
   resultType: 'input_required'
@@ -281,6 +295,8 @@ export interface PromptMessage {
 /**
  * Who may reuse a cacheable result: `public` may be shared across callers and
  * by shared caches, `private` only by the caller it was served to.
+ *
+ * @experimental Follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type CacheScope = 'public' | 'private'
 
@@ -288,6 +304,8 @@ export type CacheScope = 'public' | 'private'
  * How long, and by whom, a revision 2026-07-28 client may reuse a cacheable
  * result (`ttlMs` and `cacheScope` on the wire). A field left out takes the
  * framework's default: five minutes, `private`.
+ *
+ * @experimental Follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced. Its tier is declared in `src/stability-tiers.ts`.
  */
 export interface CacheHint {
   /** Milliseconds the result stays fresh; a non-negative integer, `0` meaning stale at once. */
@@ -349,6 +367,8 @@ export interface ProtocolTransport {
  * The protocol revision a request is served under: `modern` for 2026-07-28,
  * where every request carries its version and the client's identity, and
  * `legacy` for 2025-11-25, opened by the `initialize` handshake.
+ *
+ * @experimental A later MCP revision may add a value. Its tier is declared in `src/stability-tiers.ts`.
  */
 export type ProtocolEra = 'legacy' | 'modern'
 
@@ -403,6 +423,7 @@ export interface AppResourcePolicy {
 export interface McpServerRequest {
   /** `streamable-http` or `stdio`. */
   transport: string
+  /** @experimental Carries `ProtocolEra`, which a minor release may widen. Its tier is declared in `src/stability-tiers.ts`. */
   era: ProtocolEra
   client: ClientIdentity
   /** The caller the request's token names; absent in token mode and over stdio. */
@@ -413,7 +434,7 @@ export interface McpServerRequest {
    * @deprecated There is no session: always `undefined`, and `createServer`
    * ignores it. Typed `never` so a callback written for the session-shaped
    * request, as every published scaffolder generates, still compiles. Removed
-   * once the scaffolder no longer generates it.
+   * before 1.0.0.
    */
   sessionId: never
 }

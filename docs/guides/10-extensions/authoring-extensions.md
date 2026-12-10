@@ -676,9 +676,9 @@ A "one function that registers all three surfaces" sugar layer would have to kee
 
 The decision is documented in the extensibility ADR with a concrete trigger for revisiting: if real-world deployers consistently ship integrations where >50% of LOC is wiring boilerplate across the three config maps, the sugar becomes justified. Until then, the convention is documentation, not API. For the deployer-facing version of this recipe, see [Extension Recipes — Stripe-style integration](./extension-recipes.md#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration).
 
-## Pre-1.0 stability
+## Stability
 
-`ApiExtensionContext`, `HttpExtensionContext`, and the `ModelService` mixin contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **pre-1.0** — they may change in minor releases. Breaking changes are called out in `CHANGELOG.md`. Post-1.0 these shapes are major-version-locked.
+`ApiExtensionContext`, `HttpExtensionContext`, `ToolFlowExtensionContext`, and the `ModelService` mixin contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under **BREAKING** in `CHANGELOG.md`.
 
 If you publish your extension as a separate package, pin a `peerDependencies` range:
 

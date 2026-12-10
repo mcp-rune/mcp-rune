@@ -69,6 +69,8 @@ interface CreateServerConfig {
    * The revision the server serves: `modern` (2026-07-28) or `legacy`
    * (2025-11-25, the default). A `modern` server declares `logging`, so a
    * tool's log message reaches a client whose request names a log level.
+   *
+   * @experimental Carries `ProtocolEra`, which a minor release may widen. Its tier is declared in `src/stability-tiers.ts`.
    */
   era?: ProtocolEra
   /**
@@ -81,7 +83,7 @@ interface CreateServerConfig {
   /**
    * @deprecated There is no session: ignored, and always `undefined` in the
    * request `HttpServer` and `StdioServer` hand their `createServer` option.
-   * Removed once the published scaffolder no longer passes it.
+   * Removed before 1.0.0.
    */
   sessionId?: string
   toolRegistry: ToolRegistry
@@ -110,6 +112,8 @@ interface CreateServerConfig {
    * framework cannot tell. Declare `scope: 'public'` only when every caller
    * gets the same lists. An app's UI resource is the same for every caller,
    * so its `resources/read` is `public` whatever `scope` says, for `ttlMs`.
+   *
+   * @experimental Carries `CacheHint`, which a minor release may change or remove. Its tier is declared in `src/stability-tiers.ts`.
    */
   cache?: CacheHint
   /**
