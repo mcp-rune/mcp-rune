@@ -12,14 +12,21 @@
  * an error result naming the model, the attribute and the kind, without
  * echoing the record's values.
  *
+ * A list answers whatever pagination its convention reports: the default
+ * convention passes the backend's `meta` through as it is, so a nested
+ * `page`, a `null` total or a string total still returns the records.
+ *
  * The schemas are checked here with an independent JSON Schema 2020-12
  * validator, not the one the server uses.
  */
 
 import { Ajv2020 } from 'ajv/dist/2020.js'
 
+import type { ApiClient } from '#src/core/api-client.js'
 import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
 import { createModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
+import { BaseModel } from '#src/mcp/models/base-model.js'
+import type { AttributesConfig } from '#src/mcp/models/model-definitions.js'
 import type { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { DATA_TOOL_CLASSES } from '#src/mcp/tools/data/index.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -230,5 +237,73 @@ describe('a backend value that contradicts its kind', () => {
       expect(text).not.toContain(DUNE.title)
       expect(text).not.toContain(DUNE.summary)
     }
+  })
+})
+
+describe('a model on the default convention', () => {
+  class Reader extends BaseModel {
+    static override description = 'A person who borrows books'
+    static override api = { endpoint: 'readers' }
+    static override attributes: AttributesConfig = {
+      name: { type: 'string', required: true },
+      visits: { type: 'integer' }
+    }
+  }
+  const READER = { id: 1, name: 'Ada', visits: 3 }
+
+  function defaultConventionTool(listResponse: unknown): BaseTool {
+    const models = { reader: Reader }
+    const apiClient = {
+      get: async (path: string) => (path.includes('/') ? { ...READER } : listResponse)
+    } as unknown as ApiClient
+    return new DATA_TOOL_CLASSES.find_records({
+      models,
+      modelLayer: createModelLayerFactory(models),
+      dataLayer: new ModelService({ apiClient, models })
+    })
+  }
+
+  const LIST_RESPONSES: unknown[] = [
+    [READER],
+    { data: [READER] },
+    { data: [READER], meta: { page: 1, per_page: 20, total: 1, total_pages: 1 } },
+    { data: [READER], meta: { page: { number: 1, size: 20 } } },
+    { data: [READER], meta: { total: null, page: 1 } },
+    { data: [READER], meta: { current_page: 1, total: '1' } }
+  ]
+
+  it('a list returns its records whatever pagination the backend reports in meta', async () => {
+    const outcomes = []
+    for (const response of LIST_RESPONSES) {
+      const instance = defaultConventionTool(response)
+      const result = (await instance.execute({ model: 'reader' })) as ToolResult
+      const validate = ajv.compile(instance.outputSchema!)
+      outcomes.push({
+        response,
+        isError: result.isError ?? false,
+        records: (result.structuredContent as { records?: unknown[] } | undefined)?.records,
+        valid: validate(result.structuredContent),
+        errors: validate.errors ?? null
+      })
+    }
+
+    expect(outcomes).toEqual(
+      LIST_RESPONSES.map((response) => ({
+        response,
+        isError: false,
+        records: [READER],
+        valid: true,
+        errors: null
+      }))
+    )
+  })
+
+  it("a record found by id validates against its model's record schema", async () => {
+    const instance = defaultConventionTool([])
+    const result = (await instance.execute({ model: 'reader', record_id: '1' })) as ToolResult
+
+    expect(result.isError).toBeFalsy()
+    expect(result.structuredContent).toEqual({ model: 'reader', record: READER })
+    expect(ajv.compile(instance.outputSchema!)(result.structuredContent)).toBe(true)
   })
 })

@@ -71,13 +71,8 @@ export const LIST_MODELS_OUTPUT_SCHEMA: JsonSchema = {
 
 const PAGINATION: JsonSchema = {
   type: 'object',
-  description: 'Where this page sits in the list, as the backend reports it',
-  properties: {
-    page: { type: 'number' },
-    per_page: { type: 'number' },
-    total: { type: 'number' },
-    total_pages: { type: 'number' }
-  }
+  description:
+    "Where this page sits in the list, as the model's convention reports it: the default convention passes the backend's `meta` through unchanged, or answers `page`, `per_page` and `total` when the backend sends none"
 }
 
 function definitionRef(model: string): string {
