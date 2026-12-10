@@ -495,18 +495,23 @@ export class HttpServer {
    * Build the server for one request with the `createServer` option. With
    * `scopes.filterLists`, a server not filtered by the request's granted
    * scopes would hold operations the middleware let through as unknown, so
-   * it is refused.
+   * it is refused. The errors name no scope: a request's reply carries them.
    */
   private _buildServer(request: McpServerRequest): McpServerHandle {
     const server = this.mcp.createServer(request)
+    if (!this._scopes?.filterLists) return server
     const filteredBy = grantedScopesOf(server)
-    if (
-      this._scopes?.filterLists &&
-      !(filteredBy && sameScopes(filteredBy, request.grantedScopes ?? []))
-    ) {
+    if (!filteredBy) {
       throw new Error(
         "HttpServer scopes.filterLists: the createServer option must pass the request's " +
           'grantedScopes on to createServer, which builds a server holding only what they satisfy.'
+      )
+    }
+    if (!sameScopes(filteredBy, request.grantedScopes ?? [])) {
+      throw new Error(
+        'HttpServer scopes.filterLists: the createServer option built a server for other scopes ' +
+          "than the request grants; pass each request's own grantedScopes on to createServer, " +
+          'never a fixed set or a server built for another request.'
       )
     }
     return server
@@ -514,7 +519,9 @@ export class HttpServer {
 
   /**
    * Build one server, as a request would, and close it: a configuration that
-   * boot validation or a tool-flow extension refuses throws here.
+   * boot validation or a tool-flow extension refuses throws here. With
+   * `scopes.filterLists` it is built for a scope no token grants, so a
+   * callback that passes a fixed set of scopes throws here too.
    */
   private async _buildOnce(): Promise<void> {
     const server = this._buildServer({
@@ -522,7 +529,7 @@ export class HttpServer {
       sessionId: undefined as never,
       era: 'modern',
       client: {},
-      ...(this._scopes?.filterLists && { grantedScopes: [] }),
+      ...(this._scopes?.filterLists && { grantedScopes: [START_UP_SCOPE] }),
       getAccessToken: async () => {
         throw new Error('No request is being served.')
       }
@@ -655,6 +662,8 @@ export class HttpServer {
     process.exit(0)
   }
 }
+
+const START_UP_SCOPE = 'mcp-rune:start-up-check'
 
 function sameScopes(a: readonly string[], b: readonly string[]): boolean {
   const left = new Set(a)

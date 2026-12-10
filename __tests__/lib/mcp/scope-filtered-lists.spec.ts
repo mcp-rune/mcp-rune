@@ -664,6 +664,28 @@ describe('lists filtered by the caller scopes', () => {
     await expect(httpServer.start()).rejects.toThrow(/filterLists.*getDeclaredScopes/)
   })
 
+  it("a server built for another caller's scopes is refused for this request", async () => {
+    const { url, authServer } = await serve({
+      build: (request) => ({ ...request, grantedScopes: ['tasks:read'] })
+    })
+    const writer = authServer.issueToken('tasks:read tasks:write books:read')
+
+    for (const era of ERAS) {
+      const reply = await post(era, url, 'tools/list', {}, writer)
+      expect(reply.status).toBe(500)
+    }
+  })
+
+  it('filterLists refuses to start when createServer is handed a fixed set of scopes', async () => {
+    const { httpServer } = await serve({
+      build: (request) => ({ ...request, grantedScopes: [] })
+    })
+
+    await expect(httpServer.start()).rejects.toThrow(
+      /filterLists.*each request's own grantedScopes/
+    )
+  })
+
   it('without filterLists every caller is listed every tool, prompt and app', async () => {
     const { url, authServer } = await serve({ filterLists: false })
     const reader = authServer.issueToken('tasks:read')

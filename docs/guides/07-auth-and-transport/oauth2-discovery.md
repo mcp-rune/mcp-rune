@@ -335,7 +335,7 @@ Protected Resource Metadata lists in `scopes_supported` the minimal set basic us
 
 ### Listing each caller only what its scopes allow
 
-By default every caller is listed every tool, prompt and app, and learns what an operation needs from its `403`. Add `filterLists: true` to the `scopes` option to list each caller only what its token's scopes, with their implications, satisfy. `HttpServer` then hands the scopes the token grants to your `createServer` callback as `grantedScopes`, on the request it receives; a callback that spreads the request into `createServer`, as the guides show, passes them on, and `start()` rejects one that does not. The server built for the request holds only the tools, prompts and apps those scopes satisfy:
+By default every caller is listed every tool, prompt and app, and learns what an operation needs from its `403`. Add `filterLists: true` to the `scopes` option to list each caller only what its token's scopes, with their implications, satisfy. `HttpServer` then hands the scopes the token grants to your `createServer` callback as `grantedScopes`, on the request it receives; a callback that spreads the request into `createServer`, as the guides show, passes them on, and `start()` rejects one that drops them or passes a fixed set. The server built for the request holds only the tools, prompts and apps those scopes satisfy:
 
 - `tools/list`, `prompts/list` and `resources/list` hold only those; `get_prompt_guide` offers, and the `create_model` and `update_model` descriptions name, only the guides the caller may read.
 - `suggest_workflow`, `get_workflow_step` and `get_domain_context` name only the tools the caller is listed, and offer no workflow whose steps need another.
