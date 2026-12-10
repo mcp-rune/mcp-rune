@@ -111,12 +111,30 @@ export interface RegisterOptions {
 
 const BUILT_IN_OWNER = '<built-in>'
 
+/**
+ * The arguments `promptClass` declares in `static arguments`, or none. A class
+ * that does not extend `BasePrompt`, which a hand-written registry may return,
+ * reaches `Function.prototype.arguments` instead, an accessor that throws in
+ * strict code, so only a static the class or an ancestor defines is read.
+ */
+function argumentsDeclaredBy(promptClass: PromptClass): readonly PromptArgument[] {
+  for (
+    let owner: unknown = promptClass;
+    typeof owner === 'function' && owner !== Function.prototype;
+    owner = Object.getPrototypeOf(owner)
+  ) {
+    const descriptor = Object.getOwnPropertyDescriptor(owner, 'arguments')
+    if (descriptor) return Array.isArray(descriptor.value) ? descriptor.value : []
+  }
+  return []
+}
+
 /** The arguments `promptClass` declares, of `args`; every one of `args` when it declares none. */
 function declaredArguments(
   promptClass: PromptClass,
   args: Record<string, string>
 ): Record<string, string> {
-  const declared = promptClass.arguments ?? []
+  const declared = argumentsDeclaredBy(promptClass)
   if (declared.length === 0) return args
   const names = new Set(declared.map((argument) => argument.name))
   return Object.fromEntries(Object.entries(args).filter(([name]) => names.has(name)))
@@ -127,8 +145,8 @@ export function missingRequiredArguments(
   promptClass: PromptClass,
   args: Record<string, string> = {}
 ): string[] {
-  return (promptClass.arguments ?? [])
-    .filter((argument) => argument.required && args[argument.name] === undefined)
+  return argumentsDeclaredBy(promptClass)
+    .filter((argument) => argument.required && !Object.hasOwn(args, argument.name))
     .map((argument) => argument.name)
 }
 
@@ -197,7 +215,7 @@ export class BasePromptRegistry implements PromptRegistry {
       const def: PromptDefinition = { name }
       if (entry.description !== undefined) def.description = entry.description
       if (entry.required !== undefined) def.required = entry.required
-      const declared = entry.promptClass.arguments ?? []
+      const declared = argumentsDeclaredBy(entry.promptClass)
       if (declared.length > 0) def.arguments = declared.map((argument) => ({ ...argument }))
       return def
     })

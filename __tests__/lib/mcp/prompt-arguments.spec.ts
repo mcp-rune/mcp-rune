@@ -8,7 +8,10 @@
  * specification's error handling says. The specification gives an undeclared
  * argument no error, so it is not refused: a prompt that declares arguments
  * receives only those it declares, and one that declares none receives every
- * argument sent, as a prompt written before declarations existed expects.
+ * argument sent, as a prompt written before declarations existed expects;
+ * so does a class a hand-written registry returns that is not a `BasePrompt`.
+ * A required argument is present only when the request carries it as its own
+ * key, whatever its name.
  *
  * Without it a client building its form from `prompts/list` never sent an
  * argument, and a prompt missing one rendered the text `undefined`.
@@ -23,7 +26,11 @@ import path from 'node:path'
 
 import { HttpServer } from '#src/mcp/http-server.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
-import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
+import {
+  BasePromptRegistry,
+  type PromptClass,
+  type PromptRegistry
+} from '#src/mcp/prompts/prompt-registry.js'
 import { createServer } from '#src/mcp/server-factory.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 
@@ -62,6 +69,24 @@ class EchoPrompt extends BasePrompt {
   }
 }
 
+class RenamePrompt extends BasePrompt {
+  static override arguments = [{ name: 'constructor', description: 'Who built it', required: true }]
+  override get promptContent(): string {
+    return `Built by ${this.args.constructor}.`
+  }
+}
+
+/** A prompt a hand-written registry serves, which is not a `BasePrompt`. */
+class PlainNote {
+  readonly args: Record<string, string>
+  constructor(args: Record<string, string> = {}) {
+    this.args = args
+  }
+  get promptContent(): string {
+    return `A note: ${JSON.stringify(this.args)}`
+  }
+}
+
 const listener = await new Promise<http.Server>((resolve) => {
   const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
 })
@@ -72,6 +97,28 @@ const promptRegistry = new BasePromptRegistry()
 promptRegistry.register('review_book', ReviewPrompt, { description: 'Review a book' })
 promptRegistry.register('echo', EchoPrompt, { description: 'Echo the arguments' })
 promptRegistry.register('cover_prompt', guideCoverPrompt(), { description: 'Suggest a cover' })
+promptRegistry.register('rename', RenamePrompt, { description: 'Name who built it' })
+
+/** A registry written by hand: it serves `plain_note` itself and the rest from `promptRegistry`. */
+const handWrittenRegistry: PromptRegistry = {
+  getDefinitions: () => [
+    ...promptRegistry.getDefinitions(),
+    { name: 'plain_note', description: 'A plain note' }
+  ],
+  getPrompt: (name, args = {}) =>
+    name === 'plain_note'
+      ? {
+          description: 'A plain note',
+          messages: [
+            { role: 'user', content: { type: 'text', text: new PlainNote(args).promptContent } }
+          ]
+        }
+      : promptRegistry.getPrompt(name, args),
+  getPromptClass: (name) =>
+    name === 'plain_note'
+      ? (PlainNote as unknown as PromptClass)
+      : promptRegistry.getPromptClass(name)
+}
 const toolRegistry = new ToolRegistry({
   models: {},
   promptRegistry,
@@ -92,7 +139,7 @@ listener.on(
           version: '1.0.0',
           ...request,
           toolRegistry,
-          promptRegistry
+          promptRegistry: handWrittenRegistry
         })
     }
   }).app
@@ -164,10 +211,22 @@ describe.each(revisions)('prompt arguments at %s', (_revision, post) => {
     ])
   })
 
-  it('a prompt that declares no arguments receives every argument sent', async () => {
+  it('a prompt class that declares no arguments, including one that is not a BasePrompt, is served as on master', async () => {
     expect(await text('echo', { title: 'Dune', shelf: 'top' })).toEqual([
       '{"title":"Dune","shelf":"top"}'
     ])
+    expect(await text('plain_note', { title: 'Dune' })).toEqual(['A note: {"title":"Dune"}'])
+    expect(await text('plain_note', {})).toEqual(['A note: {}'])
+  })
+
+  it('a required argument is refused when absent, whatever its name', async () => {
+    const refused = await reply('prompts/get', { name: 'rename', arguments: {} })
+
+    expect(refused.error).toMatchObject({
+      code: INVALID_PARAMS,
+      message: expect.stringContaining('constructor')
+    })
+    expect(await text('rename', { constructor: 'Ada' })).toEqual(['Built by Ada.'])
   })
 
   it("the guide's cover prompt declares its arguments and embeds the chapter it is given", async () => {
