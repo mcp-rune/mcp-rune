@@ -524,8 +524,9 @@ describe('showing a record with an association', () => {
       name: 'find_records',
       arguments: { model: 'book', record_id: '1' }
     })
-    expect(JSON.parse((found as CallToolResult).content[0]!.text as string)).toMatchObject({
-      author_id: '7'
+    expect((found as CallToolResult).structuredContent).toMatchObject({
+      model: 'book',
+      record: { author_id: '7' }
     })
   })
 })

@@ -7,6 +7,7 @@ import {
   editFile,
   installLinkedAndBuild,
   jsonOf,
+  modelsOf,
   runeAdd,
   scaffold,
   textOf,
@@ -70,7 +71,9 @@ beforeAll(() => {
 describe('docs/guides/02-the-model/attributes-and-kinds.md', () => {
   it('list_models reports the wire shape (name/attributes/required)', async () => {
     await withMcpClient(plain, async (client) => {
-      const [book] = jsonOf(await client.callTool({ name: 'list_models', arguments: {} })) as Row[]
+      const [book] = modelsOf(
+        await client.callTool({ name: 'list_models', arguments: {} })
+      ) as Row[]
       expect(book).toMatchObject({
         name: 'book',
         attributes: ['name', 'description'],
@@ -110,7 +113,7 @@ describe('docs/guides/02-the-model/attributes-and-kinds.md', () => {
 describe('docs/guides/02-the-model/derivation-overview.md', () => {
   it('list_models is fully derived from the Book class', async () => {
     await withMcpClient(plain, async (client) => {
-      expect(jsonOf(await client.callTool({ name: 'list_models', arguments: {} }))).toEqual([
+      expect(modelsOf(await client.callTool({ name: 'list_models', arguments: {} }))).toEqual([
         {
           name: 'book',
           endpoint: 'books',
@@ -187,7 +190,7 @@ describe('docs/guides/02-the-model/defining-a-model.md', () => {
 
   it('the framework adopts Tag with no manual wiring', async () => {
     await withMcpClient(dir, async (client) => {
-      const rows = jsonOf(await client.callTool({ name: 'list_models', arguments: {} })) as Row[]
+      const rows = modelsOf(await client.callTool({ name: 'list_models', arguments: {} })) as Row[]
       expect(rows.find((r) => r.name === 'tag')).toEqual({
         name: 'tag',
         endpoint: 'tags',
@@ -221,7 +224,7 @@ describe('docs/guides/02-the-model/associations.md', () => {
 
   it('list_models exposes the derived belongs_to slot', async () => {
     await withMcpClient(dir, async (client) => {
-      const rows = jsonOf(await client.callTool({ name: 'list_models', arguments: {} })) as Row[]
+      const rows = modelsOf(await client.callTool({ name: 'list_models', arguments: {} })) as Row[]
       expect(rows.find((r) => r.name === 'book')).toMatchObject({
         name: 'book',
         belongs_to: ['author']

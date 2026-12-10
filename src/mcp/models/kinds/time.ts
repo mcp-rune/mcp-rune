@@ -6,6 +6,7 @@ export const time: Partial<KindDescriptor> = {
   label: 'Time',
   htmlInputType: 'time',
   promptType: 'time',
+  jsonSchema: () => ({ type: 'string' }),
   parse: (v) => (v ? String(v) : null),
   describe: (v) => (typeof v === 'string' ? v.substring(0, 5) : ''),
   toInput: (v) => (typeof v === 'string' ? v.substring(0, 5) : ''),

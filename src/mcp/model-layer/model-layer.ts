@@ -13,6 +13,8 @@
  *   const bookModel = modelLayer('book')       // bound to Book at construction
  *
  *   bookModel.resolveDerivedFields(records)    // → records with author_name copied out
+ *   bookModel.recordSchema                     // → the JSON Schema of one book record
+ *   bookModel.kindContradiction(record)        // → the first attribute not of its kind
  *
  * Every method operates on the model bound at construction; there is no
  * `(modelName, …)` first argument. ModelLayer is purely synchronous — it
@@ -34,9 +36,13 @@
  */
 
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 import type { ModelClassLike } from '#src/mcp/schema/types.js'
 
 import { resolveDerivedFields as resolveDerivedFieldsImpl } from './derived-fields.js'
+import { type KindContradiction, kindContradiction, recordSchemaOf } from './record-schema.js'
+
+export type { KindContradiction }
 
 export interface ModelLayer {
   /** The Model class this layer is bound to. */
@@ -48,6 +54,21 @@ export interface ModelLayer {
    * the bound model's attributes. No-op when no derived attrs are declared.
    */
   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+
+  /**
+   * The JSON Schema of one record of the bound model as the backend sends
+   * it: `id`, each attribute typed by its kind or `null`, and the
+   * association fields, each described. No property is required and
+   * undeclared ones are allowed. The same object on every read.
+   */
+  readonly recordSchema: JsonSchema
+
+  /**
+   * The first attribute of `record` whose value is neither `null` nor of
+   * its kind's wire shape, with that kind; `undefined` when every value
+   * fits `recordSchema`'s attributes.
+   */
+  kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
 }
 
 /**
@@ -61,6 +82,12 @@ export function createModelLayer(model: ModelClassLike): ModelLayer {
     model,
     resolveDerivedFields(records) {
       return resolveDerivedFieldsImpl(records, model)
+    },
+    get recordSchema() {
+      return recordSchemaOf(model).schema
+    },
+    kindContradiction(record) {
+      return kindContradiction(model, record)
     }
   }
 }

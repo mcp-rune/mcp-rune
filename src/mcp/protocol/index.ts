@@ -62,7 +62,9 @@ import {
   createRequestStateCodec,
   type ElicitRequest,
   type ElicitRequestURLParams,
+  fromJsonSchema,
   type GetPromptResult,
+  type Icon as SdkIcon,
   type Implementation,
   type InputRequests as SdkInputRequests,
   inputRequired,
@@ -76,6 +78,7 @@ import {
   type RequestStateCodec,
   type ServerContext,
   type ServerNotification,
+  type StandardSchemaWithJSON,
   type ToolAnnotations as SdkToolAnnotations
 } from '@modelcontextprotocol/server'
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
@@ -89,8 +92,10 @@ import type {
   ElicitationResponse,
   ElicitationSchema,
   FormElicitationRequest,
+  Icon,
   InputRequest,
   InputRequiredResult,
+  JsonSchema,
   JsonValue,
   McpServerHandle,
   PromptMessage,
@@ -178,12 +183,21 @@ export type ToolCallHandler = (
 ) => Promise<ToolCallResult>
 
 export interface ToolRegistration {
+  /** The name a person reads, where a client shows the tool. */
+  title?: string
   description?: string
   inputSchema?: Record<string, ZodTypeAny>
+  /**
+   * The object every complete result's `structuredContent` validates
+   * against; the SDK refuses a result that does not with an error result.
+   */
+  outputSchema?: JsonSchema
   annotations?: ToolAnnotations
+  icons?: Icon[]
 }
 
 export interface AppToolRegistration {
+  title?: string
   description?: string
   inputSchema?: Record<string, unknown>
   annotations?: Record<string, unknown>
@@ -335,7 +349,7 @@ function sealRequestState(server: McpServer, codec: StateCodec): McpServer {
  * no cache fields. An invalid `ttlMs` throws a `RangeError`.
  */
 export function createProtocolServer(
-  info: { name: string; version: string },
+  info: { name: string; version: string; icons?: Icon[] },
   lists: CacheHint = {}
 ): McpServerHandle {
   const hint = { ttlMs: lists.ttlMs ?? DEFAULT_CACHE_TTL_MS, cacheScope: lists.scope ?? 'private' }
@@ -598,10 +612,38 @@ async function askForInput(
   })
 }
 
+const compiledSchemas = new WeakMap<JsonSchema, StandardSchemaWithJSON>()
+
+/**
+ * `schema` as the SDK's Standard Schema, validated by the SDK's default JSON
+ * Schema validator. Compiled once per schema object: a schema built once and
+ * handed to every per-request server costs one compilation.
+ */
+function compiledSchema(schema: JsonSchema): StandardSchemaWithJSON {
+  let compiled = compiledSchemas.get(schema)
+  if (!compiled) {
+    compiled = fromJsonSchema(schema as Parameters<typeof fromJsonSchema>[0])
+    compiledSchemas.set(schema, compiled)
+  }
+  return compiled
+}
+
+/**
+ * Whether `value` validates against `schema`, by the validator the SDK
+ * checks a tool's structured content with.
+ */
+export function matchesJsonSchema(schema: JsonSchema, value: unknown): boolean {
+  const outcome = compiledSchema(schema)['~standard'].validate(value)
+  if (outcome instanceof Promise) throw new Error('The JSON Schema validator is asynchronous')
+  return outcome.issues === undefined
+}
+
 /**
  * Register a tool; its `inputSchema` validates the arguments before
- * `handler` runs. A request state the call carries is verified before the
- * tool runs and reaches it unsealed; one the tool returns is sealed.
+ * `handler` runs, and its `outputSchema` the structured content of every
+ * complete result it returns. A request state the call carries is verified
+ * before the tool runs and reaches it unsealed; one the tool returns is
+ * sealed.
  */
 export function registerTool(
   server: McpServerHandle,
@@ -611,9 +653,14 @@ export function registerTool(
 ): void {
   const sdk = sdkServer(server)
   bindToolCalls(sdk)
+  const { inputSchema, outputSchema, ...metadata } = registration
   sdk.registerTool(
     name,
-    { ...registration, inputSchema: objectSchema(registration.inputSchema) ?? z.object({}) },
+    {
+      ...metadata,
+      inputSchema: objectSchema(inputSchema) ?? z.object({}),
+      ...(outputSchema && { outputSchema: compiledSchema(outputSchema) })
+    },
     async (args: Record<string, unknown>, ctx: ServerContext) => {
       const result = await handler(args, await toolCallExtra(sdk, ctx))
       return isInputRequiredResult(result) ? askForInput(sdk, ctx, result) : result
@@ -767,6 +814,7 @@ type _SdkToolResultFitsTheFramework = Fits<
 >
 type _PromptMessageFitsTheSdk = Fits<PromptMessage, SdkPromptMessage>
 type _ToolAnnotationsFitTheSdk = Fits<ToolAnnotations, SdkToolAnnotations>
+type _IconFitsTheSdk = Fits<Icon, SdkIcon>
 type _SdkToolAnnotationsFitTheFramework = Fits<SdkToolAnnotations, ToolAnnotations>
 type _ToolNotificationFitsTheSdk = Fits<ToolNotification, ServerNotification>
 type _SdkServerFitsTheHandle = Fits<McpServer, McpServerHandle>

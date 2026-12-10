@@ -4,6 +4,7 @@ export const json: Partial<KindDescriptor> = {
   label: 'JSON',
   htmlInputType: 'textarea',
   promptType: 'object',
+  jsonSchema: () => ({}),
   describe: (v) => {
     if (v === null || v === undefined) return ''
     return typeof v === 'string' ? v : JSON.stringify(v)

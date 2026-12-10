@@ -17,6 +17,10 @@ export class DetectOperationGapsTool extends BaseOperationsTool {
     return 'detect_operation_gaps'
   }
 
+  override get title(): string {
+    return 'Detect Operation Gaps'
+  }
+
   override get baseDescription(): string {
     return 'Compare operations on a record against expected workflow steps. Identifies missing or incomplete steps.'
   }

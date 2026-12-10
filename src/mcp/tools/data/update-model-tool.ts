@@ -1,8 +1,11 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
+
 import { SaveModelBaseTool } from '../save-model-base-tool.js'
 import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import { UPDATE_MODEL_OUTPUT_SCHEMA } from './output-schemas.js'
 
 /**
  * Tool for updating existing records.
@@ -13,6 +16,14 @@ import type { ToolAnnotations, ToolResult } from '../tool-result.js'
 export class UpdateModelTool extends SaveModelBaseTool {
   override get name(): string {
     return 'update_model'
+  }
+
+  override get title(): string {
+    return 'Update Record'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return UPDATE_MODEL_OUTPUT_SCHEMA
   }
 
   override get annotations(): ToolAnnotations {
@@ -84,7 +95,7 @@ export class UpdateModelTool extends SaveModelBaseTool {
         userId: user_id
       })
 
-      return this.formatResponse({ status: 'updated', model, id: record_id })
+      return this.structuredResponse({ status: 'updated', model, id: record_id })
     } catch (error) {
       return this.formatError(error as Error)
     }

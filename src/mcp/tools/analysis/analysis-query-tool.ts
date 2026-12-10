@@ -44,6 +44,10 @@ export class AnalysisQueryTool extends BaseAnalysisTool {
     return 'analysis_query'
   }
 
+  override get title(): string {
+    return 'Query Analysis Session'
+  }
+
   override get baseDescription(): string {
     return `Query ingested data and stored findings from an analysis session. Supports six modes for different types of reasoning:
 

@@ -17,8 +17,10 @@ import { formElicitation, readElicitationResponse } from '#src/mcp/protocol/inde
 import type {
   ElicitationResponse,
   FormElicitationRequest,
+  Icon,
   InputRequests,
   InputRequiredResult,
+  JsonSchema,
   JsonValue,
   ToolAnnotations,
   ToolNotification
@@ -231,6 +233,12 @@ export class BaseTool {
     openWorldHint: true
   }
 
+  /**
+   * Icons a client may show beside this tool, listed in `tools/list`. Read
+   * by the instance `icons` getter. Default: none.
+   */
+  static icons: readonly Icon[] | undefined = undefined
+
   dataLayer: DataLayer | undefined
   logger: ToolLogger | undefined
   models: ModelsRegistry
@@ -265,6 +273,33 @@ export class BaseTool {
   /** Tool name (override in subclasses) */
   get name(): string {
     throw new Error('Tool must implement name getter')
+  }
+
+  /**
+   * The name a person reads where a client shows the tool, such as
+   * `'Find Records'`. Every bundled tool declares one. Default: none, so a
+   * client shows `name`.
+   */
+  get title(): string | undefined {
+    return undefined
+  }
+
+  /** The tool class's `static icons`. */
+  get icons(): Icon[] | undefined {
+    const icons = (this.constructor as typeof BaseTool).icons
+    return icons && [...icons]
+  }
+
+  /**
+   * The JSON Schema of the object every complete result's `structuredContent`
+   * holds, listed in `tools/list`. A tool declaring one returns its results
+   * through `structuredResponse`; the server refuses a complete result whose
+   * structured content does not validate, with an error result. Return the
+   * same object on every call: the server compiles it once per object.
+   * Default: none.
+   */
+  get outputSchema(): JsonSchema | undefined {
+    return undefined
   }
 
   /** Base description without sections (override in subclasses) */
@@ -396,6 +431,25 @@ export class BaseTool {
     }
     if (meta) response._meta = meta
     return response
+  }
+
+  /**
+   * A result whose `structuredContent` is `data` as JSON carries it, and
+   * whose one text block is `sanitizeResponseData` of that value: by
+   * default its complete serialization, so a client or host that reads
+   * only one of the two sees the same thing. An override of
+   * `sanitizeResponseData`, such as a truncating one, shapes the text only.
+   */
+  structuredResponse(
+    data: Record<string, unknown>,
+    { meta }: { meta?: Record<string, unknown> } = {}
+  ): ToolResult {
+    const structuredContent = JSON.parse(JSON.stringify(data)) as Record<string, unknown>
+    return {
+      content: [{ type: 'text', text: this.sanitizeResponseData(structuredContent) }],
+      structuredContent,
+      ...(meta && { _meta: meta })
+    }
   }
 
   /**

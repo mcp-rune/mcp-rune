@@ -56,6 +56,10 @@ export class GetFiltersGuideTool extends BaseTool {
     return 'get_filters_guide'
   }
 
+  override get title(): string {
+    return 'Get Search Filters'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: true,
@@ -178,6 +182,10 @@ export class GetFiltersGuideTool extends BaseTool {
 export class SearchRecordsTool extends BaseTool {
   override get name(): string {
     return 'search_records'
+  }
+
+  override get title(): string {
+    return 'Search Records'
   }
 
   override get baseDescription(): string {

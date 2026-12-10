@@ -29,6 +29,10 @@ export class CheckBusinessRulesTool extends BaseDomainTool {
     return 'check_business_rules'
   }
 
+  override get title(): string {
+    return 'Check Business Rules'
+  }
+
   override get baseDescription(): string {
     return `Validate entity data against business rules. Returns pass/fail for each applicable rule with suggestions for fixing violations.
 

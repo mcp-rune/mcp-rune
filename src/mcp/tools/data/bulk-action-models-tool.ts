@@ -3,9 +3,11 @@ import { z } from 'zod'
 
 import { ApiRequestError } from '#src/mcp/data-layer/errors.js'
 import type { ModelConfig } from '#src/mcp/models/model-definitions.js'
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 
 import { SaveModelBaseTool } from '../save-model-base-tool.js'
 import type { ToolResult } from '../tool-result.js'
+import { BULK_ACTION_MODELS_OUTPUT_SCHEMA } from './output-schemas.js'
 
 export const MAX_BATCH_SIZE = 25
 const MAX_CONCURRENCY = 5
@@ -30,6 +32,14 @@ interface BulkResult {
 export class BulkActionModelsTool extends SaveModelBaseTool {
   override get name(): string {
     return 'bulk_action_models'
+  }
+
+  override get title(): string {
+    return 'Create, Update or Delete Records in Bulk'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return BULK_ACTION_MODELS_OUTPUT_SCHEMA
   }
 
   override get baseDescription(): string {
@@ -192,15 +202,10 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
         userId: user_id
       })
 
-      const envelope = { summary, results }
-      const response = this.formatResponse(envelope as unknown as Record<string, unknown>)
+      const response = this.structuredResponse({ summary, results })
 
       // isError only when ALL records failed
-      if (succeeded === 0) {
-        ;(response as unknown as Record<string, unknown>).isError = true
-      }
-
-      return response
+      return succeeded === 0 ? { ...response, isError: true } : response
     } catch (error) {
       return this.formatError(error as Error)
     }

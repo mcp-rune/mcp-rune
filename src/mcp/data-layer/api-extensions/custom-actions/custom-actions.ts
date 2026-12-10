@@ -279,6 +279,10 @@ export class ModelActionTool extends BaseTool {
     return 'model_action'
   }
 
+  override get title(): string {
+    return 'Run Model Action'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,

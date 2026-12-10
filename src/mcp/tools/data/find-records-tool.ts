@@ -2,15 +2,20 @@ import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
 import { pickFields } from '#src/core/helpers.js'
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 
 import { BaseTool } from '../base-tool.js'
 import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import { findRecordsOutputSchema } from './output-schemas.js'
 
 /**
  * Tool for finding records by ID or search criteria.
  *
  * Delegates reads to ModelService. Owns MCP concerns:
  * filter validation, field picking, transient context, response formatting.
+ * Answers `{ model, record }` for an id and `{ model, records, pagination }`
+ * for a list, each record typed by its model's record schema; a record
+ * carrying a value its attribute's kind contradicts fails the call.
  *
  * Supports compound IDs (e.g., 'titles/42/assets/7') for nested resources,
  * and parent_path (e.g., 'titles/42/assets') for listing nested collections.
@@ -18,6 +23,14 @@ import type { ToolAnnotations, ToolResult } from '../tool-result.js'
 export class FindRecordsTool extends BaseTool {
   override get name(): string {
     return 'find_records'
+  }
+
+  override get title(): string {
+    return 'Look Up Records'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return findRecordsOutputSchema(this.models, this.modelLayer!)
   }
 
   override get baseDescription(): string {
@@ -124,42 +137,57 @@ Capabilities:
       }
 
       if (record_id) {
-        const data = await service.find(model, record_id, options)
-        return this.formatResponse(pickFields(data, fields) as Record<string, unknown>)
+        const record = pickFields(await service.find(model, record_id, options), fields) as Record<
+          string,
+          unknown
+        >
+        this._assertKinds(model, [record])
+        return this.structuredResponse({ model, record })
       } else {
         const currentPage = page ?? 1
-        const data = await service.list(
+        const { records: found, pagination } = await service.listNormalized(
           model,
           filters,
           { page: currentPage, perPage: per_page ?? 20 },
           { ...options, parentPath: parent_path }
         )
+        const records = (fields ? pickFields(found, fields) : found) as Record<string, unknown>[]
+        this._assertKinds(model, records)
 
         // Transient context: emit _meta hint for large results
-        const records = Array.isArray(data)
-          ? data
-          : ((data?.data ?? data?.records ?? []) as unknown[])
         const meta =
-          (records as unknown[]).length >= 5
+          records.length >= 5
             ? {
                 context: {
                   lifecycle: 'transient',
-                  summary: this._buildTransientSummary(
-                    model,
-                    records as Record<string, unknown>[],
-                    currentPage
-                  )
+                  summary: this._buildTransientSummary(model, records, currentPage)
                 }
               }
             : undefined
 
-        return this.formatResponse(
-          (fields ? pickFields(records, fields) : data) as Record<string, unknown>,
-          { meta }
-        )
+        return this.structuredResponse({ model, records, pagination }, { meta })
       }
     } catch (error) {
       return this.formatError(error as Error)
+    }
+  }
+
+  /**
+   * Throw, naming the model, the attribute and its kind but no value, when a
+   * record carries a value its attribute's kind contradicts: the output
+   * schema promises the client every attribute is of its kind or `null`.
+   */
+  private _assertKinds(model: string, records: Record<string, unknown>[]): void {
+    const layer = this.modelLayer!(model)
+    for (const record of records) {
+      const contradiction = layer.kindContradiction(record)
+      if (contradiction) {
+        throw new Error(
+          `The backend returned a "${model}" record whose "${contradiction.attribute}" is not a ` +
+            `value of kind "${contradiction.kind}", the type find_records declares for it. ` +
+            "Correct the backend's value, or the attribute's type in the model."
+        )
+      }
     }
   }
 

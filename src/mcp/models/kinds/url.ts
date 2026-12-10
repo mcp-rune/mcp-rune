@@ -4,6 +4,7 @@ export const url: Partial<KindDescriptor> = {
   label: 'URL',
   htmlInputType: 'url',
   promptType: 'string',
+  jsonSchema: () => ({ type: 'string' }),
   describe: (v) => (v === null || v === undefined ? '' : String(v)),
   validate: (v) => {
     if (v === null || v === undefined || v === '') return null

@@ -52,6 +52,7 @@ interface AppToolDefinition {
   needsAuth: boolean
   visibility: string[]
   name: string
+  title?: string
   description: string
   toolDescription: string
   toolDescriptionWithoutViews?: string
@@ -204,6 +205,7 @@ export function createSharedSelectionTools(
     needsAuth: false,
     visibility: ['model'],
     name: 'Record Selection',
+    title: 'Get Selection',
     description: 'Retrieve stored record selections',
 
     toolDescription:

@@ -24,6 +24,10 @@ export class AnalysisClearTool extends BaseAnalysisTool {
     return 'analysis_clear'
   }
 
+  override get title(): string {
+    return 'Clear Analysis Session'
+  }
+
   override get annotations(): ToolAnnotations {
     return {
       readOnlyHint: false,

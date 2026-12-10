@@ -1,8 +1,11 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
+
 import { SaveModelBaseTool } from '../save-model-base-tool.js'
 import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import { CREATE_MODEL_OUTPUT_SCHEMA } from './output-schemas.js'
 
 /**
  * Tool for creating new records.
@@ -16,6 +19,14 @@ import type { ToolAnnotations, ToolResult } from '../tool-result.js'
 export class CreateModelTool extends SaveModelBaseTool {
   override get name(): string {
     return 'create_model'
+  }
+
+  override get title(): string {
+    return 'Create Record'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return CREATE_MODEL_OUTPUT_SCHEMA
   }
 
   override get annotations(): ToolAnnotations {
@@ -88,7 +99,7 @@ export class CreateModelTool extends SaveModelBaseTool {
         userId: user_id
       })
 
-      return this.formatResponse({ status: 'created', model, id: data.id })
+      return this.structuredResponse({ status: 'created', model, id: data.id })
     } catch (error) {
       // MissingRequiredFieldsError and every other DataLayerError render via
       // formatError, which already surfaces the message the seam produced.

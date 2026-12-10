@@ -10,7 +10,7 @@ Three calls against your `bookshelf-tour` project surface three of the represent
 
 **1. API representation — `list_models` shows the wire shape**
 
-`list_models` with `{}` reports the attribute names and types the framework will accept on the wire. For the scaffolded `book`:
+`list_models` with `{}` reports the attribute names and types the framework will accept on the wire. The scaffolded `book` entry of its `models`:
 
 ```json
 {

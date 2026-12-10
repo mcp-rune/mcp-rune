@@ -4,6 +4,7 @@ export const integer: Partial<KindDescriptor> = {
   label: 'Integer',
   htmlInputType: 'number',
   promptType: 'integer',
+  jsonSchema: () => ({ type: 'integer' }),
   parse: (v) => (v === null || v === undefined || v === '' ? null : Number(v)),
   serialize: (v) => v,
   describe: (v) => (v === null || v === undefined ? '' : String(v)),

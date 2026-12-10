@@ -6,6 +6,7 @@ export const email: Partial<KindDescriptor> = {
   label: 'Email address',
   htmlInputType: 'email',
   promptType: 'string',
+  jsonSchema: () => ({ type: 'string' }),
   describe: (v) => (v === null || v === undefined ? '' : String(v)),
   validate: (v) => {
     if (v === null || v === undefined || v === '') return null

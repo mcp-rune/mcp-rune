@@ -37,6 +37,10 @@ export class GetPromptGuideTool extends BaseFormStrategyTool {
     return 'get_prompt_guide'
   }
 
+  get title(): string {
+    return 'Get Prompt Guide'
+  }
+
   get baseDescription(): string {
     return 'Get step-by-step guidance documentation for creating complex models.'
   }

@@ -4,6 +4,10 @@ import type { KindDescriptor } from './registry.js'
 export const array: Partial<KindDescriptor> = {
   label: 'List',
   promptType: 'array',
+  jsonSchema: (opts) => ({
+    type: 'array',
+    ...(opts?.enumValues?.length && { items: { enum: [...opts.enumValues] } })
+  }),
   parse: (v) => (Array.isArray(v) ? v : v == null ? [] : [v]),
   serialize: (v) => (Array.isArray(v) ? v : []),
   describe: (v) => (Array.isArray(v) ? v.map((x) => humanize(String(x))).join(', ') : ''),

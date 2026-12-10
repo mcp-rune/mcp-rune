@@ -129,3 +129,8 @@ export function textOf(result: ToolResult): string {
 export function jsonOf(result: ToolResult): unknown {
   return JSON.parse(textOf(result))
 }
+
+/** The `models` a `list_models` result lists. */
+export function modelsOf(result: ToolResult): Array<Record<string, unknown>> {
+  return (jsonOf(result) as { models: Array<Record<string, unknown>> }).models
+}

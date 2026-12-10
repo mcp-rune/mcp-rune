@@ -78,6 +78,7 @@ export type {
   InputRequest,
   InputRequests,
   InputRequiredResult,
+  JsonSchema,
   JsonValue,
   LoggingLevel,
   LoggingMessageNotification,

@@ -4,6 +4,10 @@ export const decimal: Partial<KindDescriptor> = {
   label: 'Decimal',
   htmlInputType: 'number',
   promptType: 'number',
+  jsonSchema: () => ({
+    type: ['number', 'string'],
+    description: 'A number, or its decimal string'
+  }),
   parse: (v) => (v === null || v === undefined || v === '' ? null : Number(v)),
   describe: (v) => (v === null || v === undefined ? '' : String(v)),
   toInput: (v) => (v === null || v === undefined ? '' : String(v)),

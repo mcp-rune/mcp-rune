@@ -36,6 +36,10 @@ export class GetWorkflowStepTool extends BaseDomainTool {
     return 'get_workflow_step'
   }
 
+  override get title(): string {
+    return 'Get Workflow Step'
+  }
+
   override get baseDescription(): string {
     return `Get detailed instructions for a specific workflow step. Returns the step's tool, arguments, tips, and guidance. For loop or parallel groups, returns all steps in the group together. Call this after suggest_workflow to advance through each step.`
   }

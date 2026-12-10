@@ -1,8 +1,10 @@
 import { getActionsConfig } from '#src/mcp/data-layer/api-extensions/custom-actions/custom-actions.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
+import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 
 import { BaseTool } from '../base-tool.js'
 import type { ToolAnnotations, ToolResult } from '../tool-result.js'
+import { LIST_MODELS_OUTPUT_SCHEMA } from './output-schemas.js'
 
 /**
  * Tool for listing all available API models
@@ -10,6 +12,14 @@ import type { ToolAnnotations, ToolResult } from '../tool-result.js'
 export class ListModelsTool extends BaseTool {
   override get name(): string {
     return 'list_models'
+  }
+
+  override get title(): string {
+    return 'List Models'
+  }
+
+  override get outputSchema(): JsonSchema {
+    return LIST_MODELS_OUTPUT_SCHEMA
   }
 
   override get baseDescription(): string {
@@ -80,6 +90,6 @@ For listing the actual records of a model, use find_model_app (visual table) or 
       }
     })
 
-    return this.formatResponse(modelList as unknown as Record<string, unknown>)
+    return this.structuredResponse({ models: modelList })
   }
 }

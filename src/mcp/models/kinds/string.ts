@@ -1,5 +1,6 @@
 import type { KindDescriptor } from './registry.js'
 
 export const string: Partial<KindDescriptor> = {
-  label: 'Text'
+  label: 'Text',
+  jsonSchema: () => ({ type: 'string' })
 }
