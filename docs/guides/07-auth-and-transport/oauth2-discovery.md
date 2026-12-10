@@ -337,7 +337,7 @@ Protected Resource Metadata lists in `scopes_supported` the minimal set basic us
 
 By default every caller is listed every tool, prompt and app, and learns what an operation needs from its `403`. Add `filterLists: true` to the `scopes` option to list each caller only what its token's scopes, with their implications, satisfy. `HttpServer` then hands the scopes the token grants to your `createServer` callback as `grantedScopes`, on the request it receives; a callback that spreads the request into `createServer`, as the guides show, passes them on, and `start()` rejects one that does not. The server built for the request holds only the tools, prompts and apps those scopes satisfy:
 
-- `tools/list`, `prompts/list` and `resources/list` hold only those, and `get_prompt_guide` offers only the guides the caller may read.
+- `tools/list`, `prompts/list` and `resources/list` hold only those; `get_prompt_guide` offers, and the `create_model` and `update_model` descriptions name, only the guides the caller may read.
 - A `tools/call`, `prompts/get`, `completion/complete` or `resources/read` naming anything else is answered exactly as a name the server does not know, with no `403` and no challenge, so the reply tells the caller nothing about what exists.
 - A tool the caller is listed is still judged per call: a call whose arguments add a scope the token lacks, through `requiredScopesFor`, is refused with `403 insufficient_scope`.
 - An unauthenticated request is challenged with the basic set, whatever it names.

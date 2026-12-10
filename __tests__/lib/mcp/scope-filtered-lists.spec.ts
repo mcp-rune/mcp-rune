@@ -27,6 +27,7 @@ import type { CacheHint, McpServerRequest } from '#src/mcp/protocol/protocol-def
 import { createServer } from '#src/mcp/server-factory.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { GetPromptGuideTool } from '#src/mcp/tools/form-strategies/get-prompt-guide-tool.js'
+import { SaveModelBaseTool } from '#src/mcp/tools/save-model-base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
@@ -79,6 +80,22 @@ class PurgeTasksTool extends BaseTool {
   }
   override async execute(): Promise<ToolResult> {
     return textResult('purged')
+  }
+}
+
+class SaveRecordTool extends SaveModelBaseTool {
+  static override requiresAuth = false
+  override get name(): string {
+    return 'save_record'
+  }
+  override get baseDescription(): string {
+    return 'Save a record'
+  }
+  override get inputSchema(): Record<string, never> {
+    return {}
+  }
+  override async execute(): Promise<ToolResult> {
+    return textResult('saved')
   }
 }
 
@@ -346,6 +363,44 @@ describe('lists filtered by the caller scopes', () => {
       expect(guide.inputSchema.properties.guide_name).toMatchObject({ enum: ['tag_prompt'] })
       expect(guide.description).toContain('- "tag_prompt" - Create a tag')
       expect(guide.description).not.toContain('task_prompt')
+    }
+  })
+
+  it("a save tool's description names only the required guides, and their models, a caller may read", async () => {
+    const prompts = new BasePromptRegistry()
+    prompts.register('task_prompt', TaskPrompt, {
+      description: 'Create a task',
+      model: 'task',
+      required: true
+    })
+    prompts.register('tag_prompt', TagPrompt, {
+      description: 'Create a tag',
+      model: 'tag',
+      required: true
+    })
+    const tools = new ToolRegistry({
+      models: {},
+      promptRegistry: prompts,
+      toolClasses: { get_prompt_guide: GetPromptGuideTool, save_record: SaveRecordTool }
+    })
+    const { url, authServer } = await serve({ tools, prompts })
+    const description = async (era: Era, token: string): Promise<string> => {
+      const { tools: listedTools } = (await resultOf(post(era, url, 'tools/list', {}, token))) as {
+        tools: Array<{ name: string; description: string }>
+      }
+      return listedTools.find((tool) => tool.name === 'save_record')!.description
+    }
+    const tagLine = '- "tag" - First call get_prompt_guide(guide_name: "tag_prompt")'
+    const taskLine = '- "task" - First call get_prompt_guide(guide_name: "task_prompt")'
+
+    for (const era of ERAS) {
+      const reader = await description(era, authServer.issueToken('tasks:read'))
+      expect(reader).toContain(tagLine)
+      expect(reader).not.toMatch(/task_prompt|"task"/)
+
+      const writer = await description(era, authServer.issueToken('tasks:write'))
+      expect(writer).toContain(tagLine)
+      expect(writer).toContain(taskLine)
     }
   })
 
