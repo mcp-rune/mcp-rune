@@ -581,7 +581,7 @@ A tool can ask the user for input before it completes: a confirmation, a choice,
 
 ```ts file=src/tools/delete-book-tool.ts
 import { z } from 'zod'
-import { BaseTool, textResult } from '@mcp-rune/mcp-rune/tools'
+import { BaseTool, textResult, type ToolCallResult } from '@mcp-rune/mcp-rune/tools'
 
 const CONFIRMATION = z.object({ confirm: z.boolean().describe('Delete the book') })
 
@@ -598,21 +598,23 @@ export class DeleteBookTool extends BaseTool {
     return { id: z.string().describe('The id of the book') }
   }
 
-  async execute(args) {
+  async execute(args: Record<string, unknown>): Promise<ToolCallResult> {
+    const id = String(args.id)
     const answer = this.inputResponse('confirmation', CONFIRMATION)
-    if (answer === undefined) {
-      const book = await this.requireDataLayer().find('book', args.id)
+    const asked = this.requestState<{ title: string }>()
+    if (answer === undefined || asked === undefined) {
+      const book = await this.requireDataLayer().find('book', id)
+      const title = String(book.title)
       return this.requireInput(
-        { confirmation: this.elicit(`Delete "${book.title}"?`, CONFIRMATION) },
-        { title: book.title }
+        { confirmation: this.elicit(`Delete "${title}"?`, CONFIRMATION) },
+        { title }
       )
     }
-    const { title } = this.requestState()
     if (answer.action !== 'accept' || !answer.content.confirm) {
-      return textResult(`"${title}" stays on the shelf.`)
+      return textResult(`"${asked.title}" stays on the shelf.`)
     }
-    await this.requireDataLayer().delete('book', args.id)
-    return textResult(`Deleted "${title}".`)
+    await this.requireDataLayer().delete('book', id)
+    return textResult(`Deleted "${asked.title}".`)
   }
 }
 ```
@@ -632,27 +634,29 @@ export class DeleteBookTool extends BaseTool {
     return { id: z.string().describe('The id of the book') }
   }
   async execute(args) {
+    const id = String(args.id)
     const answer = this.inputResponse('confirmation', CONFIRMATION)
-    if (answer === undefined) {
-      const book = await this.requireDataLayer().find('book', args.id)
+    const asked = this.requestState()
+    if (answer === undefined || asked === undefined) {
+      const book = await this.requireDataLayer().find('book', id)
+      const title = String(book.title)
       return this.requireInput(
-        { confirmation: this.elicit(`Delete "${book.title}"?`, CONFIRMATION) },
-        { title: book.title }
+        { confirmation: this.elicit(`Delete "${title}"?`, CONFIRMATION) },
+        { title }
       )
     }
-    const { title } = this.requestState()
     if (answer.action !== 'accept' || !answer.content.confirm) {
-      return textResult(`"${title}" stays on the shelf.`)
+      return textResult(`"${asked.title}" stays on the shelf.`)
     }
-    await this.requireDataLayer().delete('book', args.id)
-    return textResult(`Deleted "${title}".`)
+    await this.requireDataLayer().delete('book', id)
+    return textResult(`Deleted "${asked.title}".`)
   }
 }
 ```
 
 - **`this.elicit(message, schema)`** builds a form request from a Zod object whose fields are strings, numbers, booleans or enums; a nested shape throws. Pass the same schema to `inputResponse`.
 - **`this.inputResponse(key, schema)`** returns `{ action: 'accept', content }` with the content validated against the schema, `{ action: 'decline' }`, `{ action: 'cancel' }`, or `undefined` when the call carries no answer to `key` or the content does not match. On `undefined`, ask again: the client may retry without an answer, and the specification asks a server to request missing input again rather than fail.
-- **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
+- **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A call can carry an answer and no state, since nothing stops a client sending one, so a tool treats either missing as the first round, as the example does. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
 - **Never ask a form for a secret.** The specification forbids a password, an API key, an access token or payment details in a form; those go through a URL the user opens, out of the client's sight.
 
 **The state is sealed.** It travels through the client, which the specification treats as an attacker. The server seals it with HMAC-SHA256, bound to the caller the request was authenticated as, the tool and a digest of its arguments, for ten minutes. A state that was altered, has expired, comes from another caller, or arrives on a call to another tool or with other arguments is refused with `-32602`, the same error whichever check failed, before the tool runs. The client can still read the state, so it holds no secret. A retry is judged for scopes like the first call ([ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md)). The key is the `requestState` option of `HttpServer` and `StdioServer`; a deployment running several processes sets the same one on each ([transport guide](../07-auth-and-transport/transport.md#the-request-state-key)).
