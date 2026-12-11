@@ -124,8 +124,7 @@ export function centerOfControlExtension({
 /** Read enum values from a Zod schema entry without depending on Zod internals. */
 function extractModelNames(schema: Record<string, unknown> | undefined): string[] {
   const modelField = schema?.model as
-    | { _def?: { values?: unknown[] }; options?: unknown[] }
-    | undefined
+    { _def?: { values?: unknown[] }; options?: unknown[] } | undefined
   if (!modelField) return []
   const values = (modelField._def?.values ?? modelField.options) as unknown
   if (!Array.isArray(values)) return []

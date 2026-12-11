@@ -121,8 +121,7 @@ Call this FIRST when asked to review, analyze, or explain rights, deals, rules, 
     // Concept lookup or search
     if (concept) {
       const exact = (await this.domainRegistry.getConcept(concept)) as unknown as
-        | Concept
-        | undefined
+        Concept | undefined
       if (exact) {
         parts.push(this._formatConcept(exact))
       } else {

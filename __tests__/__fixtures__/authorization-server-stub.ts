@@ -100,9 +100,8 @@ export async function startAuthorizationServerStub(
   let tokensIssued = 0
   const exchanges: RecordedExchange[] = []
   let nextExchange:
-    | { refuse: { error: string; status: number } }
-    | { answerWith: Record<string, unknown> }
-    | null = null
+    { refuse: { error: string; status: number } } | { answerWith: Record<string, unknown> } | null =
+    null
   const stub = { exchangeExpiresIn: 3600 as number | null }
   const app = express()
   app.use(express.urlencoded({ extended: true }))

@@ -99,11 +99,7 @@ export interface EmbeddedResource {
 
 /** One block of a tool result's `content`. */
 export type ToolContent =
-  | TextContent
-  | ImageContent
-  | AudioContent
-  | ResourceLink
-  | EmbeddedResource
+  TextContent | ImageContent | AudioContent | ResourceLink | EmbeddedResource
 
 /**
  * What a tool call returns. A failure the model should see and correct is a
@@ -122,12 +118,7 @@ export interface ToolResult {
 
 /** A value JSON can carry. */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue }
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
 /**
  * A JSON Schema, draft 2020-12, the dialect `tools/list` declares schemas in.
@@ -282,9 +273,7 @@ export type ToolCallResult = ToolResult | InputRequiredResult
 
 /** The user's answer to one request for input: accepted with its content, declined, or dismissed. */
 export type ElicitationResponse<Content = Record<string, unknown>> =
-  | { action: 'accept'; content: Content }
-  | { action: 'decline' }
-  | { action: 'cancel' }
+  { action: 'accept'; content: Content } | { action: 'decline' } | { action: 'cancel' }
 
 /** One message of a prompt: who says it, and one block of content. */
 export interface PromptMessage {
@@ -334,14 +323,7 @@ export interface ProgressNotification {
 }
 
 export type LoggingLevel =
-  | 'debug'
-  | 'info'
-  | 'notice'
-  | 'warning'
-  | 'error'
-  | 'critical'
-  | 'alert'
-  | 'emergency'
+  'debug' | 'info' | 'notice' | 'warning' | 'error' | 'critical' | 'alert' | 'emergency'
 
 export interface LoggingMessageNotification {
   method: 'notifications/message'

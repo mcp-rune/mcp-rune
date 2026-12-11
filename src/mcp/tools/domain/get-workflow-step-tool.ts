@@ -59,8 +59,7 @@ export class GetWorkflowStepTool extends BaseDomainTool {
     }
 
     const w = (await this.offeredWorkflow(workflowName)) as unknown as
-      | WorkflowDefinition
-      | undefined
+      WorkflowDefinition | undefined
     if (!w) {
       const all = this.offeredWorkflows(
         await this.domainRegistry.getAllWorkflows()

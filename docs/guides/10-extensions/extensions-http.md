@@ -30,12 +30,8 @@ import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
   port: 3000,
-  oauth: new OAuthService({
-    /* ... */
-  }),
-  mcp: {
-    /* ... */
-  },
+  oauth: new OAuthService({/* ... */}),
+  mcp: {/* ... */},
   extensions: {
     cimd: cimdExtension({ redirectUris: ['https://app.example.com/cb'] })
   }
@@ -48,12 +44,8 @@ import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
   port: 3000,
-  oauth: new OAuthService({
-    /* ... */
-  }),
-  mcp: {
-    /* ... */
-  },
+  oauth: new OAuthService({/* ... */}),
+  mcp: {/* ... */},
   extensions: {
     cimd: cimdExtension({ redirectUris: ['https://app.example.com/cb'] })
   }
