@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-## [0.108.0] - 2026-12-10
+## [0.108.0] - 2026-12-11
 
 ### Security
 
