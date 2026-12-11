@@ -408,9 +408,7 @@ Annotated `destructiveHint: true`, `requiresAuth: true`. Same risk profile as `b
 ```jsonc
 {
   "summary": { "total": 312, "succeeded": 308, "failed": 4, "action": "update" },
-  "sample_errors": [
-    /* first 5 failed records, with status_code and message */
-  ]
+  "sample_errors": [/* first 5 failed records, with status_code and message */]
 }
 ```
 

@@ -413,8 +413,7 @@ function clientNamedBy(body: unknown): ClientIdentity {
     const meta = params?._meta as Record<string, unknown> | undefined
     const opening = method === 'initialize'
     const info = (meta?.[CLIENT_INFO_META_KEY] ?? (opening ? params?.clientInfo : undefined)) as
-      | Partial<Implementation>
-      | undefined
+      Partial<Implementation> | undefined
     const rendersViews = rendersViewsBy(
       meta?.[CLIENT_CAPABILITIES_META_KEY] ?? (opening ? params?.capabilities : undefined)
     )

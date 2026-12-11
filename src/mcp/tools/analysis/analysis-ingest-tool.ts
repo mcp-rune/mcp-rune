@@ -655,8 +655,7 @@ When NOT to use: For quick lookups of specific records by ID or small result set
 
     const parentConfig = this.getModelConfig(parentModel)!
     const linkInfo = (validation as NestedValidationSuccess).linkInfo as
-      | Record<string, unknown>
-      | undefined
+      Record<string, unknown> | undefined
     const childPath = (linkInfo?.path as string) || childResource
     const childModelName = (linkInfo?.target_model as string) || childResource
 

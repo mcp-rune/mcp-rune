@@ -457,9 +457,7 @@ const registry = new AppRegistry(
     createBookingCalendarApp()
     // …
   ],
-  {
-    /* registry options: models, headerIcon, themeOverrides, kinds */
-  }
+  {/* registry options: models, headerIcon, themeOverrides, kinds */}
 )
 
 // Or register after construction:
@@ -473,9 +471,7 @@ const registry = new AppRegistry(
     createBookingCalendarApp()
     // …
   ],
-  {
-    /* registry options: models, headerIcon, themeOverrides, kinds */
-  }
+  {/* registry options: models, headerIcon, themeOverrides, kinds */}
 )
 // Or register after construction:
 registry.registerApp(createBookingCalendarApp())
