@@ -15,7 +15,7 @@ import { z } from 'zod'
 
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
-import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
+import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
@@ -66,12 +66,8 @@ export function createPickModelApp({
   searchGroups = {},
   namespace
 }: AutocompletePickerOptions): unknown[] {
-  // Convention: only models with lookup support are eligible
   const eligible = Object.fromEntries(
-    Object.entries(modelClasses).filter(([, MC]) => {
-      const fields = getSearchConfig(MC)?.lookup?.fields
-      return Array.isArray(fields) && fields.length > 0
-    })
+    Object.entries(modelClasses).filter(([, MC]) => hasLookup(MC))
   )
   const modelNames = Object.keys(eligible)
   const groupNames = Object.keys(searchGroups)
@@ -91,10 +87,12 @@ export function createPickModelApp({
   }
 
   if (hasGroups) {
-    toolInputSchema.model = z
-      .enum(modelNames as [string, ...string[]])
-      .describe('Model to search (use this OR group, not both)')
-      .optional()
+    if (modelNames.length > 0) {
+      toolInputSchema.model = z
+        .enum(modelNames as [string, ...string[]])
+        .describe('Model to search (use this OR group, not both)')
+        .optional()
+    }
     toolInputSchema.group = z
       .enum(groupNames as [string, ...string[]])
       .describe(

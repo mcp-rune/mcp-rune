@@ -9,7 +9,7 @@
  * consumer above it already routes through this module.
  */
 
-import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import type { ApiConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 
 import type { SearchConfig } from './types.js'
 
@@ -68,19 +68,36 @@ export function getSearchableModelNames(models: ModelsRegistry): string[] {
     .map(([name]) => name)
 }
 
-/** Names of models that declare at least one lookup field. */
+/** Whether the model declares where free text is searched: its own endpoint or a group. */
+export function hasTextSearch(model: ModelWithExtensions): boolean {
+  const query = getSearchConfig(model)?.query
+  return !!(query?.endpoint || query?.group)
+}
+
+/**
+ * Whether typed text can find the model's records: it declares lookup fields,
+ * and a lookup endpoint or a text search that takes the text.
+ */
+export function hasLookup(model: ModelWithExtensions): boolean {
+  const lookup = getSearchConfig(model)?.lookup
+  return !!lookup?.fields?.length && (!!lookup.endpoint || hasTextSearch(model))
+}
+
+/** Whether the model's records can be listed on their own, without a parent record to read them under. */
+export function isListableAlone(model: ModelWithExtensions & { api: ApiConfig }): boolean {
+  return model.api.standalone !== false || !!model.api.endpoints?.collection || hasTextSearch(model)
+}
+
+/** Names of models whose records typed text can find. */
 export function getLookupableModelNames(models: ModelsRegistry): string[] {
   return Object.entries(models)
-    .filter(([, m]) => {
-      const fields = getSearchConfig(m)?.lookup?.fields
-      return fields && fields.length > 0
-    })
+    .filter(([, m]) => hasLookup(m))
     .map(([name]) => name)
 }
 
-/** Names of models that declare a full-text query endpoint (direct or group). */
+/** Names of models that declare a text search (direct or group). */
 export function getQueryableModelNames(models: ModelsRegistry): string[] {
   return Object.entries(models)
-    .filter(([, m]) => !!getSearchConfig(m)?.query)
+    .filter(([, m]) => hasTextSearch(m))
     .map(([name]) => name)
 }

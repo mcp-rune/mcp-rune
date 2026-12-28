@@ -7,10 +7,13 @@
  *
  *   MCP App/Tool -> SearchService -> DataLayer.dispatch -> API
  *
- * Three entry points:
+ * Two entry points for one model, and `groupSearch()` for several:
  * - search()  — structured query with filters (POST or group-based)
  * - lookup()  — typeahead/autocomplete for finding records by name
- * - list()    — paginated GET listing (always available)
+ *
+ * Both reach only what the model declares. A model that declares no endpoint
+ * for text is refused, since a guessed query parameter is ignored by a
+ * lenient backend, which answers every record, and refused by a strict one.
  *
  * For both direct and group search endpoints, the request body is built by a
  * SearchRequestShaper. The adapter can be set at three levels (highest priority first):
@@ -27,6 +30,7 @@
 
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
+import { DataLayerError } from '#src/mcp/data-layer/errors.js'
 
 import { getSearchConfig } from './capabilities.js'
 import { SearchRequestShaper } from './request-shapers/default.js'
@@ -102,7 +106,7 @@ export class SearchService {
    * 2. model.search.query.group -> group search filtered to this model type
    *    Uses query.modelName if set, otherwise falls back to singularName.
    *    modelName can be a string or array (e.g., ['episode', 'feature']).
-   * 3. Neither -> field-based search on first lookup field via list()
+   * 3. Neither -> refused
    *
    * @example Path 1 — Direct endpoint (POST with flat filters)
    * static search = {
@@ -122,10 +126,6 @@ export class SearchService {
    *   lookup: { fields: ['external_id', 'external_id_type'] }
    * }
    * // → POST /catalogue/search { q: "drama", models: ['episode', 'feature'], page: 1, per_page: 20 }
-   *
-   * @example Path 3 — List fallback (no query config, only lookup fields)
-   * static search = { lookup: { fields: ['name'] } }
-   * // → GET /platforms?name=Netflix&page=1&per_page=20
    */
   async search(
     ModelClass: SearchModelClass,
@@ -136,25 +136,15 @@ export class SearchService {
       filters
     }: { page?: number; perPage?: number; filters?: Record<string, unknown> } = {}
   ): Promise<SearchResult> {
-    const searchCfg = getSearchConfig(ModelClass)
-    const queryConfig = searchCfg?.query
-
-    if (!queryConfig) {
-      // Fallback: field-based search on first lookup field. Forward the
-      // caller's filters too — they were validated upstream and dropping them
-      // here silently returned an unfiltered page.
-      const searchField = searchCfg?.lookup?.fields?.[0]
-      const searchFilter = searchField && query ? { [searchField]: query } : {}
-      return this.list(ModelClass, { page, perPage, ...filters, ...searchFilter })
-    }
+    const queryConfig = getSearchConfig(ModelClass)?.query
 
     // Direct search endpoint
-    if (queryConfig.endpoint) {
+    if (queryConfig?.endpoint) {
       return this._directSearch(ModelClass, query, { page, perPage, filters })
     }
 
     // Group search filtered to this model type
-    if (queryConfig.group) {
+    if (queryConfig?.group) {
       const groupName = queryConfig.group
       const modelName = queryConfig.modelName ?? ModelClass.singularName
       const models = Array.isArray(modelName) ? modelName : [modelName!]
@@ -167,8 +157,11 @@ export class SearchService {
       return result
     }
 
-    // Should not reach here, but fallback to list
-    return this.list(ModelClass, { page, perPage })
+    const name = ModelClass.singularName ?? ModelClass.api.endpoint
+    throw new DataLayerError(
+      `"${name}" declares no text search. Use its filters instead of a text query.`,
+      { model: name }
+    )
   }
 
   /**
@@ -177,7 +170,7 @@ export class SearchService {
    * Resolution chain:
    * 1. search.lookup.endpoint -> dedicated lookup endpoint (GET)
    * 2. search.query exists -> delegate to search() with text query
-   * 3. Neither -> list() with first lookup field as query param filter
+   * 3. Neither -> refused
    *
    * @example Path 1 — Dedicated lookup endpoint
    * static search = {
@@ -192,19 +185,13 @@ export class SearchService {
    *   lookup: { fields: ['title', 'description'] }
    * }
    * // → POST /activities/search { q: "Haskell", page: 1, per_page: 10 }
-   *
-   * @example Path 3 — List fallback (no query config, no lookup endpoint)
-   * static search = { lookup: { fields: ['external_id', 'name'] } }
-   * // → GET /platforms?external_id=BBC&per_page=10
    */
   async lookup(
     ModelClass: SearchModelClass,
     query: string,
     { perPage = 10 }: { perPage?: number } = {}
   ): Promise<SearchResult> {
-    const searchCfg = getSearchConfig(ModelClass)
-    const lookupConfig = searchCfg?.lookup
-    const queryConfig = searchCfg?.query
+    const lookupConfig = getSearchConfig(ModelClass)?.lookup
 
     // 1. Dedicated lookup endpoint
     if (lookupConfig?.endpoint) {
@@ -216,16 +203,7 @@ export class SearchService {
     }
 
     // 2. Delegate to structured search
-    if (queryConfig) {
-      return this.search(ModelClass, query, { perPage })
-    }
-
-    // 3. List fallback with first lookup field
-    const searchField = lookupConfig?.fields?.[0]
-    if (searchField && query) {
-      return this.list(ModelClass, { perPage, [searchField]: query })
-    }
-    return this.list(ModelClass, { perPage })
+    return this.search(ModelClass, query, { perPage })
   }
 
   /** Multi-model search across a named group. */
@@ -263,60 +241,6 @@ export class SearchService {
 
     const response = await this._dataLayer.dispatch('POST', group.endpoint, body)
     return this._normalizeResponse(response, { page, perPage })
-  }
-
-  /**
-   * Paginated listing (always available -- uses GET Model.endpoint).
-   *
-   * Always available regardless of search config.
-   *
-   * @example
-   * searchClient.list(BookModel, { page: 2, perPage: 50 })
-   * // → GET /books?page=2&per_page=50
-   *
-   * searchClient.list(BookModel, { status: 'reading', sort: 'title' })
-   * // → GET /books?page=1&per_page=20&status=reading&sort=title
-   */
-  async list(
-    ModelClass: SearchModelClass,
-    {
-      page = 1,
-      perPage = 20,
-      sort,
-      ...fieldFilters
-    }: { page?: number; perPage?: number; sort?: string; [key: string]: unknown } = {}
-  ): Promise<SearchResult> {
-    const params: Record<string, unknown> = { page, per_page: perPage, ...fieldFilters }
-    if (sort) params.sort = sort
-
-    const data = await this._dataLayer.dispatch('GET', ModelClass.api.endpoint, undefined, params)
-
-    const convention = ModelClass.api?.convention ?? this._dataLayer.defaultConvention
-    return convention.normalizeListResponse(data, { page, perPage }) as SearchResult
-  }
-
-  /** Get the search capability of a model. */
-  static getSearchCapability(ModelClass: SearchModelClass): 'direct' | 'group' | 'list-only' {
-    const queryConfig = getSearchConfig(ModelClass)?.query
-    if (!queryConfig) return 'list-only'
-    if (queryConfig.endpoint) return 'direct'
-    if (queryConfig.group) return 'group'
-    return 'list-only'
-  }
-
-  /** Get the lookup capability of a model. */
-  static getLookupCapability(
-    ModelClass: SearchModelClass
-  ): 'dedicated' | 'search-fallback' | 'list-fallback' {
-    const searchCfg = getSearchConfig(ModelClass)
-    if (searchCfg?.lookup?.endpoint) return 'dedicated'
-    if (searchCfg?.query) return 'search-fallback'
-    return 'list-fallback'
-  }
-
-  /** Get the search group name for a model, if any. */
-  static getSearchGroup(ModelClass: SearchModelClass): string | null {
-    return getSearchConfig(ModelClass)?.query?.group || null
   }
 
   // ============================================================================

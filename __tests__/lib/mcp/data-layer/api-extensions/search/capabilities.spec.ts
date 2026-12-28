@@ -57,13 +57,17 @@ describe('api-extensions/search/capabilities', () => {
   })
 
   describe('getLookupableModelNames', () => {
-    it('lists models that declare at least one lookup field', () => {
+    it('lists models with lookup fields and somewhere to send the typed text', () => {
+      const lookup = { fields: ['title'] }
       const models = {
-        book: withSearch({ lookup: { fields: ['title'] } }),
+        book: withSearch({ lookup: { ...lookup, endpoint: 'books/autocomplete' } }),
+        author: withSearch({ lookup, query: { endpoint: 'authors/search' } }),
+        genre: withSearch({ lookup, query: { group: 'library' } }),
+        tag: withSearch({ lookup }),
         review: withSearch({ filters: { rating: { type: 'enum' } } }),
         empty: withSearch({ lookup: { fields: [] } })
       }
-      expect(getLookupableModelNames(models).sort()).toEqual(['book'])
+      expect(getLookupableModelNames(models).sort()).toEqual(['author', 'book', 'genre'])
     })
   })
 

@@ -197,7 +197,7 @@ const dataLayer = withSearchEnabledDataLayer(base, { searchGroups, defaultShaper
 
 `ToolRegistry` does this automatically — every authenticated tool, and every app handler `createServer` registers beside it, receives a `dataLayer` already wrapped, built from the `searchGroups` / `defaultShaper` options on its config. Calling `withSearchEnabledDataLayer` yourself is only needed when composing a `DataLayer` outside a registry (tests, custom hosting).
 
-The decorator is a thin proxy: every CRUD method forwards to the base adapter; the three search methods route through `SearchService.search` / `.lookup` / `.groupSearch`. Apps cannot tell whether they're talking to a raw `ModelService` or the search-enabled wrapper — they call `dataLayer.searchNormalized` either way.
+The decorator is a thin proxy: every CRUD method forwards to the base adapter; the three search methods route through `SearchService.search` / `.lookup` / `.groupSearch`. A model that declares no text search is listed through the base adapter, with its namespace and endpoint overrides, and a text query on it is refused with a `DataLayerError`. Apps cannot tell whether they're talking to a raw `ModelService` or the search-enabled wrapper — they call `dataLayer.searchNormalized` either way.
 
 ## Swapping the Adapter
 

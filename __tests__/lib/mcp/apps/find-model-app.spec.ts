@@ -1,4 +1,8 @@
 import { createFindModelApp } from '../../../../src/mcp/apps/find-model-app/index.js'
+import {
+  checkFiltersAgainstAttributes,
+  normalizeFiltersAgainstAttributes
+} from '../../../../src/mcp/data-layer/request-validators.js'
 import { createModelLayerFactory } from '../../../../src/mcp/model-layer/model-layer.js'
 
 const modelClasses = {
@@ -41,6 +45,10 @@ const namespace = 'test'
 function fakeDataLayer(records = []) {
   return {
     calls: [],
+    normalizeFilters: (model, filters) =>
+      normalizeFiltersAgainstAttributes(filters, modelClasses[model].extensions.search.filters),
+    validateFilters: (model, filters) =>
+      checkFiltersAgainstAttributes(model, filters, modelClasses),
     async searchNormalized(model, query, filters, pagination) {
       this.calls.push({ model, query, filters, pagination })
       return {
@@ -65,13 +73,27 @@ describe('find_model_app', () => {
     expect(findTool.annotations?.readOnlyHint).toBe(true)
   })
 
-  it('accepts every model (no eligibility gating)', () => {
+  it('takes a model, a query, filters and a page', () => {
     const schema = findTool.toolInputSchema
     expect(schema.model).toBeDefined()
     expect(schema.query).toBeDefined()
     expect(schema.filters).toBeDefined()
     expect(schema.page).toBeDefined()
     expect(schema.per_page).toBeDefined()
+  })
+
+  it('offers a model nested under a parent only when it can be listed without one', () => {
+    const nested = { endpoint: 'chapters', parent: 'book', standalone: false }
+    const [tool] = createFindModelApp({
+      namespace,
+      modelClasses: {
+        ...modelClasses,
+        chapter: { ...modelClasses.book, api: nested },
+        note: { ...modelClasses.activity, api: nested },
+        shelf: { ...modelClasses.book, api: { ...nested, endpoints: { collection: 'shelves' } } }
+      }
+    })
+    expect(tool.toolInputSchema.model.options).toEqual(['book', 'activity', 'note', 'shelf'])
   })
 
   it('returns the per-app select tool plus the shared model-visible tools', () => {
@@ -143,14 +165,21 @@ describe('find_model_app', () => {
   })
 
   it('fails with the backend message when the search fails, instead of showing an empty table', async () => {
-    const dataLayer = {
-      async searchNormalized() {
-        throw new Error('Unknown query parameter: title (400)')
-      }
+    const dataLayer = fakeDataLayer()
+    dataLayer.searchNormalized = async () => {
+      throw new Error('Unknown query parameter: title (400)')
     }
     await expect(findTool.handleToolCall({ model: 'book' }, { dataLayer })).rejects.toThrow(
       'Unknown query parameter: title (400)'
     )
+  })
+
+  it('refuses a filter the model does not declare, before any request', async () => {
+    const dataLayer = fakeDataLayer()
+    await expect(
+      findTool.handleToolCall({ model: 'activity', filters: { state: 'open' } }, { dataLayer })
+    ).rejects.toThrow(/state/)
+    expect(dataLayer.calls).toEqual([])
   })
 
   it('strips filter definitions with dependsOn from the client payload', async () => {

@@ -11,7 +11,10 @@
 import { z } from 'zod'
 
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
-import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
+import {
+  getSearchConfig,
+  isListableAlone
+} from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
@@ -31,11 +34,11 @@ export function createMultiPickModelApp({
   modelClasses,
   namespace
 }: MultiSelectOptions): unknown[] {
-  // Convention: only models with lookup support are eligible
+  // Only models with lookup fields that can be listed without a parent are eligible
   const eligible = Object.fromEntries(
     Object.entries(modelClasses).filter(([, MC]) => {
       const fields = getSearchConfig(MC)?.lookup?.fields
-      return Array.isArray(fields) && fields.length > 0
+      return Array.isArray(fields) && fields.length > 0 && isListableAlone(MC)
     })
   )
   const modelNames = Object.keys(eligible)

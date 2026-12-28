@@ -72,7 +72,7 @@ class FakeModel {
   // eligible.
   static extensions = {
     search: {
-      query: { fields: ['title'] },
+      query: { endpoint: 'books/search' },
       lookup: { fields: ['title'] }
     }
   }

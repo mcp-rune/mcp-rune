@@ -1,4 +1,5 @@
 import { SearchEnabledDataLayer } from '#src/mcp/data-layer/api-extensions/search/search-enabled-data-layer.js'
+import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
 
 class FakeModel {
   static api = { endpoint: 'books' }
@@ -15,12 +16,6 @@ class FakeQueryableModel {
       query: { endpoint: 'activities/search', method: 'POST' }
     }
   }
-}
-
-class FakeNestedModel {
-  static api = { endpoint: 'assets', standalone: false }
-  static singularName = 'asset'
-  static extensions = { search: { lookup: { fields: ['name'] } } }
 }
 
 function makeBase(models) {
@@ -126,15 +121,6 @@ describe('SearchEnabledDataLayer', () => {
       expect(search.calls.search).toBe(1)
     })
 
-    it('routes through SearchService for nested-only models', async () => {
-      const base = makeBase({ asset: FakeNestedModel })
-      const search = makeSearch()
-      const layer = new SearchEnabledDataLayer(base, search)
-
-      await layer.searchNormalized('asset', undefined)
-      expect(search.calls.search).toBe(1)
-    })
-
     it('falls back to base.listNormalized for plain models with no query', async () => {
       const base = makeBase({ book: FakeModel })
       const search = makeSearch()
@@ -144,6 +130,23 @@ describe('SearchEnabledDataLayer', () => {
       expect(base.calls.listNormalized).toBe(1)
       expect(search.calls.search).toBe(0)
       expect(result.records).toEqual([{ id: 'L1' }])
+    })
+
+    it('lists a model without a text search where every list resolves: namespace, then parent', async () => {
+      const get = vi.fn().mockResolvedValue({ data: [] })
+      const models = {
+        book: { api: { endpoint: 'books' }, attributes: {} },
+        chapter: {
+          api: { endpoint: 'chapters', standalone: false, parent: 'book' },
+          attributes: {}
+        }
+      }
+      const base = new ModelService({ apiClient: { get }, models, namespace: 'api/v1' })
+      const layer = new SearchEnabledDataLayer(base, makeSearch())
+
+      await layer.searchNormalized('book')
+      expect(get.mock.calls[0][0]).toBe('api/v1/books')
+      await expect(layer.searchNormalized('chapter')).rejects.toThrow("'chapter' is nested-only")
     })
 
     it('delegates to the base when the model is unknown', async () => {

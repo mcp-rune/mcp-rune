@@ -101,4 +101,14 @@ describe('multi_pick_model_app', () => {
     const payload = JSON.parse(result.content[0].text)
     expect(payload.error).toMatch(/Unknown model/)
   })
+
+  it('offers no model that can only be listed under a parent', () => {
+    const nested = {
+      api: { endpoint: 'chapters', parent: 'book', standalone: false },
+      extensions: { search: { lookup: { fields: ['title'] } } }
+    }
+    expect(
+      createMultiPickModelApp({ modelClasses: { chapter: nested }, namespace: 'test' })
+    ).toEqual([])
+  })
 })
