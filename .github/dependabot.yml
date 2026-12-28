@@ -34,6 +34,14 @@ updates:
           - minor
           - patch
 
+    # @langfuse/otel and @langfuse/tracing resolve @opentelemetry/api to 1.9,
+    # and sdk-node from 0.300 takes 1.10 or later only, past the range
+    # package.json's peerDependencies state: `npm ci` fails on the bump. Raise
+    # the peer range and the dev dependency together, then remove this.
+    ignore:
+      - dependency-name: '@opentelemetry/sdk-node'
+        versions: ['>=0.300.0']
+
   - package-ecosystem: github-actions
     directory: '/'
     schedule:
