@@ -230,7 +230,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "^25.9.3",
     "@types/pg": "^8.15.0",
-    "@vitest/coverage-v8": "^4.0.17",
+    "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.18.0",
     "eslint": "^10.5.0",
     "eslint-config-prettier": "^10.1.8",
@@ -248,7 +248,7 @@
     "typescript-eslint": "^8.32.0",
     "vite": "^8.0.16",
     "vite-plugin-singlefile": "^2.3.4",
-    "vitest": "^4.0.17"
+    "vitest": "^4.1.12"
   },
   "lint-staged": {
     "*.{ts,js,mjs,cjs}": [
