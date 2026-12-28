@@ -39,7 +39,7 @@ import type {
   PaginationParams
 } from '#src/mcp/data-layer/data-layer.js'
 
-import { getSearchConfig } from './capabilities.js'
+import { hasTextSearch } from './capabilities.js'
 import type { SearchService } from './search-service.js'
 import type { SearchModelClass } from './types.js'
 
@@ -157,8 +157,9 @@ export class SearchEnabledDataLayer implements DataLayer {
   }
 
   /**
-   * Route text+filter search through `SearchService` when the model opts
-   * into search (or is nested-only); else delegate to `listNormalized`.
+   * Search through `SearchService` when the model declares a text search, or
+   * when there is text to search, which a model without one refuses. Anything
+   * else is a list, resolved like every other one: namespace, overrides, parent.
    */
   async searchNormalized(
     model: string,
@@ -173,11 +174,7 @@ export class SearchEnabledDataLayer implements DataLayer {
     }
 
     const hasQuery = typeof query === 'string' && query.length > 0
-    const hasQueryConfig = !!getSearchConfig(modelConfig as never)?.query
-    const isNestedOnly =
-      (modelConfig as { api?: { standalone?: boolean } }).api?.standalone === false
-
-    if (hasQuery || hasQueryConfig || isNestedOnly) {
+    if (hasQuery || hasTextSearch(modelConfig)) {
       const result = await this._searchService.search(
         modelConfig as unknown as SearchModelClass,
         query ?? '',
@@ -195,8 +192,8 @@ export class SearchEnabledDataLayer implements DataLayer {
 
   /**
    * Route single-model typeahead through `SearchService.lookup`, which
-   * handles the dedicated-endpoint / search-fallback / list-fallback
-   * resolution chain internally. Falls back to the base adapter's
+   * uses the model's lookup endpoint, or its text search, and refuses a model
+   * that declares neither. Falls back to the base adapter's
    * `lookupNormalized` if the model is unknown.
    */
   async lookupNormalized(

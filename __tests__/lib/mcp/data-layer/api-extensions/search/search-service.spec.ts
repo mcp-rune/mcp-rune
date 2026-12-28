@@ -2,8 +2,6 @@ import { RailsSearchRequestShaper } from '#src/mcp/data-layer/api-extensions/sea
 import { SearchService } from '#src/mcp/data-layer/api-extensions/search/search-service.js'
 import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
 
-import { flatConvention } from '../../../../../__fixtures__/flat-convention.js'
-
 // Mock model classes
 const DirectSearchModel = {
   api: { endpoint: 'activities' },
@@ -468,58 +466,16 @@ describe('SearchService', () => {
     })
   })
 
-  // ============================================================================
-  // search() — list-only fallback
-  // ============================================================================
+  describe('a model that declares no text search', () => {
+    it.each([
+      ['search', ListOnlyModel, '"brand" declares no text search'],
+      ['lookup', ListOnlyModel, '"brand" declares no text search'],
+      ['lookup', NoSearchableModel, '"setting" declares no text search']
+    ] as const)('is refused by %s() before any request', async (method, model, message) => {
+      await expect(client[method](model, 'test query')).rejects.toThrow(message)
 
-  describe('search() with list-only fallback', () => {
-    it('should fall back to list with field-based search', async () => {
-      await client.search(ListOnlyModel, 'test query')
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('brands', {
-        page: 1,
-        per_page: 20,
-        name: 'test query'
-      })
-    })
-
-    it('should fall back to plain list when no searchable fields', async () => {
-      await client.search(NoSearchableModel, 'test')
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('settings', {
-        page: 1,
-        per_page: 20
-      })
-    })
-
-    it('should fall back to plain list when no query provided', async () => {
-      await client.search(ListOnlyModel, null)
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('brands', {
-        page: 1,
-        per_page: 20
-      })
-    })
-
-    it('forwards filters through the field-based fallback (regression: dropped filters)', async () => {
-      await client.search(ListOnlyModel, 'test query', { filters: { status: 'active' } })
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('brands', {
-        page: 1,
-        per_page: 20,
-        status: 'active',
-        name: 'test query'
-      })
-    })
-
-    it('forwards filters through the plain-list fallback', async () => {
-      await client.search(NoSearchableModel, null, { filters: { archived: false } })
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('settings', {
-        page: 1,
-        per_page: 20,
-        archived: false
-      })
+      expect(mockApiClient.get).not.toHaveBeenCalled()
+      expect(mockApiClient.post).not.toHaveBeenCalled()
     })
   })
 
@@ -572,25 +528,6 @@ describe('SearchService', () => {
 
       expect(mockApiClient.post).toHaveBeenCalledWith('activities/search', {
         q: 'test',
-        page: 1,
-        per_page: 10
-      })
-    })
-
-    it('should fall back to list() with field filter when no query or lookup endpoint', async () => {
-      await client.lookup(ListOnlyModel, 'test')
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('brands', {
-        page: 1,
-        per_page: 10,
-        name: 'test'
-      })
-    })
-
-    it('should fall back to plain list when no lookup fields and no query config', async () => {
-      await client.lookup(NoSearchableModel, 'test')
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('settings', {
         page: 1,
         per_page: 10
       })
@@ -737,79 +674,6 @@ describe('SearchService', () => {
   })
 
   // ============================================================================
-  // list()
-  // ============================================================================
-
-  describe('list()', () => {
-    it('should GET the model endpoint with pagination', async () => {
-      await client.list(GroupSearchModel)
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('books', {
-        page: 1,
-        per_page: 20
-      })
-    })
-
-    it('should pass page, perPage, and sort', async () => {
-      await client.list(GroupSearchModel, { page: 3, perPage: 50, sort: 'title' })
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('books', {
-        page: 3,
-        per_page: 50,
-        sort: 'title'
-      })
-    })
-
-    it('should pass field filters', async () => {
-      await client.list(GroupSearchModel, { status: 'reading', author: 'Martin' })
-
-      expect(mockApiClient.get).toHaveBeenCalledWith('books', {
-        page: 1,
-        per_page: 20,
-        status: 'reading',
-        author: 'Martin'
-      })
-    })
-
-    it('should normalize array response', async () => {
-      mockApiClient.get.mockResolvedValue([{ id: 1 }, { id: 2 }])
-
-      const result = await client.list(GroupSearchModel)
-
-      expect(result.records).toEqual([{ id: 1 }, { id: 2 }])
-      expect(result.pagination).toEqual({ page: 1, per_page: 20, total: 2 })
-    })
-
-    it('should handle HAL _embedded response via convention', async () => {
-      const HalModel = {
-        singularName: 'platform',
-        api: { endpoint: 'platforms', convention: flatConvention }
-      }
-
-      mockApiClient.get.mockResolvedValue({
-        _embedded: { platforms: [{ id: 1, name: 'Netflix' }] },
-        total_count: 42
-      })
-
-      const result = await client.list(HalModel)
-      expect(result.records).toEqual([{ id: 1, name: 'Netflix' }])
-      expect(result.pagination.total).toBe(42)
-    })
-
-    it('should normalize response with data and meta', async () => {
-      mockApiClient.get.mockResolvedValue({
-        data: [{ id: 1 }],
-        meta: { page: 2, per_page: 10, total: 50 }
-      })
-
-      const result = await client.list(GroupSearchModel, { page: 2, perPage: 10 })
-
-      expect(result.records).toEqual([{ id: 1 }])
-      expect(result.pagination).toEqual({ page: 2, per_page: 10, total: 50 })
-    })
-  })
-
-  // ============================================================================
   // Static capability methods
   // ============================================================================
 
@@ -840,16 +704,12 @@ describe('SearchService', () => {
       expect(SearchService.getLookupCapability(model)).toBe('dedicated')
     })
 
-    it('should return "search-fallback" for models with query config but no lookup endpoint', () => {
-      expect(SearchService.getLookupCapability(DirectSearchModel)).toBe('search-fallback')
+    it('should return "search" for models with a text search but no lookup endpoint', () => {
+      expect(SearchService.getLookupCapability(DirectSearchModel)).toBe('search')
     })
 
-    it('should return "list-fallback" for models with only lookup fields', () => {
-      expect(SearchService.getLookupCapability(ListOnlyModel)).toBe('list-fallback')
-    })
-
-    it('should return "list-fallback" when search is null', () => {
-      expect(SearchService.getLookupCapability(NoSearchableModel)).toBe('list-fallback')
+    it('should return "none" for models with only lookup fields', () => {
+      expect(SearchService.getLookupCapability(ListOnlyModel)).toBe('none')
     })
   })
 

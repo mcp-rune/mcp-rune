@@ -32,6 +32,8 @@ export {
   getQueryableModelNames,
   getSearchableModelNames,
   getSearchConfig,
+  hasLookup,
+  hasTextSearch,
   searchConfig
 } from './capabilities.js'
 export { GetFiltersGuideTool, searchExtension, SearchRecordsTool } from './extension.js'

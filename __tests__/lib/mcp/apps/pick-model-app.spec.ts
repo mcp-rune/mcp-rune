@@ -4,7 +4,7 @@ class FakeModel {
   static api = { endpoint: '/fakes' }
   static singularName = 'fake'
   static attributes = ['id', 'name']
-  static extensions = { search: { lookup: { fields: ['name'] } } }
+  static extensions = { search: { lookup: { endpoint: 'fakes/lookup', fields: ['name'] } } }
   constructor(data) {
     this.data = data
   }

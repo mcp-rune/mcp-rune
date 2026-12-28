@@ -79,7 +79,7 @@ class Book extends BaseModel {
   static override api = { endpoint: 'books' }
   static override extensions = {
     search: {
-      lookup: { fields: ['title'] },
+      lookup: { endpoint: 'books', fields: ['title'] },
       filters: {
         status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] },
         rating: { type: 'integer_range', label: 'Rating' },

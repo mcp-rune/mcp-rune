@@ -19,6 +19,7 @@ Typing the knobs on both registries left the apps with a data access of their ow
 - `createServer` hands `() => toolRegistry.createDataLayer(getAccessToken)` to `AppRegistry.registerTools` as `createDataLayer`; an app declaring `needsAuth: true` receives the result as `context.dataLayer`. `AppRegistry` and `createDefaultAppRegistry` take no data-access option, and `AppRegistry` constructs no adapter, so the lint guard that keeps projection code off `ModelService` applies to it.
 - `search_records` and `analysis_ingest` call `dataLayer.searchNormalized`; there is no tools-side `createSearchService` path and no `serverContext` bag-cast. `createSearchService` is the one construction point, used by `SearchEnabledDataLayer`.
 - **One `SearchGroup` shape carries both halves**: routing (`endpoint`, `modelsParam`, `shaper`, `queryParam`, `expand`) consumed by `SearchService` through the `ToolRegistry`'s `searchGroups`, and presentation (`label`, `description`, `typeField`, `models`) consumed by pickers through `createDefaultAppRegistry`'s `searchGroups`. A deployment declares the group objects once and passes the same value to both.
+- **Text search is declared, never guessed.** A model names where typed text goes (`lookup.endpoint`, or `query` with an endpoint or a group). One that declares neither refuses a text query and is not offered by the picker; everything else it answers is a list, resolved with its namespace, overrides and parent like any other.
 - **Search endpoints are namespace-exempt, by contract.** `namespace` applies to model CRUD endpoints; per-model search endpoints and group endpoints are declared fully qualified.
 
 ## Options considered
@@ -28,6 +29,8 @@ Typing the knobs on both registries left the apps with a data access of their ow
 **Typing the `serverContext` bag — rejected.** It would legitimize a side-channel whose only merit was that it existed. `ServerContext` is for disambiguation metadata, not dependency wiring; the registry config is where every sibling knob (`namespace`, `defaultConvention`, `dataLayer`) already lives.
 
 **Wrapping only when `searchGroups` is configured — rejected.** Conditional wrapping makes `searchNormalized`'s behavior depend on unrelated config, and per-model `extensions.search` routing needs the wrapper with zero groups declared.
+
+**Sending the text as the first lookup field's name when no search is declared — rejected.** A lenient backend ignores the parameter and answers every record as if it had matched; a strict one refuses the request. Neither is a search, and only the deployer knows whether the backend filters by that name.
 
 **Auto-applying `namespace` to search endpoints — rejected.** Every known deployment declares search endpoints fully qualified (often pointing at a dedicated search service outside the model namespace), so auto-prefixing would silently break them all; and a group endpoint has no model from which to resolve a per-model namespace override.
 

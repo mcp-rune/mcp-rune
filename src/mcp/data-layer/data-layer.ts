@@ -171,8 +171,7 @@ export interface DataLayer {
    * Search records by optional text `query` and/or structured `filters`,
    * returning the same normalized envelope as `listNormalized`. The single
    * projection-facing entry point for "find me records" — adapters decide
-   * internally whether to delegate to a search endpoint, fall back to list,
-   * or route nested-only models through an alternate path.
+   * internally whether to delegate to a search endpoint or to list.
    *
    * Apps that previously composed `SearchService` directly use this method
    * so the projection layer never imports a concrete search adapter.
@@ -192,8 +191,7 @@ export interface DataLayer {
   /**
    * Typeahead lookup for finding a record by name within a single model.
    * The projection-facing entry point for autocomplete pickers — adapters
-   * decide internally whether to call a dedicated lookup endpoint, fall
-   * back to text search, or filter the list by the model's lookup field.
+   * call the model's lookup endpoint, or its text search.
    *
    * Base adapters with no search backend may delegate to `listNormalized`;
    * the `SearchEnabledDataLayer` decorator routes through `SearchService.lookup`.

@@ -23,7 +23,7 @@ import {
   getAvailableColumnNames
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
-import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
+import { getSearchConfig, hasTextSearch } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -49,7 +49,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
     .join('. ')
 
   const queryableModels = Object.entries(modelClasses)
-    .filter(([, MC]) => getSearchConfig(MC)?.query)
+    .filter(([, MC]) => hasTextSearch(MC))
     .map(([name]) => name)
 
   const findDetails =
@@ -57,7 +57,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
     `For large-scale analysis use analysis_ingest. ` +
     `Call get_filters_guide first when the user wants to filter. ` +
     `Available models: ${modelNames.join(', ')}. ` +
-    `Models supporting text \`query\`: ${queryableModels.length > 0 ? queryableModels.join(', ') : '(none — query is ignored)'}. ` +
+    `Models supporting text \`query\`: ${queryableModels.length > 0 ? queryableModels.join(', ') : '(none)'}. ` +
     `Available columns — ${columnInfo}. ` +
     `Choose columns relevant to what the user wants to see, or omit to use defaults.`
 
@@ -72,11 +72,11 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
 
     toolDescription:
       `Use this when the user wants to find records visually in an interactive, paginated table they can filter and select from. ` +
-      `Supports an optional text \`query\` (honored for models with a search backend) and structured \`filters\`. ` +
+      `Supports a text \`query\` for the models that declare a search, and structured \`filters\`. ` +
       `Renders an MCP App where the host shows views; the result says whether the user can see the records, and what to tell the user. ` +
       findDetails,
     toolDescriptionWithoutViews:
-      `Use this when the user wants to find records, a page at a time, by an optional text \`query\` (honored for models with a search backend) and structured \`filters\`. ` +
+      `Use this when the user wants to find records, a page at a time, by a text \`query\` for the models that declare a search, and by structured \`filters\`. ` +
       `The result carries the page of records and tells you to present them to the user. ` +
       findDetails,
 
@@ -84,7 +84,9 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       model: z.enum(modelNames).describe('Model to browse'),
       query: z
         .string()
-        .describe('Optional text search query. Ignored for models without a search backend.')
+        .describe(
+          'Text search query, for the models that support it. The others refuse it: use filters.'
+        )
         .optional(),
       columns: z
         .array(z.string())
@@ -114,7 +116,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       const {
         model,
         query,
-        filters = {},
+        filters: rawFilters = {},
         page = 1,
         per_page = MAX_PER_PAGE
       } = args as {
@@ -158,6 +160,7 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       )
 
       const clampedPerPage = Math.min(Math.max(1, per_page), MAX_PER_PAGE)
+      const filters = dataLayer?.normalizeFilters(model, rawFilters) ?? rawFilters
       const hasFilters = Object.keys(filters).length > 0
 
       let records: Record<string, unknown>[] = []
@@ -168,6 +171,10 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       }
 
       if (dataLayer) {
+        const validation = dataLayer.validateFilters(model, filters)
+        if (!validation.valid) {
+          throw new Error(`${validation.error}\n\n${validation.suggestion}`)
+        }
         const result = await dataLayer.searchNormalized(model, query, filters, {
           page,
           perPage: clampedPerPage

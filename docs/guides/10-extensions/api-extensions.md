@@ -320,7 +320,7 @@ class BookModel extends BaseModel {
       actions: { publish: { path: ':id/publish' } }
     }),
     search: searchConfig({
-      lookup: { fields: ['title'] }
+      lookup: { endpoint: 'api/v1/books/autocomplete', fields: ['title'], queryParam: 'q' }
     })
   }
 }
@@ -334,11 +334,13 @@ class BookModel extends BaseModel {
       actions: { publish: { path: ':id/publish' } }
     }),
     search: searchConfig({
-      lookup: { fields: ['title'] }
+      lookup: { endpoint: 'api/v1/books/autocomplete', fields: ['title'], queryParam: 'q' }
     })
   }
 }
 ```
+
+Text search is declared, never guessed. `lookup.endpoint` or `query` (an endpoint or a group) says where typed text goes; `lookup.fields` alone names the fields a picker shows. A model that declares neither is not offered by `pick_model_app`, and a text query on it is refused. An API that filters its list by a parameter declares the list itself: `lookup: { endpoint: 'api/v1/books', fields: ['title'], queryParam: 'title' }`. Search and lookup endpoints are written in full, since `namespace` applies only to the model's own endpoint.
 
 Each extension exports a typed helper (`customActionsConfig`, `searchConfig`) that returns the value for its slice. The bag itself is typed as `Record<string, unknown>` — type safety lives at the call site via the helper.
 

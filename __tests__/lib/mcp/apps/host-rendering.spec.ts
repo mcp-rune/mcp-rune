@@ -49,7 +49,7 @@ configureLogging({ level: 'error' })
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
-  static override extensions = { search: { lookup: { fields: ['title'] } } }
+  static override extensions = { search: { lookup: { endpoint: 'books', fields: ['title'] } } }
   static override attributes = {
     title: { type: 'string', label: 'Title', required: true },
     author: { type: 'string', label: 'Author' }
