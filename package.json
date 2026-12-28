@@ -148,7 +148,7 @@
     "illustrations:build": "node docs/illustrations/scripts/build-illustrations.mjs",
     "illustrations:check": "node docs/illustrations/scripts/check-illustrations.mjs",
     "prepublishOnly": "npm run build:full",
-    "prepare": "husky"
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "engines": {
     "node": ">=24.0.0",
@@ -240,7 +240,6 @@
     "fast-check": "^4.6.0",
     "globals": "^17.5.0",
     "happy-dom": "^21.0.4",
-    "husky": "^9.1.7",
     "lint-staged": "^17.0.7",
     "npm-run-all2": "^9.0.2",
     "pg": "^8.21.0",

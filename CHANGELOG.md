@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second send from a view replaces the selection its first send stored, however soon it comes.** The pick, multi-pick, find and selection views kept the new `selectionId` only after the host had acknowledged the context update, so a send made in between stored a second selection.
+
 ## [0.108.0] - 2026-12-11
 
 ### Security

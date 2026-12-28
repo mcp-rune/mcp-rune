@@ -5,7 +5,7 @@
 #   - push of a `v*` tag     → runs `ci`, and on success runs `publish`
 #
 # No `pull_request` trigger. PRs do not consume Actions minutes. Pre-merge
-# checks happen locally via husky + lint-staged (see package.json). If
+# checks happen locally via the hooks in .githooks and lint-staged. If
 # something slips past local checks, master CI catches it on push; tag/publish
 # is gated by `needs: ci` so a red master cannot publish.
 

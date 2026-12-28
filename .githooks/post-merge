@@ -1,3 +1,4 @@
+#!/usr/bin/env sh
 CHANGED=$(git diff HEAD@{1} --name-only -- src/)
 if [ -n "$CHANGED" ]; then
   echo "Source files changed — rebuilding dist/..."
