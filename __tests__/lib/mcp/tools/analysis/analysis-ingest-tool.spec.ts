@@ -6,6 +6,7 @@ vi.mock('#src/runtime/vector-storage.js', () => ({
   getIngestedRecordCount: vi.fn(() => Promise.resolve(0))
 }))
 
+import { withSearchEnabledDataLayer } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { ModelService } from '#src/mcp/data-layer/model-service/model-service.js'
 import {
   getIngestedRecordCount,
@@ -1013,5 +1014,54 @@ describe('AnalysisIngestTool — resume and progress', () => {
       isError: true,
       content: [{ text: expect.stringMatching(/Unknown summary strategy: "bogus-strategy"/) }]
     })
+  })
+})
+
+describe('AnalysisIngestTool — what it asks the backend for', () => {
+  const models = {
+    book: {
+      api: { endpoint: 'books' },
+      attributes: { id: { type: 'string' }, title: { type: 'string' } },
+      associations: { hasMany: { reviews: { target_model: 'review', path: 'reviews' } } },
+      extensions: { search: { filters: { status: { type: 'enum', enumValues: ['reading'] } } } }
+    }
+  }
+
+  function ingestTool() {
+    const get = vi.fn().mockResolvedValue({ data: [{ id: '1', title: 'Dune' }] })
+    const base = new ModelService({ apiClient: { get }, models, namespace: 'api/v1' })
+    return {
+      get,
+      tool: new AnalysisIngestTool({ models, dataLayer: withSearchEnabledDataLayer(base) })
+    }
+  }
+
+  it.each([
+    ['a page', false],
+    ['every page', true]
+  ])('sends the filters of a model without a text search, for %s', async (_, ingest_all) => {
+    const { get, tool } = ingestTool()
+    const result = await tool.execute({
+      analysis_id: 'a',
+      model: 'book',
+      filters: { status: 'reading' },
+      ingest_all
+    })
+
+    expect(result.isError).toBeFalsy()
+    expect(get.mock.calls[0][0]).toBe('api/v1/books')
+    expect(get.mock.calls[0][1]).toMatchObject({ status: 'reading', page: 1 })
+  })
+
+  it('reads nested records under the parent, in its namespace', async () => {
+    const { get, tool } = ingestTool()
+    await tool.execute({
+      analysis_id: 'a',
+      parent_model: 'book',
+      parent_ids: ['1'],
+      child_resource: 'reviews'
+    })
+
+    expect(get.mock.calls[0][0]).toBe('api/v1/books/1/reviews')
   })
 })

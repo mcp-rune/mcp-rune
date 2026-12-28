@@ -5,12 +5,12 @@ import { pickFields } from '#src/core/helpers.js'
 import type { HopFollow } from '#src/mcp/analysis-layer/analysis-layer.js'
 import type { SummaryEdge, SummaryInput } from '#src/mcp/analysis-layer/summary-strategies/index.js'
 import { defaultSummaryStrategyRegistry } from '#src/mcp/analysis-layer/summary-strategies/index.js'
-import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type {
   NestedValidationError,
   NestedValidationSuccess
 } from '#src/mcp/data-layer/data-layer.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
+import type { NormalizedListResponse } from '#src/mcp/data-layer/types.js'
 import type { ModelConfig } from '#src/mcp/models/model-definitions.js'
 import {
   getEdgesForSources,
@@ -381,6 +381,19 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     }
   }
 
+  /** One page: a search when there are filters, the model's plain list otherwise. */
+  private _readPage(
+    dataLayer: DataLayer,
+    model: string,
+    filters: Record<string, unknown> | undefined,
+    page: { page: number; perPage: number },
+    apiOptions: Record<string, unknown>
+  ): Promise<NormalizedListResponse> {
+    return filters && Object.keys(filters).length > 0
+      ? dataLayer.searchNormalized(model, undefined, filters, page, apiOptions)
+      : dataLayer.listNormalized(model, undefined, page, apiOptions)
+  }
+
   /** Fetch and store a single page */
   private async _ingestPage(
     dataLayer: DataLayer,
@@ -396,39 +409,16 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     strategies: ReadonlyArray<string>,
     pipeline: IngestPipelineOptions
   ): Promise<ToolResult> {
-    let rawRecords: Record<string, unknown>[]
-    let totalPages: number | null
+    const { records: rawRecords, pagination } = await this._readPage(
+      dataLayer,
+      model,
+      filters,
+      { page, perPage },
+      apiOptions
+    )
+    const totalPages = pagination.total_pages ?? null
 
-    // Resolve convention for extraction and flattening
     const convention = modelConfig.api?.convention ?? dataLayer.defaultConvention
-
-    // Route through the search seam if the model supports query search and filters provided
-    const hasFullText = getSearchConfig(modelConfig)?.query
-    const hasSearchParams = filters && Object.keys(filters).length > 0
-
-    if (hasFullText && hasSearchParams) {
-      const { records, pagination } = await dataLayer.searchNormalized(model, '', filters, {
-        page,
-        perPage
-      })
-
-      rawRecords = records
-      totalPages = pagination.total_pages ?? null
-    } else {
-      // Use plain GET for simple listing (no filters)
-      const queryParams = { page, per_page: perPage }
-      const data = (await dataLayer.dispatch(
-        'GET',
-        modelConfig.api.endpoint,
-        undefined,
-        queryParams,
-        apiOptions
-      )) as Record<string, unknown>
-
-      const normalized = convention.normalizeListResponse(data, { page, perPage })
-      rawRecords = normalized.records
-      totalPages = normalized.pagination.total_pages ?? null
-    }
 
     // Flatten expanded associations (e.g., title.name -> title_name) before field selection
     const flatRecords = convention.flattenExpandedResources(
@@ -510,41 +500,15 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     // Resolve convention once for all pages
     const convention = modelConfig.api?.convention ?? dataLayer.defaultConvention
 
-    // Route through the search seam if the model supports query search and filters provided
-    const hasFullText = getSearchConfig(modelConfig)?.query
-    const hasSearchParams = filters && Object.keys(filters).length > 0
-    const useSearch = !!(hasFullText && hasSearchParams)
-
     while (currentPage <= MAX_INGEST_PAGES) {
-      let rawRecords: Record<string, unknown>[]
-
-      if (useSearch) {
-        const { records, pagination } = await dataLayer.searchNormalized(model, '', filters, {
-          page: currentPage,
-          perPage
-        })
-
-        rawRecords = records
-        if (totalPages === null) {
-          totalPages = pagination.total_pages ?? null
-        }
-      } else {
-        // Use plain GET for simple listing
-        const queryParams = { page: currentPage, per_page: perPage }
-        const data = (await dataLayer.dispatch(
-          'GET',
-          modelConfig.api.endpoint,
-          undefined,
-          queryParams,
-          apiOptions
-        )) as Record<string, unknown>
-
-        const normalized = convention.normalizeListResponse(data, { page: currentPage, perPage })
-        rawRecords = normalized.records
-        if (totalPages === null) {
-          totalPages = normalized.pagination.total_pages ?? null
-        }
-      }
+      const { records: rawRecords, pagination } = await this._readPage(
+        dataLayer,
+        model,
+        filters,
+        { page: currentPage, perPage },
+        apiOptions
+      )
+      totalPages ??= pagination.total_pages ?? null
 
       if (rawRecords.length === 0) break
 
@@ -703,7 +667,10 @@ When NOT to use: For quick lookups of specific records by ID or small result set
 
     const tasks = parentIds.map((parentId) => async () => {
       try {
-        const endpoint = `${parentConfig.api.endpoint}/${parentId}/${childPath}`
+        const endpoint = dataLayer.endpointResolver.applyNamespace(
+          parentConfig,
+          `${parentConfig.api.endpoint}/${parentId}/${childPath}`
+        )
         const data = (await dataLayer.dispatch(
           'GET',
           endpoint,
