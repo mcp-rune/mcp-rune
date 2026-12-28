@@ -540,7 +540,7 @@ describe('showing a record with an association', () => {
     })
     const { screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
 
-    expect(await screen.findByText('Showing the first 200 of 201')).toBeTruthy()
+    expect(await screen.findByText('Showing 200 of 201')).toBeTruthy()
   })
 
   it("show displays the associated record's label and leaves the stored key alone", async () => {

@@ -50,6 +50,30 @@ describe('the options of an association field', () => {
     expect(field).toMatchObject({ options: [], optionsError: 'insufficient_scope (403)' })
   })
 
+  it('say why when the parent has no value, or is not a registered model', async () => {
+    const under = (parentModel: string) =>
+      associationField('category', { nested: { parentModel, childEndpoint: 'categories' } })
+
+    expect((await resolved(under('genre'), vi.fn())).optionsError).toBe('genre_id has no value')
+    expect((await resolved(under('shelf'), vi.fn(), { shelf_id: 1 })).optionsError).toBe(
+      'the parent model "shelf" is not registered'
+    )
+  })
+
+  it('include every id the record holds, whether or not it was read', async () => {
+    const tags = { ...associationField('genre'), name: 'genre_ids', type: 'multiselect' }
+    const read = vi.fn().mockResolvedValue({ data: [{ id: 5, name: 'Horror' }] })
+    expect((await resolved(tags, read, { genre_ids: [5, 240] })).options).toEqual([
+      { value: '240', label: 'ID: 240' },
+      { value: '5', label: 'Horror' }
+    ])
+
+    const refused = vi.fn().mockRejectedValue(new Error('insufficient_scope (403)'))
+    expect((await resolved(associationField('genre'), refused, { genre_id: 7 })).options).toEqual([
+      { value: '7', label: 'ID: 7' }
+    ])
+  })
+
   it('carry the total only when the backend holds more than the form offers', async () => {
     const answering = (total: number) =>
       vi.fn().mockResolvedValue({ data: [{ id: 1, name: 'Science fiction' }], meta: { total } })

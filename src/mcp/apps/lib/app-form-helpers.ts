@@ -19,7 +19,8 @@ const OPTIONS_PER_FIELD = 200
  * Mutates the fields array in place, adding `options` to association fields,
  * `optionsTotal` when the backend holds more than the form offers, and
  * `optionsError` when they could not be read: an empty select alone would say
- * that no record exists.
+ * that no record exists. The ids the record already holds are always offered,
+ * read or not, since a save writes back only what the form can show.
  */
 export async function resolveAssociationOptions(
   fields: AppFormFieldDefinition[],
@@ -35,8 +36,22 @@ export async function resolveAssociationOptions(
         field.options = []
         field.optionsError = (err as Error).message
       }
+      field.options = [...unreadStoredOptions(field, defaults), ...(field.options ?? [])]
     })
   )
+}
+
+/** An option for each id the record holds that the options read did not include. */
+function unreadStoredOptions(
+  field: AppFormFieldDefinition,
+  defaults: Record<string, unknown>
+): NonNullable<AppFormFieldDefinition['options']> {
+  const offered = new Set(field.options?.map((option) => option.value))
+  return [defaults[field.name] ?? []]
+    .flat()
+    .map(String)
+    .filter((id) => id !== '' && !offered.has(id))
+    .map((id) => ({ value: id, label: `ID: ${id}` }))
 }
 
 async function resolveOptions(
@@ -50,13 +65,12 @@ async function resolveOptions(
   let endpoint = association.endpoint
 
   if (nested) {
+    const parent = dataLayer.models[nested.parentModel]
+    if (!parent) throw new Error(`the parent model "${nested.parentModel}" is not registered`)
     const parentValue = defaults[`${nested.parentModel}_id`]
-    if (!parentValue) {
-      field.options = []
-      return
-    }
+    if (!parentValue) throw new Error(`${nested.parentModel}_id has no value`)
     endpoint = dataLayer.endpointResolver.applyNamespace(
-      dataLayer.models[nested.parentModel]!,
+      parent,
       `${endpoint}/${String(parentValue)}/${nested.childEndpoint}`
     )
   } else if (target) {
