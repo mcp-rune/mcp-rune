@@ -28,11 +28,6 @@ describe('lib/mcp/tools/data/delete-model-tool', () => {
       expect(schema.record_id.isOptional()).toBe(false)
     })
 
-    it('should include user_id in inputSchema', () => {
-      const tool = new DeleteModelTool({})
-      expect(tool.inputSchema.user_id).toBeDefined()
-    })
-
     it('should include serverContext scope in description', () => {
       const tool = new DeleteModelTool({
         serverContext: { name: 'Test App' }
@@ -223,29 +218,6 @@ describe('lib/mcp/tools/data/delete-model-tool', () => {
       )
     })
 
-    it('should support user_id impersonation', async () => {
-      const mockModels = {
-        book: { api: { endpoint: 'books' } }
-      }
-
-      const tool = new DeleteModelTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'book',
-        record_id: '42',
-        user_id: '99'
-      })
-
-      expect(mockApiClient.delete).toHaveBeenCalledWith('books/42', { userId: '99' })
-    })
-
     it('should call storeOperation after successful deletion', async () => {
       const mockModels = {
         book: { api: { endpoint: 'books' } }
@@ -269,7 +241,6 @@ describe('lib/mcp/tools/data/delete-model-tool', () => {
       expect(storeOperation).toHaveBeenCalledWith({
         toolName: 'delete_model',
         toolArgs: { model: 'book', id: '42' },
-        userId: undefined,
         sessionId: 'sess-789'
       })
     })

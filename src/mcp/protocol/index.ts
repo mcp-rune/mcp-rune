@@ -535,9 +535,13 @@ function sdkServer(server: McpServerHandle): McpServer {
   return server as McpServer
 }
 
-/** A tool's input shape as the object schema the SDK validates arguments against and lists. */
-function objectSchema(shape: Record<string, unknown> | undefined): z.ZodObject | undefined {
-  return shape && z.object(shape as Record<string, ZodTypeAny>)
+/**
+ * A tool's input shape as the object schema the SDK validates arguments
+ * against and lists. It refuses an argument the tool does not declare:
+ * dropped silently, it would run a call other than the one the client asked for.
+ */
+function objectSchema(shape: Record<string, unknown> = {}): z.ZodObject {
+  return z.strictObject(shape as Record<string, ZodTypeAny>)
 }
 
 /**
@@ -710,7 +714,7 @@ export function registerTool(
     name,
     {
       ...metadata,
-      inputSchema: objectSchema(inputSchema) ?? z.object({}),
+      inputSchema: objectSchema(inputSchema),
       ...(outputSchema && { outputSchema: compiledSchema(outputSchema) })
     },
     async (args: Record<string, unknown>, ctx: ServerContext) => {
@@ -766,7 +770,7 @@ export function registerAppTool(
     name,
     {
       ...rest,
-      inputSchema: objectSchema(inputSchema) ?? z.object({}),
+      inputSchema: objectSchema(inputSchema),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },
     (args: Record<string, unknown>) => handler(args)
@@ -853,7 +857,7 @@ export function setCompletionHandler(
  */
 export function serializeToolInputSchema(inputSchema: unknown): void {
   const schema = objectSchema(inputSchema as Record<string, unknown> | undefined)
-  schema?.['~standard'].jsonSchema.input({ target: 'draft-2020-12' })
+  schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' })
 }
 
 type Fits<Framework extends Sdk, Sdk> = [Framework, Sdk]

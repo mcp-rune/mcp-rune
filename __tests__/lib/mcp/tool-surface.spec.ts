@@ -142,6 +142,7 @@ interface ListedTool {
   name: string
   title?: string
   icons?: Icon[]
+  inputSchema?: Record<string, unknown>
   outputSchema?: Record<string, unknown>
 }
 
@@ -301,4 +302,45 @@ it('the server answers a complete result whose structured content does not valid
   expect(result.isError).toBe(true)
   expect(result.structuredContent).toBeUndefined()
   expect(JSON.stringify(result.content)).toContain('count_shelves')
+})
+
+it('a call with an argument the tool does not declare is refused before anything is requested', async () => {
+  const requests = vi.fn()
+  const backend = new Proxy(bookshelfApiClient(), {
+    get: (client, key) => {
+      requests(key)
+      return Reflect.get(client, key)
+    }
+  })
+  const mcpUrl = await serve((request) =>
+    createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      ...request,
+      toolRegistry: new ToolRegistry({
+        models: BOOKSHELF_MODELS,
+        toolClasses: DATA_TOOL_CLASSES,
+        createApiClient: () => backend
+      }),
+      appRegistry: createDefaultAppRegistry({
+        modelClasses: BOOKSHELF_MODELS,
+        namespace: 'bookshelf'
+      })
+    })
+  )
+
+  const open = (await listedTools(mcpUrl, RENDERS_VIEWS)).filter(
+    (tool) => tool.inputSchema?.additionalProperties !== false
+  )
+  const result = await resultOf(
+    postModernRpc(mcpUrl, 'tools/call', {
+      name: 'delete_model',
+      arguments: { model: 'book', record_id: '1', user_id: '2' }
+    })
+  )
+
+  expect(open.map((tool) => tool.name)).toEqual([])
+  expect(result.isError).toBe(true)
+  expect(JSON.stringify(result.content)).toContain('user_id')
+  expect(requests).not.toHaveBeenCalled()
 })

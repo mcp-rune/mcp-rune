@@ -137,7 +137,7 @@ export class ModelService implements DataLayer {
     }
     const payload = this.buildPayload(model, modelConfig, attributes)
 
-    this._log('info', 'Creating model', { model, impersonating: options?.userId ?? null })
+    this._log('info', 'Creating model', { model })
     const data = await this._call(
       () =>
         options !== undefined
@@ -165,7 +165,7 @@ export class ModelService implements DataLayer {
       'find' as CrudAction
     )
 
-    this._log('info', 'Finding model', { model, recordId, impersonating: options?.userId ?? null })
+    this._log('info', 'Finding model', { model, recordId })
     return this._call(
       () =>
         options !== undefined
@@ -199,7 +199,7 @@ export class ModelService implements DataLayer {
       filters
     })
 
-    this._log('info', 'Listing models', { model, impersonating: options?.userId ?? null })
+    this._log('info', 'Listing models', { model })
     // Trim trailing `undefined` so third-party API clients see the same call
     // shape they'd get from a direct caller. Same treatment v0.49.1 applied
     // to `dispatch`; surfaced after v0.50 routed apps through `list()` via
@@ -298,8 +298,7 @@ export class ModelService implements DataLayer {
 
     this._log('info', 'Updating model', {
       model,
-      recordId,
-      impersonating: options?.userId ?? null
+      recordId
     })
     const data = await this._call(
       () =>
@@ -351,8 +350,7 @@ export class ModelService implements DataLayer {
 
     this._log('info', 'Deleting model', {
       model,
-      recordId,
-      impersonating: options?.userId ?? null
+      recordId
     })
     return this._call(
       () =>

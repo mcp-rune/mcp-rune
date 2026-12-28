@@ -126,9 +126,9 @@ describe('AnalysisIngestTool — nested resource ingestion', () => {
 
     // Should have fetched nested resources for all 3 parent IDs
     expect(mockApi.get).toHaveBeenCalledTimes(3)
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-1/metadata_errors', {}, {})
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-2/metadata_errors', {}, {})
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-3/metadata_errors', {}, {})
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-1/metadata_errors')
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-2/metadata_errors')
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-3/metadata_errors')
 
     // Should have stored the 2 records (sched-3 returned empty)
     expect(storeIngestedRecords).toHaveBeenCalledTimes(1)
@@ -175,7 +175,7 @@ describe('AnalysisIngestTool — nested resource ingestion', () => {
     expect(getIngestedRecordIds).not.toHaveBeenCalled()
 
     // Should have fetched for the explicit ID
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-99/metadata_errors', {}, {})
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-99/metadata_errors')
 
     expect(result.content[0].text).toContain('1 nested record(s)')
     expect(result.content[0].text).toContain('1/1 parent(s)')
@@ -743,7 +743,7 @@ describe('AnalysisIngestTool — resume and progress', () => {
 
     // Should start from page 3 (skipping pages 1-2)
     expect(mockApi.get).toHaveBeenCalledTimes(1)
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings', { page: 3, per_page: 50 }, {})
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings', { page: 3, per_page: 50 })
 
     // Total stored = 100 (existing) + 30 (new) = 130
     expect(result.content[0].text).toContain('130 record(s)')
@@ -773,7 +773,7 @@ describe('AnalysisIngestTool — resume and progress', () => {
     })
 
     // Should start from page 1
-    expect(mockApi.get).toHaveBeenCalledWith('schedulings', { page: 1, per_page: 50 }, {})
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings', { page: 1, per_page: 50 })
 
     expect(result.content[0].text).toContain('10 record(s)')
     expect(result.content[0].text).not.toContain('Resumed')

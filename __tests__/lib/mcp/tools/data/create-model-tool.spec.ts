@@ -38,11 +38,6 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
       expect(schema.attributes.isOptional()).toBe(false)
     })
 
-    it('should include user_id in inputSchema', () => {
-      const tool = new CreateModelTool({})
-      expect(tool.inputSchema.user_id).toBeDefined()
-    })
-
     it('should include model enum from models config', () => {
       const mockModels = {
         activity: { api: { endpoint: 'activities' } },
@@ -256,38 +251,6 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
       )
     })
 
-    it('should support user_id impersonation', async () => {
-      const mockModels = {
-        book: {
-          api: { endpoint: 'books' },
-          required: ['title']
-        }
-      }
-
-      mockApiClient.post.mockResolvedValue({ id: 1, title: 'Test' })
-
-      const tool = new CreateModelTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'book',
-        attributes: { title: 'Test' },
-        user_id: '42'
-      })
-
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'books',
-        { book: { title: 'Test' } },
-        { userId: '42' }
-      )
-    })
-
     it('should call storeOperation after successful creation', async () => {
       const mockModels = {
         activity: {
@@ -318,7 +281,6 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
         toolName: 'create_model',
         toolArgs: { model: 'activity', attributes: { title: 'New Session' } },
         toolOutput: { id: 42, title: 'New Session' },
-        userId: undefined,
         sessionId: 'sess-123'
       })
     })
@@ -574,34 +536,6 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
       )
     })
 
-    it('should support user_id impersonation with flat payload', async () => {
-      const mockModels = {
-        book: {
-          required: ['title'],
-          api: { endpoint: 'books', convention: flatConvention }
-        }
-      }
-
-      mockApiClient.post.mockResolvedValue({ id: 1, title: 'Test' })
-
-      const tool = new CreateModelTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'book',
-        attributes: { title: 'Test' },
-        user_id: '42'
-      })
-
-      expect(mockApiClient.post).toHaveBeenCalledWith('books', { title: 'Test' }, { userId: '42' })
-    })
-
     it('should call storeOperation after successful creation', async () => {
       const mockModels = {
         activity: {
@@ -632,7 +566,6 @@ describe('lib/mcp/tools/data/create-model-tool', () => {
         toolName: 'create_model',
         toolArgs: { model: 'activity', attributes: { title: 'New Session' } },
         toolOutput: { id: 42, title: 'New Session' },
-        userId: undefined,
         sessionId: 'sess-123'
       })
     })

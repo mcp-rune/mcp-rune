@@ -132,7 +132,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
         .describe(
           'Resume a previous ingestion. When used with ingest_all, skips already-stored pages and continues from where it left off.'
         ),
-      user_id: z.string().describe('User ID to impersonate (service accounts only).').optional(),
 
       // Nested resource ingestion params
       parent_model: this.zodEnum(this.getModelNames())
@@ -225,7 +224,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
         fields,
         ingest_all = false,
         resume = false,
-        user_id,
         parent_model,
         parent_ids,
         child_resource,
@@ -245,7 +243,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
         fields?: string[]
         ingest_all?: boolean
         resume?: boolean
-        user_id?: string
         parent_model?: string
         parent_ids?: string[]
         child_resource?: string
@@ -276,8 +273,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
         }
       }
 
-      const options = user_id ? { userId: user_id } : {}
-
       // --- Nested resource ingestion mode ---
       if (parent_model) {
         if (!child_resource) {
@@ -298,7 +293,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
           child_resource,
           parent_ids,
           fields,
-          options,
           strategies,
           pipeline
         )
@@ -355,7 +349,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
           normalizedFilters,
           per_page,
           fields,
-          options,
           resume,
           strategies,
           pipeline
@@ -371,7 +364,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
           page ?? 1,
           per_page,
           fields,
-          options,
           strategies,
           pipeline
         )
@@ -386,12 +378,11 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     dataLayer: DataLayer,
     model: string,
     filters: Record<string, unknown> | undefined,
-    page: { page: number; perPage: number },
-    apiOptions: Record<string, unknown>
+    page: { page: number; perPage: number }
   ): Promise<NormalizedListResponse> {
     return filters && Object.keys(filters).length > 0
-      ? dataLayer.searchNormalized(model, undefined, filters, page, apiOptions)
-      : dataLayer.listNormalized(model, undefined, page, apiOptions)
+      ? dataLayer.searchNormalized(model, undefined, filters, page)
+      : dataLayer.listNormalized(model, undefined, page)
   }
 
   /** Fetch and store a single page */
@@ -405,17 +396,13 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     page: number,
     perPage: number,
     fields: string[] | undefined,
-    apiOptions: Record<string, unknown>,
     strategies: ReadonlyArray<string>,
     pipeline: IngestPipelineOptions
   ): Promise<ToolResult> {
-    const { records: rawRecords, pagination } = await this._readPage(
-      dataLayer,
-      model,
-      filters,
-      { page, perPage },
-      apiOptions
-    )
+    const { records: rawRecords, pagination } = await this._readPage(dataLayer, model, filters, {
+      page,
+      perPage
+    })
     const totalPages = pagination.total_pages ?? null
 
     const convention = modelConfig.api?.convention ?? dataLayer.defaultConvention
@@ -472,7 +459,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     filters: Record<string, unknown> | undefined,
     perPage: number,
     fields: string[] | undefined,
-    apiOptions: Record<string, unknown>,
     resume = false,
     strategies: ReadonlyArray<string> = ['distribution'],
     pipeline: IngestPipelineOptions = {
@@ -501,13 +487,10 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     const convention = modelConfig.api?.convention ?? dataLayer.defaultConvention
 
     while (currentPage <= MAX_INGEST_PAGES) {
-      const { records: rawRecords, pagination } = await this._readPage(
-        dataLayer,
-        model,
-        filters,
-        { page: currentPage, perPage },
-        apiOptions
-      )
+      const { records: rawRecords, pagination } = await this._readPage(dataLayer, model, filters, {
+        page: currentPage,
+        perPage
+      })
       totalPages ??= pagination.total_pages ?? null
 
       if (rawRecords.length === 0) break
@@ -591,7 +574,6 @@ When NOT to use: For quick lookups of specific records by ID or small result set
     childResource: string,
     explicitParentIds: string[] | undefined,
     fields: string[] | undefined,
-    apiOptions: Record<string, unknown>,
     strategies: ReadonlyArray<string> = ['distribution'],
     pipeline: IngestPipelineOptions = { embedRecords: true, hopDepth: 0, hopFollow: 'declared' }
   ): Promise<ToolResult> {
@@ -671,13 +653,7 @@ When NOT to use: For quick lookups of specific records by ID or small result set
           parentConfig,
           `${parentConfig.api.endpoint}/${parentId}/${childPath}`
         )
-        const data = (await dataLayer.dispatch(
-          'GET',
-          endpoint,
-          undefined,
-          {},
-          apiOptions
-        )) as Record<string, unknown>
+        const data = (await dataLayer.dispatch('GET', endpoint)) as Record<string, unknown>
         const rawRecords = convention.extractNestedRecords(
           data,
           childConfig?.attributes as Record<string, unknown> | undefined

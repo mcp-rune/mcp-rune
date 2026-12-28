@@ -725,9 +725,6 @@ await modelService.delete('book', '123')
 // Nested resources:
 await modelService.create('asset', { name: 'HD' }, { parentPath: 'titles/42/assets' })
 await modelService.find('asset', 'titles/42/assets/7') // compound ID
-
-// User impersonation:
-await modelService.create('book', attrs, { userId: 'user-123' })
 ```
 
 ```js file=examples/api-config-guide-18.js
@@ -739,8 +736,6 @@ await modelService.delete('book', '123')
 // Nested resources:
 await modelService.create('asset', { name: 'HD' }, { parentPath: 'titles/42/assets' })
 await modelService.find('asset', 'titles/42/assets/7') // compound ID
-// User impersonation:
-await modelService.create('book', attrs, { userId: 'user-123' })
 ```
 
 ### Custom Actions
@@ -784,12 +779,6 @@ await modelService.action('asset', 'publish', {
   recordId: 'titles/42/assets/7'
 })
 // → POST titles/42/assets/7/publish
-
-// With user impersonation
-await modelService.action('book', 'publish', {
-  recordId: '42',
-  requestOptions: { userId: 'u1' }
-})
 ```
 
 ```js file=examples/api-config-guide-19.js
@@ -824,11 +813,6 @@ await modelService.action('asset', 'publish', {
   recordId: 'titles/42/assets/7'
 })
 // → POST titles/42/assets/7/publish
-// With user impersonation
-await modelService.action('book', 'publish', {
-  recordId: '42',
-  requestOptions: { userId: 'u1' }
-})
 ```
 
 ### Domain Errors
@@ -866,7 +850,6 @@ The `model_action` MCP tool exposes custom actions to LLMs.
 | `attributes`  | object                   | No       | Payload attributes                    |
 | `path_params` | `Record<string, string>` | No       | Named path parameters                 |
 | `params`      | object                   | No       | Query parameters (for GET actions)    |
-| `user_id`     | string                   | No       | User ID for impersonation             |
 
 The tool description dynamically includes a summary of all available actions per model, showing action names, HTTP methods, and descriptions for LLM discoverability.
 

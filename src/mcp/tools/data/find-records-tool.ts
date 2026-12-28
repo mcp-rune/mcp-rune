@@ -75,12 +75,6 @@ Capabilities:
         .optional(),
       page: z.number().describe('Page number for pagination (default: 1)').optional(),
       per_page: z.number().describe('Number of results per page (default: 20)').optional(),
-      user_id: z
-        .string()
-        .describe(
-          'User ID to impersonate (service accounts only). When provided, returns resources belonging to the specified user instead of the authenticated user.'
-        )
-        .optional(),
       fields: z
         .array(z.string())
         .optional()
@@ -100,19 +94,17 @@ Capabilities:
     try {
       const service = this.requireDataLayer()
 
-      const { model, record_id, parent_path, filters, page, per_page, user_id, fields } = args as {
+      const { model, record_id, parent_path, filters, page, per_page, fields } = args as {
         model: string
         record_id?: string
         parent_path?: string
         filters?: Record<string, unknown>
         page?: number
         per_page?: number
-        user_id?: string
         fields?: string[]
       }
 
       this.validateModel(model)
-      const options = user_id ? { userId: user_id } : undefined
 
       // Validate filter params against model's filterable fields
       if (filters) {
@@ -131,13 +123,12 @@ Capabilities:
           tool: 'find_records',
           model,
           hasId: !!record_id,
-          hasParentPath: !!parent_path,
-          impersonating: user_id ?? null
+          hasParentPath: !!parent_path
         })
       }
 
       if (record_id) {
-        const record = pickFields(await service.find(model, record_id, options), fields) as Record<
+        const record = pickFields(await service.find(model, record_id), fields) as Record<
           string,
           unknown
         >
@@ -149,7 +140,7 @@ Capabilities:
           model,
           filters,
           { page: currentPage, perPage: per_page ?? 20 },
-          { ...options, parentPath: parent_path }
+          { parentPath: parent_path }
         )
         const records = (fields ? pickFields(found, fields) : found) as Record<string, unknown>[]
         this._assertKinds(model, records)

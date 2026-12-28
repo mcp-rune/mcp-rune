@@ -52,12 +52,6 @@ export class UpdateModelTool extends SaveModelBaseTool {
       attributes: z
         .record(z.string(), z.unknown())
         .describe('Attributes to update as key-value pairs'),
-      user_id: z
-        .string()
-        .describe(
-          'User ID to impersonate (service accounts only). When provided, updates resources belonging to the specified user.'
-        )
-        .optional(),
       plan_id: z
         .string()
         .describe('Plan ID from preview_mutation_plan for batch tracking in Changeset')
@@ -69,11 +63,10 @@ export class UpdateModelTool extends SaveModelBaseTool {
     try {
       const service = this.requireDataLayer()
 
-      const { model, record_id, attributes, user_id } = args as {
+      const { model, record_id, attributes } = args as {
         model: string
         record_id?: string
         attributes: Record<string, unknown>
-        user_id?: string
       }
 
       this.validateModel(model)
@@ -85,14 +78,12 @@ export class UpdateModelTool extends SaveModelBaseTool {
         }
       }
 
-      const options = user_id ? { userId: user_id } : undefined
-      const data = await service.update(model, record_id, attributes, options)
+      const data = await service.update(model, record_id, attributes)
 
       this.storeToolMemory({
         toolName: 'update_model',
         toolArgs: { model, id: record_id, attributes },
-        toolOutput: data,
-        userId: user_id
+        toolOutput: data
       })
 
       return this.structuredResponse({ status: 'updated', model, id: record_id })

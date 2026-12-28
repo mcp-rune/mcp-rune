@@ -153,16 +153,12 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
       expect(body.sample_errors).toEqual([])
 
       expect(mockApiClient.patch).toHaveBeenCalledTimes(2)
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'deals/d-1',
-        { deal: { status: 'archived' } },
-        {}
-      )
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'deals/d-2',
-        { deal: { status: 'archived' } },
-        {}
-      )
+      expect(mockApiClient.patch).toHaveBeenCalledWith('deals/d-1', {
+        deal: { status: 'archived' }
+      })
+      expect(mockApiClient.patch).toHaveBeenCalledWith('deals/d-2', {
+        deal: { status: 'archived' }
+      })
     })
 
     it('batches large ID sets into chunks of MAX_ACT_BATCH_SIZE', async () => {
@@ -225,7 +221,7 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
       const body = JSON.parse(result.content[0].text)
       expect(body.summary).toEqual({ total: 3, succeeded: 3, failed: 0, action: 'delete' })
       expect(mockApiClient.delete).toHaveBeenCalledTimes(3)
-      expect(mockApiClient.delete).toHaveBeenCalledWith('deals/d-1', {})
+      expect(mockApiClient.delete).toHaveBeenCalledWith('deals/d-1')
     })
 
     it('handles compound IDs (paths) as-is', async () => {
@@ -251,7 +247,7 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
         action: 'delete'
       })
 
-      expect(mockApiClient.delete).toHaveBeenCalledWith('titles/42/assets/7', {})
+      expect(mockApiClient.delete).toHaveBeenCalledWith('titles/42/assets/7')
     })
   })
 
@@ -443,38 +439,6 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
 
       expect(result.isError).toBe(true)
       expect(result.content[0].text).toMatch(/authenticat/i)
-    })
-  })
-
-  describe('user_id impersonation', () => {
-    it('passes userId through to the api client options', async () => {
-      ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(1)
-      ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce(['d-1'])
-      mockApiClient.patch.mockResolvedValue({})
-
-      const tool = new AnalysisActTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels,
-        logger: mockLogger
-      })
-
-      await tool.execute({
-        analysis_id: 'audit-2026',
-        model: 'deal',
-        action: 'update',
-        attributes: { status: 'archived' },
-        user_id: 'svc-acct-uuid'
-      })
-
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'deals/d-1',
-        { deal: { status: 'archived' } },
-        { userId: 'svc-acct-uuid' }
-      )
     })
   })
 

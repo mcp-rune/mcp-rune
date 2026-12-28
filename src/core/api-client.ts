@@ -28,9 +28,8 @@ export interface ApiClientHttpError extends Error {
   response?: { status?: number; data?: unknown }
 }
 
-/** Options passed to API client methods (e.g., userId impersonation). */
+/** Options passed through to the API client's methods, as the deployer's client reads them. */
 export interface RequestOptions {
-  userId?: string
   [key: string]: unknown
 }
 

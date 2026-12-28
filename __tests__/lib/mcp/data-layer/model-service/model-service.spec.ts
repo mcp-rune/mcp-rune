@@ -89,11 +89,11 @@ describe('lib/mcp/services/model-service', () => {
       })
     })
 
-    it('passes request options (userId) through', async () => {
+    it('passes request options through', async () => {
       const { service, apiClient } = makeService()
-      await service.create('book', { title: 'Test', author: 'Author' }, { userId: 'u1' })
+      await service.create('book', { title: 'Test', author: 'Author' }, { trace: 't1' })
 
-      expect(apiClient.post).toHaveBeenCalledWith('books', expect.any(Object), { userId: 'u1' })
+      expect(apiClient.post).toHaveBeenCalledWith('books', expect.any(Object), { trace: 't1' })
     })
 
     it('throws MissingRequiredFieldsError when required fields are missing', async () => {
@@ -161,9 +161,9 @@ describe('lib/mcp/services/model-service', () => {
 
     it('passes request options through', async () => {
       const { service, apiClient } = makeService()
-      await service.find('book', '123', { userId: 'u1' })
+      await service.find('book', '123', { trace: 't1' })
 
-      expect(apiClient.get).toHaveBeenCalledWith('books/123', {}, { userId: 'u1' })
+      expect(apiClient.get).toHaveBeenCalledWith('books/123', {}, { trace: 't1' })
     })
 
     it('throws UnknownModelError for unknown models', async () => {
