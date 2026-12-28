@@ -175,6 +175,27 @@ describe('pick_model_app', () => {
     })
   })
 
+  it.each([
+    ['a lookup', { model: 'title', query: 'x' }],
+    ['a group search', { group: 'catalogue', query: 'x' }]
+  ])(
+    'fails with the backend message when %s fails, instead of finding nothing',
+    async (_, args) => {
+      const [pickTool] = createPickModelApp({
+        modelClasses: { title: TitleModel },
+        searchGroups: { catalogue: { endpoint: 'catalogue/search', modelsParam: 'models' } },
+        namespace
+      })
+      const refuse = async () => {
+        throw new Error('Unknown query parameter: name (400)')
+      }
+      const dataLayer = { lookupNormalized: refuse, groupSearchNormalized: refuse }
+      await expect(pickTool.handleToolCall(args, { dataLayer })).rejects.toThrow(
+        'Unknown query parameter: name (400)'
+      )
+    }
+  )
+
   describe('handler context contract', () => {
     const tools = createPickModelApp({ modelClasses: { fake: FakeModel }, namespace })
     const pickTool = tools[0]

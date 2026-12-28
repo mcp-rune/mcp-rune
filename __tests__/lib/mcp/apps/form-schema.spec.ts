@@ -188,6 +188,7 @@ describe('lib/mcp/apps/form-schema', () => {
       const locationField = schema.fields.find((f) => f.name === 'location_id')
       expect(locationField.type).toBe('select')
       expect(locationField.association).toEqual({
+        model: 'location',
         endpoint: 'locations',
         labelField: 'name'
       })
@@ -198,6 +199,7 @@ describe('lib/mcp/apps/form-schema', () => {
       const tagField = schema.fields.find((f) => f.name === 'tag_ids')
       expect(tagField.type).toBe('multiselect')
       expect(tagField.association).toEqual({
+        model: 'tag',
         endpoint: 'tags',
         labelField: 'name'
       })

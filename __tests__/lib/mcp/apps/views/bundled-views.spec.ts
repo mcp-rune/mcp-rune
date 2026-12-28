@@ -511,6 +511,38 @@ describe('showing a record with an association', () => {
     })
   }
 
+  it('a form whose options cannot be read says why on the field, and stays open', async () => {
+    const server = await startServer({
+      fixtures: AUTHORED,
+      models: { book: AuthoredBook, author: Author },
+      wrapDataLayer: (inner) =>
+        Object.assign(Object.create(inner) as DataLayer, {
+          dispatch: async () => {
+            throw new Error('insufficient_scope (403)')
+          }
+        })
+    })
+    const { screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+
+    expect(
+      await screen.findByText('The options could not be read: insufficient_scope (403)')
+    ).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: /Title/ })).toBeTruthy()
+  })
+
+  it('a form offering only the first of many associated records says so', async () => {
+    const authors = Object.fromEntries(
+      Array.from({ length: 201 }, (_, i) => [String(i), { id: String(i), name: `Author ${i}` }])
+    )
+    const server = await startServer({
+      fixtures: { author: authors },
+      models: { book: AuthoredBook, author: Author }
+    })
+    const { screen } = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+
+    expect(await screen.findByText('Showing 200 of 201')).toBeTruthy()
+  })
+
   it("show displays the associated record's label and leaves the stored key alone", async () => {
     const server = await startServer({
       fixtures: AUTHORED,

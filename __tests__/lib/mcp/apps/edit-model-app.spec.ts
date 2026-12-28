@@ -126,6 +126,17 @@ describe('lib/mcp/apps/edit-model-app', () => {
       expect(dataLayer.dispatch).toHaveBeenCalled()
     })
 
+    it('opens no form when the record cannot be read', async () => {
+      const dataLayer = {
+        dispatch: async () => {
+          throw new Error('Service unavailable (503)')
+        }
+      }
+      await expect(
+        createApp().handleToolCall({ model: 'book', record_id: '42' }, { dataLayer })
+      ).rejects.toThrow('Service unavailable (503)')
+    })
+
     it('echoes formSubmitMode from context (e.g. set by centerOfControlExtension)', async () => {
       const app = createApp()
       const result = await app.handleToolCall(

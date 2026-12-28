@@ -1104,7 +1104,7 @@ Association options (e.g., user's locations) are fetched when the form opens, no
 
 - Options are always fresh (no caching issues)
 - User-scoped data (only the current user's locations appear)
-- Graceful degradation (if API call fails, field renders as empty select)
+- No false emptiness: a failed read shows the backend's message, on the field when only its options failed, and a field offering only the first of many records says so
 
 ## Related Guides
 

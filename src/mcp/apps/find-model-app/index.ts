@@ -17,7 +17,6 @@
 import { z } from 'zod'
 
 import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
@@ -28,7 +27,6 @@ import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
-import * as logger from '#src/runtime/logger.js'
 
 import type { AppModelClass, ListSchema } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -170,22 +168,12 @@ export function createFindModelApp({ modelClasses, namespace }: FindModelAppOpti
       }
 
       if (dataLayer) {
-        try {
-          const result = await dataLayer.searchNormalized(model, query, filters, {
-            page,
-            perPage: clampedPerPage
-          })
-          records = result.records
-          pagination = result.pagination
-        } catch (err) {
-          logger.warn('Failed to find records', {
-            service: 'mcp-app',
-            model,
-            query: query || null,
-            ...errorMeta(err)
-          })
-          records = []
-        }
+        const result = await dataLayer.searchNormalized(model, query, filters, {
+          page,
+          perPage: clampedPerPage
+        })
+        records = result.records
+        pagination = result.pagination
       }
 
       records = records.map((record) => ({ ...record }))

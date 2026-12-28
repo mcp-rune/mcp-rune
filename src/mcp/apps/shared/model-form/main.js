@@ -263,6 +263,15 @@ export async function initModelFormApp() {
         container.appendChild(createInput(field))
     }
 
+    if (field.optionsError || field.optionsTotal) {
+      const hint = document.createElement('span')
+      hint.className = 'mr-fhint'
+      hint.textContent = field.optionsError
+        ? `The options could not be read: ${field.optionsError}`
+        : `Showing ${field.options.length} of ${field.optionsTotal}`
+      container.appendChild(hint)
+    }
+
     return container
   }
 
@@ -414,7 +423,7 @@ export async function initModelFormApp() {
     if (!field.options || field.options.length === 0) {
       const empty = document.createElement('span')
       empty.className = 'mr-empty-opts'
-      empty.textContent = `No ${field.label.toLowerCase()} available`
+      if (!field.optionsError) empty.textContent = `No ${field.label.toLowerCase()} available`
       wrapper.appendChild(empty)
       return wrapper
     }

@@ -13,13 +13,11 @@
 
 import { z } from 'zod'
 
-import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
-import * as logger from '#src/runtime/logger.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -205,24 +203,14 @@ export function createPickModelApp({
 
         let results: Array<{ id: unknown; display: string; entityType: unknown }> = []
         if (dataLayer && query) {
-          try {
-            const { records } = await dataLayer.groupSearchNormalized(group, query, {
-              perPage: limit
-            })
-            results = records.map((record) => ({
-              id: record.id,
-              display: String(record.name || record.title || `ID: ${record.id}`),
-              entityType: record[groupConfig.typeField ?? 'type']
-            }))
-          } catch (err) {
-            logger.warn('Failed to group search for autocomplete', {
-              service: 'mcp-app',
-              group,
-              query,
-              ...errorMeta(err)
-            })
-            results = []
-          }
+          const { records } = await dataLayer.groupSearchNormalized(group, query, {
+            perPage: limit
+          })
+          results = records.map((record) => ({
+            id: record.id,
+            display: String(record.name || record.title || `ID: ${record.id}`),
+            entityType: record[groupConfig.typeField ?? 'type']
+          }))
         }
 
         return {
@@ -268,27 +256,15 @@ export function createPickModelApp({
       let results: Array<{ id: unknown; display: string; [key: string]: unknown }> = []
 
       if (dataLayer && query) {
-        try {
-          const { records } = await dataLayer.lookupNormalized(model!, query, {
-            perPage: limit
-          })
-          results = records.map((record) => {
-            const instance = new ModelClass(record)
-            return {
-              id: record.id,
-              display: instance.displayValue,
-              ...instance.lookupFields
-            }
-          })
-        } catch (err) {
-          logger.warn('Failed to lookup for autocomplete', {
-            service: 'mcp-app',
-            model,
-            query,
-            ...errorMeta(err)
-          })
-          results = []
-        }
+        const { records } = await dataLayer.lookupNormalized(model!, query, { perPage: limit })
+        results = records.map((record) => {
+          const instance = new ModelClass(record)
+          return {
+            id: record.id,
+            display: instance.displayValue,
+            ...instance.lookupFields
+          }
+        })
       }
 
       return {

@@ -384,21 +384,12 @@ async function resolveParentContext(
   return null
 }
 
+/** The record the edit form opens on. A failed read throws: a blank form would invite a save over a record nobody saw. */
 async function fetchRecord(
   dataLayer: DataLayer,
   endpoint: string,
   recordId: string
 ): Promise<Record<string, unknown>> {
-  try {
-    const data = await dataLayer.dispatch('GET', `${endpoint}/${recordId}`)
-    return (data.data as Record<string, unknown>) || data
-  } catch (err) {
-    logger.warn('Failed to fetch record for form', {
-      service: 'mcp-app',
-      model: endpoint,
-      recordId,
-      ...errorMeta(err)
-    })
-    return {}
-  }
+  const data = await dataLayer.dispatch('GET', `${endpoint}/${recordId}`)
+  return (data.data as Record<string, unknown>) || data
 }

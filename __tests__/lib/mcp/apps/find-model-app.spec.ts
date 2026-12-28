@@ -142,6 +142,17 @@ describe('find_model_app', () => {
     expect(payload.error).toMatch(/Unknown model/)
   })
 
+  it('fails with the backend message when the search fails, instead of showing an empty table', async () => {
+    const dataLayer = {
+      async searchNormalized() {
+        throw new Error('Unknown query parameter: title (400)')
+      }
+    }
+    await expect(findTool.handleToolCall({ model: 'book' }, { dataLayer })).rejects.toThrow(
+      'Unknown query parameter: title (400)'
+    )
+  })
+
   it('strips filter definitions with dependsOn from the client payload', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall({ model: 'activity' }, { dataLayer })

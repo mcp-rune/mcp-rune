@@ -80,6 +80,17 @@ describe('multi_pick_model_app', () => {
     expect(payload.records).toEqual([])
   })
 
+  it('fails with the backend message when the list fails, instead of offering no records', async () => {
+    const dataLayer = {
+      async searchNormalized() {
+        throw new Error('insufficient_scope (403)')
+      }
+    }
+    await expect(multiSelectTool.handleToolCall({ model: 'fake' }, { dataLayer })).rejects.toThrow(
+      'insufficient_scope (403)'
+    )
+  })
+
   it('handles unknown model with a structured error', async () => {
     const dataLayer = {
       async searchNormalized() {
