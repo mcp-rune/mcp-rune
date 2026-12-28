@@ -144,4 +144,6 @@ jobs:
         # publisher (this repo + workflow) is registered on npmjs.com under the
         # package's Settings → Trusted Publisher; OIDC also satisfies the
         # scope's "require 2FA" policy, which otherwise rejects tokens (EOTP).
-        run: npm publish --provenance --access public
+        # The dist-tag is this maintenance line's: npm refuses to publish a
+        # version below `latest` without one, and `latest` must not move back.
+        run: npm publish --provenance --access public --tag release-0.107
