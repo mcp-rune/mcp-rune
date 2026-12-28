@@ -94,7 +94,12 @@ export interface AppFormFieldDefinition {
    */
   kind?: string
   options?: Array<{ value: string; label: string; color?: string }>
+  /** How many records the backend holds, when `options` carries only the first of them. */
+  optionsTotal?: number
+  /** Why `options` is empty, when they could not be read. */
+  optionsError?: string
   association?: {
+    model: string
     endpoint: string
     labelField: string
     valueField?: string

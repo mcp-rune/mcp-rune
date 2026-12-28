@@ -263,6 +263,15 @@ export async function initModelFormApp() {
         container.appendChild(createInput(field))
     }
 
+    if (field.optionsError || field.optionsTotal) {
+      const hint = document.createElement('span')
+      hint.className = 'mr-fhint'
+      hint.textContent = field.optionsError
+        ? `The options could not be read: ${field.optionsError}`
+        : `Showing the first ${field.options.length} of ${field.optionsTotal}`
+      container.appendChild(hint)
+    }
+
     return container
   }
 

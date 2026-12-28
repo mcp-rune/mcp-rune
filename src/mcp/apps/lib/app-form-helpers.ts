@@ -7,64 +7,81 @@
  * fetch for edit) stay in each factory.
  */
 
-import { defaultConvention } from '#src/mcp/data-layer/api-conventions/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import * as logger from '#src/runtime/logger.js'
 
 import type { AppFormFieldDefinition, AppModelClass } from './app-shared-entities.js'
-import { errorMeta } from './helpers.js'
+
+/** The options a form offers for one association field, at most. */
+const OPTIONS_PER_FIELD = 200
 
 /**
  * Fetch association options from the API for fields that declare associations.
- * Mutates the fields array in place, adding `options` to association fields.
+ * Mutates the fields array in place, adding `options` to association fields,
+ * `optionsTotal` when the backend holds more than the form offers, and
+ * `optionsError` when they could not be read: an empty select alone would say
+ * that no record exists.
  */
 export async function resolveAssociationOptions(
   fields: AppFormFieldDefinition[],
   dataLayer: DataLayer,
   defaults: Record<string, unknown> = {}
 ): Promise<void> {
-  const associationFields = fields.filter((f) => f.association)
-  if (associationFields.length === 0) return
-
-  const fetches = associationFields.map(async (field) => {
-    try {
-      let endpoint = field.association!.endpoint
-
-      // Handle nested associations (e.g., categories under themes)
-      if (field.association!.nested) {
-        const { parentModel, childEndpoint } = field.association!.nested
-        const parentValue = defaults[`${parentModel}_id`]
-        if (!parentValue) {
-          field.options = []
-          return
-        }
-        const parentModelEndpoint = field.association!.endpoint
-        endpoint = `${parentModelEndpoint}/${String(parentValue)}/${childEndpoint}`
+  await Promise.all(
+    fields.map(async (field) => {
+      if (!field.association) return
+      try {
+        await resolveOptions(field, field.association, dataLayer, defaults)
+      } catch (err) {
+        field.options = []
+        field.optionsError = (err as Error).message
       }
+    })
+  )
+}
 
-      const data = await dataLayer.dispatch('GET', endpoint)
-      const convention = field.association!.convention ?? defaultConvention
-      const { records } = convention.normalizeListResponse(data, { page: 1, perPage: 200 })
+async function resolveOptions(
+  field: AppFormFieldDefinition,
+  association: NonNullable<AppFormFieldDefinition['association']>,
+  dataLayer: DataLayer,
+  defaults: Record<string, unknown>
+): Promise<void> {
+  const { nested, valueField = 'id', labelField } = association
+  const target = dataLayer.models[association.model]
+  let endpoint = association.endpoint
 
-      const valueField = field.association!.valueField || 'id'
-      field.options = records.map((record) => ({
-        value: String(record[valueField] || record.id),
-        label: String(record[field.association!.labelField] || record.name || `ID: ${record.id}`),
-        ...(record.color ? { color: String(record.color) } : {})
-      }))
-    } catch (err) {
-      logger.warn('Failed to resolve association options', {
-        service: 'mcp-app',
-        field: field.name,
-        endpoint: field.association!.endpoint,
-        ...errorMeta(err)
-      })
-      // If API call fails, leave as empty select -- form still renders
+  if (nested) {
+    const parentValue = defaults[`${nested.parentModel}_id`]
+    if (!parentValue) {
       field.options = []
+      return
     }
-  })
+    endpoint = dataLayer.endpointResolver.applyNamespace(
+      dataLayer.models[nested.parentModel]!,
+      `${endpoint}/${String(parentValue)}/${nested.childEndpoint}`
+    )
+  } else if (target) {
+    endpoint = dataLayer.endpointResolver.resolveCollection({
+      model: association.model,
+      modelConfig: target
+    })
+  }
 
-  await Promise.all(fetches)
+  const convention = association.convention ?? target?.api.convention ?? dataLayer.defaultConvention
+  const page = { page: 1, perPage: OPTIONS_PER_FIELD }
+  const data = await dataLayer.dispatch(
+    'GET',
+    endpoint,
+    undefined,
+    convention.serializeListParams(page)
+  )
+  const { records, pagination } = convention.normalizeListResponse(data, page)
+
+  field.options = records.map((record) => ({
+    value: String(record[valueField] || record.id),
+    label: String(record[labelField] || record.name || `ID: ${record.id}`),
+    ...(record.color ? { color: String(record.color) } : {})
+  }))
+  if (pagination.total > records.length) field.optionsTotal = pagination.total
 }
 
 /**

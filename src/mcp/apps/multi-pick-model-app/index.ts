@@ -10,12 +10,10 @@
 
 import { z } from 'zod'
 
-import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
-import * as logger from '#src/runtime/logger.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -90,29 +88,20 @@ export function createMultiPickModelApp({
       let records: Array<{ id: unknown; display: string; [key: string]: unknown }> = []
 
       if (dataLayer) {
-        try {
-          const { records: rawRecords } = await dataLayer.searchNormalized(
-            model,
-            undefined,
-            undefined,
-            { page: 1, perPage: MAX_RECORDS }
-          )
-          records = rawRecords.map((record) => {
-            const instance = new ModelClass(record)
-            return {
-              id: record.id,
-              display: instance.displayValue,
-              ...instance.lookupFields
-            }
-          })
-        } catch (err) {
-          logger.warn('Failed to fetch records for multi-pick-model-app', {
-            service: 'mcp-app',
-            model,
-            ...errorMeta(err)
-          })
-          records = []
-        }
+        const { records: rawRecords } = await dataLayer.searchNormalized(
+          model,
+          undefined,
+          undefined,
+          { page: 1, perPage: MAX_RECORDS }
+        )
+        records = rawRecords.map((record) => {
+          const instance = new ModelClass(record)
+          return {
+            id: record.id,
+            display: instance.displayValue,
+            ...instance.lookupFields
+          }
+        })
       }
 
       return {

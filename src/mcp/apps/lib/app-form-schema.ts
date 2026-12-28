@@ -120,6 +120,7 @@ function buildField(
   if (association) {
     field.type = association.many ? 'multiselect' : 'select'
     field.association = {
+      model: association.targetModel,
       endpoint: pluralize(association.targetModel),
       labelField: 'name'
     }

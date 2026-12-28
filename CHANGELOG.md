@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Fixed
 
+- **An app whose backend read fails says so, instead of showing nothing.** `find_model_app`, `pick_model_app` and `multi_pick_model_app` caught the error and answered an empty list, so a refused request looked like a search without results. The call now fails with the backend's message, which the view shows as an alert.
+- **The edit form opens only on a record it could read.** A failed read opened a blank form in update mode, whose save replaced values nobody had seen.
+- **A form's association options are never falsely empty.** A failed read of a field's options left an empty select; the field now shows the backend's message (`optionsError`), and the rest of the form stays usable. The options of a registered model are read at its own endpoint, with its namespace and convention, where the form requested the pluralized model name without a namespace. A field asks for 200 records, where it took the backend's default page, and says so when there are more (`optionsTotal`).
 - **A second send from a view replaces the selection its first send stored, however soon it comes.** The pick, multi-pick, find and selection views kept the new `selectionId` only after the host had acknowledged the context update, so a send made in between stored a second selection.
 
 ## [0.108.0] - 2026-12-11
