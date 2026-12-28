@@ -22,6 +22,7 @@ import {
   resolveFormAssociations
 } from '#src/mcp/apps/lib/app-form-associations.js'
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
+import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -299,7 +300,8 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
 
       let defaults: Record<string, unknown>
       if (record_id && dataLayer) {
-        defaults = await fetchRecord(dataLayer, ModelClass.api.endpoint, record_id as string)
+        // A failed read fails the call: a blank form would invite a save over values nobody saw.
+        defaults = await findRecord(dataLayer, model as string, record_id as string)
       } else if (PromptClass) {
         defaults = new PromptClass(prefillArgs).getDefaultFormState()
         Object.assign(defaults, filterEmpty(prefillArgs))
@@ -354,14 +356,9 @@ async function resolveParentContext(
     const parentIdKey = `${parentName}_id`
     const parentIdRaw = hiddenValues[parentIdKey] ?? defaults[parentIdKey]
     if (parentIdRaw === undefined || parentIdRaw === null || parentIdRaw === '') continue
-    const parentClass = allModelClasses[parentName]
-    if (!parentClass) continue
+    if (!allModelClasses[parentName]) continue
     try {
-      const data = await dataLayer.dispatch(
-        'GET',
-        `${parentClass.api.endpoint}/${String(parentIdRaw)}`
-      )
-      const record = (data.data as Record<string, unknown>) || data
+      const record = await findRecord(dataLayer, parentName, String(parentIdRaw))
       const labelField = ['name', 'title', 'slug'].find(
         (f) => typeof record[f] === 'string' && (record[f] as string).length > 0
       )
@@ -382,14 +379,4 @@ async function resolveParentContext(
     }
   }
   return null
-}
-
-/** The record the edit form opens on. A failed read throws: a blank form would invite a save over a record nobody saw. */
-async function fetchRecord(
-  dataLayer: DataLayer,
-  endpoint: string,
-  recordId: string
-): Promise<Record<string, unknown>> {
-  const data = await dataLayer.dispatch('GET', `${endpoint}/${recordId}`)
-  return (data.data as Record<string, unknown>) || data
 }

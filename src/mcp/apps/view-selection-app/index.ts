@@ -13,31 +13,31 @@
  *     `materialize_selection`.
  *
  * The app never imports SearchService directly — record resolution flows
- * through `DataLayer.searchNormalized`.
+ * through `DataLayer.find`, one read per row: a backend need not filter a
+ * list by id.
  *
  * Build: npm run build:apps:view-selection-app
  */
 
 import { z } from 'zod'
 
+import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
   getAvailableColumnNames
 } from '#src/mcp/apps/lib/list-schema.js'
-import {
-  createSelectionTools,
-  createSharedSelectionTools
-} from '#src/mcp/apps/lib/selection-tools.js'
+import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
-import * as logger from '#src/runtime/logger.js'
 
 import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
+
+/** The records of a selection the view reads and shows, at most. */
+const ROWS = 50
 
 const getHtml = createHtmlLoader('view-selection-app')
 
@@ -200,38 +200,32 @@ export function createViewSelectionApp({
         }
       }
 
-      // ids-mode: resolve records for display
-      let records: Record<string, unknown>[]
-      if (dataLayer && entry.ids.length > 0) {
-        try {
-          const result = await dataLayer.searchNormalized(
-            model,
-            undefined,
-            { id: entry.ids },
-            { page: 1, perPage: Math.max(entry.ids.length, 1) }
-          )
-          records = result.records
-        } catch (err) {
-          logger.warn('Failed to resolve selection records', {
-            service: 'mcp-app',
-            model,
-            ...errorMeta(err)
-          })
-          records = entry.ids.map((id) => ({ id }))
+      const errors: Record<string, string> = {}
+      const records: Record<string, unknown>[] = await readEach(
+        entry.ids.slice(0, ROWS),
+        async (id) => {
+          if (!dataLayer) return { id }
+          try {
+            return await findRecord(dataLayer, model, id)
+          } catch (err) {
+            errors[id] = (err as Error).message
+            return { id }
+          }
         }
-      } else {
-        records = entry.ids.map((id) => ({ id }))
-      }
-      records = records.map((record) => ({ ...record }))
+      )
       modelLayer?.(model).resolveDerivedFields(records)
 
+      const failed = Object.keys(errors).length
       const summary = formatAppSummary({
         toolName: 'view_selection_app',
         count: records.length,
         ids: entry.ids,
         totalRecords: entry.total,
         rendersViews,
-        context: 'Use bulk_action_models with these IDs to act on them.',
+        context:
+          (failed > 0
+            ? `${failed} of them could not be read, for the reasons in \`errors\`. `
+            : '') + 'Use bulk_action_models with these IDs to act on them.',
         viewContext:
           'Each row has an × to remove it from the selection; "Clear selection" empties the entry.'
       })
@@ -247,6 +241,7 @@ export function createViewSelectionApp({
               schema,
               filterDefinitions,
               records,
+              errors,
               ids: entry.ids,
               total: entry.total,
               createdAt: entry.createdAt
@@ -268,11 +263,6 @@ export function createViewSelectionApp({
     getHtml,
     modelClasses
   })
-
-  // `createSelectionTools` already returns the shared tools (deduped by
-  // AppRegistry), so we explicitly re-export `createSharedSelectionTools`
-  // here for any wiring that wants only the management surface.
-  void createSharedSelectionTools
 
   return [viewTool, ...selectionTools]
 }

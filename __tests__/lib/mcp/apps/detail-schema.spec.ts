@@ -273,7 +273,7 @@ describe('lib/mcp/apps/detail-schema', () => {
 
       const schema = generateDetailSchema(model)
       const field = schema.fields.find((f) => f.name === 'theme_id')
-      expect(field.association).toEqual({ endpoint: 'themes', labelField: 'name' })
+      expect(field.association).toEqual({ model: 'theme', endpoint: 'themes', labelField: 'name' })
     })
 
     it('does not mark _id fields without matching association', () => {
@@ -321,7 +321,11 @@ describe('lib/mcp/apps/detail-schema', () => {
 
       const schema = generateDetailSchema(model, prompt)
       const field = schema.fields.find((f) => f.name === 'category_id')
-      expect(field.association).toEqual({ endpoint: 'categories', labelField: 'name' })
+      expect(field.association).toEqual({
+        model: 'category',
+        endpoint: 'categories',
+        labelField: 'name'
+      })
     })
   })
 })

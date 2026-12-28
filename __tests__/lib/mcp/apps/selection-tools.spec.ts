@@ -412,6 +412,56 @@ describe('createSelectionTools', () => {
       })
     })
 
+    describe('with more records than a page', () => {
+      const all = Array.from({ length: 230 }, (_, i) => ({ id: i }))
+
+      async function materialize(pageOf, total = all.length) {
+        const selectionStore = new InMemorySelectionStore()
+        const selectionId = await stored(selectionStore, {
+          model: 'activity',
+          mode: 'filter',
+          filters: { status: 'open' },
+          total
+        })
+        const dataLayer = {
+          searchNormalized: async (_model, _query, _filters, { page, perPage }) => ({
+            records: pageOf(page, perPage),
+            pagination: { page, per_page: perPage, total }
+          })
+        }
+        const result = await materializeTool.handleToolCall(
+          { selectionId },
+          { selectionStore, dataLayer, principal }
+        )
+        return { result, selection: await selectionStore.get(principal, selectionId) }
+      }
+
+      it('stores every matching id, though the backend caps the page below what is asked', async () => {
+        const { selection } = await materialize((page) => all.slice((page - 1) * 20, page * 20))
+        expect(selection.ids).toEqual(all.map(({ id }) => String(id)))
+      })
+
+      it('stores every matching id when the backend also reports no total', async () => {
+        const { selection } = await materialize((page) => all.slice((page - 1) * 20, page * 20), 0)
+        expect(selection.ids).toHaveLength(all.length)
+      })
+
+      it('keeps the filter when the backend answers fewer records than it counts', async () => {
+        const { result, selection } = await materialize(() => all.slice(0, 20))
+        expect(result.isError).toBe(true)
+        expect(parse(result).error).toMatch(/Only 20 of the 230/)
+        expect(selection.mode).toBe('filter')
+      })
+
+      it('refuses more than a selection holds after one page', async () => {
+        const pageOf = vi.fn((page, perPage) => all.slice(0, perPage))
+        const { result, selection } = await materialize(pageOf, 10_001)
+        expect(parse(result).error).toMatch(/at most 10000 IDs/)
+        expect(pageOf).toHaveBeenCalledTimes(1)
+        expect(selection.mode).toBe('filter')
+      })
+    })
+
     it('returns ids-mode selection unchanged with an explanatory message', async () => {
       const selectionStore = new InMemorySelectionStore()
       const selectionId = await stored(selectionStore, {

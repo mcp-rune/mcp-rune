@@ -13,10 +13,9 @@ const modelClasses = {
 const namespace = 'test'
 
 const dataLayer = {
-  dispatch: async (_method: string, path: string) => {
-    const id = path.split('/').pop()
-    return { data: { id, title: `Book ${id}`, author: 'A' } }
-  }
+  find: async (_model: string, id: string) => ({
+    data: { id, title: `Book ${id}`, author: 'A' }
+  })
 }
 
 describe('show_model_app', () => {

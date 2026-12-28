@@ -180,9 +180,8 @@ describe('lib/mcp/apps/new-model-app', () => {
     it('emits parentContext when the parent id is in hiddenValues', async () => {
       const app = nestedApp()
       const dataLayer = {
-        dispatch: vi.fn(async (method: string, endpoint: string) => {
-          expect(method).toBe('GET')
-          expect(endpoint).toBe('domains/7')
+        find: vi.fn(async (model: string, id: string) => {
+          expect([model, id]).toEqual(['domain', '7'])
           return { data: { id: 7, name: 'Software Engineering' } }
         })
       }
@@ -196,13 +195,13 @@ describe('lib/mcp/apps/new-model-app', () => {
         parentId: '7',
         label: 'Software Engineering'
       })
-      expect(dataLayer.dispatch).toHaveBeenCalledTimes(1)
+      expect(dataLayer.find).toHaveBeenCalledTimes(1)
     })
 
     it('falls back to "<parent> #<id>" when the parent record has no name/title/slug', async () => {
       const app = nestedApp()
       const dataLayer = {
-        dispatch: vi.fn(async () => ({ data: { id: 7 } }))
+        find: vi.fn(async () => ({ data: { id: 7 } }))
       }
       const result = await app.handleToolCall(
         { model: 'subdomain', mode: 'form', prefill: { domain_id: '7' } },
@@ -218,13 +217,13 @@ describe('lib/mcp/apps/new-model-app', () => {
 
     it('omits parentContext when the parent id is missing', async () => {
       const app = nestedApp()
-      const dataLayer = { dispatch: vi.fn() }
+      const dataLayer = { find: vi.fn() }
       const result = await app.handleToolCall({ model: 'subdomain', mode: 'form' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
       const data = JSON.parse(result.content[0].text)
       expect(data.parentContext).toBeUndefined()
-      expect(dataLayer.dispatch).not.toHaveBeenCalled()
+      expect(dataLayer.find).not.toHaveBeenCalled()
     })
 
     it('omits parentContext when no dataLayer is provided', async () => {
@@ -240,7 +239,7 @@ describe('lib/mcp/apps/new-model-app', () => {
 
     it('omits parentContext for standalone models even when their parent fetch would succeed', async () => {
       const app = createApp()
-      const dataLayer = { dispatch: vi.fn() }
+      const dataLayer = { find: vi.fn() }
       const result = await app.handleToolCall({ model: 'book', mode: 'form' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
@@ -251,7 +250,7 @@ describe('lib/mcp/apps/new-model-app', () => {
     it('logs a warning and omits parentContext when the parent fetch fails', async () => {
       const app = nestedApp()
       const dataLayer = {
-        dispatch: vi.fn(async () => {
+        find: vi.fn(async () => {
           throw new Error('404 not found')
         })
       }

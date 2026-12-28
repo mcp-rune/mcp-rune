@@ -52,7 +52,11 @@ function buildField(
     const assocName = name.replace(/_id$/, '')
     const assoc = ModelClass.associations.belongsTo[assocName]
     if (assoc) {
-      field.association = { endpoint: pluralize(assoc.target_model), labelField: 'name' }
+      field.association = {
+        model: assoc.target_model,
+        endpoint: pluralize(assoc.target_model),
+        labelField: 'name'
+      }
     }
   }
 
