@@ -784,12 +784,12 @@ An interceptor's `after` hook sees the input-required result as a kind of its ow
 
 ### Required Overrides
 
-| Method                  | Description                  |
-| ----------------------- | ---------------------------- |
-| `get name()`            | Tool name (snake_case)       |
-| `get baseDescription()` | Tool description for LLM     |
-| `get inputSchema()`     | Zod raw shape for parameters |
-| `execute(args)`         | Main execution logic         |
+| Method                  | Description                                      |
+| ----------------------- | ------------------------------------------------ |
+| `get name()`            | Tool name (snake_case)                           |
+| `get baseDescription()` | Tool description for LLM                         |
+| `get inputSchema()`     | Zod raw shape for parameters; others are refused |
+| `execute(args)`         | Main execution logic                             |
 
 ### Available Helpers
 

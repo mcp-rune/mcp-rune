@@ -181,7 +181,7 @@ These placeholders are valid but not idiomatic. The real JS equivalent of a TS i
 ````
 ```ts file=src/request-options.ts
 interface RequestOptions {
-  userId?: string
+  [key: string]: unknown
 }
 
 interface ApiClient {
@@ -191,10 +191,7 @@ interface ApiClient {
 ```
 
 ```js file=src/request-options.js
-/**
- * @typedef {Object} RequestOptions
- * @property {string} [userId]
- */
+/** @typedef {Object<string, unknown>} RequestOptions */
 
 /**
  * @typedef {Object} ApiClient
