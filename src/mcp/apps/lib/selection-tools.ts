@@ -414,8 +414,8 @@ export function createSharedSelectionTools(
         )
       }
 
-      // Until a page adds nothing or the reported total is reached on a page that is
-      // not full: a backend may cap `per_page` below what is asked.
+      // Until a page adds nothing: a backend may cap `per_page` below what is asked
+      // and send no total, so neither a short page nor the total marks the last one.
       const found = new Set<string>()
       let total: number
       for (let page = 1; ; page++) {
@@ -432,7 +432,6 @@ export function createSharedSelectionTools(
           return errorResult(new SelectionSizeError(Math.max(found.size, total)).message)
         }
         if (found.size === before) break
-        if (found.size >= total && records.length < IDS_PER_PAGE) break
       }
       if (found.size < total) {
         return errorResult(

@@ -15,7 +15,7 @@
 import { z } from 'zod'
 
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
-import { findRecord } from '#src/mcp/apps/lib/find-record.js'
+import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
@@ -67,23 +67,21 @@ async function resolveAssociationLabelsBatch(
 
   // Fetch all unique associations in parallel
   const resolved = new Map<string, string>()
-  await Promise.all(
-    Array.from(lookups.entries()).map(async ([key, { model, id, labelField }]) => {
-      try {
-        const record = await findRecord(dataLayer, model, String(id))
-        const label = record[labelField] || record.name
-        if (label) resolved.set(key, String(label))
-      } catch (err) {
-        logger.warn('Failed to resolve association label', {
-          service: 'mcp-app',
-          model,
-          id,
-          ...errorMeta(err)
-        })
-        // Keep raw ID on failure
-      }
-    })
-  )
+  await readEach([...lookups], async ([key, { model, id, labelField }]) => {
+    try {
+      const record = await findRecord(dataLayer, model, String(id))
+      const label = record[labelField] || record.name
+      if (label) resolved.set(key, String(label))
+    } catch (err) {
+      logger.warn('Failed to resolve association label', {
+        service: 'mcp-app',
+        model,
+        id,
+        ...errorMeta(err)
+      })
+      // Keep raw ID on failure
+    }
+  })
 
   // Apply resolved labels to all records
   for (const field of assocFields) {
@@ -202,26 +200,20 @@ export function createShowModelApp({
         ids = ids.slice(0, MAX_RECORDS)
       }
 
-      // Fetch all records in parallel
-      const results = await Promise.allSettled(
-        ids.map(async (id) => {
+      // Each record answers { data } or { id, error }
+      const records = await readEach(ids, async (id) => {
+        try {
           if (!dataLayer) throw new Error('No data layer available')
-          return findRecord(dataLayer, model as string, id)
-        })
-      )
-
-      // Build records array: { data } or { id, error }
-      const records = results.map((result, i) => {
-        if (result.status === 'fulfilled') {
-          return { data: result.value }
+          return { data: await findRecord(dataLayer, model as string, id) }
+        } catch (err) {
+          logger.warn('Failed to fetch record for detail view', {
+            service: 'mcp-app',
+            model,
+            id,
+            ...errorMeta(err)
+          })
+          return { id, error: (err as Error).message }
         }
-        logger.warn('Failed to fetch record for detail view', {
-          service: 'mcp-app',
-          model,
-          id: ids![i],
-          ...errorMeta(result.reason as Error)
-        })
-        return { id: ids![i], error: (result.reason as Error).message }
       })
 
       // Batch-resolve association labels for all successful records

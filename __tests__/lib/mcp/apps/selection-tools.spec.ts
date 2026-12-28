@@ -441,6 +441,11 @@ describe('createSelectionTools', () => {
         expect(selection.ids).toEqual(all.map(({ id }) => String(id)))
       })
 
+      it('stores every matching id when the backend also reports no total', async () => {
+        const { selection } = await materialize((page) => all.slice((page - 1) * 20, page * 20), 0)
+        expect(selection.ids).toHaveLength(all.length)
+      })
+
       it('keeps the filter when the backend answers fewer records than it counts', async () => {
         const { result, selection } = await materialize(() => all.slice(0, 20))
         expect(result.isError).toBe(true)

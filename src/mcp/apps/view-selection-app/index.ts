@@ -21,7 +21,7 @@
 
 import { z } from 'zod'
 
-import { findRecord } from '#src/mcp/apps/lib/find-record.js'
+import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import {
   applyColumnSelection,
@@ -201,8 +201,9 @@ export function createViewSelectionApp({
       }
 
       const errors: Record<string, string> = {}
-      const records: Record<string, unknown>[] = await Promise.all(
-        entry.ids.slice(0, ROWS).map(async (id) => {
+      const records: Record<string, unknown>[] = await readEach(
+        entry.ids.slice(0, ROWS),
+        async (id) => {
           if (!dataLayer) return { id }
           try {
             return await findRecord(dataLayer, model, id)
@@ -210,7 +211,7 @@ export function createViewSelectionApp({
             errors[id] = (err as Error).message
             return { id }
           }
-        })
+        }
       )
       modelLayer?.(model).resolveDerivedFields(records)
 
