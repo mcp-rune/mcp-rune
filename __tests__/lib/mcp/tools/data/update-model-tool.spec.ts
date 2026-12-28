@@ -40,11 +40,6 @@ describe('lib/mcp/tools/data/update-model-tool', () => {
       expect(schema.attributes.isOptional()).toBe(false)
     })
 
-    it('should include user_id in inputSchema', () => {
-      const tool = new UpdateModelTool({})
-      expect(tool.inputSchema.user_id).toBeDefined()
-    })
-
     it('should include model enum from models config', () => {
       const mockModels = {
         activity: { api: { endpoint: 'activities' } },
@@ -218,36 +213,6 @@ describe('lib/mcp/tools/data/update-model-tool', () => {
       )
     })
 
-    it('should support user_id impersonation', async () => {
-      const mockModels = {
-        book: { api: { endpoint: 'books' } }
-      }
-
-      mockApiClient.patch.mockResolvedValue({ id: 5, title: 'Updated' })
-
-      const tool = new UpdateModelTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'book',
-        record_id: '5',
-        attributes: { title: 'Updated' },
-        user_id: '42'
-      })
-
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'books/5',
-        { book: { title: 'Updated' } },
-        { userId: '42' }
-      )
-    })
-
     it('should call storeOperation after successful update', async () => {
       const mockModels = {
         book: { api: { endpoint: 'books' } }
@@ -276,7 +241,6 @@ describe('lib/mcp/tools/data/update-model-tool', () => {
         toolName: 'update_model',
         toolArgs: { model: 'book', id: '5', attributes: { title: 'Updated Book' } },
         toolOutput: { id: 5, title: 'Updated Book' },
-        userId: undefined,
         sessionId: 'sess-456'
       })
     })
@@ -476,36 +440,6 @@ describe('lib/mcp/tools/data/update-model-tool', () => {
       )
     })
 
-    it('should support user_id impersonation with flat payload', async () => {
-      const mockModels = {
-        book: { api: { endpoint: 'books', convention: flatConvention } }
-      }
-
-      mockApiClient.patch.mockResolvedValue({ id: 5, title: 'Updated' })
-
-      const tool = new UpdateModelTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'book',
-        record_id: '5',
-        attributes: { title: 'Updated' },
-        user_id: '42'
-      })
-
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'books/5',
-        { title: 'Updated' },
-        { userId: '42' }
-      )
-    })
-
     it('should call storeOperation after successful update', async () => {
       const mockModels = {
         book: { api: { endpoint: 'books', convention: flatConvention } }
@@ -534,7 +468,6 @@ describe('lib/mcp/tools/data/update-model-tool', () => {
         toolName: 'update_model',
         toolArgs: { model: 'book', id: '5', attributes: { title: 'Updated Book' } },
         toolOutput: { id: 5, title: 'Updated Book' },
-        userId: undefined,
         sessionId: 'sess-456'
       })
     })

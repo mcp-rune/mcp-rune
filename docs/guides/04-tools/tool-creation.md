@@ -887,8 +887,7 @@ const data = await service.create(model, attributes, options)
 this.storeToolMemory({
   toolName: 'create_model',
   toolArgs: { model, attributes },
-  toolOutput: data,
-  userId: user_id
+  toolOutput: data
 })
 ```
 
@@ -898,8 +897,7 @@ const data = await service.create(model, attributes, options)
 this.storeToolMemory({
   toolName: 'create_model',
   toolArgs: { model, attributes },
-  toolOutput: data,
-  userId: user_id
+  toolOutput: data
 })
 ```
 

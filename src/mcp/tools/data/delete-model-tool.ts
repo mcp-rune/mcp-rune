@@ -38,12 +38,6 @@ export class DeleteModelTool extends BaseTool {
     return {
       model: this.zodEnum(this.getWritableModelNames()).describe('Model name'),
       record_id: z.string().describe('Record ID to delete'),
-      user_id: z
-        .string()
-        .describe(
-          'User ID to impersonate (service accounts only). When provided, deletes resources belonging to the specified user.'
-        )
-        .optional(),
       plan_id: z
         .string()
         .describe('Plan ID from preview_mutation_plan for batch tracking in Changeset')
@@ -55,10 +49,9 @@ export class DeleteModelTool extends BaseTool {
     try {
       const service = this.requireDataLayer()
 
-      const { model, record_id, user_id } = args as {
+      const { model, record_id } = args as {
         model: string
         record_id?: string
-        user_id?: string
       }
 
       this.validateModel(model)
@@ -70,13 +63,11 @@ export class DeleteModelTool extends BaseTool {
         }
       }
 
-      const options = user_id ? { userId: user_id } : undefined
-      await service.delete(model, record_id, options)
+      await service.delete(model, record_id)
 
       this.storeToolMemory({
         toolName: 'delete_model',
-        toolArgs: { model, id: record_id },
-        userId: user_id
+        toolArgs: { model, id: record_id }
       })
 
       return this.structuredResponse({ success: true, deleted: { model, record_id } })

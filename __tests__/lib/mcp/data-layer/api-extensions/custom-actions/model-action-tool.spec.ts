@@ -60,7 +60,6 @@ describe('api-extensions/custom-actions — ModelActionTool', () => {
       expect(schema.attributes).toBeDefined()
       expect(schema.path_params).toBeDefined()
       expect(schema.params).toBeDefined()
-      expect(schema.user_id).toBeDefined()
     })
 
     it('should only include models with actions in model enum', () => {
@@ -222,21 +221,6 @@ describe('api-extensions/custom-actions — ModelActionTool', () => {
       })
 
       expect(mockApiClient.get).toHaveBeenCalledWith('books/42/export', { format: 'pdf' })
-    })
-
-    it('should pass user_id as requestOptions', async () => {
-      const tool = makeTool({ logger: mockLogger })
-
-      await tool.execute({
-        model: 'book',
-        action: 'publish',
-        record_id: '42',
-        user_id: '99'
-      })
-
-      expect(mockApiClient.post).toHaveBeenCalledWith('books/42/publish', undefined, {
-        userId: '99'
-      })
     })
 
     it('should return error for unknown model', async () => {

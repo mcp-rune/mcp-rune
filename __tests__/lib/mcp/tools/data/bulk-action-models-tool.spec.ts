@@ -69,7 +69,7 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(MAX_BATCH_SIZE).toBe(25)
     })
 
-    it('should have model, action, records, record_ids, attributes, parent_path, and user_id in inputSchema', () => {
+    it('should have model, action, records, record_ids, attributes and parent_path in inputSchema', () => {
       const tool = new BulkActionModelsTool({ models: mockModels })
       const schema = tool.inputSchema
       expect(schema.model).toBeDefined()
@@ -78,7 +78,6 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(schema.record_ids).toBeDefined()
       expect(schema.attributes).toBeDefined()
       expect(schema.parent_path).toBeDefined()
-      expect(schema.user_id).toBeDefined()
     })
 
     it('should exclude read-only models from model enum', () => {
@@ -126,11 +125,9 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       })
 
       expect(mockApiClient.post).toHaveBeenCalledTimes(3)
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'activities',
-        { activity: { title: 'First' } },
-        {}
-      )
+      expect(mockApiClient.post).toHaveBeenCalledWith('activities', {
+        activity: { title: 'First' }
+      })
     })
   })
 
@@ -284,16 +281,12 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.results[1]).toMatchObject({ index: 1, status: 'created', id: 11 })
 
       expect(mockApiClient.post).toHaveBeenCalledTimes(2)
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'assets/123/renditions',
-        { rendition: { format: 'mp4' } },
-        {}
-      )
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'assets/123/renditions',
-        { rendition: { format: 'hls' } },
-        {}
-      )
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets/123/renditions', {
+        rendition: { format: 'mp4' }
+      })
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets/123/renditions', {
+        rendition: { format: 'hls' }
+      })
     })
   })
 
@@ -353,11 +346,9 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       const body = JSON.parse(result.content[0].text)
       expect(body.summary.succeeded).toBe(1)
 
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'custom/path/assets',
-        { asset: { name: 'Override' } },
-        {}
-      )
+      expect(mockApiClient.post).toHaveBeenCalledWith('custom/path/assets', {
+        asset: { name: 'Override' }
+      })
     })
   })
 
@@ -392,16 +383,12 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.summary).toEqual({ total: 2, succeeded: 2, failed: 0, action: 'create' })
 
       expect(mockApiClient.post).toHaveBeenCalledTimes(2)
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'assets/100/renditions',
-        { rendition: { format: 'mp4' } },
-        {}
-      )
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'assets/200/renditions',
-        { rendition: { format: 'hls' } },
-        {}
-      )
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets/100/renditions', {
+        rendition: { format: 'mp4' }
+      })
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets/200/renditions', {
+        rendition: { format: 'hls' }
+      })
     })
   })
 
@@ -458,12 +445,10 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       const body = JSON.parse(result.content[0].text)
       expect(body.summary).toEqual({ total: 2, succeeded: 2, failed: 0, action: 'create' })
 
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'custom/path/assets',
-        { asset: { name: 'A' } },
-        {}
-      )
-      expect(mockApiClient.post).toHaveBeenCalledWith('assets', { asset: { name: 'B' } }, {})
+      expect(mockApiClient.post).toHaveBeenCalledWith('custom/path/assets', {
+        asset: { name: 'A' }
+      })
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets', { asset: { name: 'B' } })
     })
   })
 
@@ -498,11 +483,9 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.results[1].errors[0]).toContain('assets/{id}/renditions')
 
       expect(mockApiClient.post).toHaveBeenCalledTimes(1)
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'assets/100/renditions',
-        { rendition: { format: 'mp4' } },
-        {}
-      )
+      expect(mockApiClient.post).toHaveBeenCalledWith('assets/100/renditions', {
+        rendition: { format: 'mp4' }
+      })
     })
   })
 
@@ -541,11 +524,9 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.results[2]).toMatchObject({ index: 2, id: '3', status: 'updated' })
 
       expect(mockApiClient.patch).toHaveBeenCalledTimes(3)
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'activities/1',
-        { activity: { tag_ids: [5] } },
-        {}
-      )
+      expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', {
+        activity: { tag_ids: [5] }
+      })
     })
   })
 
@@ -640,16 +621,12 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.results[1]).toMatchObject({ index: 1, id: '2', status: 'updated' })
 
       expect(mockApiClient.patch).toHaveBeenCalledTimes(2)
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'activities/1',
-        { activity: { title: 'New A' } },
-        {}
-      )
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'activities/2',
-        { activity: { title: 'New B' } },
-        {}
-      )
+      expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', {
+        activity: { title: 'New A' }
+      })
+      expect(mockApiClient.patch).toHaveBeenCalledWith('activities/2', {
+        activity: { title: 'New B' }
+      })
     })
   })
 
@@ -727,8 +704,8 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(body.results[1]).toEqual({ index: 1, id: '2', status: 'deleted' })
 
       expect(mockApiClient.delete).toHaveBeenCalledTimes(2)
-      expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1', {})
-      expect(mockApiClient.delete).toHaveBeenCalledWith('activities/2', {})
+      expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1')
+      expect(mockApiClient.delete).toHaveBeenCalledWith('activities/2')
     })
   })
 
@@ -878,90 +855,6 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
     })
   })
 
-  describe('user_id impersonation', () => {
-    it('should pass userId to every API call (create)', async () => {
-      mockApiClient.post
-        .mockResolvedValueOnce({ id: 1, title: 'A' })
-        .mockResolvedValueOnce({ id: 2, title: 'B' })
-
-      const tool = new BulkActionModelsTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'activity',
-        action: 'create',
-        records: [{ title: 'A' }, { title: 'B' }],
-        user_id: '99'
-      })
-
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'activities',
-        { activity: { title: 'A' } },
-        { userId: '99' }
-      )
-      expect(mockApiClient.post).toHaveBeenCalledWith(
-        'activities',
-        { activity: { title: 'B' } },
-        { userId: '99' }
-      )
-    })
-
-    it('should pass userId to every API call (uniform update)', async () => {
-      mockApiClient.patch.mockResolvedValue({ id: 1, tag_ids: [5] })
-
-      const tool = new BulkActionModelsTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'activity',
-        action: 'update',
-        record_ids: ['1'],
-        attributes: { tag_ids: [5] },
-        user_id: '99'
-      })
-
-      expect(mockApiClient.patch).toHaveBeenCalledWith(
-        'activities/1',
-        { activity: { tag_ids: [5] } },
-        { userId: '99' }
-      )
-    })
-
-    it('should pass userId to every API call (delete)', async () => {
-      mockApiClient.delete.mockResolvedValue()
-
-      const tool = new BulkActionModelsTool({
-        dataLayer: new ModelService({
-          apiClient: mockApiClient,
-          models: mockModels,
-          logger: mockLogger
-        }),
-        models: mockModels
-      })
-
-      await tool.execute({
-        model: 'activity',
-        action: 'delete',
-        record_ids: ['1'],
-        user_id: '99'
-      })
-
-      expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1', { userId: '99' })
-    })
-  })
-
   describe('storeOperation', () => {
     it('should make a single storeOperation call with summary', async () => {
       mockApiClient.post
@@ -989,7 +882,6 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
         toolName: 'bulk_action_models',
         toolArgs: { model: 'activity', action: 'create', record_count: 2 },
         toolOutput: { total: 2, succeeded: 2, failed: 0, action: 'create' },
-        userId: undefined,
         sessionId: 'sess-bulk'
       })
     })
@@ -1138,7 +1030,7 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
         })
 
         expect(mockApiClient.post).toHaveBeenCalledTimes(3)
-        expect(mockApiClient.post).toHaveBeenCalledWith('activities', { title: 'First' }, {})
+        expect(mockApiClient.post).toHaveBeenCalledWith('activities', { title: 'First' })
       })
     })
 
@@ -1296,7 +1188,7 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
         expect(body.results[2]).toMatchObject({ index: 2, id: '3', status: 'updated' })
 
         expect(mockApiClient.patch).toHaveBeenCalledTimes(3)
-        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', { tag_ids: [5] }, {})
+        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', { tag_ids: [5] })
       })
     })
 
@@ -1391,8 +1283,8 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
         expect(body.results[1]).toMatchObject({ index: 1, id: '2', status: 'updated' })
 
         expect(mockApiClient.patch).toHaveBeenCalledTimes(2)
-        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', { title: 'New A' }, {})
-        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/2', { title: 'New B' }, {})
+        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/1', { title: 'New A' })
+        expect(mockApiClient.patch).toHaveBeenCalledWith('activities/2', { title: 'New B' })
       })
     })
 
@@ -1470,8 +1362,8 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
         expect(body.results[1]).toEqual({ index: 1, id: '2', status: 'deleted' })
 
         expect(mockApiClient.delete).toHaveBeenCalledTimes(2)
-        expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1', {})
-        expect(mockApiClient.delete).toHaveBeenCalledWith('activities/2', {})
+        expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1')
+        expect(mockApiClient.delete).toHaveBeenCalledWith('activities/2')
       })
     })
 
@@ -1620,90 +1512,6 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
 
         expect(result.isError).toBe(true)
         expect(result.content[0].text).toContain('authenticated')
-      })
-    })
-
-    describe('user_id impersonation', () => {
-      it('should pass userId to every API call (create) with flat payload', async () => {
-        mockApiClient.post
-          .mockResolvedValueOnce({ id: 1, title: 'A' })
-          .mockResolvedValueOnce({ id: 2, title: 'B' })
-
-        const tool = new BulkActionModelsTool({
-          dataLayer: new ModelService({
-            apiClient: mockApiClient,
-            models: halMockModels,
-            logger: mockLogger
-          }),
-          models: halMockModels
-        })
-
-        await tool.execute({
-          model: 'activity',
-          action: 'create',
-          records: [{ title: 'A' }, { title: 'B' }],
-          user_id: '99'
-        })
-
-        expect(mockApiClient.post).toHaveBeenCalledWith(
-          'activities',
-          { title: 'A' },
-          { userId: '99' }
-        )
-        expect(mockApiClient.post).toHaveBeenCalledWith(
-          'activities',
-          { title: 'B' },
-          { userId: '99' }
-        )
-      })
-
-      it('should pass userId to every API call (uniform update) with flat payload', async () => {
-        mockApiClient.patch.mockResolvedValue({ id: 1, tag_ids: [5] })
-
-        const tool = new BulkActionModelsTool({
-          dataLayer: new ModelService({
-            apiClient: mockApiClient,
-            models: halMockModels,
-            logger: mockLogger
-          }),
-          models: halMockModels
-        })
-
-        await tool.execute({
-          model: 'activity',
-          action: 'update',
-          record_ids: ['1'],
-          attributes: { tag_ids: [5] },
-          user_id: '99'
-        })
-
-        expect(mockApiClient.patch).toHaveBeenCalledWith(
-          'activities/1',
-          { tag_ids: [5] },
-          { userId: '99' }
-        )
-      })
-
-      it('should pass userId to every API call (delete)', async () => {
-        mockApiClient.delete.mockResolvedValue()
-
-        const tool = new BulkActionModelsTool({
-          dataLayer: new ModelService({
-            apiClient: mockApiClient,
-            models: halMockModels,
-            logger: mockLogger
-          }),
-          models: halMockModels
-        })
-
-        await tool.execute({
-          model: 'activity',
-          action: 'delete',
-          record_ids: ['1'],
-          user_id: '99'
-        })
-
-        expect(mockApiClient.delete).toHaveBeenCalledWith('activities/1', { userId: '99' })
       })
     })
   })

@@ -89,12 +89,6 @@ export class CreateModelTool extends SaveModelBaseTool {
             'Use list_models to discover parent relationships and endpoint names.'
         )
         .optional(),
-      user_id: z
-        .string()
-        .describe(
-          'User ID to impersonate (service accounts only). When provided, creates resources belonging to the specified user.'
-        )
-        .optional(),
       plan_id: z
         .string()
         .describe('Plan ID from preview_mutation_plan for batch tracking in Changeset')
@@ -106,18 +100,14 @@ export class CreateModelTool extends SaveModelBaseTool {
     try {
       const service = this.requireDataLayer()
 
-      const { model, attributes, parent_path, user_id } = args as {
+      const { model, attributes, parent_path } = args as {
         model: string
         attributes: Record<string, unknown>
         parent_path?: string
-        user_id?: string
       }
 
       this.validateModel(model)
-      const options =
-        user_id || parent_path
-          ? { ...(user_id && { userId: user_id }), ...(parent_path && { parentPath: parent_path }) }
-          : undefined
+      const options = parent_path ? { parentPath: parent_path } : undefined
 
       const asked = askedFields(this.requestState())
       if (asked) {
@@ -138,8 +128,7 @@ export class CreateModelTool extends SaveModelBaseTool {
       this.storeToolMemory({
         toolName: 'create_model',
         toolArgs: { model, attributes },
-        toolOutput: data,
-        userId: user_id
+        toolOutput: data
       })
 
       return this.structuredResponse({ status: 'created', model, id: data.id })

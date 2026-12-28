@@ -63,7 +63,6 @@ The factory is the only contract the framework cares about: `ToolRegistry` calls
 import type { ApiClient, RequestOptions } from '@mcp-rune/mcp-rune/core'
 
 interface RequestOptions {
-  userId?: string
   [key: string]: unknown
 }
 
@@ -95,12 +94,9 @@ interface ApiClient {
 
 ```js file=src/request-options.js
 /**
- * Optional per-request context. Tools receive a fresh client per request;
- * `userId` is populated by mcp-rune when impersonating during an OAuth
- * flow. Additional keys are passed through to your transport.
+ * Optional per-request context, passed through to your transport.
  *
- * @typedef {Object} RequestOptions
- * @property {string} [userId]
+ * @typedef {Object<string, unknown>} RequestOptions
  */
 
 /**
@@ -122,7 +118,7 @@ Five methods, all returning `Promise<Record<string, unknown>>`. The framework tr
 
 Errors, though, have a declared contract: `ApiClientHttpError` (import it from `@mcp-rune/mcp-rune/core`). A client that fails an HTTP call must throw an `Error` carrying an optional `response` property shaped `{ status?: number; data?: unknown }`. That shape is what `ModelService` translates at the adapter boundary into the typed DataLayer taxonomy ([ADR 0014](../../architecture/decisions/0014-seam-error-taxonomy.md)): a 404 on a record-scoped call becomes `RecordNotFoundError`, and every other HTTP failure becomes `ApiRequestError` with the body parsed through the failing model's convention — both classes, plus `translateApiError` itself, export from `@mcp-rune/mcp-rune/data-layer`. An error with no `response` (a network failure, a timeout, or a client that throws some other shape) forfeits typed errors, and does so visibly: it surfaces to projection code as-is rather than as a typed domain error.
 
-`RequestOptions` is intentionally open. mcp-rune populates `userId` when impersonating a user (OAuth flow); custom apps can pass any other keys and your client can pluck what it needs.
+`RequestOptions` is intentionally open. mcp-rune sets no key of its own; a custom tool or app can pass any, and your client can pluck what it needs.
 
 ## The `createApiClient` Factory
 
@@ -192,7 +188,6 @@ export function createFetchClient(token: string, opts: FetchClientOpts): ApiClie
       Authorization: `Bearer ${token}`
     }
     if (opts.tenant) h['X-Tenant'] = opts.tenant
-    if (options?.userId) h['X-Impersonate-User'] = String(options.userId)
     return h
   }
 
@@ -253,7 +248,6 @@ export function createFetchClient(token, opts) {
       Authorization: `Bearer ${token}`
     }
     if (opts.tenant) h['X-Tenant'] = opts.tenant
-    if (options?.userId) h['X-Impersonate-User'] = String(options.userId)
     return h
   }
 
@@ -393,21 +387,7 @@ const httpServer = new HttpServer({
 
 `registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`. Your factory stays simple — it doesn't know OAuth exists. The exchange happens only when a tool or app reaches the backend, and its result is cached per caller and client token until shortly before it expires. Your backend must accept only tokens whose audience names it. An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead, which obtains the token by any other grant.
 
-For requests that need impersonation, take `user_id` from the tool's arguments and pass it as `RequestOptions.userId` — the `DataLayer` threads it through to your client:
-
-```ts file=examples/api-client-guide-07.ts
-// Inside a custom tool's execute(args):
-const { record_id, user_id } = args
-await this.requireDataLayer().find('book', record_id, user_id ? { userId: user_id } : undefined)
-```
-
-```js file=examples/api-client-guide-07.js
-// Inside a custom tool's execute(args):
-const { record_id, user_id } = args
-await this.requireDataLayer().find('book', record_id, user_id ? { userId: user_id } : undefined)
-```
-
-Your client picks `userId` out of `options` and sets the impersonation header. The token still belongs to the application — `userId` just tells the API which user to act as.
+The framework offers no way to act as another user: whose records a call reaches is decided by its token alone.
 
 ## In-Memory Stub for Tests
 

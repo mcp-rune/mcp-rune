@@ -108,8 +108,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
         .optional()
         .describe(
           'When true, returns { matched_count, sample_ids, sample_data, ingestedAtRange } without calling the API. Use this to confirm scope and snapshot age before mutating.'
-        ),
-      user_id: z.string().describe('User ID to impersonate (service accounts only).').optional()
+        )
     }
   }
 
@@ -127,8 +126,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
         where,
         action,
         attributes,
-        dry_run = false,
-        user_id
+        dry_run = false
       } = args as {
         analysis_id: string
         model: string
@@ -136,7 +134,6 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
         action: 'update' | 'delete'
         attributes?: Record<string, unknown>
         dry_run?: boolean
-        user_id?: string
       }
 
       this.validateModel(model)
@@ -176,7 +173,6 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
         })
       }
 
-      const options = user_id ? { userId: user_id } : {}
       const total = recordIds.length
       let completed = 0
 
@@ -200,11 +196,10 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
                 model,
                 batchIds,
                 attributes!,
-                options,
                 baseIndex,
                 onProgress
               )
-            : await this._executeDeleteBatch(modelConfig, batchIds, options, baseIndex, onProgress)
+            : await this._executeDeleteBatch(modelConfig, batchIds, baseIndex, onProgress)
         allResults.push(...batchResults)
         baseIndex += batchIds.length
       }
@@ -227,16 +222,14 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
           action,
           total: summary.total,
           succeeded: summary.succeeded,
-          failed: summary.failed,
-          impersonating: user_id ?? null
+          failed: summary.failed
         })
       }
 
       this.storeToolMemory({
         toolName: 'analysis_act',
         toolArgs: { model, action, record_count: summary.total },
-        toolOutput: summary,
-        userId: user_id
+        toolOutput: summary
       })
 
       const response = this.formatResponse({ summary, sample_errors })
@@ -271,7 +264,6 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     model: string,
     recordIds: string[],
     attributes: Record<string, unknown>,
-    options: Record<string, unknown>,
     baseIndex: number,
     onProgress: () => void
   ): Promise<ActResult[]> {
@@ -282,13 +274,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     const tasks = recordIds.map(
       (id, i) => () =>
         dataLayer
-          .dispatch(
-            'PATCH',
-            this._resolveRecordEndpoint(modelConfig, id),
-            payload,
-            undefined,
-            options
-          )
+          .dispatch('PATCH', this._resolveRecordEndpoint(modelConfig, id), payload)
           .then(() => {
             results[i] = { index: baseIndex + i, id, status: 'updated' }
           })
@@ -312,7 +298,6 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
   private async _executeDeleteBatch(
     modelConfig: ModelConfig,
     recordIds: string[],
-    options: Record<string, unknown>,
     baseIndex: number,
     onProgress: () => void
   ): Promise<ActResult[]> {
@@ -322,13 +307,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     const tasks = recordIds.map(
       (id, i) => () =>
         dataLayer
-          .dispatch(
-            'DELETE',
-            this._resolveRecordEndpoint(modelConfig, id),
-            undefined,
-            undefined,
-            options
-          )
+          .dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id))
           .then(() => {
             results[i] = { index: baseIndex + i, id, status: 'deleted' }
           })

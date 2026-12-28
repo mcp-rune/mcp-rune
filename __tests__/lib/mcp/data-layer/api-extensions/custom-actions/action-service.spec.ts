@@ -127,13 +127,13 @@ describe('api-extensions/custom-actions — action() mixin on ModelService', () 
     expect(apiClient.post).toHaveBeenCalledWith('books/bulk-publish', { ids: [1, 2, 3] })
   })
 
-  it('passes request options (userId) through', async () => {
+  it('passes request options through', async () => {
     const { service, apiClient } = makeService()
     await service.action('book_with_actions', 'publish', {
       recordId: '42',
-      requestOptions: { userId: 'u1' }
+      requestOptions: { trace: 't1' }
     })
-    expect(apiClient.post).toHaveBeenCalledWith('books/42/publish', undefined, { userId: 'u1' })
+    expect(apiClient.post).toHaveBeenCalledWith('books/42/publish', undefined, { trace: 't1' })
   })
 
   it('passes pathParams for multi-param substitution', async () => {

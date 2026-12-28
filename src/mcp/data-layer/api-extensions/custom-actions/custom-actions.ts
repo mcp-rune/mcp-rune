@@ -325,8 +325,7 @@ export class ModelActionTool extends BaseTool {
       params: z
         .record(z.string(), z.unknown())
         .describe('Query parameters (for GET actions)')
-        .optional(),
-      user_id: z.string().describe('User ID to impersonate (service accounts only).').optional()
+        .optional()
     }
   }
 
@@ -334,14 +333,13 @@ export class ModelActionTool extends BaseTool {
     try {
       const service = this.requireDataLayer() as unknown as ActionServiceMethods
 
-      const { model, action, record_id, attributes, path_params, params, user_id } = args as {
+      const { model, action, record_id, attributes, path_params, params } = args as {
         model: string
         action: string
         record_id?: string
         attributes?: Record<string, unknown>
         path_params?: Record<string, string>
         params?: Record<string, unknown>
-        user_id?: string
       }
 
       this.validateModel(model)
@@ -350,8 +348,7 @@ export class ModelActionTool extends BaseTool {
         recordId: record_id,
         pathParams: path_params,
         attributes,
-        params,
-        requestOptions: user_id ? { userId: user_id } : undefined
+        params
       })
 
       return this.formatResponse({ status: 'success', model, action, data })

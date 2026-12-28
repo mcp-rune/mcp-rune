@@ -91,7 +91,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
             'Use list_models to discover parent relationships and endpoint names.'
         )
         .optional(),
-      user_id: z.string().describe('User ID to impersonate (service accounts only).').optional(),
       plan_id: z
         .string()
         .describe('Plan ID from preview_mutation_plan for batch tracking in Changeset')
@@ -103,10 +102,9 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     try {
       this.requireDataLayer()
 
-      const { model, action, user_id, parent_path } = args as {
+      const { model, action, parent_path } = args as {
         model: string
         action: 'create' | 'update' | 'delete'
-        user_id?: string
         parent_path?: string
       }
 
@@ -124,7 +122,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
 
       this._validateArgs(action, args)
 
-      const options = user_id ? { userId: user_id } : {}
       let results: BulkResult[]
 
       const onProgress = (completed: number, total: number): void => {
@@ -142,7 +139,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
             modelConfig,
             model,
             args.records as Record<string, unknown>[],
-            options,
             parent_path,
             onProgress
           )
@@ -154,14 +150,12 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
                 model,
                 args.record_ids as string[],
                 args.attributes as Record<string, unknown>,
-                options,
                 onProgress
               )
             : await this._executePerRecordUpdate(
                 modelConfig,
                 model,
                 args.records as Record<string, unknown>[],
-                options,
                 onProgress
               )
           break
@@ -170,7 +164,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
             modelConfig,
             model,
             args.record_ids as string[],
-            options,
             onProgress
           )
           break
@@ -190,16 +183,14 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
           total: summary.total,
           succeeded: summary.succeeded,
           failed: summary.failed,
-          action: summary.action,
-          impersonating: user_id ?? null
+          action: summary.action
         })
       }
 
       this.storeToolMemory({
         toolName: 'bulk_action_models',
         toolArgs: { model, action, record_count: results.length },
-        toolOutput: summary,
-        userId: user_id
+        toolOutput: summary
       })
 
       const response = this.structuredResponse({ summary, results })
@@ -340,7 +331,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     modelConfig: ModelConfig,
     model: string,
     records: Record<string, unknown>[],
-    options: Record<string, unknown>,
     parentPath: string | undefined,
     onProgress?: (completed: number, total: number) => void
   ): Promise<BulkResult[]> {
@@ -355,13 +345,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const tasks = validIndices.map(
       (i) => () =>
         dataLayer
-          .dispatch(
-            'POST',
-            endpoints[i]!,
-            this.buildRequestPayload(model, cleanRecords[i]!),
-            undefined,
-            options
-          )
+          .dispatch('POST', endpoints[i]!, this.buildRequestPayload(model, cleanRecords[i]!))
           .then((data) => {
             results[i] = {
               index: i,
@@ -390,7 +374,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     model: string,
     recordIds: string[],
     attributes: Record<string, unknown>,
-    options: Record<string, unknown>,
     onProgress?: (completed: number, total: number) => void
   ): Promise<BulkResult[]> {
     const results = new Array<BulkResult>(recordIds.length)
@@ -402,9 +385,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
           .dispatch(
             'PATCH',
             this._resolveRecordEndpoint(modelConfig, id),
-            this.buildRequestPayload(model, attributes),
-            undefined,
-            options
+            this.buildRequestPayload(model, attributes)
           )
           .then(() => {
             results[i] = { index: i, id, status: 'updated' }
@@ -430,7 +411,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     modelConfig: ModelConfig,
     model: string,
     records: Record<string, unknown>[],
-    options: Record<string, unknown>,
     onProgress?: (completed: number, total: number) => void
   ): Promise<BulkResult[]> {
     const results = new Array<BulkResult>(records.length)
@@ -442,9 +422,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
         .dispatch(
           'PATCH',
           this._resolveRecordEndpoint(modelConfig, record_id as string),
-          this.buildRequestPayload(model, attrs),
-          undefined,
-          options
+          this.buildRequestPayload(model, attrs)
         )
         .then(() => {
           results[i] = { index: i, id: record_id as string, status: 'updated' }
@@ -470,7 +448,6 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     modelConfig: ModelConfig,
     _model: string,
     recordIds: string[],
-    options: Record<string, unknown>,
     onProgress?: (completed: number, total: number) => void
   ): Promise<BulkResult[]> {
     const results = new Array<BulkResult>(recordIds.length)
@@ -479,13 +456,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const tasks = recordIds.map(
       (id, i) => () =>
         dataLayer
-          .dispatch(
-            'DELETE',
-            this._resolveRecordEndpoint(modelConfig, id),
-            undefined,
-            undefined,
-            options
-          )
+          .dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id))
           .then(() => {
             results[i] = { index: i, id, status: 'deleted' }
           })

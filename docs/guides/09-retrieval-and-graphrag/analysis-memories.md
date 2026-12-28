@@ -331,7 +331,6 @@ Downloads records from the model's API and stores them in `ingested_records` as 
 | `parent_model` / `child_resource` / `parent_ids` | Nested mode. `parent_ids` is capped at 25; if omitted, auto-resolved from previously ingested records of `parent_model` in the same `analysis_id`. Nested fetches run with a concurrency cap of 5. |
 | `hop_depth` | Follow declared associations this many hops deep, ingesting the connected records (and their typed edges into `ingested_edges`) under the same `analysis_id`. Default 0 — extract edges from root records only, no follow-up fetches. Max 3. |
 | `embed_records` | Embed each ingested record (384-dim MiniLM) at write time so `semantic target: "records"`, cluster stratification, and `semantic-cluster` summaries work without a back-fill round-trip. **Default `true`.** Set `false` for large datasets where ingest latency matters; `ensureRecordEmbeddings` back-fills lazily when needed. |
-| `user_id` | Service-account impersonation. |
 
 **Multi-model sessions.** With `hop_depth ≥ 1`, one session holds records of several models — the session is a graph, not a table ([ADR 0013](../../architecture/decisions/0013-sessions-are-graphs-analyses-are-per-model.md)). `describeAnalysisSession` reports the shape as `{ models: [{ model, count }], totalRecords }`, and shape-sensitive queries (`aggregate`/`filter`/`sample`) must scope to one model at a time.
 
@@ -399,7 +398,6 @@ Annotated `destructiveHint: true`, `requiresAuth: true`. Same risk profile as `b
 | `action` | Required. `"update"` or `"delete"`. |
 | `attributes` | Required when `action: "update"`, ignored when `action: "delete"`. Applied uniformly to every matched record. |
 | `dry_run` | Optional. When `true`, returns `{ matched_count, sample_ids, sample_data, ingestedAtRange }` without calling the API. Use it to confirm scope and snapshot age before mutating. |
-| `user_id` | Service-account impersonation. |
 
 **Batching:** internal batches of 50, concurrency cap of 5. Higher than `bulk_action_models` (25) because batches are never surfaced to the LLM — only the aggregate summary is.
 
