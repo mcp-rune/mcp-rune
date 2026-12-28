@@ -73,13 +73,27 @@ describe('find_model_app', () => {
     expect(findTool.annotations?.readOnlyHint).toBe(true)
   })
 
-  it('accepts every model (no eligibility gating)', () => {
+  it('takes a model, a query, filters and a page', () => {
     const schema = findTool.toolInputSchema
     expect(schema.model).toBeDefined()
     expect(schema.query).toBeDefined()
     expect(schema.filters).toBeDefined()
     expect(schema.page).toBeDefined()
     expect(schema.per_page).toBeDefined()
+  })
+
+  it('offers a model nested under a parent only when it can be listed without one', () => {
+    const nested = { endpoint: 'chapters', parent: 'book', standalone: false }
+    const [tool] = createFindModelApp({
+      namespace,
+      modelClasses: {
+        ...modelClasses,
+        chapter: { ...modelClasses.book, api: nested },
+        note: { ...modelClasses.activity, api: nested },
+        shelf: { ...modelClasses.book, api: { ...nested, endpoints: { collection: 'shelves' } } }
+      }
+    })
+    expect(tool.toolInputSchema.model.options).toEqual(['book', 'activity', 'note', 'shelf'])
   })
 
   it('returns the per-app select tool plus the shared model-visible tools', () => {

@@ -23,7 +23,11 @@ import {
   getAvailableColumnNames
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
-import { getSearchConfig, hasTextSearch } from '#src/mcp/data-layer/api-extensions/search/index.js'
+import {
+  getSearchConfig,
+  hasTextSearch,
+  isListableAlone
+} from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -40,8 +44,17 @@ interface FindModelAppOptions {
 }
 
 /** Create the find-model-app MCP App. */
-export function createFindModelApp({ modelClasses, namespace }: FindModelAppOptions): unknown[] {
+export function createFindModelApp({
+  modelClasses: allModelClasses,
+  namespace
+}: FindModelAppOptions): unknown[] {
+  // The tool takes no parent, so a model listed only under one is not offered.
+  const modelClasses = Object.fromEntries(
+    Object.entries(allModelClasses).filter(([, MC]) => isListableAlone(MC))
+  )
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
+  if (modelNames.length === 0) return []
+
   const resourceUri = `ui://${namespace}/find-model-app`
 
   const columnInfo = Object.entries(modelClasses)

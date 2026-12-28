@@ -32,7 +32,7 @@ import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-co
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import { DataLayerError } from '#src/mcp/data-layer/errors.js'
 
-import { getSearchConfig, hasTextSearch } from './capabilities.js'
+import { getSearchConfig } from './capabilities.js'
 import { SearchRequestShaper } from './request-shapers/default.js'
 import type { PaginationInfo, SearchConfig, SearchModelClass, SearchResult } from './types.js'
 
@@ -241,26 +241,6 @@ export class SearchService {
 
     const response = await this._dataLayer.dispatch('POST', group.endpoint, body)
     return this._normalizeResponse(response, { page, perPage })
-  }
-
-  /** Get the search capability of a model. */
-  static getSearchCapability(ModelClass: SearchModelClass): 'direct' | 'group' | 'list-only' {
-    const queryConfig = getSearchConfig(ModelClass)?.query
-    if (!queryConfig) return 'list-only'
-    if (queryConfig.endpoint) return 'direct'
-    if (queryConfig.group) return 'group'
-    return 'list-only'
-  }
-
-  /** Get the lookup capability of a model. */
-  static getLookupCapability(ModelClass: SearchModelClass): 'dedicated' | 'search' | 'none' {
-    if (getSearchConfig(ModelClass)?.lookup?.endpoint) return 'dedicated'
-    return hasTextSearch(ModelClass) ? 'search' : 'none'
-  }
-
-  /** Get the search group name for a model, if any. */
-  static getSearchGroup(ModelClass: SearchModelClass): string | null {
-    return getSearchConfig(ModelClass)?.query?.group || null
   }
 
   // ============================================================================

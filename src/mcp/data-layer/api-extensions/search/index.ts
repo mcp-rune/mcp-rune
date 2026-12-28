@@ -34,6 +34,7 @@ export {
   getSearchConfig,
   hasLookup,
   hasTextSearch,
+  isListableAlone,
   searchConfig
 } from './capabilities.js'
 export { GetFiltersGuideTool, searchExtension, SearchRecordsTool } from './extension.js'

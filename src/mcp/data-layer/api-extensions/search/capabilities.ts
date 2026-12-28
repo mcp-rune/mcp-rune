@@ -9,7 +9,7 @@
  * consumer above it already routes through this module.
  */
 
-import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
+import type { ApiConfig, ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 
 import type { SearchConfig } from './types.js'
 
@@ -81,6 +81,11 @@ export function hasTextSearch(model: ModelWithExtensions): boolean {
 export function hasLookup(model: ModelWithExtensions): boolean {
   const lookup = getSearchConfig(model)?.lookup
   return !!lookup?.fields?.length && (!!lookup.endpoint || hasTextSearch(model))
+}
+
+/** Whether the model's records can be listed on their own, without a parent record to read them under. */
+export function isListableAlone(model: ModelWithExtensions & { api: ApiConfig }): boolean {
+  return model.api.standalone !== false || !!model.api.endpoints?.collection || hasTextSearch(model)
 }
 
 /** Names of models whose records typed text can find. */

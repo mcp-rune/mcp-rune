@@ -674,60 +674,6 @@ describe('SearchService', () => {
   })
 
   // ============================================================================
-  // Static capability methods
-  // ============================================================================
-
-  describe('getSearchCapability()', () => {
-    it('should return "direct" for models with search endpoint', () => {
-      expect(SearchService.getSearchCapability(DirectSearchModel)).toBe('direct')
-    })
-
-    it('should return "group" for models with group search', () => {
-      expect(SearchService.getSearchCapability(GroupSearchModel)).toBe('group')
-    })
-
-    it('should return "list-only" for models without search config', () => {
-      expect(SearchService.getSearchCapability(ListOnlyModel)).toBe('list-only')
-    })
-
-    it('should return "list-only" when search is null', () => {
-      expect(SearchService.getSearchCapability(NoSearchableModel)).toBe('list-only')
-    })
-  })
-
-  describe('getLookupCapability()', () => {
-    it('should return "dedicated" for models with lookup endpoint', () => {
-      const model = {
-        api: { endpoint: 'brands' },
-        extensions: { search: { lookup: { endpoint: 'brands/autocomplete', fields: ['name'] } } }
-      }
-      expect(SearchService.getLookupCapability(model)).toBe('dedicated')
-    })
-
-    it('should return "search" for models with a text search but no lookup endpoint', () => {
-      expect(SearchService.getLookupCapability(DirectSearchModel)).toBe('search')
-    })
-
-    it('should return "none" for models with only lookup fields', () => {
-      expect(SearchService.getLookupCapability(ListOnlyModel)).toBe('none')
-    })
-  })
-
-  describe('getSearchGroup()', () => {
-    it('should return group name for group search models', () => {
-      expect(SearchService.getSearchGroup(GroupSearchModel)).toBe('library')
-    })
-
-    it('should return null for direct search models', () => {
-      expect(SearchService.getSearchGroup(DirectSearchModel)).toBeNull()
-    })
-
-    it('should return null for list-only models', () => {
-      expect(SearchService.getSearchGroup(ListOnlyModel)).toBeNull()
-    })
-  })
-
-  // ============================================================================
   // Response normalization
   // ============================================================================
 

@@ -9,11 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### BREAKING
 
 - **BREAKING: a text query goes only where the model declares a text search.** With no search declared, `SearchService` sent the text as a query parameter named after the first `lookup.fields` entry: a lenient backend ignored it and answered every record as a match, a strict one refused it. `searchNormalized` with a query and `lookupNormalized` now throw a `DataLayerError` for such a model, and `pick_model_app` offers only models with `lookup.endpoint` or a `query` (`hasLookup`). Migration: a backend that does filter its list by that field declares it, in full since `namespace` does not apply to search endpoints: `lookup: { endpoint: 'api/v1/books', fields: ['title'], queryParam: 'title' }`.
-- **BREAKING: `SearchService.list` is gone**, and `SearchService.getLookupCapability` answers `'dedicated'`, `'search'` or `'none'`, where it answered `'search-fallback'` and `'list-fallback'`. Migration: call `dataLayer.listNormalized`.
+- **BREAKING: `SearchService.list` and its static `getSearchCapability`, `getLookupCapability` and `getSearchGroup` are gone.** Nothing in the framework called the last three. Migration: call `dataLayer.listNormalized`; read a model's search with `getSearchConfig`, `hasTextSearch` or `hasLookup`.
 
 ### Fixed
 
 - **A list reached through search uses the model's namespace.** `searchNormalized` read a nested-only model, and a model with a text query but no search, at its bare `api.endpoint`, without the namespace, the endpoint overrides or the convention's `serializeListParams`. Whatever is not a declared search is now an ordinary list; a nested-only model without a parent fails with the `MissingParentError` that names its parents.
+- **`find_model_app` and `multi_pick_model_app` offer no model they can only fail on.** Neither takes a parent, so a nested-only model (`standalone: false`) with no search of its own and no collection override is left out.
 - **`find_model_app` checks its filters before it sends them**, as `search_records` and `find_records` do. A filter the model does not declare went to the backend, which could ignore it and answer an unfiltered page.
 - **An app whose backend read fails says so, instead of showing nothing.** `find_model_app`, `pick_model_app` and `multi_pick_model_app` caught the error and answered an empty list, so a refused request looked like a search without results. The call now fails with the backend's message, which the view shows as an alert.
 - **The edit form opens only on a record it could read.** A failed read opened a blank form in update mode, whose save replaced values nobody had seen.
