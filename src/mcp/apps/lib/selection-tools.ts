@@ -46,6 +46,9 @@ import {
   SelectionSizeError
 } from './selection-store.js'
 
+/** Records asked for per page when a filter is turned into IDs. */
+const IDS_PER_PAGE = 100
+
 interface AppToolDefinition {
   resourceUri?: string
   toolName: string
@@ -411,16 +414,33 @@ export function createSharedSelectionTools(
         )
       }
 
-      const perPage = Math.min(Math.max(existing.total || 1, 1), IDS_PER_SELECTION + 1)
-      const result = await dataLayer.searchNormalized(model, undefined, existing.filters, {
-        page: 1,
-        perPage
-      })
-      const ids = result.records
-        .map((r) => (r as { id?: string | number }).id)
-        .filter((id): id is string | number => id !== undefined)
-        .map(String)
+      // Until a page adds nothing or the reported total is reached on a page that is
+      // not full: a backend may cap `per_page` below what is asked.
+      const found = new Set<string>()
+      let total: number
+      for (let page = 1; ; page++) {
+        const { records, pagination } = await dataLayer.searchNormalized(
+          model,
+          undefined,
+          existing.filters,
+          { page, perPage: IDS_PER_PAGE }
+        )
+        const before = found.size
+        for (const { id } of records) if (id !== undefined && id !== null) found.add(String(id))
+        total = pagination.total ?? 0
+        if (Math.max(found.size, total) > IDS_PER_SELECTION) {
+          return errorResult(new SelectionSizeError(Math.max(found.size, total)).message)
+        }
+        if (found.size === before) break
+        if (found.size >= total && records.length < IDS_PER_PAGE) break
+      }
+      if (found.size < total) {
+        return errorResult(
+          `Only ${found.size} of the ${total} matching ${model} records could be read, so the selection stays a filter.`
+        )
+      }
 
+      const ids = [...found]
       const next = await storeSelection(context, {
         selectionId,
         model,

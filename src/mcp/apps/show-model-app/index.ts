@@ -15,6 +15,7 @@
 import { z } from 'zod'
 
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
+import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
@@ -35,7 +36,7 @@ const getHtml = createHtmlLoader('show-model-app')
  * Resolve association field IDs to human-readable labels across multiple records.
  * Deduplicates API calls -- each unique (endpoint, id) pair is fetched once.
  *
- * Example: 3 records all referencing category_id=5 -> one GET /categories/5
+ * Example: 3 records all referencing category_id=5 -> one read of category 5
  */
 async function resolveAssociationLabelsBatch(
   fields: DetailFieldDefinition[],
@@ -45,16 +46,16 @@ async function resolveAssociationLabelsBatch(
   const assocFields = fields.filter((f) => f.association)
   if (assocFields.length === 0) return
 
-  // Collect unique (endpoint, id) pairs across all records
-  const lookups = new Map<string, { endpoint: string; id: unknown; labelField: string }>()
+  // Collect unique (model, id) pairs across all records
+  const lookups = new Map<string, { model: string; id: unknown; labelField: string }>()
   for (const field of assocFields) {
     for (const record of records) {
       const id = record[field.name]
       if (id === null || id === undefined || id === '') continue
-      const key = `${field.association!.endpoint}/${id}`
+      const key = `${field.association!.model}/${id}`
       if (!lookups.has(key)) {
         lookups.set(key, {
-          endpoint: field.association!.endpoint,
+          model: field.association!.model,
           id,
           labelField: field.association!.labelField
         })
@@ -67,16 +68,15 @@ async function resolveAssociationLabelsBatch(
   // Fetch all unique associations in parallel
   const resolved = new Map<string, string>()
   await Promise.all(
-    Array.from(lookups.entries()).map(async ([key, { endpoint, id, labelField }]) => {
+    Array.from(lookups.entries()).map(async ([key, { model, id, labelField }]) => {
       try {
-        const data = await dataLayer.dispatch('GET', `${endpoint}/${id}`)
-        const record = (data.data as Record<string, unknown>) || data
+        const record = await findRecord(dataLayer, model, String(id))
         const label = record[labelField] || record.name
         if (label) resolved.set(key, String(label))
       } catch (err) {
         logger.warn('Failed to resolve association label', {
           service: 'mcp-app',
-          endpoint,
+          model,
           id,
           ...errorMeta(err)
         })
@@ -90,7 +90,7 @@ async function resolveAssociationLabelsBatch(
     for (const record of records) {
       const id = record[field.name]
       if (id === null || id === undefined || id === '') continue
-      const key = `${field.association!.endpoint}/${id}`
+      const key = `${field.association!.model}/${id}`
       if (resolved.has(key)) {
         record[field.name] = resolved.get(key)
       }
@@ -206,8 +206,7 @@ export function createShowModelApp({
       const results = await Promise.allSettled(
         ids.map(async (id) => {
           if (!dataLayer) throw new Error('No data layer available')
-          const data = await dataLayer.dispatch('GET', `${ModelClass.api.endpoint}/${id}`)
-          return { ...((data.data as Record<string, unknown>) || data) }
+          return findRecord(dataLayer, model as string, id)
         })
       )
 

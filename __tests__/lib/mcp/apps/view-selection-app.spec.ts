@@ -23,16 +23,11 @@ async function storedIn(selectionStore, input) {
 function fakeDataLayer(records = []) {
   return {
     calls: [],
-    async searchNormalized(model, query, filters, pagination) {
-      this.calls.push({ model, query, filters, pagination })
-      return {
-        records,
-        pagination: {
-          page: pagination?.page ?? 1,
-          per_page: pagination?.perPage ?? 20,
-          total: records.length
-        }
-      }
+    async find(model, id) {
+      this.calls.push(id)
+      const record = records.find((r) => r.id === id)
+      if (!record) throw new Error(`No ${model} found with id "${id}"`)
+      return record
     }
   }
 }
@@ -82,32 +77,41 @@ describe('view_selection_app', () => {
     ])
   })
 
-  it('resolves ids-mode selections via dataLayer.searchNormalized', async () => {
+  it('reads each record by id, and names the ones it could not read', async () => {
     const selectionStore = new InMemorySelectionStore()
     const selectionId = await storedIn(selectionStore, {
       model: 'book',
       mode: 'ids',
-      ids: ['1', '2'],
-      total: 2
+      ids: ['1', '2']
     })
-    const dataLayer = fakeDataLayer([
-      { id: '1', title: 'A' },
-      { id: '2', title: 'B' }
-    ])
+    const result = await viewTool.handleToolCall(
+      { selectionId },
+      { selectionStore, dataLayer: fakeDataLayer([{ id: '1', title: 'A' }]), principal }
+    )
+    const payload = JSON.parse(result.content[0].text)
+
+    expect(payload.records).toEqual([{ id: '1', title: 'A' }, { id: '2' }])
+    expect(payload.errors).toEqual({ 2: 'No book found with id "2"' })
+    expect(result.content[1].text).toMatch(/1 of them could not be read/)
+  })
+
+  it('reads only the records it shows of a large selection', async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const ids = Array.from({ length: 300 }, (_, i) => String(i))
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'ids',
+      ids,
+      total: 300
+    })
+    const dataLayer = fakeDataLayer(ids.map((id) => ({ id })))
     const result = await viewTool.handleToolCall(
       { selectionId },
       { selectionStore, dataLayer, principal }
     )
-    const payload = JSON.parse(result.content[0].text)
 
-    expect(payload.view).toBe('ids')
-    expect(payload.records).toHaveLength(2)
-    expect(payload.ids).toEqual(['1', '2'])
-    expect(dataLayer.calls).toHaveLength(1)
-    expect(dataLayer.calls[0]).toMatchObject({
-      model: 'book',
-      filters: { id: ['1', '2'] }
-    })
+    expect(dataLayer.calls).toEqual(ids.slice(0, 50))
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ total: 300, ids })
   })
 
   it('returns filter-mode view without fetching records', async () => {

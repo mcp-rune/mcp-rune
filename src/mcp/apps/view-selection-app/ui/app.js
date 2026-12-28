@@ -104,8 +104,11 @@ function render(data) {
     titleEl.textContent = `${humanize(currentModel)} selection`
     clearBtn.style.display = ''
     metaEl.style.display = 'block'
-    metaEl.textContent = `${currentTotal} record(s) selected.`
-    renderTable(currentSchema, currentRecords)
+    metaEl.textContent =
+      currentRecords.length < currentTotal
+        ? `Showing the first ${currentRecords.length} of ${currentTotal} selected records.`
+        : `${currentTotal} record(s) selected.`
+    renderTable(currentSchema, currentRecords, data.errors || {})
   }
 }
 
@@ -152,7 +155,7 @@ function renderSummary(selections) {
   container.appendChild(card)
 }
 
-function renderTable(schema, records) {
+function renderTable(schema, records, errors) {
   const container = document.getElementById('table-container')
 
   if (!schema || records.length === 0) {
@@ -185,10 +188,17 @@ function renderTable(schema, records) {
     const tr = document.createElement('tr')
     tr.dataset.id = record.id
 
-    for (const col of schema.columns) {
+    if (errors[record.id]) {
       const td = document.createElement('td')
-      td.appendChild(renderCellValue(record[col.name], col))
+      td.colSpan = schema.columns.length
+      td.textContent = `${record.id} could not be read: ${errors[record.id]}`
       tr.appendChild(td)
+    } else {
+      for (const col of schema.columns) {
+        const td = document.createElement('td')
+        td.appendChild(renderCellValue(record[col.name], col))
+        tr.appendChild(td)
+      }
     }
 
     const removeTd = document.createElement('td')

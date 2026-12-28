@@ -836,6 +836,15 @@ describe('refresh', () => {
     expect(await screen.findByRole('cell', { name: 'Dune Messiah' })).toBeTruthy()
   })
 
+  it('a selected record that cannot be read says why, and can still be removed', async () => {
+    const server = await startServer()
+    const selectionId = await selectBooks(server, ['1', '99'])
+    const { screen } = await open(server, 'view_selection_app', { selectionId })
+
+    const row = await screen.findByRole('row', { name: /99 could not be read: No book found/ })
+    expect(within(row).getByRole('button', { name: 'Remove from selection' })).toBeTruthy()
+  })
+
   it('removing a record from the selection drops its row', async () => {
     const server = await startServer()
     const selectionId = await selectBooks(server, ['1', '2'])

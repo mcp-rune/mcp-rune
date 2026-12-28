@@ -107,11 +107,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
     it('fetches the record via dataLayer to prefill defaults', async () => {
       const app = createApp()
       const dataLayer = {
-        dispatch: vi.fn(async (method: string, endpoint: string) => {
-          expect(method).toBe('GET')
-          expect(endpoint).toBe('books/42')
-          return { data: { id: 42, title: 'Refactoring', status: 'active' } }
-        })
+        find: vi.fn(async () => ({ data: { id: 42, title: 'Refactoring', status: 'active' } }))
       }
       const result = await app.handleToolCall({ model: 'book', record_id: '42' }, {
         dataLayer
@@ -122,13 +118,12 @@ describe('lib/mcp/apps/edit-model-app', () => {
         title: 'Refactoring',
         status: 'active'
       })
-      // record fetch + association options sweep (empty) = at least the GET books/42 above
-      expect(dataLayer.dispatch).toHaveBeenCalled()
+      expect(dataLayer.find).toHaveBeenCalledWith('book', '42')
     })
 
     it('opens no form when the record cannot be read', async () => {
       const dataLayer = {
-        dispatch: async () => {
+        find: async () => {
           throw new Error('Service unavailable (503)')
         }
       }

@@ -121,6 +121,7 @@ export interface DetailFieldDefinition {
   enumValues?: string[]
   validation?: Record<string, unknown>
   association?: {
+    model: string
     endpoint: string
     labelField: string
   }
