@@ -91,6 +91,9 @@ class Book extends BaseModel {
   static override attributes = { title: { type: 'string', label: 'Title', required: true } }
 }
 
+// Type-checking the whole public entry takes seconds, many on a loaded machine.
+vi.setConfig({ testTimeout: 60_000 })
+
 describe("the apps guide's example of loading a font from another origin", () => {
   it("the guide's font example type-checks against the public apps entry", () => {
     expect(typeErrors()).toEqual([])

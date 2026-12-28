@@ -80,9 +80,9 @@ Add the scaffolded server to your `claude_desktop_config.json`:
 
 ## Tech stack
 
-- **Language:** TypeScript 5.9 (strict mode, compiled with `tsc`)
+- **Language:** TypeScript 6 (strict mode, compiled with `tsc`)
 - **Runtime:** Node.js >= 24 (ES modules)
-- **MCP SDK:** `@modelcontextprotocol/server`, `@modelcontextprotocol/client` and `@modelcontextprotocol/node` 2.x (spec 2025-11-25)
+- **MCP SDK:** `@modelcontextprotocol/server`, `@modelcontextprotocol/client` and `@modelcontextprotocol/node` 2.x (protocol revisions 2026-07-28 and 2025-11-25)
 - **Schema:** Zod v4
 - **HTTP:** Express 5
 - **OAuth2:** openid-client (RFCs 6749, 7591, 7636, 7662, 8414, 8707, 9728 + OIDC Core)

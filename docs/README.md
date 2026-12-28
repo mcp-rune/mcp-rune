@@ -242,7 +242,7 @@ These are **opt-in** suggestions, not enabled by default — they're left as a c
 
 ### Pre-commit
 
-Add `docs:check` to the existing `.husky/pre-commit` hook so a commit that introduces unpaired blocks is blocked:
+Add `docs:check` to the existing `.githooks/pre-commit` hook so a commit that introduces unpaired blocks is blocked:
 
 ```bash
 #!/usr/bin/env sh

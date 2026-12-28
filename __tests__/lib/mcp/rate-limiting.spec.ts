@@ -111,6 +111,9 @@ const shelves: HttpExtension = {
   }
 }
 
+// A thousand requests take seconds, many on a loaded machine.
+vi.setConfig({ testTimeout: 60_000 })
+
 describe('rate limiting on the HTTP transport', () => {
   it('requests carrying different invalid tokens from one address share one limit', async () => {
     served = await serveOAuthHttpServer()

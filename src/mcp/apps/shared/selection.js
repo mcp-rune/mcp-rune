@@ -52,7 +52,9 @@ export async function storeSelection(app, statusBar, selectToolName, args) {
     showStatus(statusBar, stored.error, 'error')
     return null
   }
-  await handResultToModel(app, stored.result)
+  // Not awaited: the view must hold the new handle before the host can act on
+  // it, or a second send would store a second selection.
+  handResultToModel(app, stored.result)
 
   const total = args.total
   const modelLabel = args.model ? humanize(args.model) : 'record'

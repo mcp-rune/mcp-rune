@@ -2,16 +2,16 @@
   "permissions": {
     "allow": [
       "Bash(*)",
-      "Edit(*)",
-      "Write(*)",
-      "Read(*)",
-      "Glob(*)",
-      "Grep(*)",
+      "Edit",
+      "Write",
+      "Read",
+      "Glob",
+      "Grep",
       "WebFetch(*)",
       "WebSearch(*)",
       "Agent(*)",
       "Skill(*)",
-      "NotebookEdit(*)"
+      "NotebookEdit"
     ],
     "deny": [],
     "ask": []

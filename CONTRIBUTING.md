@@ -29,6 +29,7 @@ npm run test:coverage # Tests with coverage; fails below the thresholds in vites
 npm run test:conformance # The official MCP conformance suite against a started server
 npm run lint          # ESLint
 npm run format        # Prettier
+npm run verify        # Every CI gate but the executable docs; the pre-push hook runs it
 ```
 
 ## Code Style
