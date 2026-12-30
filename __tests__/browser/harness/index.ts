@@ -68,6 +68,13 @@ export interface HarnessFailure {
   /** The URL of the frame it happened in, when the browser says. */
   frame: string
   message: string
+  /** The bundle of the view it happened in, when it happened in one the site served. */
+  view?: string
+  /**
+   * For a policy violation, the code at the place the browser reports it was
+   * raised, read from the document the site served (40 characters).
+   */
+  code?: string
 }
 
 export interface Harness {
@@ -99,8 +106,10 @@ export interface AppView {
   /** Send `ui/resource-teardown` and resolve with the view's answer. */
   teardown(): Promise<unknown>
   /**
-   * Press Tab, or Shift+Tab when `backward`, until `target` has focus, as a
-   * person on the keyboard does; fails when it is not reached in `maxPresses`.
+   * Press Tab, or Shift+Tab when `backward`, at least once and until `target`
+   * has focus, as a person on the keyboard does; fails when it is not reached
+   * in `maxPresses`. The first call on a view clears focus first, so the
+   * journey starts at the top of the host page, not where the view put it.
    */
   tabTo(target: Locator, options?: { backward?: boolean; maxPresses?: number }): Promise<void>
 }
@@ -124,8 +133,17 @@ interface Fixtures {
 
 declare global {
   interface Window {
-    __mcpRuneReportViolation?: (violation: { blocked: string; directive: string }) => void
+    __mcpRuneReportViolation?: (violation: ViolationReport) => void
   }
+}
+
+/** What a `securitypolicyviolation` event reports. */
+interface ViolationReport {
+  blocked: string
+  directive: string
+  sourceFile: string
+  line: number
+  column: number
 }
 
 configureLogging({ level: 'error' })
@@ -165,8 +183,15 @@ function frameUrl(frame: Frame | null | undefined): string {
   return frame?.url() || 'about:blank'
 }
 
+/** The 40 characters of `html` at a 1-based line and column, as the browser reports them. */
+function codeAt(html: string, line: number, column: number): string {
+  return (html.split('\n')[line - 1] ?? '').slice(column - 1, column - 1 + 40)
+}
+
 /** Install the rule on `page`; resolves with the harness the test reads it through. */
-async function watch(page: Page): Promise<Harness> {
+async function watch(page: Page, site: HostSite): Promise<Harness> {
+  const viewOf = (url: string) => site.views.find((view) => view.url === url)
+  const bundleOf = (url: string) => viewOf(url)?.uri.split('/').pop()
   let caught: HarnessFailure[] = []
   const known: Array<{ finding: KnownFinding; failure: HarnessFailure }> = []
   const waiters: Array<() => void> = []
@@ -178,6 +203,8 @@ async function watch(page: Page): Promise<Harness> {
     expectedBlocks.some((blocked) => blocked.test(failure.message))
   const catchFailure = (failure: HarnessFailure) => {
     if (isExpectedBlock(failure)) return
+    const view = bundleOf(failure.frame)
+    if (view) failure.view = view
     const finding = KNOWN_FINDINGS.find((candidate) => candidate.matches(failure))
     if (finding) known.push({ finding, failure })
     else caught.push(failure)
@@ -197,18 +224,23 @@ async function watch(page: Page): Promise<Harness> {
     })
   })
   await page.exposeBinding('__mcpRuneReportViolation', ({ frame }, violation) => {
-    const { blocked, directive } = violation as { blocked: string; directive: string }
+    const { blocked, directive, sourceFile, line, column } = violation as ViolationReport
+    const served = viewOf(sourceFile)
     catchFailure({
       kind: 'policy violation',
       frame: frameUrl(frame),
-      message: `${directive} blocked ${blocked}`
+      message: `${directive} blocked ${blocked}`,
+      ...(served && line > 0 && { code: codeAt(served.html, line, column) })
     })
   })
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => {
       window.__mcpRuneReportViolation?.({
         blocked: event.blockedURI,
-        directive: event.effectiveDirective
+        directive: event.effectiveDirective,
+        sourceFile: event.sourceFile,
+        line: event.lineNumber,
+        column: event.columnNumber
       })
     })
   })
@@ -276,8 +308,8 @@ export const test = base.extend<Fixtures>({
     )
   },
 
-  harness: async ({ page }, use) => {
-    const harness = await watch(page)
+  harness: async ({ page, site }, use) => {
+    const harness = await watch(page, site)
     await use(harness)
     harness.assertClean()
   },
@@ -303,6 +335,7 @@ export const test = base.extend<Fixtures>({
       const frame = page.frameLocator('#host iframe')
       const record = () => page.evaluate(() => structuredClone(window.mcpHost.record))
       const taken = new Map<string, number>()
+      let startedKeyboard = false
       return {
         frame,
         async contentFrame() {
@@ -329,13 +362,24 @@ export const test = base.extend<Fixtures>({
         teardown: () => page.evaluate(() => window.mcpHost.teardown()),
         async tabTo(target, { backward = false, maxPresses = 40 } = {}) {
           await target.waitFor()
-          for (let pressed = 0; pressed <= maxPresses; pressed++) {
+          if (!startedKeyboard) {
+            // A journey starts at the top of the host page, whatever the view
+            // focused on its own, so every control is reached by Tab.
+            startedKeyboard = true
+            const content = await this.contentFrame()
+            await content.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+            await page.evaluate(() => {
+              ;(document.activeElement as HTMLElement | null)?.blur()
+              window.focus()
+            })
+          }
+          for (let pressed = 1; pressed <= maxPresses; pressed++) {
+            await page.keyboard.press(backward ? 'Shift+Tab' : 'Tab')
             const focused = await target.evaluate(
               (element) =>
                 element === element.ownerDocument.activeElement && element.ownerDocument.hasFocus()
             )
             if (focused) return
-            await page.keyboard.press(backward ? 'Shift+Tab' : 'Tab')
           }
           throw new Error(`${maxPresses} presses of Tab never reached ${target}`)
         }

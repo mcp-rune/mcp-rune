@@ -58,6 +58,8 @@ export interface ServedView {
   /** The `ui://` resource it was read from. */
   uri: string
   url: string
+  /** The document served. */
+  html: string
   ui: McpUiResourceMeta
   csp: string
 }
@@ -77,22 +79,33 @@ function sources(origins: string[] | undefined): string {
 }
 
 /**
- * The `Content-Security-Policy` a host serves a view under, from what the
- * view declares: the specification's restrictive default, widened only by
- * the origins the view names. The view is one inline document, so inline
- * script and style are allowed, and nothing else is.
+ * The `Content-Security-Policy` a host serves a view under, as the MCP Apps
+ * specification (2026-01-26) states it: its restrictive default when the
+ * view declares no `csp`, and otherwise its example construction, widened
+ * only by the origins the view names. The view is one inline document, so
+ * inline script and style are allowed.
  */
 export function viewPolicy(ui: McpUiResourceMeta = {}): string {
-  const csp = ui.csp ?? {}
+  const csp = ui.csp
+  if (!csp) {
+    return [
+      "default-src 'none'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "media-src 'self' data:",
+      "connect-src 'none'"
+    ].join('; ')
+  }
   const resources = sources(csp.resourceDomains)
   return [
     "default-src 'none'",
     `script-src 'self' 'unsafe-inline'${resources}`,
     `style-src 'self' 'unsafe-inline'${resources}`,
+    `connect-src 'self'${sources(csp.connectDomains)}`,
     `img-src 'self' data:${resources}`,
     `font-src 'self'${resources}`,
     `media-src 'self' data:${resources}`,
-    csp.connectDomains?.length ? `connect-src${sources(csp.connectDomains)}` : "connect-src 'none'",
     csp.frameDomains?.length ? `frame-src${sources(csp.frameDomains)}` : "frame-src 'none'",
     "object-src 'none'",
     csp.baseUriDomains?.length ? `base-uri${sources(csp.baseUriDomains)}` : "base-uri 'self'"
@@ -224,7 +237,7 @@ export function createHostSite({
         const viewUrl = `${sandboxOrigin}/views/${served.size + 1}`
         const csp = viewPolicy(ui)
         served.set(new URL(viewUrl).pathname, { html, csp })
-        views.push({ uri, url: viewUrl, ui, csp })
+        views.push({ uri, url: viewUrl, html, ui, csp })
         return {
           status: 200,
           headers: { 'content-type': 'application/json' },

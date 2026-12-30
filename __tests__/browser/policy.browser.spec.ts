@@ -7,9 +7,10 @@
  * (`the policy each view declares`); this proves what a browser does with them.
  */
 
+import type { Page } from '@playwright/test'
+
 import { appsWithViews, bundleHtml } from '../lib/mcp/apps/views/view-harness.js'
 import { ZOD_EVAL_PROBE } from './harness/findings.js'
-import { viewPolicy } from './harness/host-site.js'
 import { type AppView, expect, HOST_ORIGIN, SANDBOX_ORIGIN, test } from './harness/index.js'
 import { EVERY_VIEW, EVERY_VIEW_APPS } from './harness/views.js'
 
@@ -28,6 +29,41 @@ async function loads(view: AppView, url: string) {
   )
 }
 
+/** A policy header as its directives, each with its sources, for a comparison directive by directive. */
+function directives(policy: string): Record<string, string> {
+  return Object.fromEntries(
+    policy
+      .split(';')
+      .map((directive) => directive.trim().split(/\s+/))
+      .filter(([name]) => name)
+      .map(([name, ...values]) => [name!, values.join(' ')])
+  )
+}
+
+/**
+ * The default policy the MCP Apps specification (2026-01-26) tells a host to
+ * apply to a view whose resource declares no `csp`, written out here rather
+ * than taken from the harness that builds it.
+ */
+const DEFAULT_POLICY = {
+  'default-src': "'none'",
+  'script-src': "'self' 'unsafe-inline'",
+  'style-src': "'self' 'unsafe-inline'",
+  'img-src': "'self' data:",
+  'media-src': "'self' data:",
+  'connect-src': "'none'"
+}
+
+/** The header every view's response carried, by its URL, as the browser received it. */
+function receivedPolicies(page: Page): Map<string, string> {
+  const policies = new Map<string, string>()
+  page.on('response', async (response) => {
+    if (!response.url().startsWith(`${SANDBOX_ORIGIN}/views/`)) return
+    policies.set(response.url(), (await response.allHeaders())['content-security-policy'] ?? '')
+  })
+  return policies
+}
+
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
   'base64'
@@ -43,6 +79,7 @@ test.describe('every bundled view', () => {
     harness
   }) => {
     expect(EVERY_VIEW.map((view) => view.bundle).sort()).toEqual(appsWithViews().sort())
+    const received = receivedPolicies(page)
 
     for (const { bundle, tool, args, heading } of EVERY_VIEW) {
       const view = await openApp(tool, args)
@@ -50,8 +87,9 @@ test.describe('every bundled view', () => {
 
       const served = site.views.at(-1)!
       expect(served.uri).toBe(`ui://bookshelf/${bundle}`)
-      expect(served.csp).toBe(viewPolicy(served.ui))
-      expect(served.csp).toContain("default-src 'none'")
+      expect(served.ui.csp).toBeUndefined()
+      await expect.poll(() => received.get(served.url)).toBe(served.csp)
+      expect(directives(served.csp)).toEqual(DEFAULT_POLICY)
 
       const iframe = page.locator('#host iframe')
       expect(await iframe.getAttribute('sandbox')).toBe(
@@ -83,14 +121,16 @@ test.describe('every bundled view', () => {
       // which its policy blocks (`ZOD_EVAL_PROBE` in harness/findings.ts).
       // Red the day it is fixed: then remove this assertion and the finding.
       await expect
-        .poll(() =>
-          harness
-            .known()
-            .some(
-              ({ finding, failure }) => finding === ZOD_EVAL_PROBE && failure.frame === frame.url()
-            )
+        .poll(
+          () =>
+            harness
+              .known()
+              .filter(
+                ({ finding, failure }) =>
+                  finding === ZOD_EVAL_PROBE && failure.frame === frame.url()
+              ).length
         )
-        .toBe(true)
+        .toBe(1)
     }
   })
 })
@@ -135,9 +175,28 @@ test.describe('a view that declares an origin', () => {
   test('a view that loads an origin it did not declare is blocked', async ({
     openApp,
     harness,
-    site
+    site,
+    page
   }) => {
+    const received = receivedPolicies(page)
     const view = await openApp('policy_fixture_app', {})
+
+    // The specification's construction for a view that declares a `csp`,
+    // with the one origin this view names in every resource directive.
+    const served = site.views.at(-1)!
+    await expect.poll(() => received.get(served.url)).toBe(served.csp)
+    expect(directives(served.csp)).toEqual({
+      'default-src': "'none'",
+      'script-src': `'self' 'unsafe-inline' ${DECLARED}`,
+      'style-src': `'self' 'unsafe-inline' ${DECLARED}`,
+      'connect-src': "'self'",
+      'img-src': `'self' data: ${DECLARED}`,
+      'font-src': `'self' ${DECLARED}`,
+      'media-src': `'self' data: ${DECLARED}`,
+      'frame-src': "'none'",
+      'object-src': "'none'",
+      'base-uri': "'self'"
+    })
 
     expect(await loads(view, `${DECLARED}/pixel.png`)).toBe('loaded')
     expect(await loads(view, 'https://undeclared.mcp-rune.test/pixel.png')).toBe('blocked')
