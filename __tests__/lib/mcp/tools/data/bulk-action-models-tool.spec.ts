@@ -1617,4 +1617,55 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
       expect(result.isError).toBeFalsy()
     })
   })
+
+  describe('ids in paths', () => {
+    function tool() {
+      return new BulkActionModelsTool({
+        dataLayer: new ModelService({
+          apiClient: mockApiClient,
+          models: mockModels,
+          logger: mockLogger
+        }),
+        models: mockModels,
+        logger: mockLogger
+      })
+    }
+
+    it('an id with ? or # adds no query or fragment to the path bulk_action_models writes to', async () => {
+      mockApiClient.patch.mockResolvedValue({})
+      mockApiClient.delete.mockResolvedValue({})
+      mockApiClient.post.mockResolvedValue({ id: 'r1' })
+
+      await tool().execute({
+        model: 'activity',
+        action: 'update',
+        record_ids: ['7?x=1#y'],
+        attributes: { title: 'T' }
+      })
+      await tool().execute({ model: 'activity', action: 'delete', record_ids: ['8#y'] })
+      await tool().execute({
+        model: 'rendition',
+        action: 'create',
+        parent_path: 'assets/9?z/renditions',
+        records: [{ name: 'n' }]
+      })
+
+      expect(mockApiClient.patch.mock.calls[0][0]).toBe('activities/7%3Fx%3D1%23y')
+      expect(mockApiClient.delete.mock.calls[0][0]).toBe('activities/8%23y')
+      expect(mockApiClient.post.mock.calls[0][0]).toBe('assets/9%3Fz/renditions')
+    })
+
+    it('an id with a dot segment is answered as an error, not sent', async () => {
+      const result = await tool().execute({
+        model: 'activity',
+        action: 'delete',
+        record_ids: ['../users']
+      })
+
+      expect(mockApiClient.delete).not.toHaveBeenCalled()
+      expect(JSON.parse(result.content[0].text).results[0]).toMatchObject({
+        status: 'validation_error'
+      })
+    })
+  })
 })

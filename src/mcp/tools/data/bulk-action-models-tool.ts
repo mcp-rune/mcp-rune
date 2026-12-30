@@ -1,6 +1,7 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import { encodeIdPath, IdPathError } from '#src/core/id-path.js'
 import { ApiRequestError } from '#src/mcp/data-layer/errors.js'
 import type { ModelConfig } from '#src/mcp/models/model-definitions.js'
 import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
@@ -250,10 +251,12 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
 
   /**
    * Resolve the endpoint for a record ID (simple or compound).
-   * Compound IDs (containing '/') are used as-is; simple IDs are prefixed with the model endpoint.
+   * Compound IDs (containing '/') are their own path; simple IDs are prefixed with the model
+   * endpoint. Either enters as path segments (`encodeIdPath`), which refuses a dot segment.
    */
   private _resolveRecordEndpoint(modelConfig: ModelConfig, recordId: string): string {
-    return recordId.includes('/') ? recordId : `${modelConfig.api.endpoint}/${recordId}`
+    const path = encodeIdPath(recordId)
+    return recordId.includes('/') ? path : `${modelConfig.api.endpoint}/${path}`
   }
 
   /**
@@ -284,7 +287,12 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
       // Resolve endpoint
       const effectiveParent = (recordParentPath as string | undefined) || parentPath
       if (effectiveParent) {
-        endpoints[i] = effectiveParent
+        try {
+          endpoints[i] = encodeIdPath(effectiveParent)
+        } catch (error) {
+          results[i] = { index: i, status: 'validation_error', errors: [(error as Error).message] }
+          continue
+        }
       } else if (isNestedOnly) {
         const parent = modelConfig.api?.parent
         const parentModels = parent ? (Array.isArray(parent) ? parent : [parent]) : []
@@ -356,7 +364,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
           .catch((error: Error) => {
             results[i] = {
               index: i,
-              status: 'api_error',
+              status: error instanceof IdPathError ? 'validation_error' : 'api_error',
               errors: [this._extractErrorMessage(error)],
               ...(error instanceof ApiRequestError &&
                 error.status !== undefined && { status_code: error.status })
@@ -381,11 +389,13 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const dataLayer = this.requireDataLayer()
     const tasks = recordIds.map(
       (id, i) => () =>
-        dataLayer
-          .dispatch(
-            'PATCH',
-            this._resolveRecordEndpoint(modelConfig, id),
-            this.buildRequestPayload(model, attributes)
+        Promise.resolve()
+          .then(() =>
+            dataLayer.dispatch(
+              'PATCH',
+              this._resolveRecordEndpoint(modelConfig, id),
+              this.buildRequestPayload(model, attributes)
+            )
           )
           .then(() => {
             results[i] = { index: i, id, status: 'updated' }
@@ -394,7 +404,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
             results[i] = {
               index: i,
               id,
-              status: 'api_error',
+              status: error instanceof IdPathError ? 'validation_error' : 'api_error',
               errors: [this._extractErrorMessage(error)],
               ...(error instanceof ApiRequestError &&
                 error.status !== undefined && { status_code: error.status })
@@ -418,11 +428,13 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const dataLayer = this.requireDataLayer()
     const tasks = records.map((record, i) => () => {
       const { record_id, ...attrs } = record
-      return dataLayer
-        .dispatch(
-          'PATCH',
-          this._resolveRecordEndpoint(modelConfig, record_id as string),
-          this.buildRequestPayload(model, attrs)
+      return Promise.resolve()
+        .then(() =>
+          dataLayer.dispatch(
+            'PATCH',
+            this._resolveRecordEndpoint(modelConfig, record_id as string),
+            this.buildRequestPayload(model, attrs)
+          )
         )
         .then(() => {
           results[i] = { index: i, id: record_id as string, status: 'updated' }
@@ -431,7 +443,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
           results[i] = {
             index: i,
             id: record_id as string,
-            status: 'api_error',
+            status: error instanceof IdPathError ? 'validation_error' : 'api_error',
             errors: [this._extractErrorMessage(error)],
             ...(error instanceof ApiRequestError &&
               error.status !== undefined && { status_code: error.status })
@@ -455,8 +467,8 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const dataLayer = this.requireDataLayer()
     const tasks = recordIds.map(
       (id, i) => () =>
-        dataLayer
-          .dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id))
+        Promise.resolve()
+          .then(() => dataLayer.dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id)))
           .then(() => {
             results[i] = { index: i, id, status: 'deleted' }
           })
@@ -464,7 +476,7 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
             results[i] = {
               index: i,
               id,
-              status: 'api_error',
+              status: error instanceof IdPathError ? 'validation_error' : 'api_error',
               errors: [this._extractErrorMessage(error)],
               ...(error instanceof ApiRequestError &&
                 error.status !== undefined && { status_code: error.status })

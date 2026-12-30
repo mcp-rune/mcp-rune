@@ -161,6 +161,19 @@ describe('AnalysisIngestTool — nested resource ingestion', () => {
   // Explicit parent IDs
   // ============================================================================
 
+  it('a parent id with ? or # adds no query or fragment to the nested read', async () => {
+    mockApi.get.mockResolvedValue([])
+
+    await tool.execute({
+      analysis_id: 'test-session',
+      parent_model: 'scheduling',
+      parent_ids: ['sched-1?all=1#x'],
+      child_resource: 'metadata_errors'
+    })
+
+    expect(mockApi.get).toHaveBeenCalledWith('schedulings/sched-1%3Fall%3D1%23x/metadata_errors')
+  })
+
   it('should use explicit parent_ids when provided', async () => {
     mockApi.get.mockResolvedValueOnce([{ id: 'err-10', message: 'invalid genre' }])
 

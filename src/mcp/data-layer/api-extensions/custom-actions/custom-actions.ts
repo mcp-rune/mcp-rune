@@ -45,6 +45,7 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import { encodeIdPath } from '#src/core/id-path.js'
 import type { ApiExtension, ModelServiceMixin } from '#src/mcp/data-layer/api-extensions/types.js'
 import type { ModelRequestOptions } from '#src/mcp/data-layer/data-layer.js'
 import type { EndpointResolver } from '#src/mcp/data-layer/model-service/endpoint-resolver.js'
@@ -177,13 +178,14 @@ export class ActionResolver {
     let path = actionDef.path
     const isCompound = ctx.recordId?.includes('/')
 
+    // An id or path param enters the path as path segments only (see `encodeIdPath`).
     if (ctx.recordId && path.includes(':id')) {
-      path = path.replace(':id', ctx.recordId)
+      path = path.replace(':id', encodeIdPath(ctx.recordId))
     }
 
     if (ctx.pathParams) {
       for (const [key, value] of Object.entries(ctx.pathParams)) {
-        path = path.replace(`:${key}`, value)
+        path = path.replace(`:${key}`, encodeIdPath(value))
       }
     }
 

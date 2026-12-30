@@ -44,13 +44,24 @@ describe('the options of an association field', () => {
     expect(get.mock.calls[0][0]).toBe('api/v1/genres/7/categories')
   })
 
-  it("the parent's id is encoded where it enters the backend path", async () => {
-    const get = vi.fn().mockResolvedValue({ data: [] })
+  it("the parent's id adds no query or fragment to the options path", async () => {
     const nested = { parentModel: 'genre', childEndpoint: 'categories' }
+    const get = vi.fn().mockResolvedValue({ data: [] })
     await resolved(associationField('category', { endpoint: 'genres', nested }), get, {
-      genre_id: '7/../../users?all=1'
+      genre_id: '7?all=1#x'
     })
-    expect(get.mock.calls[0][0]).toBe('api/v1/genres/7%2F..%2F..%2Fusers%3Fall%3D1/categories')
+    expect(get.mock.calls[0][0]).toBe('api/v1/genres/7%3Fall%3D1%23x/categories')
+
+    const refused = vi.fn().mockResolvedValue({ data: [] })
+    const field = await resolved(
+      associationField('category', { endpoint: 'genres', nested }),
+      refused,
+      {
+        genre_id: '../users'
+      }
+    )
+    expect(refused).not.toHaveBeenCalled()
+    expect(field.optionsError).toMatch(/"\.\."/)
   })
 
   it('carry the reason when they cannot be read', async () => {

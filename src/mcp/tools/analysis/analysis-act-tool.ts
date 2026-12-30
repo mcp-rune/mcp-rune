@@ -1,6 +1,7 @@
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
+import { encodeIdPath, IdPathError } from '#src/core/id-path.js'
 import { ApiRequestError } from '#src/mcp/data-layer/errors.js'
 import type { ModelConfig } from '#src/mcp/models/model-definitions.js'
 import {
@@ -22,7 +23,7 @@ const MAX_SAMPLE_ERRORS = 5
 interface ActResult {
   index: number
   id: string
-  status: 'updated' | 'deleted' | 'api_error'
+  status: 'updated' | 'deleted' | 'api_error' | 'validation_error'
   errors?: string[]
   status_code?: number
 }
@@ -210,7 +211,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
       const failed = allResults.length - succeeded
       const summary = { total: allResults.length, succeeded, failed, action }
       const sample_errors = allResults
-        .filter((r) => r.status === 'api_error')
+        .filter((r) => r.status === 'api_error' || r.status === 'validation_error')
         .slice(0, MAX_SAMPLE_ERRORS)
 
       if (this.logger) {
@@ -273,8 +274,10 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     const dataLayer = this.requireDataLayer()
     const tasks = recordIds.map(
       (id, i) => () =>
-        dataLayer
-          .dispatch('PATCH', this._resolveRecordEndpoint(modelConfig, id), payload)
+        Promise.resolve()
+          .then(() =>
+            dataLayer.dispatch('PATCH', this._resolveRecordEndpoint(modelConfig, id), payload)
+          )
           .then(() => {
             results[i] = { index: baseIndex + i, id, status: 'updated' }
           })
@@ -282,7 +285,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
             results[i] = {
               index: baseIndex + i,
               id,
-              status: 'api_error',
+              status: error instanceof IdPathError ? 'validation_error' : 'api_error',
               errors: [this._extractErrorMessage(error)],
               ...(error instanceof ApiRequestError &&
                 error.status !== undefined && { status_code: error.status })
@@ -306,8 +309,8 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     const dataLayer = this.requireDataLayer()
     const tasks = recordIds.map(
       (id, i) => () =>
-        dataLayer
-          .dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id))
+        Promise.resolve()
+          .then(() => dataLayer.dispatch('DELETE', this._resolveRecordEndpoint(modelConfig, id)))
           .then(() => {
             results[i] = { index: baseIndex + i, id, status: 'deleted' }
           })
@@ -315,7 +318,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
             results[i] = {
               index: baseIndex + i,
               id,
-              status: 'api_error',
+              status: error instanceof IdPathError ? 'validation_error' : 'api_error',
               errors: [this._extractErrorMessage(error)],
               ...(error instanceof ApiRequestError &&
                 error.status !== undefined && { status_code: error.status })
@@ -328,8 +331,10 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
     return results
   }
 
+  /** The path of a record: a compound id as its own path, else under the model's endpoint; refuses a dot segment. */
   private _resolveRecordEndpoint(modelConfig: ModelConfig, recordId: string): string {
-    return recordId.includes('/') ? recordId : `${modelConfig.api.endpoint}/${recordId}`
+    const path = encodeIdPath(recordId)
+    return recordId.includes('/') ? path : `${modelConfig.api.endpoint}/${path}`
   }
 
   private _extractErrorMessage(error: Error): string {

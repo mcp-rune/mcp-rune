@@ -251,6 +251,31 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     })
   })
 
+  it('an id with ? or # adds no query or fragment to the path analysis_act writes to', async () => {
+    ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(2)
+    ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      'd-1?x=1',
+      'd-2#y'
+    ])
+    mockApiClient.delete.mockResolvedValue({})
+    const tool = new AnalysisActTool({
+      dataLayer: new ModelService({
+        apiClient: mockApiClient,
+        models: mockModels,
+        logger: mockLogger
+      }),
+      models: mockModels,
+      logger: mockLogger
+    })
+
+    await tool.execute({ analysis_id: 'audit-2026', model: 'deal', action: 'delete' })
+
+    expect(mockApiClient.delete.mock.calls.map(([path]) => path).sort()).toEqual([
+      'deals/d-1%3Fx%3D1',
+      'deals/d-2%23y'
+    ])
+  })
+
   describe('partial failure', () => {
     it('caps sample_errors at 5 and reports accurate counts', async () => {
       ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(10)
