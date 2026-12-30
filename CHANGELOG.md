@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The multi-pick view says how many of the total it shows** (#479, #486). `multi_pick_model_app` reads the first 200 records and dropped the total the backend reports, so the view said "200 records available" for a model holding more. The result now carries `total`, and the view says "Showing 200 of 450", as a form's association field does.
 - **A double click on Done creates the record once** (#486). The form's Done is disabled while its call is in flight and stays disabled after a successful create; an edit can be saved again once its save returns. A picker's Send is guarded the same way, so a second click no longer stores an extra selection.
 - **`pick_model_app` asks the backend for at most 50 results** (#486). Its `limit` went to the backend's page size as given; a larger value is now clamped to 50, which its input schema states.
+- **"Select all" in the find view stores what the view shows** (#486). Applying filters changed them before the read returned, so after a failed read "Select all" stored filters the screen never showed, with the old count. The view's filters and query now change only when the read made with them succeeds.
+- **A filter selection stored without a total materializes as before** (#486). `total` is optional when a selection is stored, and `materialize_selection` refused such a selection as grown; with no count to hold it to, it now makes no growth check.
+- **`view_selection_app` names the text query a selection was made under** (#486). A selection made by a text search read "2 record(s) match 0 filter(s)"; the result now carries the `query`, its summary names it, and the view shows it as a Search chip beside the filters.
 - Further hardening, described once this release is out.
 
 ## [0.108.0] - 2026-12-11
