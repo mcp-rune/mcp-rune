@@ -1023,7 +1023,7 @@ describe('refresh', () => {
     const { screen } = await open(server, 'view_selection_app', { selectionId })
 
     const row = await screen.findByRole('row', { name: /99 could not be read: No book found/ })
-    expect(within(row).getByRole('button', { name: 'Remove from selection' })).toBeTruthy()
+    expect(within(row).getByRole('button', { name: 'Remove record 99' })).toBeTruthy()
   })
 
   it('removing a record from the selection drops its row', async () => {
@@ -1032,7 +1032,7 @@ describe('refresh', () => {
     const { view, screen } = await open(server, 'view_selection_app', { selectionId })
     const dune = await screen.findByRole('row', { name: /Dune/ })
 
-    fireEvent.click(within(dune).getByRole('button', { name: 'Remove from selection' }))
+    fireEvent.click(within(dune).getByRole('button', { name: 'Remove Dune' }))
 
     await waitFor(() => expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull(), {
       container: view.document.body

@@ -197,21 +197,30 @@ function renderTable(
     row: (record, tr) => {
       const id = String(record.id)
 
+      const label = rowLabel(record, schema, id)
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'btn-remove'
-      btn.textContent = '×'
+      // Named "Remove <record>", whose visible part is "Remove".
+      const recordName = document.createElement('span')
+      recordName.className = 'mr-visually-hidden'
+      recordName.textContent = ` ${label}`
+      btn.append('Remove', recordName)
       btn.title = 'Remove from selection'
-      btn.setAttribute('aria-label', 'Remove from selection')
       btn.addEventListener('click', async (e) => {
         e.stopPropagation()
+        const at = [...tr.parentElement!.children].indexOf(tr)
         tr.classList.add('removing')
         const removed = await callShared('remove_from_selection', {
           selectionId: currentSelectionId,
           ids: [id]
         })
-        if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
-        else tr.classList.remove('removing')
+        if (!removed) {
+          tr.classList.remove('removing')
+          return
+        }
+        const drawn = await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
+        if (drawn) focusNeighbour(at)
       })
 
       return {
@@ -223,6 +232,31 @@ function renderTable(
 
   container.innerHTML = ''
   container.appendChild(table)
+}
+
+/** The name a row's Remove control gives its record: the first column's value, or its id. */
+function rowLabel(record: Record<string, unknown>, schema: ListSchema, id: string): string {
+  const first = schema.columns[0] && record[schema.columns[0].name]
+  if (typeof first === 'string' && first.trim()) return first
+  if (typeof first === 'number') return String(first)
+  return `record ${id}`
+}
+
+/**
+ * After the row at `at` was removed and the view redrawn, focus the Remove
+ * control of the row that took its place, or of the row before it when it
+ * was the last; with no row left, the heading, which says what is shown.
+ */
+function focusNeighbour(at: number): void {
+  const removes = [...document.querySelectorAll<HTMLButtonElement>('tbody .btn-remove')]
+  const neighbour = removes[Math.min(at, removes.length - 1)]
+  if (neighbour) {
+    neighbour.focus()
+    return
+  }
+  const title = byId('view-title')
+  title.tabIndex = -1
+  title.focus()
 }
 
 /**
@@ -257,18 +291,20 @@ const refreshes = createRequestSequence()
  * Show the selection `args` names, or the list of selections. Only the
  * refresh asked for last is drawn, so one that answers late never replaces
  * a later one; a failed refresh leaves what is showing and says why.
+ * Answers whether it drew what it fetched.
  */
-async function refresh(args: { selectionId?: string | null }): Promise<void> {
+async function refresh(args: { selectionId?: string | null }): Promise<boolean> {
   const isLatest = refreshes.start()
   clearStatus(statusBar)
   const container = byId('table-container')
   container.setAttribute('aria-busy', 'true')
   const data = await callShared<ViewSelectionPayload>('view_selection_app', args, isLatest)
-  if (!isLatest()) return
+  if (!isLatest()) return false
   container.removeAttribute('aria-busy')
-  if (!data) return
+  if (!data) return false
   render(data)
   announce(shownNow(data))
+  return true
 }
 
 function shownNow(data: ViewSelectionPayload): string {
