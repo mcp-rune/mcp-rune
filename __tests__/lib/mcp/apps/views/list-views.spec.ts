@@ -1,0 +1,174 @@
+/**
+ * The rules of the list and picker views that do not need a browser: which
+ * response a view keeps when its calls answer out of order, what a failed
+ * fetch leaves showing, how selections are keyed, what opening a row asks
+ * of the host, and what an error after a good result leaves live. Each view
+ * is mounted from its source against a scripted host
+ * (`view-source-harness.ts`) whose tools answer when the test says.
+ */
+
+import type { CallToolResult } from '@modelcontextprotocol/client'
+import { fireEvent, waitFor, within } from '@testing-library/dom'
+
+import {
+  assertEveryBundleBuilt,
+  bundleHtml,
+  type CallTool,
+  jsonResult,
+  type MountedView,
+  type MountOptions,
+  type ToolCall
+} from './view-harness.js'
+import { mountView } from './view-source-harness.js'
+
+beforeAll(assertEveryBundleBuilt)
+
+const views: MountedView[] = []
+
+afterEach(async () => {
+  await Promise.all(views.splice(0).map((view) => view.close()))
+})
+
+/** A host whose every tool call waits until the test answers it. */
+function heldHost() {
+  const calls: Array<{ call: ToolCall; answer: (result: CallToolResult) => void }> = []
+  const callTool: CallTool = (call) =>
+    new Promise((answer) => {
+      calls.push({ call, answer })
+    })
+  return { calls, callTool }
+}
+
+async function render(
+  app: string,
+  payload: object,
+  callTool: CallTool = async () => jsonResult({}),
+  options: MountOptions = {}
+) {
+  const view = await mountView(bundleHtml(app), callTool, options)
+  views.push(view)
+  await view.sendToolResult(jsonResult(payload))
+  return { view, screen: within(view.document.body) }
+}
+
+function failure(message: string): CallToolResult {
+  return { isError: true, content: [{ type: 'text', text: message }] }
+}
+
+/** Let the view handle what has arrived: the answers it awaits and the renders after them. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+const SCHEMA = {
+  model: 'book',
+  title: 'Books',
+  endpoint: 'books',
+  columns: [{ name: 'title', label: 'Title', kind: 'string' }],
+  searchFields: ['title']
+}
+const books = (...titles: string[]) => titles.map((title, i) => ({ id: String(i + 1), title }))
+const FIND = {
+  schema: SCHEMA,
+  records: books('Dune', 'Hyperion'),
+  pagination: { page: 1, per_page: 2, total: 6 },
+  activeFilters: { status: 'reading' },
+  filterDefinitions: {
+    status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] }
+  }
+}
+const cells = (view: MountedView) =>
+  [...view.document.querySelectorAll('tbody td:nth-child(2)')].map((td) => td.textContent)
+
+describe('a slow earlier response never replaces a later one', () => {
+  test('a slow earlier response never replaces a later one', async () => {
+    // The find view's paging: Next is pressed twice, and the first answer arrives last.
+    const host = heldHost()
+    const { view, screen } = await render('find-model-app', FIND, host.callTool)
+    await screen.findByRole('cell', { name: 'Dune' })
+    const next = screen.getByRole('button', { name: /Next/ })
+    fireEvent.click(next)
+    fireEvent.click(next)
+    await waitFor(() => expect(host.calls).toHaveLength(2))
+    const page = (...titles: string[]) =>
+      jsonResult({
+        ...FIND,
+        records: books(...titles),
+        pagination: { ...FIND.pagination, page: 2 }
+      })
+    host.calls[1]!.answer(page('Neuromancer'))
+    await settle()
+    host.calls[0]!.answer(page('Solaris'))
+    await settle()
+    expect(cells(view)).toEqual(['Neuromancer'])
+  })
+
+  test('in the pick view, a search answered after its input was cleared shows nothing', async () => {
+    const host = heldHost()
+    const { view, screen } = await render(
+      'pick-model-app',
+      { model: 'book', searchFields: ['title'], results: [], limit: 5 },
+      host.callTool
+    )
+    await screen.findByRole('heading', { name: 'Search Books' })
+    const search = screen.getByRole('textbox')
+    fireEvent.input(search, { target: { value: 'hyp' } })
+    await waitFor(() => expect(host.calls).toHaveLength(1))
+    fireEvent.input(search, { target: { value: '' } })
+    host.calls[0]!.answer(jsonResult({ results: [{ id: 2, display: 'Hyperion' }] }))
+    await settle()
+    expect(view.document.querySelector('.mr-empty')?.textContent).toBe('Type to search for records')
+    expect(screen.queryByRole('checkbox', { name: 'Select Hyperion' })).toBeNull()
+  })
+
+  test('in the selection view, the selection opened last is the one shown', async () => {
+    const host = heldHost()
+    const summary = (id: string, model: string) => ({
+      selectionId: id,
+      model,
+      mode: 'ids',
+      total: 1,
+      createdAt: 0
+    })
+    const { screen } = await render(
+      'view-selection-app',
+      { view: 'summary', selections: [summary('s1', 'book'), summary('s2', 'author')] },
+      host.callTool
+    )
+    const [first, second] = await screen.findAllByRole('button', { name: /Open/ })
+    fireEvent.click(first!)
+    fireEvent.click(second!)
+    await waitFor(() => expect(host.calls).toHaveLength(2))
+    const shown = (model: string) =>
+      jsonResult({ view: 'filter', selectionId: 'x', model, filters: {}, total: 3 })
+    host.calls[1]!.answer(shown('author'))
+    await settle()
+    host.calls[0]!.answer(shown('book'))
+    await settle()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Author selection (filter-mode)'
+    )
+  })
+})
+
+test('a failed fetch restores the filters that were showing', async () => {
+  const { view, screen } = await render('find-model-app', FIND, async () =>
+    failure('The backend is down')
+  )
+  await screen.findByRole('cell', { name: 'Dune' })
+  const filters = screen.getByRole('button', { name: /Filters/ })
+  fireEvent.click(filters)
+  const status = screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement
+  fireEvent.change(status, { target: { value: 'completed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('The backend is down')
+  const chips = view.document.getElementById('filter-chips')!
+  expect(chips.textContent).toMatch(/Reading/)
+  expect(chips.textContent).not.toMatch(/Completed/)
+  expect(view.document.getElementById('filter-count-badge')!.textContent).toBe('1')
+  expect(cells(view)).toEqual(['Dune', 'Hyperion'])
+  expect(view.document.querySelector('[aria-busy="true"]')).toBeNull()
+  fireEvent.click(filters)
+  expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
+    'reading'
+  )
+})

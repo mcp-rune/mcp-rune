@@ -191,8 +191,11 @@ export function createFilterPopover({
         const opt = document.createElement('option')
         opt.value = String(v)
         opt.textContent = humanize(String(v))
-        if (String(initialValue) === String(v)) opt.selected = true
         select.appendChild(opt)
+      }
+      // Chosen once every option is in, as a browser keeps it and a DOM written for tests may not.
+      if (definition.enumValues.some((v) => String(v) === String(initialValue))) {
+        select.value = String(initialValue)
       }
       return select
     }

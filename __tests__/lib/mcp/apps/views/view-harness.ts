@@ -62,9 +62,14 @@ export type CallTool = (call: ToolCall) => Promise<CallToolResult>
 /** What a host tells a view of itself: its theme and its style variables, such as `--color-background-primary`. */
 export type HostContext = NonNullable<ConstructorParameters<typeof AppBridge>[3]>['hostContext']
 
+/** What a host says it can do at `ui/initialize`. */
+export type HostCapabilities = ConstructorParameters<typeof AppBridge>[2]
+
 export interface MountOptions {
   /** Sent at `ui/initialize`; none, as a host that passes neither theme nor styles. */
   hostContext?: HostContext
+  /** Declared at `ui/initialize`; a host that takes context updates and nothing else by default. */
+  hostCapabilities?: HostCapabilities
   /** The colour scheme the user's system prefers, which `prefers-color-scheme` reads; light by default. */
   prefersColorScheme?: 'light' | 'dark'
 }
@@ -208,7 +213,11 @@ function hostTransport(host: Window, view: Window): Transport {
 export async function mountView(
   html: string,
   callTool: CallTool,
-  { hostContext, prefersColorScheme = 'light' }: MountOptions = {}
+  {
+    hostContext,
+    hostCapabilities = { updateModelContext: { text: {} } },
+    prefersColorScheme = 'light'
+  }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
   if (!moduleScript) throw new Error('View HTML carries no inline module script')
@@ -232,12 +241,9 @@ export async function mountView(
   const toolCalls: ToolCall[] = []
   const modelContext: string[] = []
   const messages: string[] = []
-  const bridge = new AppBridge(
-    null,
-    { name: 'view-harness', version: '1.0.0' },
-    { updateModelContext: { text: {} } },
-    { hostContext }
-  )
+  const bridge = new AppBridge(null, { name: 'view-harness', version: '1.0.0' }, hostCapabilities, {
+    hostContext
+  })
   bridge.oncalltool = async (params) => {
     const call = { name: params.name, arguments: params.arguments ?? {} }
     toolCalls.push(call)

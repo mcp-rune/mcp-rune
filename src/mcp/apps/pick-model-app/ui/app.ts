@@ -18,6 +18,7 @@ import {
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { byId, humanize, pluralize } from '../../shared/helpers.js'
+import { createRequestSequence } from '../../shared/request-sequence.js'
 import { buildResultRow, updateSelectionBar } from '../../shared/result-list.js'
 import type { SelectionArgs } from '../../shared/selection.js'
 import { storeSelection } from '../../shared/selection.js'
@@ -30,7 +31,6 @@ let currentResults: PickResultPayload[] = []
 let maxLimit = 10
 const selectedIds = new Map<string, PickResultPayload>() // id → { display, entityType?, ...fields }
 const sentSelections = new Map<string | null | undefined, string>() // model → the selectionId its last send stored
-let requestCounter = 0
 let debounceTimer: number | undefined
 
 // Group mode state
@@ -195,12 +195,15 @@ async function sendIds(model: string | null | undefined, ids: string[]): Promise
 
 // ─── Search ─────────────────────────────────────────────────────────────────
 
+/** The searches this view sends: only the one typed last is drawn, and none once the input is emptied. */
+const searches = createRequestSequence()
+
 async function doSearch(query: string): Promise<void> {
   if (!modelName && !groupName) return
 
-  const thisRequest = ++requestCounter
-  clearStatus(statusBar)
-  showStatus(statusBar, 'Searching…', 'info')
+  const isLatest = searches.start()
+  const results = byId('results-container')
+  results.setAttribute('aria-busy', 'true')
 
   const args: Record<string, unknown> = { query, limit: maxLimit }
   if (groupName) {
@@ -214,9 +217,7 @@ async function doSearch(query: string): Promise<void> {
       name: 'pick_model_app',
       arguments: args
     })
-
-    // Ignore stale responses
-    if (thisRequest !== requestCounter) return
+    if (!isLatest()) return
 
     const { data, error } = readToolResult<PickPayload>(result, statusBar)
     if (!data) {
@@ -226,12 +227,11 @@ async function doSearch(query: string): Promise<void> {
 
     currentResults = data.results || []
     renderResults(currentResults)
-    clearStatus(statusBar)
     announce(`${currentResults.length} ${currentResults.length === 1 ? 'result' : 'results'} found`)
   } catch (err) {
-    if (thisRequest === requestCounter) {
-      showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
-    }
+    if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+  } finally {
+    if (isLatest()) results.removeAttribute('aria-busy')
   }
 }
 
@@ -244,6 +244,8 @@ searchInput.addEventListener('input', () => {
   if (debounceTimer) clearTimeout(debounceTimer)
 
   if (!query) {
+    searches.cancel()
+    byId('results-container').removeAttribute('aria-busy')
     currentResults = []
     renderResults([])
     clearStatus(statusBar)

@@ -22,7 +22,6 @@ import type {
 
 import {
   announce,
-  clearStatus,
   connectApp,
   initApp,
   readToolResult,
@@ -34,6 +33,7 @@ import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
 import { byId, escapeHtml, shownSummary } from '../../shared/helpers.js'
 import { buildRecordTable } from '../../shared/record-table.js'
+import { createRequestSequence } from '../../shared/request-sequence.js'
 import { createTableSelection } from '../../shared/selection.js'
 
 let listSchema: ListSchema | null = null
@@ -216,13 +216,24 @@ function count(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
+/** The pages, filters and searches this view fetches: only the one asked for last is drawn. */
+const fetches = createRequestSequence()
+
+/**
+ * Fetch a page of records, with the filters and query in `overrides` or
+ * those showing. While it is in flight the table is marked busy; what is
+ * showing changes only when it succeeds, and only when no later fetch has
+ * started since, so a failed fetch leaves the rows, the filters and the
+ * page as they were and says why.
+ */
 async function fetchPage(
   page: number,
   overrides: { filters?: FilterValues; query?: string | null } = {}
 ): Promise<void> {
   if (!modelName || !listSchema) return
-  clearStatus(statusBar)
-  showStatus(statusBar, 'Loading…', 'info')
+  const isLatest = fetches.start()
+  const table = byId('table-container')
+  table.setAttribute('aria-busy', 'true')
 
   const nextFilters = overrides.filters ?? activeFilters
   const nextQuery = overrides.query !== undefined ? overrides.query : currentQuery
@@ -239,6 +250,7 @@ async function fetchPage(
       name: 'find_model_app',
       arguments: args
     })
+    if (!isLatest()) return
 
     const { data, error } = readToolResult<FindPayload>(result, statusBar)
     if (!data) {
@@ -256,7 +268,6 @@ async function fetchPage(
     updateFilterButton()
     renderTable(listSchema, currentRecords)
     renderPagination(data.pagination)
-    clearStatus(statusBar)
     announce(
       shownSummary({
         shown: currentRecords.length,
@@ -266,7 +277,9 @@ async function fetchPage(
       })
     )
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+    if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+  } finally {
+    if (isLatest()) table.removeAttribute('aria-busy')
   }
 }
 

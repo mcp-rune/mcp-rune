@@ -35,6 +35,7 @@ import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { byId, humanize, required, shownSummary } from '../../shared/helpers.js'
 import { buildRecordTable } from '../../shared/record-table.js'
+import { createRequestSequence } from '../../shared/request-sequence.js'
 
 let currentSelectionId: string | null = null
 let currentModel: string | null = null
@@ -224,13 +225,19 @@ function renderTable(
   container.appendChild(table)
 }
 
-/** Call a tool the server registers beside this app; answers its data, or null once the failure is shown. */
+/**
+ * Call a tool the server registers beside this app; answers its data, or
+ * null once the failure is shown. A call `isLatest` says a later one has
+ * replaced shows nothing.
+ */
 async function callShared<T extends object = Record<string, unknown>>(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  isLatest: () => boolean = () => true
 ): Promise<T | null> {
   try {
     const result = await app.callServerTool({ name, arguments: args })
+    if (!isLatest()) return null
     const { data, error } = readToolResult<T>(result, statusBar)
     if (error !== undefined) {
       showStatus(statusBar, error, 'error')
@@ -238,14 +245,27 @@ async function callShared<T extends object = Record<string, unknown>>(
     }
     return data
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+    if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     return null
   }
 }
 
+/** The refreshes this view asks for: only the one asked for last is drawn. */
+const refreshes = createRequestSequence()
+
+/**
+ * Show the selection `args` names, or the list of selections. Only the
+ * refresh asked for last is drawn, so one that answers late never replaces
+ * a later one; a failed refresh leaves what is showing and says why.
+ */
 async function refresh(args: { selectionId?: string | null }): Promise<void> {
+  const isLatest = refreshes.start()
   clearStatus(statusBar)
-  const data = await callShared<ViewSelectionPayload>('view_selection_app', args)
+  const container = byId('table-container')
+  container.setAttribute('aria-busy', 'true')
+  const data = await callShared<ViewSelectionPayload>('view_selection_app', args, isLatest)
+  if (!isLatest()) return
+  container.removeAttribute('aria-busy')
   if (!data) return
   render(data)
   announce(shownNow(data))
