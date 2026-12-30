@@ -385,15 +385,15 @@ export default [
       '@typescript-eslint/explicit-module-boundary-types': 'error'
     }
   },
-  // Browser UI files (MCP Apps)
+  // The views of the MCP Apps run in a host's iframe: they get the browser's
+  // globals and none of Node's. `src/mcp/apps/tsconfig.json` type-checks them
+  // against the DOM library, with no Node types.
   {
-    files: ['**/apps/*/ui/**/*.js', '**/apps/shared/**/*.js'],
+    files: ['**/apps/*/ui/**/*.{ts,js}', '**/apps/shared/**/*.{ts,js}'],
     languageOptions: {
       globals: {
-        document: 'readonly',
-        window: 'readonly',
-        ResizeObserver: 'readonly',
-        requestAnimationFrame: 'readonly'
+        ...Object.fromEntries(Object.keys(globals.node).map((name) => [name, 'off'])),
+        ...globals.browser
       }
     }
   },
