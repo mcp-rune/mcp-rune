@@ -34,7 +34,7 @@ import {
 import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { byId, humanize, shownSummary } from '../../shared/helpers.js'
-import { renderCellValue } from '../../shared/kind-renderers.js'
+import { buildRecordTable } from '../../shared/record-table.js'
 
 let currentSelectionId: string | null = null
 let currentModel: string | null = null
@@ -191,69 +191,34 @@ function renderTable(
     return
   }
 
-  const table = document.createElement('table')
-  table.className = 'mr-table'
+  const table = buildRecordTable(schema, records, {
+    action: { className: 'remove', label: 'Remove' },
+    row: (record, tr) => {
+      const id = String(record.id)
 
-  const thead = document.createElement('thead')
-  const headerRow = document.createElement('tr')
-  for (const col of schema.columns) {
-    const th = document.createElement('th')
-    th.textContent = col.label
-    headerRow.appendChild(th)
-  }
-  const actionTh = document.createElement('th')
-  actionTh.className = 'remove'
-  const actionThLabel = document.createElement('span')
-  actionThLabel.className = 'mr-visually-hidden'
-  actionThLabel.textContent = 'Remove'
-  actionTh.appendChild(actionThLabel)
-  headerRow.appendChild(actionTh)
-  thead.appendChild(headerRow)
-  table.appendChild(thead)
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'btn-remove'
+      btn.textContent = '×'
+      btn.title = 'Remove from selection'
+      btn.setAttribute('aria-label', 'Remove from selection')
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation()
+        tr.classList.add('removing')
+        const removed = await callShared('remove_from_selection', {
+          selectionId: currentSelectionId,
+          ids: [id]
+        })
+        if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
+        else tr.classList.remove('removing')
+      })
 
-  const tbody = document.createElement('tbody')
-  for (const record of records) {
-    const tr = document.createElement('tr')
-    const id = String(record.id)
-    tr.dataset.id = id
-
-    if (errors[id]) {
-      const td = document.createElement('td')
-      td.colSpan = schema.columns.length
-      td.textContent = `${id} could not be read: ${errors[id]}`
-      tr.appendChild(td)
-    } else {
-      for (const col of schema.columns) {
-        const td = document.createElement('td')
-        td.appendChild(renderCellValue(record[col.name], col))
-        tr.appendChild(td)
+      return {
+        error: errors[id] && `${id} could not be read: ${errors[id]}`,
+        action: btn
       }
     }
-
-    const removeTd = document.createElement('td')
-    removeTd.className = 'remove'
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'btn-remove'
-    btn.textContent = '×'
-    btn.title = 'Remove from selection'
-    btn.setAttribute('aria-label', 'Remove from selection')
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation()
-      tr.classList.add('removing')
-      const removed = await callShared('remove_from_selection', {
-        selectionId: currentSelectionId,
-        ids: [id]
-      })
-      if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
-      else tr.classList.remove('removing')
-    })
-    removeTd.appendChild(btn)
-    tr.appendChild(removeTd)
-
-    tbody.appendChild(tr)
-  }
-  table.appendChild(tbody)
+  })
 
   container.innerHTML = ''
   container.appendChild(table)

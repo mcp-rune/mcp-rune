@@ -33,7 +33,7 @@ import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
 import { byId, escapeHtml, shownSummary } from '../../shared/helpers.js'
-import { renderCellValue } from '../../shared/kind-renderers.js'
+import { buildRecordTable } from '../../shared/record-table.js'
 import { createTableSelection } from '../../shared/selection.js'
 
 let listSchema: ListSchema | null = null
@@ -125,12 +125,6 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
     return
   }
 
-  const table = document.createElement('table')
-  table.className = 'mr-table'
-
-  const thead = document.createElement('thead')
-  const headerRow = document.createElement('tr')
-
   const selectAllTh = document.createElement('th')
   selectAllTh.className = 'check'
   const selectAllCb = document.createElement('input')
@@ -140,70 +134,43 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
   selectAllCb.setAttribute('aria-label', `Select all ${schema.title.toLowerCase()} on this page`)
   selectAllCb.addEventListener('change', () => selection.toggleAll(selectAllCb.checked))
   selectAllTh.appendChild(selectAllCb)
-  headerRow.appendChild(selectAllTh)
 
-  for (const col of schema.columns) {
-    const th = document.createElement('th')
-    th.textContent = col.label
-    headerRow.appendChild(th)
-  }
-  const openTh = document.createElement('th')
-  openTh.className = 'open'
-  const openThLabel = document.createElement('span')
-  openThLabel.className = 'mr-visually-hidden'
-  openThLabel.textContent = 'Open'
-  openTh.appendChild(openThLabel)
-  headerRow.appendChild(openTh)
-  thead.appendChild(headerRow)
-  table.appendChild(thead)
+  const table = buildRecordTable(schema, records, {
+    action: { className: 'open', label: 'Open' },
+    leadingHeader: selectAllTh,
+    row: (record, tr) => {
+      const label = recordLabel(record, schema)
 
-  const tbody = document.createElement('tbody')
-  for (const record of records) {
-    const tr = document.createElement('tr')
-    tr.dataset.id = String(record.id)
-    const label = recordLabel(record, schema)
+      const cbTd = document.createElement('td')
+      cbTd.className = 'check'
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.className = 'mr-check'
+      cb.dataset.id = String(record.id)
+      cb.setAttribute('aria-label', `Select ${label}`)
+      cb.addEventListener('change', () => {
+        selection.toggleRecord(record.id, cb.checked)
+      })
+      cbTd.addEventListener('click', (e) => e.stopPropagation())
+      cbTd.appendChild(cb)
 
-    const cbTd = document.createElement('td')
-    cbTd.className = 'check'
-    const cb = document.createElement('input')
-    cb.type = 'checkbox'
-    cb.className = 'mr-check'
-    cb.dataset.id = String(record.id)
-    cb.setAttribute('aria-label', `Select ${label}`)
-    cb.addEventListener('change', () => {
-      selection.toggleRecord(record.id, cb.checked)
-    })
-    cbTd.addEventListener('click', (e) => e.stopPropagation())
-    cbTd.appendChild(cb)
-    tr.appendChild(cbTd)
+      const openBtn = document.createElement('button')
+      openBtn.type = 'button'
+      openBtn.className = 'mr-open'
+      openBtn.textContent = '→'
+      openBtn.setAttribute('aria-label', `Open ${label}`)
+      openBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        openEditForm(record.id)
+      })
 
-    for (const col of schema.columns) {
-      const td = document.createElement('td')
-      td.appendChild(renderCellValue(record[col.name], col))
-      tr.appendChild(td)
+      tr.addEventListener('click', () => {
+        openEditForm(record.id)
+      })
+
+      return { leading: cbTd, action: openBtn }
     }
-
-    const openTd = document.createElement('td')
-    openTd.className = 'open'
-    const openBtn = document.createElement('button')
-    openBtn.type = 'button'
-    openBtn.className = 'mr-open'
-    openBtn.textContent = '→'
-    openBtn.setAttribute('aria-label', `Open ${label}`)
-    openBtn.addEventListener('click', (e) => {
-      e.stopPropagation()
-      openEditForm(record.id)
-    })
-    openTd.appendChild(openBtn)
-    tr.appendChild(openTd)
-
-    tr.addEventListener('click', () => {
-      openEditForm(record.id)
-    })
-
-    tbody.appendChild(tr)
-  }
-  table.appendChild(tbody)
+  })
 
   container.innerHTML = ''
   container.appendChild(table)

@@ -15,6 +15,7 @@ import {
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { byId, humanize, shownSummary } from '../../shared/helpers.js'
+import { buildResultRow, updateSelectionBar } from '../../shared/result-list.js'
 import type { SelectionArgs, StoredSelection } from '../../shared/selection.js'
 import { storeSelection } from '../../shared/selection.js'
 
@@ -76,64 +77,12 @@ function renderResults(): void {
   list.id = 'result-list'
 
   for (const record of allRecords) {
-    const row = document.createElement('div')
-    row.className = 'mr-result'
+    const row = buildResultRow(record, {
+      selected: selectedIds.has(String(record.id)),
+      onToggle: (checked) => toggleSelection(record, checked)
+    })
     row.dataset.id = String(record.id)
     row.dataset.searchText = record.display.toLowerCase()
-    if (selectedIds.has(String(record.id))) {
-      row.classList.add('active')
-    }
-
-    const cb = document.createElement('input')
-    cb.type = 'checkbox'
-    cb.className = 'mr-check'
-    cb.checked = selectedIds.has(String(record.id))
-    cb.setAttribute('aria-label', `Select ${record.display}`)
-    cb.addEventListener('change', (e) => {
-      e.stopPropagation()
-      toggleSelection(record, cb.checked)
-      row.classList.toggle('active', cb.checked)
-    })
-    row.appendChild(cb)
-
-    const mark = document.createElement('span')
-    mark.className = 'rmark'
-    mark.textContent =
-      record.display
-        .replace(/[^A-Za-z0-9]/g, '')
-        .slice(0, 2)
-        .toUpperCase() || '?'
-    row.appendChild(mark)
-
-    const body = document.createElement('span')
-    body.className = 'rbody'
-
-    const display = document.createElement('span')
-    display.className = 'rname'
-    display.textContent = record.display
-    body.appendChild(display)
-
-    const extraFields = Object.entries(record)
-      .filter(([k]) => k !== 'id' && k !== 'display')
-      .map(([k, v]) => `${humanize(k)}: ${v}`)
-      .join(' · ')
-
-    if (extraFields) {
-      const fields = document.createElement('span')
-      fields.className = 'rmeta'
-      fields.textContent = extraFields
-      body.appendChild(fields)
-    }
-
-    row.appendChild(body)
-
-    row.addEventListener('click', (e) => {
-      if (e.target === cb) return
-      cb.checked = !cb.checked
-      toggleSelection(record, cb.checked)
-      row.classList.toggle('active', cb.checked)
-    })
-
     list.appendChild(row)
   }
 
@@ -150,22 +99,8 @@ function toggleSelection(record: PickResultPayload, checked: boolean): void {
   } else {
     selectedIds.delete(id)
   }
-  updateSelectionBar()
+  updateSelectionBar(selectedIds.size)
   updateSelectAllCheckbox()
-}
-
-function updateSelectionBar(): void {
-  const info = byId('selection-info')
-  const sendBtn = byId('btn-send-selection')
-
-  if (selectedIds.size > 0) {
-    info.style.display = 'inline'
-    sendBtn.style.visibility = 'visible'
-    byId('selection-count').textContent = `${selectedIds.size} selected`
-  } else {
-    info.style.display = 'none'
-    sendBtn.style.visibility = 'hidden'
-  }
 }
 
 function updateSelectAllCheckbox(): void {
@@ -197,7 +132,7 @@ function toggleSelectAll(checked: boolean): void {
     }
     li.classList.toggle('active', checked)
   }
-  updateSelectionBar()
+  updateSelectionBar(selectedIds.size)
 }
 
 function getVisibleItems(): HTMLElement[] {

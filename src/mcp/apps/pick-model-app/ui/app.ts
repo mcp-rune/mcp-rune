@@ -18,6 +18,7 @@ import {
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { byId, humanize, pluralize } from '../../shared/helpers.js'
+import { buildResultRow, updateSelectionBar } from '../../shared/result-list.js'
 import type { SelectionArgs } from '../../shared/selection.js'
 import { storeSelection } from '../../shared/selection.js'
 
@@ -53,7 +54,7 @@ app.addEventListener('toolresult', (result) => {
   const newContext = data.model || data.group || null
   if (newContext !== currentContext) {
     selectedIds.clear()
-    updateSelectionBar()
+    updateSelectionBar(selectedIds.size)
   }
   currentContext = newContext
 
@@ -136,73 +137,13 @@ function renderResults(results: PickResultPayload[]): void {
   list.className = 'mr-results'
 
   for (const result of results) {
-    const row = document.createElement('div')
-    row.className = 'mr-result'
-    if (selectedIds.has(String(result.id))) {
-      row.classList.add('active')
-    }
-
-    const cb = document.createElement('input')
-    cb.type = 'checkbox'
-    cb.className = 'mr-check'
-    cb.checked = selectedIds.has(String(result.id))
-    cb.setAttribute('aria-label', `Select ${result.display}`)
-    cb.addEventListener('change', (e) => {
-      e.stopPropagation()
-      toggleSelection(result, cb.checked)
-      row.classList.toggle('active', cb.checked)
-    })
-    row.appendChild(cb)
-
-    // Initials avatar — uses entityType in group mode, otherwise first letters of display.
-    const mark = document.createElement('span')
-    mark.className = 'rmark'
-    const seed = result.entityType || result.display || '?'
-    mark.textContent =
-      seed
-        .replace(/[^A-Za-z0-9]/g, '')
-        .slice(0, 2)
-        .toUpperCase() || '?'
-    row.appendChild(mark)
-
-    const body = document.createElement('span')
-    body.className = 'rbody'
-
-    if (result.entityType) {
-      const tag = document.createElement('span')
-      tag.className = 'mr-badge neutral'
-      tag.style.marginRight = '6px'
-      tag.textContent = humanize(result.entityType)
-      body.appendChild(tag)
-    }
-
-    const display = document.createElement('span')
-    display.className = 'rname'
-    display.textContent = result.display
-    body.appendChild(display)
-
-    const extraFields = Object.entries(result)
-      .filter(([k]) => k !== 'id' && k !== 'display' && k !== 'entityType')
-      .map(([k, v]) => `${humanize(k)}: ${v}`)
-      .join(' · ')
-
-    if (extraFields) {
-      const fields = document.createElement('span')
-      fields.className = 'rmeta'
-      fields.textContent = extraFields
-      body.appendChild(fields)
-    }
-
-    row.appendChild(body)
-
-    row.addEventListener('click', (e) => {
-      if (e.target === cb) return
-      cb.checked = !cb.checked
-      toggleSelection(result, cb.checked)
-      row.classList.toggle('active', cb.checked)
-    })
-
-    list.appendChild(row)
+    list.appendChild(
+      buildResultRow(result, {
+        selected: selectedIds.has(String(result.id)),
+        typed: true,
+        onToggle: (checked) => toggleSelection(result, checked)
+      })
+    )
   }
 
   container.innerHTML = ''
@@ -218,21 +159,7 @@ function toggleSelection(result: PickResultPayload, checked: boolean): void {
   } else {
     selectedIds.delete(id)
   }
-  updateSelectionBar()
-}
-
-function updateSelectionBar(): void {
-  const info = byId('selection-info')
-  const sendBtn = byId('btn-send-selection')
-
-  if (selectedIds.size > 0) {
-    info.style.display = 'inline'
-    sendBtn.style.visibility = 'visible'
-    byId('selection-count').textContent = `${selectedIds.size} selected`
-  } else {
-    info.style.display = 'none'
-    sendBtn.style.visibility = 'hidden'
-  }
+  updateSelectionBar(selectedIds.size)
 }
 
 async function sendSelection(): Promise<void> {
