@@ -26,13 +26,14 @@ import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import type { AppFormDataInput } from './app-form-data-store.js'
 import type { AppToolContext } from './app-shared-entities.js'
 import { StoreBoundError } from './principal-entries.js'
+import type { AppVisibility } from './registry.js'
 import { boundError } from './selection-tools.js'
 
 interface AppToolDefinition {
   resourceUri?: string
   toolName: string
   needsAuth: boolean
-  visibility: string[]
+  visibility: AppVisibility[]
   name: string
   title: string
   description: string

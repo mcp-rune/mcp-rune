@@ -84,6 +84,7 @@ import { grantsAll } from '#src/oauth2/scopes.js'
 import * as logger from '#src/runtime/logger.js'
 import { getPrincipal } from '#src/runtime/request-context.js'
 
+import type { AppToolContext, FormSubmitMode } from './app-shared-entities.js'
 import { BoundedMemo } from './bounded-memo.js'
 import { InMemorySelectionStore, type SelectionStore } from './selection-store.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
@@ -133,8 +134,14 @@ function planKey({ rendersViews, grantedScopes, cacheScope, ttlMs }: PlanFacets)
   ])
 }
 
-/** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
-export type FormSubmitMode = 'direct' | 'collect'
+export type { FormSubmitMode } from './app-shared-entities.js'
+
+/**
+ * Who a tool is for: the model, a view (the app's own iframe), or both. A
+ * tool the model cannot see is listed only to a host that renders views,
+ * and a call to it is served to any request.
+ */
+export type AppVisibility = 'model' | 'app'
 
 export interface AppDefinition {
   /**
@@ -153,7 +160,8 @@ export interface AppDefinition {
    * Default: none.
    */
   requiredScopes?: readonly string[]
-  visibility?: string[]
+  /** Who the tool is for; default `['model', 'app']`. */
+  visibility?: AppVisibility[]
   /**
    * `false` for an app that exists only to collect input in a view, such as
    * a picker or a form: it is not listed to a host known not to render
@@ -205,10 +213,11 @@ export interface AppDefinition {
     openWorldHint?: boolean
     [key: string]: unknown
   }
-  handleToolCall?(
-    args: Record<string, unknown>,
-    context: Record<string, unknown>
-  ): Promise<ToolResult>
+  /**
+   * The tool's handler: `args` as `toolInputSchema` validated them, and the
+   * call's `AppToolContext`.
+   */
+  handleToolCall?(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   /**
    * The app's view, served as its `ui://` resource. It must be the same for
    * every caller: `resources/read` marks it `public`, so a shared cache may
@@ -521,7 +530,7 @@ export class AppRegistry {
           logger.info('App tool called', { service: 'mcp-app', app: app.toolName })
 
           try {
-            const context: Record<string, unknown> = {
+            const context: AppToolContext = {
               ...(extraContext ?? {}),
               formSubmitMode: this._formSubmitMode,
               selectionStore: this._selectionStore,

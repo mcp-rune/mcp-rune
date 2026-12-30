@@ -16,6 +16,7 @@ export { createAppFormDataTools } from './mcp/apps/lib/app-form-data-tools.js'
 export type { AppFormClass } from './mcp/apps/lib/app-form-entities.js'
 export { generateAppFormSchema } from './mcp/apps/lib/app-form-schema.js'
 export { validateAppForm } from './mcp/apps/lib/app-form-validator.js'
+export type { AppToolContext, FormSubmitMode } from './mcp/apps/lib/app-shared-entities.js'
 export { BaseAppForm } from './mcp/apps/lib/base-app-form.js'
 export type {
   BoundAppForm,
@@ -34,9 +35,15 @@ export { generateDetailSchema } from './mcp/apps/lib/detail-schema.js'
 export type { AppSummaryInput } from './mcp/apps/lib/format-summary.js'
 export { appResponseMeta, extractIds, formatAppSummary } from './mcp/apps/lib/format-summary.js'
 export { humanize, pluralize } from './mcp/apps/lib/helpers.js'
+export { createHtmlLoader } from './mcp/apps/lib/html-loader.js'
 export { generateListSchema } from './mcp/apps/lib/list-schema.js'
 export { PRINCIPALS_PER_STORE, StoreBoundError } from './mcp/apps/lib/principal-entries.js'
-export type { AppDefinition, KindExtension, ThemeOverrides } from './mcp/apps/lib/registry.js'
+export type {
+  AppDefinition,
+  AppVisibility,
+  KindExtension,
+  ThemeOverrides
+} from './mcp/apps/lib/registry.js'
 export { AppRegistry } from './mcp/apps/lib/registry.js'
 export type {
   SelectionEntry,
