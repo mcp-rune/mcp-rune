@@ -7,8 +7,6 @@
  * `DataLayer.groupSearchNormalized`. The handler never imports
  * `SearchService`; routing decisions live in the DataLayer adapter
  * (`SearchEnabledDataLayer` for HTTP deployments).
- *
- * Build: npm run build:apps:lib
  */
 
 import { z } from 'zod'
@@ -28,9 +26,10 @@ import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
-const getHtml = createHtmlLoader('pick-model-app')
+const view = appView('pick-model-app')
+const getHtml = view.getHtml
 
 /**
  * The most results one search asks the backend for. A type-ahead list is
@@ -94,7 +93,7 @@ export function createPickModelApp({
 
   if (modelNames.length === 0 && !hasGroups) return []
 
-  const resourceUri = `ui://${namespace}/pick-model-app`
+  const resourceUri = view.resourceUri(namespace)
 
   // Build typeToModel mapping for group mode
   const typeToModel = hasGroups ? buildTypeToModelMap(eligible) : {}

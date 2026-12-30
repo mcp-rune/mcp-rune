@@ -6,8 +6,6 @@
  * result carries the total the backend reports, so the view says how many of
  * it it shows when the model holds more.
  * Best suited for small-to-medium sets (tags, categories, themes, locations).
- *
- * Build: npm run build:engineer:apps
  */
 
 import { z } from 'zod'
@@ -29,10 +27,11 @@ import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 const MAX_RECORDS = 200
-const getHtml = createHtmlLoader('multi-pick-model-app')
+const view = appView('multi-pick-model-app')
+const getHtml = view.getHtml
 
 interface MultiSelectOptions {
   modelClasses: Record<string, AppModelClass>
@@ -55,7 +54,7 @@ export function createMultiPickModelApp({
 
   if (modelNames.length === 0) return []
 
-  const resourceUri = `ui://${namespace}/multi-pick-model-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const multiSelectTool = {
     resourceUri,

@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 /**
- * Discover every MCP App under src/mcp/apps/<name>/ui/index.html and
- * build them all. The first app cleans dist; the rest run with
+ * The one build entry of the views (`npm run build:all-apps`).
+ *
+ * Discovers every MCP App under src/mcp/apps/<name>/ui/index.html and
+ * builds them all. The first app cleans dist; the rest run with
  * SKIP_CLEAN=1 so they don't wipe each other's bundles. Builds after
  * the first run in parallel.
+ *
+ * With names after `--`, builds only those views and leaves the other
+ * bundles in dist as they are:
+ *
+ *   npm run build:all-apps -- find-model-app
  *
  * Adding a new app is a filesystem-only change — drop in
  * src/mcp/apps/<new-app>/ui/index.html and it joins this build.
@@ -30,7 +37,15 @@ if (apps.length === 0) {
   process.exit(1)
 }
 
-console.log(`Building ${apps.length} apps: ${apps.join(', ')}`)
+const named = process.argv.slice(2)
+const unknown = named.filter((name) => !apps.includes(name))
+if (unknown.length > 0) {
+  console.error(`No such app: ${unknown.join(', ')}. The apps are ${apps.join(', ')}.`)
+  process.exit(1)
+}
+const targets = named.length > 0 ? named : apps
+
+console.log(`Building ${targets.length} apps: ${targets.join(', ')}`)
 
 function runVite(target, { skipClean }) {
   return new Promise((resolve, reject) => {
@@ -50,11 +65,13 @@ function runVite(target, { skipClean }) {
   })
 }
 
-const [first, ...rest] = apps
-
 try {
-  await runVite(first, { skipClean: false })
-  if (rest.length > 0) {
+  if (named.length > 0) {
+    // Some views only: the bundles of the others stay.
+    await Promise.all(targets.map((name) => runVite(name, { skipClean: true })))
+  } else {
+    const [first, ...rest] = targets
+    await runVite(first, { skipClean: false })
     await Promise.all(rest.map((name) => runVite(name, { skipClean: true })))
   }
 } catch (err) {

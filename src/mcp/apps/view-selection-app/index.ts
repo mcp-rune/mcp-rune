@@ -16,8 +16,6 @@
  * The app never imports SearchService directly — record resolution flows
  * through `DataLayer.find`, one read per row: a backend need not filter a
  * list by id.
- *
- * Build: npm run build:apps:view-selection-app
  */
 
 import { z } from 'zod'
@@ -38,7 +36,7 @@ import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 /** The records of a selection the view reads and shows, at most. */
 const ROWS = 50
@@ -46,7 +44,8 @@ const ROWS = 50
 /** The reasons a record could not be read the summary names, at most. */
 const REASONS = 5
 
-const getHtml = createHtmlLoader('view-selection-app')
+const view = appView('view-selection-app')
+const getHtml = view.getHtml
 
 interface ViewSelectionOptions {
   modelClasses: Record<string, AppModelClass>
@@ -58,7 +57,7 @@ export function createViewSelectionApp({
   namespace
 }: ViewSelectionOptions): unknown[] {
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
-  const resourceUri = `ui://${namespace}/view-selection-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)

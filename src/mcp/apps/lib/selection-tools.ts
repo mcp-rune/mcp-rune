@@ -23,12 +23,13 @@
  *
  * Usage (inside an app factory):
  *
- *   const resourceUri = `ui://${namespace}/multi-pick-model-app`
+ *   const view = appView('multi-pick-model-app')
+ *   const resourceUri = view.resourceUri(namespace)
  *   const selectionTools = createSelectionTools(
  *     'select_multi_records',   // per-app select tool name
  *     resourceUri,              // host enforces app-only access
  *     modelNames,               // enum constraint for the model arg
- *     { getHtml }               // shared with the main app tool
+ *     { getHtml: view.getHtml } // shared with the main app tool
  *   )
  *   return [multiSelectTool, ...selectionTools]
  */

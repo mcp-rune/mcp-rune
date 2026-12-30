@@ -20,10 +20,11 @@ import { WORKFLOW_PANEL_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 import type { AppDefinition } from '../lib/registry.js'
 
-const getHtml = createHtmlLoader('workflow-panel-app')
+const view = appView('workflow-panel-app')
+const getHtml = view.getHtml
 
 export type { WorkflowPanelEntry }
 
@@ -53,7 +54,7 @@ export function createWorkflowPanelApp({
   namespace,
   requiredScopes
 }: WorkflowPanelOptions): AppDefinition[] {
-  const resourceUri = `ui://${namespace}/workflow-panel-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const panelApp: AppDefinition = {
     resourceUri,

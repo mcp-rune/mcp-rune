@@ -8,8 +8,6 @@
  *   show_model_app(model, ids: ['1','2','3'])  -- explicit IDs
  *   show_model_app(model, selectionId)         -- reads IDs from a stored selection
  *   show_model_app(model, ids: ['1'])          -- single record
- *
- * Build: npm run build:engineer:apps
  */
 
 import { z } from 'zod'
@@ -28,10 +26,10 @@ import type {
   AppToolContext,
   DetailFieldDefinition
 } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 const MAX_RECORDS = 20
-const getHtml = createHtmlLoader('show-model-app')
+const view = appView('show-model-app')
 
 /**
  * Resolve association field IDs to human-readable labels across multiple records.
@@ -112,7 +110,7 @@ export function createShowModelApp({
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
 
   return {
-    resourceUri: `ui://${namespace}/show-model-app`,
+    resourceUri: view.resourceUri(namespace),
     toolName: 'show_model_app',
     needsAuth: true,
     name: 'Show Record',
@@ -236,6 +234,6 @@ export function createShowModelApp({
       }
     },
 
-    getHtml
+    getHtml: view.getHtml
   }
 }

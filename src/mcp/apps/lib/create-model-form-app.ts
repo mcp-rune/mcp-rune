@@ -37,8 +37,8 @@ import {
   resolveAssociationOptions
 } from './app-form-helpers.js'
 import type { AppModelClass } from './app-shared-entities.js'
+import { appView } from './app-view.js'
 import { bindAppForm } from './bind-app-form.js'
-import { createHtmlLoader } from './html-loader.js'
 import type { FormSubmitMode } from './registry.js'
 import type { AppDefinition } from './registry.js'
 
@@ -64,8 +64,8 @@ interface BuildContext {
   namespace: string
 }
 
-const getNewAppHtml = createHtmlLoader('new-model-app')
-const getEditAppHtml = createHtmlLoader('edit-model-app')
+const newView = appView('new-model-app')
+const editView = appView('edit-model-app')
 
 export function createModelFormApp(options: CreateModelFormAppOptions): AppDefinition {
   const { mode, modelClasses, formClasses, promptClasses = {}, namespace } = options
@@ -91,7 +91,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
   const { modelClasses, eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: `ui://${namespace}/new-model-app`,
+    resourceUri: newView.resourceUri(namespace),
     toolName: 'new_model_app',
     needsAuth: true,
     name: 'New Record',
@@ -235,7 +235,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
       }
     },
 
-    getHtml: getNewAppHtml
+    getHtml: newView.getHtml
   }
 }
 
@@ -243,7 +243,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
   const { eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: `ui://${namespace}/edit-model-app`,
+    resourceUri: editView.resourceUri(namespace),
     toolName: 'edit_model_app',
     needsAuth: true,
     name: 'Edit Record',
@@ -329,7 +329,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       }
     },
 
-    getHtml: getEditAppHtml
+    getHtml: editView.getHtml
   }
 }
 
