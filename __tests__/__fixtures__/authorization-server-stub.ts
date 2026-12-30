@@ -63,8 +63,9 @@ export interface RecordedExchange {
 /** A well-known metadata document an authorization server may publish. */
 export type MetadataDocument = 'openid-configuration' | 'oauth-authorization-server'
 
-/** How the OpenID Connect URL answers in place of its document. */
-export type UnusableDocument = 'redirect' | 'html' | 'not-metadata' | 'no-content' | 'server-error'
+/** How the OpenID Connect URL answers in place of its document; `other-issuer` serves metadata naming another issuer. */
+export type UnusableDocument =
+  'redirect' | 'html' | 'not-metadata' | 'no-content' | 'server-error' | 'other-issuer'
 
 /** One request for a well-known metadata URL, and the status it was answered with. */
 export interface MetadataRequest {
@@ -194,6 +195,9 @@ export async function startAuthorizationServerStub(
           return
         case 'server-error':
           res.status(500).json({ error: 'server_error' })
+          return
+        case 'other-issuer':
+          res.json({ ...metadata, issuer: 'https://other.example' })
       }
     })
   }

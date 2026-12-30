@@ -22,7 +22,7 @@ With `scopes.filterLists`, the middleware hands the token's expanded scopes to `
 
 ### Discovery reads the OpenID Connect document first, then the RFC 8414 one.
 
-`OAuthService` reads `{issuer}/.well-known/openid-configuration`, and when the authorization server answers it without a usable document (a `4xx`, a redirect, which is not followed, a `204`, a body that is not JSON, or JSON that is not metadata) it reads the RFC 8414 document, the suffix inserted before the issuer's path, validating the `issuer` in either. A server error, a timeout or a network failure means the server is unavailable, not that the document is absent, and is not retried at another URL. Revision 2026-07-28 names the RFC 8414 form the default, and an authorization server may publish either.
+`OAuthService` reads `{issuer}/.well-known/openid-configuration`, and when the authorization server answers it without a usable document (a `4xx`, a redirect, which is not followed, a `204`, a body that is not JSON, or JSON with no `issuer`) it reads the RFC 8414 document, the suffix inserted before the issuer's path, validating the `issuer` in either. A server error, a timeout or a network failure means the server is unavailable, not that the document is absent, and a document naming another issuer is a mismatch; neither is retried at another URL. Revision 2026-07-28 names the RFC 8414 form the default, and an authorization server may publish either.
 
 ### Under a path prefix the server is one resource by default, and the base path is a resource of its own only by option.
 

@@ -265,6 +265,17 @@ describe('authorization server discovery on the HTTP transport', () => {
     ])
   })
 
+  it('an OpenID Connect document naming another issuer fails discovery and is not replaced by RFC 8414 metadata', async () => {
+    const { baseUrl, authServer } = await serve({ openidConfiguration: 'other-issuer' })
+
+    const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+    expect(reply.status).toBe(503)
+    expect(authServer.metadataRequests).toEqual([
+      { path: '/.well-known/openid-configuration', status: 200 }
+    ])
+  })
+
   it('an authorization server that publishes both forms is discovered from the OpenID Connect document', async () => {
     const { baseUrl, authServer } = await serve()
 

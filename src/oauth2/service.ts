@@ -119,16 +119,25 @@ export class IssuerMismatchError extends Error {
 }
 
 /**
+ * The discovery library's codes for a failure that is not an absent
+ * document: a timeout, and a document naming another issuer, which is a
+ * metadata document whose `issuer` does not match and must fail discovery
+ * rather than be replaced by another URL's.
+ */
+const NOT_ABSENT_CODES = new Set(['OAUTH_TIMEOUT', 'OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED'])
+
+/**
  * Whether a discovery failed because the authorization server answered
- * without a usable document: any answer the discovery library refuses
+ * without a metadata document: any answer the discovery library refuses
  * (another status such as a 4xx, a redirect, which it does not follow, or
- * 204; a body that is not JSON; JSON that is not metadata), except a server
+ * 204; a body that is not JSON; JSON with no `issuer`), except a server
  * error. A server error, a timeout or a network failure means the server is
- * unavailable, and is not retried at another URL.
+ * unavailable, and a document naming another issuer is a mismatch; neither
+ * is retried at another URL.
  */
 function isAbsentDocument(err: unknown): boolean {
   if (!(err instanceof Error) || err.name !== 'ClientError') return false
-  if ((err as { code?: unknown }).code === 'OAUTH_TIMEOUT') return false
+  if (NOT_ABSENT_CODES.has(String((err as { code?: unknown }).code))) return false
   return !(err.cause instanceof Response && err.cause.status >= 500)
 }
 
