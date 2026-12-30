@@ -64,7 +64,8 @@ beforeAll(async () => {
           if (!res.writableFinished) seen.aborted = true
         })
         res.on('finish', () => (seen.answered = true))
-        if (req.method === 'GET') return // a read is held open until it is aborted
+        // A read of the book `held` is held open until it is aborted.
+        if (req.method === 'GET' && req.url === '/books/held') return
         req.resume()
         setTimeout(() => {
           res.setHeader('content-type', 'application/json')
@@ -126,7 +127,8 @@ async function eventually(
   for (let waited = 0; waited < 5000 && !holds(request); waited += 20) await delay(20)
 }
 
-const READ = (request: BackendRequest): boolean => request.method === 'GET'
+const READ = (request: BackendRequest): boolean =>
+  request.method === 'GET' && request.path === '/books/held'
 const WRITE = (request: BackendRequest): boolean => request.method === 'PATCH'
 
 const classes: Array<[string, (options: ConnectOptions) => Promise<Connection>, ConnectOptions]> = [
@@ -164,7 +166,7 @@ describe.each(classes)('a client on %s', (_name, connect, options) => {
     async (_caller, toolName) => {
       const cancel = new AbortController()
       const call = connection.client
-        .callTool({ name: toolName, arguments: { id: '1' } }, { signal: cancel.signal })
+        .callTool({ name: toolName, arguments: { id: 'held' } }, { signal: cancel.signal })
         .catch((error: unknown) => error)
 
       const read = await backendReceives(READ)
@@ -172,7 +174,7 @@ describe.each(classes)('a client on %s', (_name, connect, options) => {
       await call
       await eventually(read, (r) => r.aborted)
 
-      expect(read).toMatchObject({ path: '/books/1', aborted: true, answered: false })
+      expect(read).toMatchObject({ path: '/books/held', aborted: true, answered: false })
     },
     20000
   )
@@ -185,7 +187,7 @@ describe(`a client on ${LEGACY_REVISION} over HTTP`, () => {
       const connection = await connectOverHttp(await serveOverHttp())
       const cancel = new AbortController()
       const call = connection.client
-        .callTool({ name: toolName, arguments: { id: '1' } }, { signal: cancel.signal })
+        .callTool({ name: toolName, arguments: { id: 'held' } }, { signal: cancel.signal })
         .catch((error: unknown) => error)
 
       const read = await backendReceives(READ)
@@ -200,7 +202,7 @@ describe(`a client on ${LEGACY_REVISION} over HTTP`, () => {
       await connection.close()
       await eventually(read, (r) => r.aborted)
 
-      expect(read).toMatchObject({ path: '/books/1', aborted: true, answered: false })
+      expect(read).toMatchObject({ path: '/books/held', aborted: true, answered: false })
     },
     20000
   )
@@ -245,14 +247,14 @@ describe.each([MODERN_REVISION, LEGACY_REVISION])('a client over HTTP at %s', (r
     async (_caller, toolName) => {
       const mcpUrl = await serveOverHttp()
       const connection = new AbortController()
-      const call = callOverHttp(mcpUrl, revision, toolName, { id: '1' }, connection.signal)
+      const call = callOverHttp(mcpUrl, revision, toolName, { id: 'held' }, connection.signal)
 
       const read = await backendReceives(READ)
       connection.abort()
       await call
       await eventually(read, (r) => r.aborted)
 
-      expect(read).toMatchObject({ path: '/books/1', aborted: true, answered: false })
+      expect(read).toMatchObject({ path: '/books/held', aborted: true, answered: false })
     },
     20000
   )
@@ -274,5 +276,32 @@ describe.each([MODERN_REVISION, LEGACY_REVISION])('a client over HTTP at %s', (r
     await eventually(write, (r) => r.answered || r.aborted)
 
     expect(write).toMatchObject({ path: '/books/1', aborted: false, answered: true })
+  }, 20000)
+
+  it('a call that has started writing completes its later reads and writes when the client disconnects', async () => {
+    const mcpUrl = await serveOverHttp()
+    const connection = new AbortController()
+    const call = callOverHttp(
+      mcpUrl,
+      revision,
+      'retitle_books',
+      { ids: ['1', '2', '3'], title: 'Dune Messiah' },
+      connection.signal
+    )
+
+    await backendReceives((r) => r.method === 'GET' && r.path === '/books/2')
+    connection.abort()
+    await call
+    const last = await backendReceives((r) => r.method === 'PATCH' && r.path === '/books/3')
+    await eventually(last, (r) => r.answered || r.aborted)
+
+    expect(
+      received.map(({ method, path, aborted, answered }) => ({ method, path, aborted, answered }))
+    ).toEqual(
+      ['1', '2', '3'].flatMap((id) => [
+        { method: 'GET', path: `/books/${id}`, aborted: false, answered: true },
+        { method: 'PATCH', path: `/books/${id}`, aborted: false, answered: true }
+      ])
+    )
   }, 20000)
 })

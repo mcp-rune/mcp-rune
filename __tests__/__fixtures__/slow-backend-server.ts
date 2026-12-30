@@ -7,6 +7,8 @@
  *
  * - `read_book` reads a book (`dataLayer.find`);
  * - `retitle_book` writes one (`dataLayer.update`);
+ * - `retitle_books` reads and then writes each of several books in turn,
+ *   as a deployer's tool that reads between writes does;
  * - `show_slow_book_app`, an app with `needsAuth`, reads one through its
  *   `context.dataLayer`.
  *
@@ -73,6 +75,25 @@ class RetitleBookTool extends BaseTool {
   }
 }
 
+class RetitleBooksTool extends BaseTool {
+  override get name(): string {
+    return 'retitle_books'
+  }
+  override get baseDescription(): string {
+    return 'Read each book, then change its title, one book after another'
+  }
+  override get inputSchema(): Record<string, ZodTypeAny> {
+    return { ids: z.array(z.string()), title: z.string() }
+  }
+  override async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    for (const id of args.ids as string[]) {
+      await this.dataLayer!.find('book', id)
+      await this.dataLayer!.update('book', id, { title: args.title })
+    }
+    return textResult('Retitled')
+  }
+}
+
 /** An API client on `fetch`, handing each request the `signal` its options carry. */
 function fetchApiClient(): ApiClient {
   const base = process.env.SLOW_BACKEND_URL ?? ''
@@ -101,7 +122,11 @@ function fetchApiClient(): ApiClient {
 
 const toolRegistry = new ToolRegistry({
   models: { book: Book },
-  toolClasses: { read_book: ReadBookTool, retitle_book: RetitleBookTool },
+  toolClasses: {
+    read_book: ReadBookTool,
+    retitle_book: RetitleBookTool,
+    retitle_books: RetitleBooksTool
+  },
   createApiClient: fetchApiClient
 })
 

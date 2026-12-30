@@ -29,7 +29,8 @@
  * aborted when the MCP client cancels its call or disconnects. The default
  * adapter passes it to the API client as `RequestOptions.signal` on every
  * read and on no write, so a deployer's API client stops a read by handing
- * that signal to its HTTP library, and a write once sent completes.
+ * that signal to its HTTP library, and a write once sent completes; once a
+ * call has written, its later reads are not aborted either.
  *
  * Design constraints:
  *   - Returns raw API responses; no MCP framing here.
@@ -260,6 +261,20 @@ export interface DataLayer {
   ): Promise<Record<string, unknown>>
 
   /**
+   * Dispatch a request that only reads, whatever its method: a search sent
+   * as `POST`. Optional. An adapter that honours the request's abort signal
+   * applies it here as to `find` and `list`, and does not count the request
+   * as a write; callers fall back to `dispatch` when it is absent.
+   */
+  dispatchRead?(
+    method: string,
+    url: string,
+    payload?: Record<string, unknown>,
+    params?: Record<string, unknown>,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>
+
+  /**
    * Build a request payload through the model's convention. Public so
    * extensions (e.g. custom-actions) can reuse the same payload-wrapping
    * and association-resolution pipeline as core CRUD before calling
@@ -349,10 +364,15 @@ export interface DataLayerFactoryContext {
    * when the client cancels the call or disconnects. `ToolRegistry` sets
    * it from the request for every tool and app call. The default
    * `ModelService` adapter hands it to the API client in the options of
-   * every read (`get`) and never of a write, so a read stops and a write
-   * once sent completes. Custom `dataLayer` factories may honor or ignore
-   * this (same contract as `namespace`); one that honors it must keep the
-   * same rule for writes.
+   * every read (`get`, and a search sent as `POST` through `dispatchRead`)
+   * and never of a write, so a read stops and a write once sent completes.
+   * It reaches a read only while the call has dispatched no write through
+   * this data layer: after the first write, the call's later reads are not
+   * aborted, so a call that has started writing runs to completion. A
+   * signal the caller passes in a read's options is kept, combined with
+   * this one, so either aborts the read. Custom `dataLayer` factories may
+   * honor or ignore this (same contract as `namespace`); one that honors it
+   * must keep the same rules.
    */
   signal?: AbortSignal
 }
