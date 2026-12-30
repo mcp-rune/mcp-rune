@@ -30,6 +30,11 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * Any other refusal, such as adding IDs to a filter-mode selection, is shown
  * as the error it is.
  *
+ * One send at a time: while a send is in flight, the buttons marked
+ * `data-sends-selection` are disabled and another call answers null without
+ * calling the server, so a second click cannot store a second selection
+ * before the first one's handle is known.
+ *
  * @param {Object} app - MCP App instance
  * @param {HTMLElement} statusBar - Status bar element
  * @param {string} selectToolName - Server-side select tool name
@@ -37,6 +42,26 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * @returns {Promise<Object|null>} The stored selection, with its `selectionId`; null on failure
  */
 export async function storeSelection(app, statusBar, selectToolName, args) {
+  if (sending) return null
+  sending = true
+  setSendButtonsDisabled(true)
+  try {
+    return await sendSelection(app, statusBar, selectToolName, args)
+  } finally {
+    sending = false
+    setSendButtonsDisabled(false)
+  }
+}
+
+let sending = false
+
+function setSendButtonsDisabled(disabled) {
+  for (const button of document.querySelectorAll('[data-sends-selection]')) {
+    button.disabled = disabled
+  }
+}
+
+async function sendSelection(app, statusBar, selectToolName, args) {
   let stored
   try {
     stored = await callSelectTool(app, statusBar, selectToolName, args)

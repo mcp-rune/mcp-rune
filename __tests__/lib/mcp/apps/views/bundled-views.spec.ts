@@ -425,6 +425,73 @@ describe('saving a new record', () => {
   })
 })
 
+describe('submitting a form once', () => {
+  async function openNewBook(server: Server) {
+    const opened = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+    expect(await opened.screen.findByRole('heading', { name: 'Create Books' })).toBeTruthy()
+    fireEvent.input(opened.screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Neuromancer' }
+    })
+    return opened
+  }
+
+  async function created(view: MountedView, screen: ReturnType<typeof within>) {
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book created'), {
+      container: view.document.body
+    })
+    // Long enough for a second call, had one been sent, to reach the server.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+
+  it('a second click on Done does not create the record twice', async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await openNewBook(server)
+    const done = screen.getByRole('button', { name: /Done/ })
+
+    fireEvent.click(done)
+    fireEvent.click(done)
+    await created(view, screen)
+
+    expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
+    const { records } = (await server.store.list('book')) as { records: unknown[] }
+    expect(records).toHaveLength(1)
+  })
+
+  it('Done stays disabled after a successful create', async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await openNewBook(server)
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+
+    fireEvent.click(done)
+    await created(view, screen)
+    expect(done.disabled).toBe(true)
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Count Zero' }
+    })
+    expect(done.disabled).toBe(true)
+    fireEvent.click(done)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
+  })
+
+  it('an edit can be saved again once its save returns', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'edit_model_app', { model: 'book', record_id: '1' })
+    const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+    await waitFor(() => expect(title.value).toBe('Dune'), { container: view.document.body })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    fireEvent.click(done)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book updated'), {
+      container: view.document.body
+    })
+
+    expect(done.disabled).toBe(false)
+  })
+})
+
 describe('data access for the default apps', () => {
   it('a server configured with models and a data layer shows records in the list view', async () => {
     const server = await startServer()
@@ -796,6 +863,27 @@ describe('handing a selection to the model', () => {
     })) as CallToolResult
     const { selections } = JSON.parse((listed.content[0] as { text: string }).text)
     expect(selections).toEqual([expect.objectContaining({ mode: 'filter', total: 2 })])
+  })
+
+  it('a second click on Send in a picker stores one selection', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+    const sendButton = screen.getByRole('button', { name: /Send selection/ })
+
+    fireEvent.click(sendButton)
+    fireEvent.click(sendButton)
+    await waitFor(() => expect(view.modelContext.length).toBeGreaterThan(0), {
+      container: view.document.body
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(view.toolCalls.filter((call) => call.name === 'select_multi_records')).toHaveLength(1)
+    const listed = (await server.client.callTool({
+      name: 'get_selection',
+      arguments: {}
+    })) as CallToolResult
+    expect(JSON.parse((listed.content[0] as { text: string }).text).selections).toHaveLength(1)
   })
 
   it("the selection view lists the caller's live selections and opens one by its handle", async () => {
