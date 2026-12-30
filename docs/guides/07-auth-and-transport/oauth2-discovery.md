@@ -20,7 +20,7 @@ The MCP server never issues tokens. All authentication, of users and of clients 
 
 `oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients. `OAuthService` discovers the authorization server from it and rejects metadata whose `issuer` differs; Protected Resource Metadata then advertises that `issuer` exactly as the authorization server declares it, since a client compares it character for character (RFC 8414 §3.3). Until the first discovery succeeds, the Protected Resource Metadata route answers `503` with `Retry-After` rather than name an issuer it has not verified; once discovered, the issuer is cached and still served while the authorization server is down.
 
-**The authorization server must serve OpenID Connect Discovery at `{issuer}/.well-known/openid-configuration`.** `OAuthService` discovers it there only. An authorization server that serves only RFC 8414 metadata at `/.well-known/oauth-authorization-server` is not supported: discovery fails, and Protected Resource Metadata answers `503`. The requirement lifts once the server falls back to RFC 8414 metadata, a fork [the authorization record](../../adr/authorization.md) leaves open; the design and the alternatives weighed are there too.
+**`OAuthService` discovers the authorization server from OpenID Connect Discovery first, then from RFC 8414 metadata.** It reads `{issuer}/.well-known/openid-configuration`; when the authorization server answers that URL without a usable document (a `4xx`, a redirect, which is not followed, a `204`, HTML, or JSON that is not metadata), it reads `/.well-known/oauth-authorization-server` with the issuer's path appended after it, and checks the `issuer` in either. A server error, a timeout or a network failure is not retried at the second URL: discovery fails, and Protected Resource Metadata answers `503` until it succeeds. [The authorization record](../../adr/authorization.md) states why.
 
 ## RFC Map
 
@@ -125,9 +125,11 @@ GET /.well-known/oauth-protected-resource/mcp   → 404
 
 ## Path-Prefixed Deployments (`/my-mcp-server/mcp` rather than `/mcp`)
 
-`.well-known` URIs are **origin-scoped** by RFC 8615 and re-affirmed by RFC 9728 §3.1: they live at the root of the host, with the resource path appended _after_ the well-known segment, never nested inside a sub-path. That means a server reverse-proxied under a non-root path **cannot** serve its own Protected Resource Metadata at the canonical URL — the framework's HTTP listener simply never sees requests for `/.well-known/...` once an upstream proxy is routing only `/my-mcp-server/*` to it.
+`.well-known` URIs are **origin-scoped** by RFC 8615 and re-affirmed by RFC 9728 §3.1: they live at the root of the host, with the resource path appended _after_ the well-known segment, never nested inside a sub-path. A server mounted under `/my-mcp-server` therefore has its Protected Resource Metadata at `/.well-known/oauth-protected-resource/my-mcp-server/mcp`, outside its prefix.
 
-When `HttpServer` is constructed with a non-empty `pathPrefix`, the OAuth router auto-skips registering the PRM endpoints (`serveProtectedResourceMetadata: false`). The `WWW-Authenticate` header continues to advertise the correct origin-rooted URL via `buildResourceMetadataUrl()`, and the operator is responsible for serving that URL from the reverse proxy.
+When `HttpServer` is constructed with a non-empty `pathPrefix`, it serves that document itself, at the origin root of its own listener, naming `oauth.resourceUri` (`${baseUrl}/mcp` unless set) as `resource`; the OAuth router under the prefix serves none. Both endpoints, `${baseUrl}/mcp` and the base path `${baseUrl}`, answer `401` with a `WWW-Authenticate` pointing at it, and only tokens bound to `oauth.resourceUri` are accepted. A token bound to the bare prefix URL, which often names a sibling API, is refused.
+
+`basePathResource: true` on `HttpServer` declares the base path a resource of its own, for a client configured with `${baseUrl}` rather than `${baseUrl}/mcp`: the server then also serves `/.well-known/oauth-protected-resource/my-mcp-server`, naming `${baseUrl}`, the base path's `401` points at it, and tokens bound to `${baseUrl}` are accepted. A backend resource equal to `${baseUrl}` is then refused at construction.
 
 Example for a deployment at `https://example.com/my-mcp-server/mcp`:
 
@@ -136,19 +138,17 @@ Example for a deployment at `https://example.com/my-mcp-server/mcp`:
 | Resource URL | `https://example.com/my-mcp-server/mcp` |
 | Canonical PRM URL (RFC 9728 §3.1) | `https://example.com/.well-known/oauth-protected-resource/my-mcp-server/mcp` |
 | `WWW-Authenticate` (emitted by mcp-rune on 401) | `Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/my-mcp-server/mcp"` |
-| Served by | **Upstream reverse proxy**, _not_ mcp-rune |
+| Served by | mcp-rune, once the reverse proxy forwards the path to it |
 
-Minimal nginx snippet to serve the PRM JSON at the origin root:
+A reverse proxy that routes only `/my-mcp-server/*` to the server must also forward the PRM path:
 
 ```nginx
 location = /.well-known/oauth-protected-resource/my-mcp-server/mcp {
-    default_type application/json;
-    add_header Access-Control-Allow-Origin *;
-    return 200 '{"resource":"https://example.com/my-mcp-server/mcp","authorization_servers":["https://auth.example.com"]}';
+    proxy_pass http://mcp-upstream;
 }
 ```
 
-`authorization_servers` holds the authorization server's issuer exactly as its metadata declares it, never the MCP server's origin.
+With `basePathResource`, forward `/.well-known/oauth-protected-resource/my-mcp-server` too. A proxy that serves the document itself instead must serve every document the server would, each naming the same `resource` (`oauth.resourceUri`, and `${baseUrl}` with `basePathResource`), with `authorization_servers` holding the authorization server's issuer exactly as its metadata declares it, never the MCP server's origin.
 
 For the root-mount case (`pathPrefix` empty / unset), nothing changes: mcp-rune serves both PRM forms itself.
 
