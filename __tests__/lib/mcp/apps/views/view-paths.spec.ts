@@ -747,6 +747,58 @@ describe('picking across a group of models', () => {
   })
 })
 
+describe('the result list the two pickers share', () => {
+  const dune = { id: 2, display: 'Dune', entityType: 'Novel', published: 1965 }
+  const PICKERS: [string, object][] = [
+    [
+      'pick-model-app',
+      { model: 'book', searchFields: ['title'], results: [dune], query: 'du', limit: 5 }
+    ],
+    ['multi-pick-model-app', { model: 'book', records: [dune], total: 1 }]
+  ]
+
+  it.each(PICKERS)(
+    '%s shows the count and the send button while a result is selected, and hides both when none is',
+    async (app, payload) => {
+      const { view, screen } = await render(app, payload)
+      const box = await screen.findByRole('checkbox', { name: 'Select Dune' })
+      const shown = () => ({
+        count: view.document.getElementById('selection-info')!.style.display,
+        send: view.document.getElementById('btn-send-selection')!.style.visibility
+      })
+      expect(shown()).toEqual({ count: 'none', send: 'hidden' })
+
+      fireEvent.click(box)
+      expect(shown()).toEqual({ count: 'inline', send: 'visible' })
+      expect(view.document.getElementById('selection-count')!.textContent).toBe('1 selected')
+
+      fireEvent.click(box)
+      expect(shown()).toEqual({ count: 'none', send: 'hidden' })
+    }
+  )
+
+  it('the multi-picker lists every field a record carries beside its name, an entity type among them', async () => {
+    const { view, screen } = await render('multi-pick-model-app', PICKERS[1]![1])
+    await screen.findByRole('checkbox', { name: 'Select Dune' })
+    const row = view.document.querySelector('.mr-result')!
+
+    // Only the picker, whose search may cross models, shows the type as a badge and seeds the avatar from it.
+    expect(row.querySelector('.rmeta')!.textContent).toBe('EntityType: Novel · Published: 1965')
+    expect(row.querySelector('.mr-badge')).toBeNull()
+    expect(row.querySelector('.rmark')!.textContent).toBe('DU')
+  })
+
+  it("the picker shows a result's entity type as its badge and its avatar, and lists the other fields", async () => {
+    const { view, screen } = await render('pick-model-app', PICKERS[0]![1])
+    await screen.findByRole('checkbox', { name: 'Select Dune' })
+    const row = view.document.querySelector('.mr-result')!
+
+    expect(row.querySelector('.rmeta')!.textContent).toBe('Published: 1965')
+    expect(row.querySelector('.mr-badge')!.textContent).toBe('Novel')
+    expect(row.querySelector('.rmark')!.textContent).toBe('NO')
+  })
+})
+
 describe('a workflow panel whose result states only what its schema requires', () => {
   it('lists a workflow that has a name and a title, and no tags or description, under Other', async () => {
     const { view, screen } = await render('workflow-panel-app', {

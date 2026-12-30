@@ -5,10 +5,13 @@
  * the build names its bundle after (`dist/<name>.html`), and the last
  * segment of the `ui://` resource it is served as. A factory names its view
  * once, `appView('find-model-app')`, and takes both the bundle's loader and
- * the resource URI from the answer, so the two cannot name different views;
+ * the resource URI from the answer, so a name is never written twice;
  * `AppViewName` is the union that literal is checked against.
  * `__tests__/lint/app-names.spec.ts` holds the union to the directories,
- * which the compiler cannot see.
+ * which the compiler cannot see. A factory that builds from two views, as
+ * the form's does, can still hand one tool the other's bundle:
+ * `__tests__/lib/mcp/apps/app-views-served.spec.ts` reads the resource each
+ * tool names and holds it to that view's own document.
  *
  * A new view is a directory with `ui/index.html`, which the build
  * discovers, and its name in `APP_VIEW_NAMES`.

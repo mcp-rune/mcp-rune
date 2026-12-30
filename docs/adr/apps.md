@@ -54,7 +54,7 @@ The result row and selection bar of the pick and multi-pick views, the record ta
 
 ### The views have one build entry, and an app's name one source.
 
-`npm run build:all-apps` runs `scripts/build-all.mjs`, which builds every `<app>/ui/index.html` it finds, or the apps named after `--`; `vite.config.js` builds the one view `BUILD_TARGET` names and refuses to run without it. An app's name is its view's directory. `APP_VIEW_NAMES` in `lib/app-view.ts` is the union of them, a factory names its view once, `appView('find-model-app')`, and takes both the bundle's loader and the `ui://` resource URI from it, and `__tests__/lint/app-names.spec.ts` holds the directories, the factories and the union to one another.
+`npm run build:all-apps` runs `scripts/build-all.mjs`, which builds every `<app>/ui/index.html` it finds, or the apps named after `--`; `vite.config.js` builds the one view `BUILD_TARGET` names and refuses to run without it. An app's name is its view's directory. `APP_VIEW_NAMES` in `lib/app-view.ts` is the union of them, a factory names its view once, `appView('find-model-app')`, and takes both the bundle's loader and the `ui://` resource URI from it, and `__tests__/lint/app-names.spec.ts` holds the directories, the factories and the union to one another; `__tests__/lib/mcp/apps/app-views-served.spec.ts` holds each tool to the document of its own view, which the form factory, building two apps from two views, could otherwise cross.
 
 ### Draft-only features stay out until a dated revision includes them.
 
