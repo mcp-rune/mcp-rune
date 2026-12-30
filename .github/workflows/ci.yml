@@ -1,19 +1,28 @@
 # CI for @mcp-rune/mcp-rune.
 #
-# Triggers:
-#   - push to master         → runs `ci` job
-#   - push of a `v*` tag     → runs `ci`, and on success runs `publish`
+# Triggers, chosen to spend few Actions minutes:
+#   - weekly `schedule` (Monday 05:00 UTC) → runs `ci` and `docs-verify`
+#   - `workflow_dispatch` (by hand)        → runs `ci` and `docs-verify`
+#   - push of a `v*` tag                   → runs `ci` and `docs-verify`, and
+#                                            when `ci` succeeds runs `publish`
 #
-# No `pull_request` trigger. PRs do not consume Actions minutes. Pre-merge
-# checks happen locally via the hooks in .githooks and lint-staged. If
-# something slips past local checks, master CI catches it on push; tag/publish
-# is gated by `needs: ci` so a red master cannot publish.
+# No `push` to master and no `pull_request` trigger: nothing on GitHub checks
+# a merge to master. The local gate does: the `pre-push` hook runs
+# `npm run verify`, and `npm run verify:release` runs before every tag. The
+# weekly run catches drift in dependencies and advisories between releases.
+# `publish` runs only for a tag (its `if:`), gated by `needs: ci`; a scheduled
+# or manual run never publishes.
+#
+# GitHub disables a scheduled workflow after 60 days without repository
+# activity; re-enable it in the Actions tab, or start it by hand.
 
 name: CI
 
 on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
   push:
-    branches: [master]
     tags: ['v*']
 
 jobs:
@@ -37,7 +46,7 @@ jobs:
         run: npm ci
 
       - name: Security audit
-        # Hard-fails master CI (and, via `needs: ci`, publish) on high+critical
+        # Hard-fails CI (and, via `needs: ci`, publish) on high+critical
         # advisories anywhere in the tree. Moderate/low drift is surfaced as
         # Dependabot PRs (.github/dependabot.yml) rather than blocking here, so
         # an unfixable transitive moderate can't wedge releases. Same `audit`
