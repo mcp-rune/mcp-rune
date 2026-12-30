@@ -3,6 +3,7 @@ import {
   InMemorySelectionStore
 } from '../../../../src/mcp/apps/lib/selection-store.js'
 import { createSelectionTools } from '../../../../src/mcp/apps/lib/selection-tools.js'
+import { createInMemoryDataLayer } from '../../../../src/mcp/data-layer/stub.js'
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -13,6 +14,12 @@ const principal = 'ada'
 
 function parse(result) {
   return JSON.parse(result.content[0].text)
+}
+
+/** The filter checks of a data layer that accepts every filter as it is. */
+const acceptingFilters = {
+  normalizeFilters: (_model, filters) => filters,
+  validateFilters: () => ({ valid: true })
 }
 
 async function stored(selectionStore, input) {
@@ -388,6 +395,7 @@ describe('createSelectionTools', () => {
       })
 
       const dataLayer = {
+        ...acceptingFilters,
         async searchNormalized(_model, _query, _filters, _pagination) {
           return {
             records: [{ id: 'a1' }, { id: 'a2' }],
@@ -415,15 +423,21 @@ describe('createSelectionTools', () => {
     describe('with more records than a page', () => {
       const all = Array.from({ length: 230 }, (_, i) => ({ id: i }))
 
-      async function materialize(pageOf, total = all.length) {
+      // `selected` is the count the user selected; the backend may report another `total`.
+      async function materialize(
+        pageOf,
+        total = all.length,
+        selected = Math.max(total, all.length)
+      ) {
         const selectionStore = new InMemorySelectionStore()
         const selectionId = await stored(selectionStore, {
           model: 'activity',
           mode: 'filter',
           filters: { status: 'open' },
-          total
+          total: selected
         })
         const dataLayer = {
+          ...acceptingFilters,
           searchNormalized: async (_model, _query, _filters, { page, perPage }) => ({
             records: pageOf(page, perPage),
             pagination: { page, per_page: perPage, total }
@@ -459,6 +473,93 @@ describe('createSelectionTools', () => {
         expect(parse(result).error).toMatch(/at most 10000 IDs/)
         expect(pageOf).toHaveBeenCalledTimes(1)
         expect(selection.mode).toBe('filter')
+      })
+    })
+
+    it('a selection that now matches more records than it stored is refused, not materialized', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'filter',
+        filters: { status: 'open' },
+        total: 2
+      })
+      const dataLayer = {
+        ...acceptingFilters,
+        async searchNormalized() {
+          return {
+            records: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }],
+            pagination: { page: 1, per_page: 100, total: 3 }
+          }
+        }
+      }
+
+      const result = await materializeTool.handleToolCall(
+        { selectionId },
+        { selectionStore, dataLayer, principal }
+      )
+
+      expect(result.isError).toBe(true)
+      expect(parse(result).error).toMatch(/made of 2 activity record\(s\).*now match 3/)
+      expect(await selectionStore.get(principal, selectionId)).toMatchObject({
+        mode: 'filter',
+        ids: [],
+        total: 2
+      })
+    })
+
+    describe('against the filters a model declares', () => {
+      class Activity {
+        static api = { endpoint: 'activities' }
+        static attributes = { subject: { type: 'string' }, status: { type: 'string' } }
+        static extensions = {
+          search: { filters: { status: { type: 'enum', enumValues: ['open', 'done'] } } }
+        }
+      }
+      const fixtures = {
+        activity: {
+          a1: { id: 'a1', subject: 'Call', status: 'open' },
+          a2: { id: 'a2', subject: 'Mail', status: 'done' }
+        }
+      }
+
+      async function materializeFilters(filters, total = 1) {
+        const selectionStore = new InMemorySelectionStore()
+        const selectionId = await stored(selectionStore, {
+          model: 'activity',
+          mode: 'filter',
+          filters,
+          total
+        })
+        const dataLayer = createInMemoryDataLayer({ fixtures })({ models: { activity: Activity } })
+        const search = vi.spyOn(dataLayer, 'searchNormalized')
+        const result = await materializeTool.handleToolCall(
+          { selectionId },
+          { selectionStore, dataLayer, principal }
+        )
+        return { result, search, selection: await selectionStore.get(principal, selectionId) }
+      }
+
+      it('stored selection filters are validated as a find validates them', async () => {
+        for (const [filters, refusal] of [
+          [{ owner: 'ada' }, /Unknown filter\(s\) for activity: owner/],
+          [{ status: 'archived' }, /Invalid value\(s\) for enum filter "status"/]
+        ]) {
+          const { result, search, selection } = await materializeFilters(filters)
+
+          expect(result.isError, JSON.stringify(filters)).toBe(true)
+          expect(parse(result).error).toMatch(refusal)
+          expect(search).not.toHaveBeenCalled()
+          expect(selection.mode).toBe('filter')
+        }
+      })
+
+      it('stored selection filters are normalised as a find normalises them', async () => {
+        const { result, search } = await materializeFilters({ status: 'open,done' }, 2)
+
+        expect(result.isError).toBeUndefined()
+        expect(search.mock.calls[0][2]).toEqual({ status: ['open', 'done'] })
+        expect(parse(result).error).toBeUndefined()
       })
     })
 

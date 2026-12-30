@@ -160,6 +160,10 @@ export function createSelectionTools(
         .record(z.string(), z.unknown())
         .describe('Active filters (when mode is filter)')
         .optional(),
+      query: z
+        .string()
+        .describe('The text query the records were found by (when mode is filter)')
+        .optional(),
       total: z.number().describe('Total number of selected records').optional(),
       strategy: z
         .enum(['replace', 'add'])
@@ -391,7 +395,8 @@ export function createSharedSelectionTools(
 
     toolDescription:
       'For a filter-mode selection (e.g. "all records matching these filters"), ' +
-      'run the same filters through DataLayer and rewrite the selection, under the same selectionId, as an explicit list of IDs. ' +
+      'run the same text query and filters through DataLayer and rewrite the selection, under the same selectionId, as an explicit list of IDs. ' +
+      'Refused when the filters are not valid for the model, or when they now match more records than the user selected. ' +
       'After materializing, individual IDs can be pruned with remove_from_selection.',
 
     toolInputSchema: {
@@ -414,6 +419,15 @@ export function createSharedSelectionTools(
         )
       }
 
+      // The stored filters are checked and normalised as find_model_app checks
+      // the ones it is called with, so a filter it would refuse never reaches
+      // the backend.
+      const filters = dataLayer.normalizeFilters(model, existing.filters) ?? existing.filters
+      const validation = dataLayer.validateFilters(model, filters)
+      if (!validation.valid) {
+        return errorResult(`${validation.error}\n\n${validation.suggestion}`)
+      }
+
       // Until a page adds nothing: a backend may cap `per_page` below what is asked
       // and send no total, so neither a short page nor the total marks the last one.
       const found = new Set<string>()
@@ -421,15 +435,25 @@ export function createSharedSelectionTools(
       for (let page = 1; ; page++) {
         const { records, pagination } = await dataLayer.searchNormalized(
           model,
-          undefined,
-          existing.filters,
+          existing.query,
+          filters,
           { page, perPage: IDS_PER_PAGE }
         )
         const before = found.size
         for (const { id } of records) if (id !== undefined && id !== null) found.add(String(id))
         total = pagination.total ?? 0
-        if (Math.max(found.size, total) > IDS_PER_SELECTION) {
-          return errorResult(new SelectionSizeError(Math.max(found.size, total)).message)
+        const matching = Math.max(found.size, total)
+        if (matching > IDS_PER_SELECTION) {
+          return errorResult(new SelectionSizeError(matching).message)
+        }
+        // The selection stands for the records the user saw counted; more
+        // matching now are records the user never selected.
+        if (matching > existing.total) {
+          return errorResult(
+            `Selection ${selectionId} was made of ${existing.total} ${model} record(s), and its filters now match ${matching}, ` +
+              'so it is not materialized. Select the records again.',
+            'selection_grew'
+          )
         }
         if (found.size === before) break
       }

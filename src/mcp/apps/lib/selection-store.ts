@@ -14,7 +14,9 @@
  * keeping the same rules: handles of 128 random bits, one partition per
  * principal, entries dropped `SELECTION_TTL_MS` after their last write and
  * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first, and no selection holding
- * more than `IDS_PER_SELECTION` IDs.
+ * more than `IDS_PER_SELECTION` IDs. A filter-mode selection keeps the text
+ * `query` it was stored with beside its filters, since together they name the
+ * records the user saw, and its `total`, the count the user selected.
  *
  * Each `set()` call accepts a `strategy`:
  *   - `'replace'` (default): store the selection under a new handle, or over
@@ -45,6 +47,8 @@ export interface SelectionEntry {
   mode: string
   ids: string[]
   filters: Record<string, unknown>
+  /** The text query a filter-mode selection was made under, with its filters. */
+  query?: string
   total: number
   createdAt: number
 }
@@ -58,6 +62,8 @@ export interface SelectionInput {
   mode: string
   ids?: string[]
   filters?: Record<string, unknown>
+  /** The text query of a filter-mode selection; ignored in ids mode. */
+  query?: string
   total?: number
   strategy?: SelectionStrategy
 }
@@ -119,7 +125,7 @@ export class InMemorySelectionStore implements SelectionStore {
 
   async set(
     principal: string | undefined,
-    { selectionId, model, mode, ids, filters, total, strategy = 'replace' }: SelectionInput
+    { selectionId, model, mode, ids, filters, query, total, strategy = 'replace' }: SelectionInput
   ): Promise<SelectionEntry | undefined> {
     const existing = selectionId ? this._entries.get(principal, selectionId) : undefined
     if (selectionId && !existing) return undefined
@@ -166,6 +172,7 @@ export class InMemorySelectionStore implements SelectionStore {
       mode,
       ids: ids ?? [],
       filters: filters ?? {},
+      ...(mode === 'filter' && query ? { query } : {}),
       total: total ?? 0,
       createdAt: Date.now()
     })

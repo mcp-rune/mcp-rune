@@ -814,6 +814,93 @@ describe('handing a selection to the model', () => {
   })
 })
 
+describe('selecting every result', () => {
+  const DUNES: StubFixtures = {
+    book: {
+      '1': { id: '1', title: 'Dune' },
+      '2': { id: '2', title: 'Hyperion' },
+      '3': { id: '3', title: 'Dune Messiah' }
+    }
+  }
+
+  /** A book whose text search posts `{ q }` to `books/search`. */
+  class SearchableBook extends Book {
+    static override extensions = {
+      search: { ...Book.extensions.search, query: { endpoint: 'books/search' } }
+    }
+  }
+
+  /** A backend whose search endpoint answers the books whose title holds `q`. */
+  function searchingTitles(inner: DataLayer): DataLayer {
+    return Object.assign(Object.create(inner) as DataLayer, {
+      async dispatch(
+        method: string,
+        url: string,
+        body?: Record<string, unknown>,
+        params?: Record<string, unknown>
+      ) {
+        if (method !== 'POST' || url !== 'books/search') {
+          return inner.dispatch(method, url, body, params)
+        }
+        const {
+          q = '',
+          page = 1,
+          per_page: perPage = 20
+        } = body as {
+          q?: string
+          page?: number
+          per_page?: number
+        }
+        const { records } = await inner.listNormalized('book', undefined, {
+          page: 1,
+          perPage: 1000
+        })
+        const matched = records.filter((r) =>
+          String(r.title).toLowerCase().includes(q.toLowerCase())
+        )
+        return {
+          data: matched.slice((page - 1) * perPage, page * perPage),
+          meta: { page, per_page: perPage, total: matched.length }
+        }
+      }
+    })
+  }
+
+  it('Select all after a text search selects only the records the search matched', async () => {
+    const server = await startServer({
+      fixtures: DUNES,
+      models: { book: SearchableBook },
+      wrapDataLayer: searchingTitles
+    })
+    const { view, screen } = await open(server, 'find_model_app', {
+      model: 'book',
+      query: 'dune',
+      per_page: 1
+    })
+    const [header] = await screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('link', { name: /Select all 2 results/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+    await view.waitForToolCall('select_find_records')
+    await waitFor(() => expect(view.modelContext).toHaveLength(1), {
+      container: view.document.body
+    })
+    const selectionId = handedSelectionId(view)
+
+    expect(await getSelection(server, selectionId)).toMatchObject({
+      mode: 'filter',
+      query: 'dune',
+      total: 2
+    })
+    const materialized = (await server.client.callTool({
+      name: 'materialize_selection',
+      arguments: { selectionId }
+    })) as CallToolResult
+    expect(materialized.isError).toBeFalsy()
+    expect((await getSelection(server, selectionId)).ids.sort()).toEqual(['1', '3'])
+  })
+})
+
 describe('refresh', () => {
   it('refreshing a list shows a record created since it was opened', async () => {
     const server = await startServer()

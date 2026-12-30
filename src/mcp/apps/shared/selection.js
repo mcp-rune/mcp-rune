@@ -84,7 +84,7 @@ async function callSelectTool(app, statusBar, selectToolName, args) {
  * @param {Object} options.app - MCP App instance
  * @param {HTMLElement} options.statusBar - Status bar element
  * @param {string} options.selectToolName - Server-side select tool name
- * @param {Function} options.getState - Returns { modelName, currentRecords, currentPagination, activeFilters }
+ * @param {Function} options.getState - Returns { modelName, currentRecords, currentPagination, activeFilters, currentQuery }
  */
 export function createTableSelection({ app, statusBar, selectToolName, getState }) {
   const selectedIds = new Set()
@@ -192,12 +192,14 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
   async function send(strategy = 'replace') {
     if (selectedIds.size === 0 && !allResultsSelected) return
 
-    const { modelName, activeFilters, currentPagination } = getState()
+    const { modelName, activeFilters, currentPagination, currentQuery } = getState()
     const args = { model: modelName, strategy }
     if (sent?.model === modelName) args.selectionId = sent.selectionId
     if (allResultsSelected) {
+      // The query and the filters together name the results the user saw.
       args.mode = 'filter'
       args.filters = { ...activeFilters }
+      if (currentQuery) args.query = currentQuery
       args.total = currentPagination?.total || selectedIds.size
     } else {
       args.mode = 'ids'

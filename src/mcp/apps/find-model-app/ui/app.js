@@ -303,7 +303,7 @@ const selection = createTableSelection({
   app,
   statusBar,
   selectToolName: 'select_find_records',
-  getState: () => ({ modelName, currentRecords, currentPagination, activeFilters })
+  getState: () => ({ modelName, currentRecords, currentPagination, activeFilters, currentQuery })
 })
 
 const popover = createFilterPopover({
