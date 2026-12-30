@@ -16,7 +16,11 @@
     <p class="mr-subtitle"><span class="k">launch //</span> browse and run available workflows</p>
 
     <div class="mr-wf" id="wf-panel">
-      <div class="mr-empty">Loading workflows…</div>
+      <div class="mr-skeleton-block" aria-busy="true">
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+      </div>
     </div>
 
     <div id="status-bar" class="mr-statusbar"></div>

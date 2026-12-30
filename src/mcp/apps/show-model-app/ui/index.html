@@ -10,11 +10,16 @@
   </head>
   <body>
     <div class="mr-titlebar">
-      <h1 class="mr-title" id="detail-title">Loading…</h1>
+      <h1 class="mr-title" id="detail-title">Record Detail</h1>
     </div>
 
     <div id="detail-container">
-      <div class="mr-empty">Loading…</div>
+      <div class="mr-skeleton-block" aria-busy="true">
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+      </div>
     </div>
 
     <div id="status-bar" class="mr-statusbar"></div>

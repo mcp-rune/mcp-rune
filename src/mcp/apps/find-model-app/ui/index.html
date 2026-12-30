@@ -10,7 +10,7 @@
   </head>
   <body>
     <div class="mr-titlebar">
-      <h1 class="mr-title" id="list-title">Loading…</h1>
+      <h1 class="mr-title" id="list-title">Find Records</h1>
       <span id="selection-info" class="mr-selcount" style="display: none">
         <span class="dash">—</span><span id="selection-count">0 selected</span>
         <span id="select-all-banner" class="mr-selall" style="display: none">
@@ -52,7 +52,12 @@
     </div>
 
     <div id="table-container">
-      <div class="mr-empty" id="empty-state">Loading…</div>
+      <div class="mr-skeleton-block" aria-busy="true">
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+        <span class="mr-skeleton" aria-hidden="true"></span>
+      </div>
     </div>
 
     <div class="mr-pager" id="pagination" style="display: none">

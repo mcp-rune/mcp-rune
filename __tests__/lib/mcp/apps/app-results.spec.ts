@@ -489,4 +489,28 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
     expect(result.isError ?? false).toBe(false)
     expect(readToolResult(result, statusBar()).data).toEqual({ workflows: WORKFLOWS })
   })
+
+  it("a view's first paint is a skeleton", async () => {
+    const { resources } = await renders.client.listResources()
+    const views = resources.filter((resource) => resource.uri.startsWith('ui://bookshelf/'))
+    expect(views.length).toBeGreaterThanOrEqual(8)
+
+    for (const { uri } of views) {
+      if (uri.endsWith('/show-shelf-app')) continue
+      const { contents } = await renders.client.readResource({ uri })
+      const html = (contents[0] as { text: string }).text
+      const page = new Window()
+      page.document.write(html.replace(/<script[\s\S]*?<\/script>/g, ''))
+      const body = page.document.body
+      expect({ uri, loadingText: /Loading/.test(body.textContent ?? '') }).toEqual({
+        uri,
+        loadingText: false
+      })
+      expect({
+        uri,
+        skeleton: body.querySelectorAll('[aria-busy="true"] .mr-skeleton').length > 0
+      }).toEqual({ uri, skeleton: true })
+      await page.happyDOM.close()
+    }
+  })
 })
