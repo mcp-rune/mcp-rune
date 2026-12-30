@@ -130,6 +130,21 @@ describe.each(['2026-07-28', '2025-11-25'])('a body that is not a request, at %s
   })
 })
 
+it('a malformed body sent to the endpoint under another letter case is answered in JSON-RPC, as the router serves it', async () => {
+  const reply = await fetch(mcpUrl.replace(/\/mcp$/, '/MCP'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: '{"jsonrpc": '
+  })
+
+  expect(reply.status).toBe(400)
+  expect(await reply.json()).toMatchObject({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: PARSE_ERROR }
+  })
+})
+
 describe('a body another route cannot parse', () => {
   let served: ServedOAuthHttpServer
 
@@ -174,5 +189,14 @@ describe('a body another route cannot parse', () => {
     const body = (await reply.json()) as Record<string, unknown>
     expect(body).not.toHaveProperty('jsonrpc')
     expect(body).toHaveProperty('error')
+  })
+
+  it('JSON that is not an object, sent to another route, is refused without naming JSON-RPC', async () => {
+    const reply = await postTo(`${served.baseUrl}/oauth/register`, '123')
+
+    expect(reply.status).toBe(400)
+    const body = (await reply.json()) as Record<string, unknown>
+    expect(body).not.toHaveProperty('jsonrpc')
+    expect(JSON.stringify(body)).not.toMatch(/json-rpc/i)
   })
 })

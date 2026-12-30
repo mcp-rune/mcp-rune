@@ -171,10 +171,13 @@ const BODY_ERROR_TYPES = ['entity.', 'encoding.', 'charset.', 'request.', 'param
  * The answer to a body a body parser refused, with the parser's 4xx status:
  * malformed JSON is a parse error, JSON that is not an object or a batch
  * (the parser's strict mode refuses `123`, `null`, `"x"`) and any other
- * refusal an invalid request. Any other error is not a refusal of the body,
- * and `undefined`.
+ * refusal an invalid request. `plainMessage`, when set, replaces a message
+ * naming JSON-RPC on a route that is not the MCP endpoint. Any other error is
+ * not a refusal of the body, and `undefined`.
  */
-function bodyRefusal(err: unknown): { status: number; code: number; message: string } | undefined {
+function bodyRefusal(
+  err: unknown
+): { status: number; code: number; message: string; plainMessage?: string } | undefined {
   const { type, status, body } = err as { type?: unknown; status?: unknown; body?: unknown }
   if (typeof type !== 'string' || !BODY_ERROR_TYPES.some((prefix) => type.startsWith(prefix))) {
     return undefined
@@ -185,7 +188,8 @@ function bodyRefusal(err: unknown): { status: number; code: number; message: str
       ? {
           status,
           code: INVALID_REQUEST,
-          message: 'Invalid request: the body is not a JSON-RPC request object'
+          message: 'Invalid request: the body is not a JSON-RPC request object',
+          plainMessage: 'Invalid request body: expected a JSON object or array'
         }
       : { status, code: PARSE_ERROR, message: 'Parse error: the body is not valid JSON' }
   }
@@ -391,10 +395,13 @@ export class HttpServer {
     return prefix ? [`${prefix}/mcp`, prefix] : ['/mcp']
   }
 
-  /** Whether `path` is one the MCP transport answers on, with or without a trailing slash. */
+  /**
+   * Whether `path` is one the MCP transport answers on, matched as the
+   * router matches it: in any letter case, with or without a trailing slash.
+   */
   private _isMcpPath(path: string): boolean {
-    const trimmed = path.length > 1 ? path.replace(/\/+$/, '') : path
-    return this._mcpPaths().includes(trimmed)
+    const normal = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase()
+    return this._mcpPaths().some((mcpPath) => normal(mcpPath) === normal(path))
   }
 
   /** Wrap async route handlers to catch errors and forward to error middleware */
@@ -478,7 +485,7 @@ export class HttpServer {
             error: { code: refusal.code, message: refusal.message }
           })
         } else {
-          res.status(refusal.status).json({ error: refusal.message })
+          res.status(refusal.status).json({ error: refusal.plainMessage ?? refusal.message })
         }
         return
       }
