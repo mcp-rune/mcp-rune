@@ -23,6 +23,7 @@ import { z } from 'zod'
 
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
@@ -128,14 +129,7 @@ export function createViewSelectionApp({
         rendersViews
       }: AppToolContext & { modelLayer?: ModelLayerFactory } = {}
     ): Promise<ToolResult> {
-      if (!selectionStore) {
-        return {
-          content: [
-            { type: 'text', text: JSON.stringify({ error: 'Selection store not available' }) }
-          ],
-          isError: true
-        }
-      }
+      if (!selectionStore) return appError('Selection store not available')
 
       const selectionId = args.selectionId as string | undefined
 
@@ -171,17 +165,7 @@ export function createViewSelectionApp({
 
       const model = entry.model
       if (!modelClasses[model]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ],
-          isError: true
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = modelClasses[model]

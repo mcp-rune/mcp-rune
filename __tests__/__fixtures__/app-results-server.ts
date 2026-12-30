@@ -55,7 +55,8 @@ export const MISDECLARED_APP: AppDefinition = {
   getHtml: () => '<!doctype html><html><head></head><body>Shelf</body></html>'
 }
 
-const registries = bookshelfApps({
+/** The registries the server is built from, for a test that calls an app's handler directly. */
+export const registries = bookshelfApps({
   workflowPanel: true,
   workflows: WORKFLOWS,
   domain: {},

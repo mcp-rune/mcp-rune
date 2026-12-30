@@ -20,6 +20,7 @@
 
 import { z } from 'zod'
 
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppFormDataInput } from './app-form-data-store.js'
@@ -40,9 +41,7 @@ interface AppToolDefinition {
 }
 
 function noFormDataStore(): ToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify({ error: 'Form data store not available' }) }]
-  }
+  return appError('Form data store not available')
 }
 
 /**

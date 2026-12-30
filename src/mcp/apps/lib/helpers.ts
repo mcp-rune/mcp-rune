@@ -1,6 +1,21 @@
 /**
- * Shared helpers for server-side MCP App schema generators.
+ * Shared helpers for server-side MCP App schema generators and handlers.
  */
+
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+
+/**
+ * An app tool's error result: `{ error, ...details }` as JSON text, marked
+ * `isError`. Every failure an app answers is one, since the SDK refuses a
+ * complete result without the structured content an app's output schema
+ * declares, and a view shows the `error` it reads from it.
+ */
+export function appError(message: string, details: Record<string, unknown> = {}): ToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify({ error: message, ...details }) }],
+    isError: true
+  }
+}
 
 /** Humanize a snake_case field name, stripping _id/_ids suffixes. */
 export function humanize(str: string): string {

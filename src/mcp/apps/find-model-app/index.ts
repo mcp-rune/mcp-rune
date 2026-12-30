@@ -17,6 +17,7 @@
 import { z } from 'zod'
 
 import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
@@ -161,16 +162,7 @@ export function createFindModelApp({
       }
 
       if (!model || !modelClasses[model]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = modelClasses[model]

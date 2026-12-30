@@ -47,7 +47,8 @@ import { configureLogging } from '#src/runtime/logger.js'
 
 import {
   APP_RESULTS_SERVER_NAME,
-  createAppResultsServer
+  createAppResultsServer,
+  registries
 } from '../../../__fixtures__/app-results-server.js'
 import { MODERN_REVISION } from '../../../__fixtures__/oauth-http-server.js'
 import {
@@ -316,6 +317,83 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
         tool,
         structured: 'object'
       })
+    }
+  })
+
+  it('a result that fails its declared schema is returned as an error result', async () => {
+    const misdeclared = await call(renders, 'show_shelf_app', {})
+    expect(misdeclared.isError).toBe(true)
+    expect(textOf(misdeclared)).toMatch(/structured content/i)
+
+    // An app's own failure is its error result, never one its schema refused.
+    const failures: Array<[string, Record<string, unknown>]> = [
+      ['show_model_app', { model: 'book' }],
+      ['show_model_app', { model: 'book', selectionId: 'gone' }],
+      ['new_model_app', { model: 'book' }],
+      ['edit_model_app', { model: 'book', record_id: 'missing' }],
+      ['find_model_app', { model: 'book', filters: { shelf: 'fiction' } }]
+    ]
+    for (const [tool, args] of failures) {
+      const result = await call(renders, tool, args)
+      expect({ tool, args, isError: result.isError }).toEqual({ tool, args, isError: true })
+      expect({
+        tool,
+        args,
+        refusedBySchema: /output validation|structured content/i.test(textOf(result))
+      }).toEqual({ tool, args, refusedBySchema: false })
+    }
+  })
+
+  it("every app tool's error path is marked as an error", async () => {
+    const failures: Array<[string, Record<string, unknown>, RegExp]> = [
+      ['show_model_app', { model: 'book' }, /No IDs provided for book/],
+      [
+        'show_model_app',
+        { model: 'book', selectionId: 'gone' },
+        /Selection gone holds no book IDs/
+      ],
+      ['new_model_app', { model: 'book' }, /without mode: "form"/],
+      ['edit_model_app', { model: 'book', record_id: 'missing' }, /edit_model_app failed/],
+      ['find_model_app', { model: 'book', filters: { shelf: 'fiction' } }, /shelf/],
+      ['get_selection', { selectionId: 'gone' }, /Selection gone was not found/],
+      ['remove_from_selection', { selectionId: 'gone', ids: ['1'] }, /was not found/],
+      ['clear_selection', { selectionId: 'gone' }, /was not found/],
+      ['materialize_selection', { selectionId: 'gone' }, /was not found/],
+      ['get_form_data', { formDataId: 'gone' }, /gone/]
+    ]
+    for (const connection of knowsAHostWithoutViews ? [renders, withoutViews] : [renders]) {
+      const { tools } = await connection.client.listTools()
+      for (const [tool, args, reason] of failures) {
+        if (!tools.some((listed) => listed.name === tool)) continue
+        const result = await call(connection, tool, args)
+        expect({
+          tool,
+          args,
+          isError: result.isError,
+          reason: reason.test(textOf(result))
+        }).toEqual({ tool, args, isError: true, reason: true })
+      }
+    }
+
+    // Paths no client reaches, since the input schema refuses their arguments
+    // first, or the registry always hands the store: the handler is called.
+    const { appRegistry } = registries
+    const unreachable: Array<[string, Record<string, unknown>]> = [
+      ['find_model_app', { model: 'shelf' }],
+      ['show_model_app', { model: 'shelf', ids: ['1'] }],
+      ['pick_model_app', { model: 'shelf', query: 'Dune' }],
+      ['multi_pick_model_app', { model: 'shelf' }],
+      ['new_model_app', { model: 'shelf', mode: 'form' }],
+      ['edit_model_app', { model: 'shelf', record_id: '1' }],
+      ['view_selection_app', { selectionId: 'gone' }],
+      ['get_selection', {}],
+      ['select_find_records', { model: 'book', ids: ['1'] }],
+      ['collect_form_data', { model: 'book', fields: {} }],
+      ['get_form_data', {}]
+    ]
+    for (const [tool, args] of unreachable) {
+      const result = await appRegistry.getApp(tool)!.handleToolCall!(args, {})
+      expect({ tool, isError: result.isError }).toEqual({ tool, isError: true })
     }
   })
 

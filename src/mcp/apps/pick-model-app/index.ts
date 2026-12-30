@@ -14,6 +14,7 @@
 import { z } from 'zod'
 
 import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
@@ -198,45 +199,22 @@ export function createPickModelApp({
 
       // Validate: exactly one of model or group
       if (hasGroups && model && group) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ error: 'Provide either model or group, not both.' })
-            }
-          ]
-        }
+        return appError('Provide either model or group, not both.')
       }
 
       if (!model && !group) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: hasGroups
-                  ? `Provide either model (${modelNames.join(', ')}) or group (${groupNames.join(', ')}).`
-                  : `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(
+          hasGroups
+            ? `Provide either model (${modelNames.join(', ')}) or group (${groupNames.join(', ')}).`
+            : `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
+        )
       }
 
       // --- Group search path ---
       if (group) {
         const groupConfig = searchGroups[group]
         if (!groupConfig) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  error: `Unknown group: ${group}. Available: ${groupNames.join(', ')}`
-                })
-              }
-            ]
-          }
+          return appError(`Unknown group: ${group}. Available: ${groupNames.join(', ')}`)
         }
 
         let results: Array<{ id: unknown; display: string; entityType: unknown }> = []
@@ -268,16 +246,7 @@ export function createPickModelApp({
 
       // --- Single-model lookup path (routes through DataLayer.lookupNormalized) ---
       if (!eligible[model!]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model!]!

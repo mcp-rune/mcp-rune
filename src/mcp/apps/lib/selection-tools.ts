@@ -35,6 +35,7 @@
 
 import { z } from 'zod'
 
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext } from './app-shared-entities.js'
@@ -65,16 +66,11 @@ interface AppToolDefinition {
 }
 
 function noSelectionStore(): ToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify({ error: 'Selection store not available' }) }]
-  }
+  return appError('Selection store not available')
 }
 
 function errorResult(message: string, code?: string): ToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify({ error: message, ...(code && { code }) }) }],
-    isError: true
-  }
+  return appError(message, code ? { code } : {})
 }
 
 function notFound(selectionId: unknown): ToolResult {

@@ -13,6 +13,7 @@
 import { z } from 'zod'
 
 import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import {
   getSearchConfig,
@@ -94,16 +95,7 @@ export function createMultiPickModelApp({
       const { model } = args as { model?: string }
 
       if (!model || !eligible[model]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model]!

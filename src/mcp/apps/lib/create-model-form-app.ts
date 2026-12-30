@@ -24,7 +24,7 @@ import {
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
 import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { formatFormSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
+import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
@@ -164,16 +164,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
       }
 
       if (!model || !eligible[model as string]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model as string]!
@@ -193,21 +184,15 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
         )
 
         if (hasUnresolvedRequired) {
-          const instructions = buildAssociationInstructions(unresolved)
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  status: 'associations_needed',
-                  model,
-                  associations: instructions,
-                  message:
-                    'Resolve required associations before opening the form. Optional associations can be skipped.'
-                })
-              }
-            ]
-          }
+          // The form is not opened: the model resolves these first, then calls again.
+          return appError(
+            'Resolve required associations before opening the form. Optional associations can be skipped.',
+            {
+              status: 'associations_needed',
+              model,
+              associations: buildAssociationInstructions(unresolved)
+            }
+          )
         }
       }
 
@@ -302,16 +287,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       const { model, record_id, ...prefillArgs } = args
 
       if (!model || !eligible[model as string]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model as string]!
