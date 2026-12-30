@@ -485,6 +485,9 @@ input[type='checkbox']:not(.mr-check) {
 }
 .mr-table tbody tr {
   transition: background 0.12s;
+}
+/* A row a click opens (the find view's, on a host that takes messages). */
+.mr-table tbody tr.opens {
   cursor: pointer;
 }
 .mr-table tbody tr:hover {
@@ -578,19 +581,22 @@ input[type='checkbox']:not(.mr-check) {
 /* ── row open button (last cell of a list row) ───────────────── */
 .mr-table thead th.open,
 .mr-table tbody td.open {
-  width: 44px;
+  width: 1%;
+  white-space: nowrap;
   padding-left: 0;
   padding-right: 4px;
   text-align: right;
 }
 .mr-open {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-pill);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
   border: var(--border-width) solid transparent;
   background: transparent;
-  color: var(--ink-3);
-  font-family: var(--font-mono);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
   cursor: pointer;
   transition:
     border-color 0.15s,

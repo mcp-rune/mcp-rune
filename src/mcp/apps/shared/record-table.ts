@@ -1,9 +1,9 @@
 /**
  * The table the find and view-selection views share: a header and a cell per
- * column of a list schema, each cell drawn by its kind's renderer, and a last
- * column for the control that acts on a row's record. What a view adds, it
- * passes in: a first column, a line in place of a record that could not be
- * read, and that control.
+ * column of a list schema, each cell drawn by its kind's renderer, and, for a
+ * view that acts on a row's record, a last column for the control that does.
+ * What a view adds, it passes in: a first column, a line in place of a
+ * record that could not be read, and that control.
  */
 
 import type { ListSchema } from '#src/mcp/apps/app-payloads.js'
@@ -18,13 +18,16 @@ export interface RecordRowParts {
   leading?: HTMLTableCellElement
   /** Why the record could not be read: shown across the columns, in place of their cells. */
   error?: string | undefined
-  /** The control that acts on the record, in the row's last cell. */
-  action: HTMLElement
+  /** The control that acts on the record, in the row's last cell; none for a table without one. */
+  action?: HTMLElement
 }
 
 export interface RecordTableOptions {
-  /** The last column: the class of its cells, and the name its header gives it to a screen reader. */
-  action: { className: string; label: string }
+  /**
+   * The last column: the class of its cells, and the name its header gives
+   * it to a screen reader. Absent, the table has no such column.
+   */
+  action?: { className: string; label: string }
   /** The header cell that opens the header row, for a view whose rows open with a cell of their own. */
   leadingHeader?: HTMLTableCellElement
   /** Builds what a row carries beside its columns; `tr` is the row, for a view that listens on it. */
@@ -48,13 +51,15 @@ export function buildRecordTable(
     th.textContent = col.label
     headerRow.appendChild(th)
   }
-  const actionTh = document.createElement('th')
-  actionTh.className = action.className
-  const actionThLabel = document.createElement('span')
-  actionThLabel.className = 'mr-visually-hidden'
-  actionThLabel.textContent = action.label
-  actionTh.appendChild(actionThLabel)
-  headerRow.appendChild(actionTh)
+  if (action) {
+    const actionTh = document.createElement('th')
+    actionTh.className = action.className
+    const actionThLabel = document.createElement('span')
+    actionThLabel.className = 'mr-visually-hidden'
+    actionThLabel.textContent = action.label
+    actionTh.appendChild(actionThLabel)
+    headerRow.appendChild(actionTh)
+  }
   thead.appendChild(headerRow)
   table.appendChild(thead)
 
@@ -79,10 +84,12 @@ export function buildRecordTable(
       }
     }
 
-    const actionTd = document.createElement('td')
-    actionTd.className = action.className
-    actionTd.appendChild(parts.action)
-    tr.appendChild(actionTd)
+    if (action && parts.action) {
+      const actionTd = document.createElement('td')
+      actionTd.className = action.className
+      actionTd.appendChild(parts.action)
+      tr.appendChild(actionTd)
+    }
 
     tbody.appendChild(tr)
   }

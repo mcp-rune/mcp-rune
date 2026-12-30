@@ -31,7 +31,7 @@ import {
 import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
-import { byId, escapeHtml, shownSummary } from '../../shared/helpers.js'
+import { byId, escapeHtml, humanize, shownSummary } from '../../shared/helpers.js'
 import { buildRecordTable } from '../../shared/record-table.js'
 import { createRequestSequence } from '../../shared/request-sequence.js'
 import { createTableSelection } from '../../shared/selection.js'
@@ -135,8 +135,10 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
   selectAllCb.addEventListener('change', () => selection.toggleAll(selectAllCb.checked))
   selectAllTh.appendChild(selectAllCb)
 
+  // A row opens its record only on a host that takes a message from the view.
+  const opens = canAskToShow()
   const table = buildRecordTable(schema, records, {
-    action: { className: 'open', label: 'Open' },
+    ...(opens && { action: { className: 'open', label: 'Open' } }),
     leadingHeader: selectAllTh,
     row: (record, tr) => {
       const label = recordLabel(record, schema)
@@ -153,20 +155,23 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
       })
       cbTd.addEventListener('click', (e) => e.stopPropagation())
       cbTd.appendChild(cb)
+      if (!opens) return { leading: cbTd }
 
+      // Named "Open <record>", whose visible part is "Open".
       const openBtn = document.createElement('button')
       openBtn.type = 'button'
       openBtn.className = 'mr-open'
-      openBtn.textContent = '→'
-      openBtn.setAttribute('aria-label', `Open ${label}`)
+      const recordName = document.createElement('span')
+      recordName.className = 'mr-visually-hidden'
+      recordName.textContent = ` ${label}`
+      openBtn.append('Open', recordName)
       openBtn.addEventListener('click', (e) => {
         e.stopPropagation()
-        openEditForm(record.id)
+        void askToShow(record, label)
       })
 
-      tr.addEventListener('click', () => {
-        openEditForm(record.id)
-      })
+      tr.classList.add('opens')
+      tr.addEventListener('click', () => void askToShow(record, label))
 
       return { leading: cbTd, action: openBtn }
     }
@@ -283,25 +288,29 @@ async function fetchPage(
   }
 }
 
-async function openEditForm(recordId: unknown): Promise<void> {
-  if (!modelName) return
+/** Whether the host takes a text message from the view, which is how a row opens its record. */
+function canAskToShow(): boolean {
+  return Boolean(app.getHostCapabilities()?.message?.text)
+}
 
+/**
+ * Open a row's record: ask the conversation, through a message to the host,
+ * to show it with `show_model_app`, the app that shows a record. A view
+ * cannot open another app itself; the model answers the message.
+ */
+async function askToShow(record: Record<string, unknown>, label: string): Promise<void> {
+  if (!modelName || !listSchema) return
+  const ids = JSON.stringify([String(record.id)])
+  const text =
+    `Show the ${humanize(modelName)} "${label}": ` +
+    `call show_model_app with model "${modelName}" and ids ${ids}.`
   try {
-    const result = await app.callServerTool({
-      name: 'edit_model_app',
-      arguments: { model: modelName, record_id: String(recordId) }
-    })
-    const { error } = readToolResult(result, statusBar)
-    if (error) showStatus(statusBar, 'Error opening record: ' + error, 'error')
-  } catch {
-    try {
-      await app.callServerTool({
-        name: 'find_records',
-        arguments: { model: modelName, record_id: String(recordId) }
-      })
-    } catch (err) {
-      showStatus(statusBar, 'Error opening record: ' + (err as Error).message, 'error')
-    }
+    const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] })
+    if (result.isError)
+      showStatus(statusBar, `The host did not take the request to show ${label}`, 'error')
+    else showStatus(statusBar, `Asked to show ${label}`, 'success')
+  } catch (err) {
+    showStatus(statusBar, `Could not ask to show ${label}: ${(err as Error).message}`, 'error')
   }
 }
 
