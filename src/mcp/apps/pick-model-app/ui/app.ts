@@ -188,7 +188,8 @@ async function sendSelection(): Promise<void> {
 
 async function sendIds(model: string | null, ids: string[]): Promise<void> {
   const args: SelectionArgs = { model, mode: 'ids', ids, total: ids.length }
-  if (sentSelections.has(model)) args.selectionId = sentSelections.get(model)
+  const sent = sentSelections.get(model)
+  if (sent !== undefined) args.selectionId = sent
   const stored = await storeSelection(app, statusBar, 'select_autocomplete_records', args)
   if (stored) sentSelections.set(model, stored.selectionId)
 }

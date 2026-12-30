@@ -66,10 +66,10 @@ export function applyKindRenderers(
 
   for (const [k, hint] of Object.entries(declarative)) {
     const sep = k.indexOf(':')
-    const kind = sep === -1 ? k : k.slice(0, sep)
-    const format = sep === -1 ? undefined : k.slice(sep + 1)
     const render = hintToRenderer(hint)
-    if (render) registerKindRenderer(kind, { render }, { format })
+    if (!render) continue
+    if (sep === -1) registerKindRenderer(k, { render })
+    else registerKindRenderer(k.slice(0, sep), { render }, { format: k.slice(sep + 1) })
   }
 }
 

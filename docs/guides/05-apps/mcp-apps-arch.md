@@ -684,7 +684,7 @@ const outFile = `${target}.html`
 
 Adding a new app to the build is a filesystem-only change: drop in `src/mcp/apps/<new-app>/ui/index.html` and it joins. Its name is then written in two more places, and a test holds them to the directory: `APP_VIEW_NAMES` in `src/mcp/apps/lib/app-view.ts`, and the one `appView('<new-app>')` call of its factory, which gives the factory both the bundle's loader and the `ui://` resource URI.
 
-The views are TypeScript with no framework. Each `ui/index.html` names its `app.ts`, which Vite compiles as it bundles; type-checking is not the bundler's job but `npm run build:check`'s, which runs `tsc` over the views with `src/mcp/apps/tsconfig.json` (`strict`, `noEmit`, the DOM library and no Node types) after the server's own check. A view reads its tool result under the payload type derived from its tool's `outputSchema`, in `src/mcp/apps/app-payloads.ts`, and each handler writes its payload `satisfies` that type; the file's own doc says which parts of a result the schema states and which only an interface does.
+The views are TypeScript with no framework. Each `ui/index.html` names its `app.ts`, which Vite compiles as it bundles; type-checking is not the bundler's job but `npm run build:check`'s, which runs `tsc` over the views with `src/mcp/apps/tsconfig.json` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noEmit`, the DOM library and no Node types) after the server's own check. A view reads its tool result under the payload type derived from its tool's `outputSchema`, in `src/mcp/apps/app-payloads.ts`, and each handler writes its payload `satisfies` that type; the file's own doc says which parts of a result the schema states and which only an interface does.
 
 ### Build Command
 

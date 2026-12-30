@@ -150,7 +150,7 @@ export function readToolResult<T extends object = Record<string, unknown>>(
 interface ParsedResult {
   data?: Record<string, unknown>
   error?: string | null
-  code?: string
+  code?: string | undefined
   failed?: true
 }
 
@@ -233,8 +233,8 @@ function errorMessageOf(text: string | undefined, payload = errorPayloadOf(text)
 /** What a failed tool call says: the message to show, and the message of each field it names. */
 export interface ToolError {
   fieldErrors: Record<string, string>
-  /** Absent when the result says nothing to show: the caller has its own wording for that. */
-  message?: string
+  /** Absent or undefined when the result says nothing to show: the caller has its own wording for that. */
+  message?: string | undefined
 }
 
 /** A value a form may print as a message: never an object or a list, which read as `[object Object]` or as items run together. */

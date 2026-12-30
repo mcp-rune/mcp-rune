@@ -10,10 +10,15 @@ import type { JsonSchema } from '#src/mcp/protocol/protocol-definitions.js'
 
 import { enumMembershipError } from './helpers.js'
 
+/**
+ * What a definition carries for its kind's facets. A field may be absent or
+ * `undefined`: `kindOptsFrom` copies all three whether or not the definition
+ * sets them.
+ */
 export interface KindOpts {
-  format?: string
-  enumValues?: string[]
-  max?: number
+  format?: string | undefined
+  enumValues?: string[] | undefined
+  max?: number | undefined
 }
 
 /**

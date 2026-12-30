@@ -17,7 +17,7 @@ export interface RecordRowParts {
   /** The cell that opens the row, before its columns. */
   leading?: HTMLTableCellElement
   /** Why the record could not be read: shown across the columns, in place of their cells. */
-  error?: string
+  error?: string | undefined
   /** The control that acts on the record, in the row's last cell. */
   action: HTMLElement
 }
