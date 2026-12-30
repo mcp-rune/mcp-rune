@@ -6,7 +6,7 @@ const { mockLogger, mockExtractBearerToken, mockSendUnauthorized } = vi.hoisted(
     error: vi.fn()
   },
   mockExtractBearerToken: vi.fn(),
-  mockSendUnauthorized: vi.fn((_req, res) => {
+  mockSendUnauthorized: vi.fn((res) => {
     res.status(401).json({ error: 'unauthorized' })
   })
 }))
@@ -122,7 +122,7 @@ describe('lib/mcp/middleware/mcp-auth', () => {
 
       await middleware(mockReq, mockRes, mockNext)
 
-      expect(mockSendUnauthorized).toHaveBeenCalledWith(mockReq, mockRes, 'https://example.com', [])
+      expect(mockSendUnauthorized).toHaveBeenCalledWith(mockRes, 'https://example.com/mcp', [])
       expect(logger.info).toHaveBeenCalledWith(
         'No Bearer token in request',
         expect.objectContaining({ service: 'svc', requestId: 'rid' })

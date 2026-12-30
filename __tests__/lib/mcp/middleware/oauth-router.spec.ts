@@ -129,11 +129,9 @@ describe('lib/mcp/middleware/oauth-router', () => {
   })
 
   describe('sendUnauthorized', () => {
-    let mockReq
     let mockRes
 
     beforeEach(() => {
-      mockReq = { path: '/mcp' }
       mockRes = {
         setHeader: vi.fn(),
         status: vi.fn().mockReturnThis(),
@@ -142,7 +140,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
     })
 
     it('should set WWW-Authenticate header with resource_metadata URL', () => {
-      sendUnauthorized(mockReq, mockRes, 'https://example.com')
+      sendUnauthorized(mockRes, 'https://example.com/mcp')
 
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'WWW-Authenticate',
@@ -151,13 +149,13 @@ describe('lib/mcp/middleware/oauth-router', () => {
     })
 
     it('should return 401 status', () => {
-      sendUnauthorized(mockReq, mockRes, 'https://example.com')
+      sendUnauthorized(mockRes, 'https://example.com/mcp')
 
       expect(mockRes.status).toHaveBeenCalledWith(401)
     })
 
     it('should return JSON error response', () => {
-      sendUnauthorized(mockReq, mockRes, 'https://example.com')
+      sendUnauthorized(mockRes, 'https://example.com/mcp')
 
       expect(mockRes.json).toHaveBeenCalledWith({
         error: 'unauthorized',
@@ -166,26 +164,27 @@ describe('lib/mcp/middleware/oauth-router', () => {
       })
     })
 
-    it('should use base URL for non-mcp endpoints', () => {
-      mockReq.path = '/oauth/token'
+    // RFC 9728 §3.3: the metadata a challenge points at names, as its
+    // resource, the URL the client connected to; under a path prefix that
+    // may be the base path itself.
+    it('points at the metadata of the resource it is given, path prefix included', () => {
+      sendUnauthorized(mockRes, 'https://example.com/my-mcp-server')
+      sendUnauthorized(mockRes, 'https://example.com/my-mcp-server/mcp')
 
-      sendUnauthorized(mockReq, mockRes, 'https://example.com')
-
-      expect(mockRes.setHeader).toHaveBeenCalledWith(
-        'WWW-Authenticate',
-        'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/"'
-      )
+      expect(mockRes.setHeader.mock.calls.map(([, value]) => value)).toEqual([
+        'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/my-mcp-server"',
+        'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/my-mcp-server/mcp"'
+      ])
     })
 
-    it('should handle path prefix in baseUrl', () => {
-      mockReq.path = '/my-mcp-server/mcp'
-
-      sendUnauthorized(mockReq, mockRes, 'https://example.com/my-mcp-server')
+    it('names invalid_token when the request presented a token that is not active', () => {
+      sendUnauthorized(mockRes, 'https://example.com/mcp', [], { invalidToken: true })
 
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'WWW-Authenticate',
-        'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource/my-mcp-server/mcp"'
+        'Bearer error="invalid_token", resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp"'
       )
+      expect(mockRes.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'invalid_token' }))
     })
   })
 

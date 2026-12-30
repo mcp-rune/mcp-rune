@@ -61,8 +61,14 @@ export interface McpAuthOptions {
   oauth: OAuthService | null
   /** Static token used when oauth is null (token mode). */
   accessToken: string | null
-  /** Public base URL — passed to `sendUnauthorized` for the WWW-Authenticate header. */
+  /** Public base URL, path prefix included: the endpoints' URLs are built from it for the WWW-Authenticate header. */
   baseUrl: string
+  /**
+   * The path prefix the endpoints are mounted under; empty by default. Under
+   * one, a request to the prefix itself is challenged as the resource
+   * `baseUrl`, and one to `${pathPrefix}/mcp` as `${baseUrl}/mcp`.
+   */
+  pathPrefix?: string
   serviceName: string
   /** Scope enforcement (OAuth mode only); see `src/mcp/scope-enforcement.ts`. */
   scopes?: ScopeEnforcement
@@ -126,10 +132,14 @@ export function createMcpAuthMiddleware({
   oauth,
   accessToken,
   baseUrl,
+  pathPrefix = '',
   serviceName,
   scopes = {}
 }: McpAuthOptions): RequestHandler {
   const basicScopes = resourceScopes(parseScope(oauth?.scopes))
+  /** The URL the client connected to: the base path under a prefix, or `/mcp`. */
+  const resourceOf = (req: Request): string =>
+    pathPrefix !== '' && req.path.replace(/\/$/, '') === pathPrefix ? baseUrl : `${baseUrl}/mcp`
 
   return (req: Request, res: Response, next: NextFunction): void => {
     if (req.query.access_token) {
@@ -168,7 +178,7 @@ export function createMcpAuthMiddleware({
         method: req.method,
         requestId: authReq.requestId
       })
-      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      sendUnauthorized(res, resourceOf(req), challengeScopes)
       return
     }
 
@@ -179,7 +189,7 @@ export function createMcpAuthMiddleware({
         method: req.method,
         requestId: authReq.requestId
       })
-      sendUnauthorized(req, res, baseUrl, challengeScopes, { invalidToken: true })
+      sendUnauthorized(res, resourceOf(req), challengeScopes, { invalidToken: true })
       return
     }
 
@@ -195,7 +205,7 @@ export function createMcpAuthMiddleware({
         requestId: authReq.requestId,
         missingScopes: missing
       })
-      sendInsufficientScope(req, res, baseUrl, stepUpScopes(req, requiredScopes, introspection))
+      sendInsufficientScope(res, resourceOf(req), stepUpScopes(req, requiredScopes, introspection))
       return
     }
 

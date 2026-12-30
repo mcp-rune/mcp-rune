@@ -46,6 +46,13 @@
  * its token grants (`grantedScopes` on the request the `createServer` option
  * receives), so it lists only what they satisfy.
  *
+ * Under a `pathPrefix`, the endpoint answers at `${baseUrl}/mcp` and at
+ * `${baseUrl}` itself, and in OAuth mode each is a resource of its own: its
+ * 401 points at its own Protected Resource Metadata, served at the origin
+ * root and naming the URL the client connected to (RFC 9728 §3.3), and a
+ * token bound to either is accepted. `baseUrl` is the public URL, prefix
+ * included.
+ *
  * Implements:
  * - MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25, stateless)
  * - RFC9728: OAuth 2.0 Protected Resource Metadata (OAuth mode only)
@@ -84,7 +91,8 @@ import {
 } from './middleware/mcp-auth.js'
 import {
   authorizationServerUnavailableHandler,
-  createOAuthRouter
+  createOAuthRouter,
+  createProtectedResourceMetadataRouter
 } from './middleware/oauth-router.js'
 import { createOriginCheckMiddleware } from './middleware/origin-check.js'
 import { createRateLimitMiddleware } from './middleware/rate-limit.js'
@@ -249,6 +257,10 @@ export class HttpServer {
     // OAuthService.introspectToken. Inject here so the two halves cannot drift.
     if (this.oauth) {
       this.oauth.applyDefaultResourceUri(`${this.baseUrl}/mcp`)
+      // Under a path prefix the base path is an endpoint too, a resource of
+      // its own (RFC 9728 §3.3): a client that connected there holds a
+      // token for it.
+      if (this.pathPrefix) this.oauth.acceptResourceUri(this.baseUrl)
     }
 
     this.mcpHandler = createHttpRequestHandler(
@@ -367,17 +379,27 @@ export class HttpServer {
 
     // OAuth routes (well-known endpoints, token, register, etc.) -- OAuth mode only.
     //
-    // When mounted under a non-empty pathPrefix, the framework cannot serve the
-    // RFC 9728 Protected Resource Metadata endpoints itself: `.well-known` URIs
-    // are origin-scoped (RFC 9728 §3.1), so they must live at the origin root
-    // and be served by the upstream reverse proxy. The WWW-Authenticate header
-    // still advertises the correct origin-rooted URL.
+    // When mounted under a non-empty pathPrefix, the router under the prefix
+    // cannot serve the RFC 9728 Protected Resource Metadata endpoints:
+    // `.well-known` URIs are origin-scoped (RFC 9728 §3.1). The documents of
+    // both endpoints, `${baseUrl}/mcp` and `${baseUrl}`, are served at the
+    // origin root instead, each naming the URL a client connected to; a
+    // reverse proxy forwards those paths, or serves the same documents.
     if (this.oauth) {
       const oauthRouter = createOAuthRouter({
         oauth: this.oauth,
         mcpName: this.mcp.name,
         serveProtectedResourceMetadata: this.pathPrefix === ''
       })
+      if (this.pathPrefix) {
+        this.app.use(
+          createProtectedResourceMetadataRouter({
+            oauth: this.oauth,
+            mcpName: this.mcp.name,
+            resources: [this.oauth.resourceUri ?? `${this.baseUrl}/mcp`, this.baseUrl]
+          })
+        )
+      }
       this.app.use(prefix, oauthRouter)
     }
 
@@ -401,6 +423,7 @@ export class HttpServer {
       oauth: this.oauth,
       accessToken: this.accessToken,
       baseUrl: this.baseUrl,
+      pathPrefix: this.pathPrefix,
       serviceName: this.mcp.name,
       scopes: this._scopes
     })

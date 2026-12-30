@@ -209,6 +209,8 @@ export class OAuthService {
   private _introspectionCacheTTL: number
   private _introspectionCacheMaxSize: number
   private _backendTokens = new BackendTokenCache()
+  /** The other resources a token's audience may name, normalised; see `acceptResourceUri`. */
+  private _otherResourceUris = new Set<string>()
 
   constructor(options: OAuthServiceOptions) {
     this.authServerUrl = options.authServerUrl
@@ -262,6 +264,27 @@ export class OAuthService {
     validateResourceUri(uri)
     refuseOwnResource(this.backend, uri, this.clientId)
     this.resourceUri = uri
+  }
+
+  /**
+   * Accept, besides `resourceUri`, a token whose audience names `uri`: another
+   * URL this server answers on as a resource of its own. `HttpServer` calls it
+   * for the base path it answers under a path prefix. Validated as
+   * `resourceUri` is, and refused when the backend option names it.
+   */
+  acceptResourceUri(uri: string): void {
+    validateResourceUri(uri)
+    refuseOwnResource(this.backend, uri, this.clientId)
+    this._otherResourceUris.add(normalizedResource(uri))
+  }
+
+  /** Whether `aud` names this server: `resourceUri`, or a URL `acceptResourceUri` added. */
+  private _namesThisResource(aud: string): boolean {
+    const audience = normalizedResource(aud)
+    return (
+      (this.resourceUri !== null && audience === normalizedResource(this.resourceUri)) ||
+      this._otherResourceUris.has(audience)
+    )
   }
 
   /**
@@ -465,8 +488,7 @@ export class OAuthService {
         // Compared in the form two spellings of one resource share, so an
         // audience differing only in the case of its scheme or host, a default
         // port or a trailing slash is this resource (RFC 3986 §6.2.2–6.2.3).
-        const ownResource = normalizedResource(this.resourceUri)
-        if (!audList.some((value) => normalizedResource(value) === ownResource)) {
+        if (!audList.some((value) => this._namesThisResource(value))) {
           const actualAud = Array.isArray(aud) ? aud.join(', ') : aud
           const error = new AudienceMismatchError(this.resourceUri, actualAud)
 
