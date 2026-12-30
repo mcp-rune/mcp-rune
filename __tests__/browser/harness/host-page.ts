@@ -23,6 +23,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import {
   AppBridge,
   buildAllowAttribute,
+  type McpUiAppCapabilities,
   type McpUiHostContext,
   type McpUiResourceMeta,
   PostMessageTransport
@@ -47,6 +48,8 @@ export interface HostRecord {
   sizes: Array<{ width?: number; height?: number }>
   /** Every link the view asked the host to open. */
   links: string[]
+  /** The capabilities the view declared at `ui/initialize`, once it initialized. */
+  appCapabilities?: McpUiAppCapabilities
 }
 
 export interface OpenOptions {
@@ -118,6 +121,7 @@ async function open(
   record.messages = []
   record.sizes = []
   record.links = []
+  delete record.appCapabilities
 
   const mcp = await client()
   const { tools } = await mcp.listTools()
@@ -170,7 +174,10 @@ async function open(
     if (height !== undefined) iframe.style.height = `${height}px`
   }
   const initialized = new Promise<void>((resolve) => {
-    appBridge.oninitialized = () => resolve()
+    appBridge.oninitialized = () => {
+      record.appCapabilities = appBridge.getAppCapabilities()
+      resolve()
+    }
   })
   await appBridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!))
   bridge = appBridge

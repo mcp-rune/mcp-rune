@@ -21,7 +21,7 @@ import { appsWithViews, assertBundleBuilt } from './view-harness.js'
 const BUDGET_KB = 275
 const BUNDLE_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps/dist')
 
-it('every bundled view stays within its size budget', () => {
+it('every bundle stays within the budget', () => {
   const views = appsWithViews()
   const over: string[] = []
   for (const appName of views) {
