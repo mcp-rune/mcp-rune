@@ -508,6 +508,35 @@ describe('createSelectionTools', () => {
       })
     })
 
+    it('a filter selection stored without a total materializes every matching record', async () => {
+      const selectionStore = new InMemorySelectionStore()
+      const selectionId = await stored(selectionStore, {
+        model: 'activity',
+        mode: 'filter',
+        filters: { status: 'open' }
+      })
+      const dataLayer = {
+        ...acceptingFilters,
+        async searchNormalized() {
+          return {
+            records: [{ id: 'a1' }, { id: 'a2' }],
+            pagination: { page: 1, per_page: 100, total: 2 }
+          }
+        }
+      }
+
+      const result = await materializeTool.handleToolCall(
+        { selectionId },
+        { selectionStore, dataLayer, principal }
+      )
+
+      expect(result.isError).toBeFalsy()
+      expect(await selectionStore.get(principal, selectionId)).toMatchObject({
+        mode: 'ids',
+        ids: ['a1', 'a2']
+      })
+    })
+
     describe('against the filters a model declares', () => {
       class Activity {
         static api = { endpoint: 'activities' }

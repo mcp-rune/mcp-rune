@@ -447,8 +447,9 @@ export function createSharedSelectionTools(
           return errorResult(new SelectionSizeError(matching).message)
         }
         // The selection stands for the records the user saw counted; more
-        // matching now are records the user never selected.
-        if (matching > existing.total) {
+        // matching now are records the user never selected. A selection
+        // stored without a total (0) has no count to hold it to.
+        if (existing.total > 0 && matching > existing.total) {
           return errorResult(
             `Selection ${selectionId} was made of ${existing.total} ${model} record(s), and its filters now match ${matching}, ` +
               'so it is not materialized. Select the records again.',

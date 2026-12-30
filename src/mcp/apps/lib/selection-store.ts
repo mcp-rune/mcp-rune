@@ -16,7 +16,8 @@
  * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first, and no selection holding
  * more than `IDS_PER_SELECTION` IDs. A filter-mode selection keeps the text
  * `query` it was stored with beside its filters, since together they name the
- * records the user saw, and its `total`, the count the user selected.
+ * records the user saw, and its `total`, the count the user selected; a
+ * `total` of 0 means the selection was stored without one.
  *
  * Each `set()` call accepts a `strategy`:
  *   - `'replace'` (default): store the selection under a new handle, or over
