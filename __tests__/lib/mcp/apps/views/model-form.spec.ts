@@ -1,0 +1,431 @@
+/**
+ * The form views' rules: the searchable select, the errors a refused submit
+ * marks, the names of grouped fields, what a direct save tells the model and
+ * what a re-delivered result leaves alone.
+ *
+ * Each view is mounted from its source against a scripted host
+ * (`view-source-harness.ts`) and sent, as its tool result, a form of the
+ * tasks domain of the shape `app-payloads.ts` declares. The journeys a
+ * person walks by keyboard through the same rules are in the browser suite
+ * (`__tests__/browser/form-views.browser.spec.ts`); here is what the view
+ * does, not how a browser draws it.
+ */
+
+import type { CallToolResult } from '@modelcontextprotocol/client'
+import { fireEvent, waitFor, within } from '@testing-library/dom'
+
+import type { AppFormFieldDefinition, FormPayload } from '#src/mcp/apps/app-payloads.js'
+
+import {
+  assertEveryBundleBuilt,
+  bundleHtml,
+  type CallTool,
+  jsonResult,
+  type MountedView,
+  type MountOptions
+} from './view-harness.js'
+import { mountView } from './view-source-harness.js'
+
+beforeAll(assertEveryBundleBuilt)
+
+const views: MountedView[] = []
+
+afterEach(async () => {
+  await Promise.all(views.splice(0).map((view) => view.close()))
+})
+
+async function render(
+  app: string,
+  payload: object,
+  callTool: CallTool = async () => jsonResult({}),
+  options: MountOptions = {}
+) {
+  const view = await mountView(bundleHtml(app), callTool, options)
+  views.push(view)
+  await view.sendToolResult(jsonResult(payload))
+  return { view, screen: within(view.document.body) }
+}
+
+const PROJECTS = Array.from({ length: 12 }, (_, index) => ({
+  value: String(index + 1),
+  label: `Project ${index + 1}`
+}))
+
+function field(
+  name: string,
+  type: string,
+  rest: Partial<AppFormFieldDefinition> = {}
+): AppFormFieldDefinition {
+  const label = name.replace(/_ids?$/, '').replace(/_/g, ' ')
+  return {
+    name,
+    type,
+    label: label[0]!.toUpperCase() + label.slice(1),
+    group: 'main',
+    required: false,
+    ...rest
+  }
+}
+
+const PROJECT = field('project_id', 'select', {
+  options: PROJECTS,
+  association: { model: 'project', endpoint: '/projects', labelField: 'name' }
+})
+
+function taskForm(fields: AppFormFieldDefinition[], overrides: Partial<FormPayload> = {}) {
+  return {
+    schema: {
+      model: 'task',
+      title: 'Create Task',
+      fieldsets: [
+        { key: 'task', title: 'Task', description: '', required: true, groups: ['main'] }
+      ],
+      fields
+    },
+    defaults: {},
+    mode: 'create',
+    submitMode: 'direct',
+    ...overrides
+  } satisfies FormPayload
+}
+
+function fieldOf(view: MountedView, name: string): HTMLElement {
+  return view.document.querySelector(`.mr-field[data-field="${name}"]`) as HTMLElement
+}
+
+/** The text of the elements an element's `aria-describedby` names. */
+function descriptionOf(view: MountedView, element: Element): string {
+  return (element.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => view.document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+}
+
+function failure(payload: unknown): CallToolResult {
+  return { isError: true, content: [{ type: 'text', text: JSON.stringify(payload) }] }
+}
+
+describe('the searchable select', () => {
+  it('choosing in the searchable select enables Done and shows the fields that depend on it', async () => {
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([
+        { ...PROJECT, required: true },
+        field('milestone', 'text', { visibleWhen: { field: 'project_id', notEquals: '' } })
+      ])
+    )
+    const project = await screen.findByRole('combobox', { name: /Project/ })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+    expect(done.disabled).toBe(true)
+    expect(fieldOf(view, 'milestone').style.display).toBe('none')
+
+    project.focus()
+    fireEvent.keyDown(project, { key: 'ArrowDown' })
+    fireEvent.input(project, { target: { value: 'project 7' } })
+    fireEvent.keyDown(project, { key: 'Enter' })
+
+    expect((project as HTMLInputElement).value).toBe('Project 7')
+    expect(done.disabled).toBe(false)
+    expect(fieldOf(view, 'milestone').style.display).toBe('')
+
+    // Emptying the field takes the value away again.
+    fireEvent.input(project, { target: { value: '' } })
+    expect(done.disabled).toBe(true)
+    expect(fieldOf(view, 'milestone').style.display).toBe('none')
+  })
+
+  it('answers the keys of the combobox pattern, and its list is named by the field', async () => {
+    const { view, screen } = await render('new-model-app', taskForm([PROJECT]))
+    const project = (await screen.findByRole('combobox', { name: 'Project' })) as HTMLInputElement
+    const listbox = view.document.getElementById(project.getAttribute('aria-controls')!)!
+    const value = () => (view.document.getElementById('project_id') as HTMLInputElement).value
+    const activeOption = () =>
+      view.document.getElementById(project.getAttribute('aria-activedescendant') ?? '')?.textContent
+    const key = (k: string, init: Record<string, unknown> = {}) =>
+      fireEvent.keyDown(project, { key: k, ...init })
+    project.focus()
+
+    expect(project.getAttribute('aria-expanded')).toBe('false')
+
+    key('ArrowDown', { altKey: true })
+    expect(project.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('listbox', { name: 'Project' })).toBe(listbox)
+    expect(activeOption()).toBeUndefined()
+    key('ArrowDown')
+    expect(activeOption()).toBe('Project 1')
+    key('End')
+    expect(activeOption()).toBe('Project 12')
+    key('Home')
+    expect(activeOption()).toBe('Project 1')
+    key('ArrowUp')
+    expect(activeOption()).toBe('Project 1')
+    key('Escape')
+    expect(project.getAttribute('aria-expanded')).toBe('false')
+
+    key('ArrowUp')
+    expect(activeOption()).toBe('Project 12')
+    key('ArrowUp')
+    key('ArrowUp', { altKey: true })
+    expect([project.value, value()]).toEqual(['Project 11', '11'])
+    expect(within(listbox).getByRole('option', { hidden: true, name: 'Project 11' })).toBeTruthy()
+
+    // Down on a closed list opens it on the chosen option.
+    key('ArrowDown')
+    expect(activeOption()).toBe('Project 11')
+    expect(
+      within(listbox)
+        .getByRole('option', { hidden: true, name: 'Project 11' })
+        .getAttribute('aria-selected')
+    ).toBe('true')
+    key('Escape')
+
+    // A filter nobody chose from is dropped on leaving the field.
+    fireEvent.input(project, { target: { value: 'nothing like it' } })
+    expect(screen.getByText('No matches').hidden).toBe(false)
+    fireEvent.blur(project)
+    expect([project.value, value()]).toEqual(['Project 11', '11'])
+
+    // A click opens every option, and one is chosen by the mouse.
+    fireEvent.click(project)
+    expect(within(listbox).getAllByRole('option', { hidden: true })).toHaveLength(12)
+    fireEvent.mouseDown(within(listbox).getByRole('option', { hidden: true, name: 'Project 3' }))
+    expect([project.value, value()]).toEqual(['Project 3', '3'])
+
+    // Escape on a closed list empties the field.
+    key('Escape')
+    expect([project.value, value()]).toEqual(['', ''])
+  })
+})
+
+describe('field errors', () => {
+  it('a field error is announced on its input and focus moves to the first invalid field', async () => {
+    const answers = [
+      failure({
+        error: {
+          message: 'Validation failed',
+          errors: { status: 'is not allowed', title: 'has already been taken' }
+        }
+      }),
+      jsonResult({ status: 'created', model: 'task', id: '9' })
+    ]
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([
+        field('title', 'text', { required: true }),
+        field('notes', 'textarea'),
+        field('status', 'select', {
+          options: [
+            { value: 'todo', label: 'To do' },
+            { value: 'done', label: 'Done' }
+          ]
+        })
+      ]),
+      async () => answers.shift()!
+    )
+    const title = await screen.findByRole('textbox', { name: /Title/ })
+    const status = screen.getByRole('combobox', { name: 'Status' })
+    fireEvent.input(title, { target: { value: 'Book the venue' } })
+    fireEvent.change(status, { target: { value: 'done' } })
+    const done = screen.getByRole('button', { name: /Done/ })
+    done.focus()
+
+    fireEvent.click(done)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Validation failed')
+    expect(title.getAttribute('aria-invalid')).toBe('true')
+    expect(descriptionOf(view, title)).toBe('has already been taken')
+    expect(status.getAttribute('aria-invalid')).toBe('true')
+    expect(descriptionOf(view, status)).toBe('is not allowed')
+    expect(screen.getByRole('textbox', { name: 'Notes' }).hasAttribute('aria-invalid')).toBe(false)
+    expect(view.document.activeElement).toBe(title)
+
+    // Corrected and saved: no field is marked any more.
+    fireEvent.input(title, { target: { value: 'Book the hall' } })
+    await waitFor(() => expect((done as HTMLButtonElement).disabled).toBe(false), {
+      container: view.document.body
+    })
+    fireEvent.click(done)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Task created'), {
+      container: view.document.body
+    })
+    expect(title.hasAttribute('aria-invalid')).toBe(false)
+    expect(descriptionOf(view, title)).toBe('')
+  })
+
+  it('a value its control refuses is marked on the field before anything is sent', async () => {
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([
+        field('title', 'text', { required: true }),
+        field('estimate', 'number', { validation: { min: 1, max: 40 } })
+      ])
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    const estimate = screen.getByRole('spinbutton', { name: 'Estimate' }) as HTMLInputElement
+    fireEvent.input(estimate, { target: { value: '99' } })
+    Object.defineProperty(estimate, 'validity', { value: { valid: false } })
+    Object.defineProperty(estimate, 'validationMessage', {
+      value: 'Value must be less than or equal to 40.'
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('1 field is not valid')
+    expect(descriptionOf(view, estimate)).toBe('Value must be less than or equal to 40.')
+    expect(view.document.activeElement).toBe(estimate)
+    expect(view.toolCalls).toEqual([])
+  })
+})
+
+describe('the names of grouped fields', () => {
+  it('a multiselect and a checkbox group are named by their label', async () => {
+    const { screen } = await render(
+      'new-model-app',
+      taskForm([
+        field('tag_ids', 'multiselect', {
+          options: [
+            { value: '1', label: 'Urgent' },
+            { value: '2', label: 'Home' }
+          ]
+        }),
+        field('channels', 'checkbox_group', {
+          required: true,
+          options: [
+            { value: 'email', label: 'Email' },
+            { value: 'chat', label: 'Chat' }
+          ]
+        })
+      ])
+    )
+
+    const tags = await screen.findByRole('group', { name: 'Tag' })
+    expect(
+      within(tags)
+        .getAllByRole('checkbox')
+        .map((box) => box.getAttribute('value'))
+    ).toEqual(['1', '2'])
+    const channels = screen.getByRole('group', { name: /^Channels/ })
+    expect(within(channels).getByRole('checkbox', { name: 'Email' })).toBeTruthy()
+  })
+
+  it('a checkbox is named once, by its own label', async () => {
+    const { screen } = await render(
+      'new-model-app',
+      taskForm([field('pinned', 'checkbox'), field('archived', 'checkbox', { required: true })])
+    )
+
+    expect(await screen.findByRole('checkbox', { name: 'Pinned' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Archived *' })).toBeTruthy()
+  })
+})
+
+describe('what a direct save tells the model', () => {
+  const MESSAGES: MountOptions = {
+    hostCapabilities: { message: { text: {} }, updateModelContext: { text: {} } }
+  }
+
+  it('a direct save tells the model through a message in the conversation', async () => {
+    const created = await render(
+      'new-model-app',
+      taskForm([field('title', 'text', { required: true })]),
+      async () => jsonResult({ status: 'created', model: 'task', id: '9' }),
+      MESSAGES
+    )
+    fireEvent.input(await created.screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    fireEvent.click(created.screen.getByRole('button', { name: /Done/ }))
+    await waitFor(
+      () => expect(created.view.messages).toEqual(['Task created in the form (id 9).']),
+      {
+        container: created.view.document.body
+      }
+    )
+    expect(created.view.modelContext).toEqual([])
+  })
+
+  it('a direct save of an edit names the record it updated', async () => {
+    const updated = await render(
+      'edit-model-app',
+      taskForm([field('title', 'text', { required: true })], {
+        mode: 'update',
+        recordId: '5',
+        defaults: { title: 'Write the guide' }
+      }),
+      async () => jsonResult({ status: 'updated', model: 'task', id: '5' }),
+      MESSAGES
+    )
+    fireEvent.input(await updated.screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Write the tutorial' }
+    })
+    fireEvent.click(updated.screen.getByRole('button', { name: /Done/ }))
+    await waitFor(
+      () => expect(updated.view.messages).toEqual(['Task updated in the form (id 5).']),
+      {
+        container: updated.view.document.body
+      }
+    )
+  })
+
+  it('a host that takes no message is told through the model context instead', async () => {
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([field('title', 'text', { required: true })]),
+      async () => jsonResult({ status: 'created', model: 'task', id: '9' })
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+
+    await waitFor(() => expect(view.modelContext).toEqual(['Task created in the form (id 9).']), {
+      container: view.document.body
+    })
+    expect(view.messages).toEqual([])
+  })
+})
+
+describe('a re-delivered tool result', () => {
+  const tool = { name: 'new_model_app', inputSchema: { type: 'object' as const } }
+
+  it('a re-delivered tool result does not overwrite what the user typed', async () => {
+    const payload = taskForm(
+      [field('title', 'text', { required: true }), field('notes', 'textarea'), PROJECT],
+      { defaults: { title: 'Draft', notes: 'From the model' } }
+    )
+    const { view, screen } = await render('new-model-app', payload, undefined, {
+      hostContext: { toolInfo: { id: 41, tool } }
+    })
+    const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+    const project = screen.getByRole('combobox', { name: 'Project' }) as HTMLInputElement
+    fireEvent.input(title, { target: { value: 'Book the venue' } })
+    fireEvent.click(project)
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Project 4' }))
+
+    // The host delivers the same call's result again, with what the model now holds.
+    await view.sendToolResult(
+      jsonResult({ ...payload, defaults: { title: 'Draft', notes: 'Updated by the model' } })
+    )
+    const notes = () => screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement
+    await waitFor(() => expect(notes().value).toBe('Updated by the model'), {
+      container: view.document.body
+    })
+    expect(screen.getByRole('textbox', { name: /Title/ })).toBe(title)
+    expect(title.value).toBe('Book the venue')
+    expect(project.value).toBe('Project 4')
+
+    // A result of another call is a new form.
+    view.setHostContext({ toolInfo: { id: 42, tool } })
+    await view.sendToolResult(jsonResult(payload))
+    await waitFor(
+      () =>
+        expect((screen.getByRole('textbox', { name: /Title/ }) as HTMLInputElement).value).toBe(
+          'Draft'
+        ),
+      { container: view.document.body }
+    )
+  })
+})

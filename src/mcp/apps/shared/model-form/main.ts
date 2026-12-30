@@ -29,6 +29,7 @@ import {
 import { createApp } from '../apps-client.js'
 import { byId, humanize, required } from '../helpers.js'
 import { getKindRenderer } from '../kind-renderers.js'
+import { type Combobox, comboboxInputId, createCombobox } from './combobox.js'
 
 /** The value of each field, by field name. */
 type FieldValues = Record<string, unknown>
@@ -54,6 +55,12 @@ export async function initModelFormApp(): Promise<void> {
   let baseline: FieldValues | null = null // the stored record an edit diffs against, as field values
   let submitting = false // a submit call is in flight
   let created = false // a create succeeded: the record exists, Done stays off
+  // The host's id of the tool call the form was drawn for (`toolInfo.id`),
+  // null when the host gives none; undefined until the form is drawn.
+  let drawnFor: string | null | undefined
+  const edited = new Set<string>() // the fields the user changed since the form was drawn
+  const searchables = new Map<string, Combobox>() // the searchable selects, by field
+  let visibilityRules: Array<() => void> = [] // re-evaluates each field's visibleWhen
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -76,7 +83,15 @@ export async function initModelFormApp(): Promise<void> {
       return
     }
 
-    if (data.schema) {
+    // A host may deliver a call's result again, as when it re-renders the
+    // conversation: the form already drawn for that call keeps what the user
+    // typed, and takes only the values of the fields they left alone.
+    const call = toolCallId()
+    const redelivered =
+      drawnFor !== undefined && call === drawnFor && data.schema?.model === modelName
+    const before = baseline
+
+    if (data.schema && !redelivered) {
       formSchema = data.schema
       modelName = data.schema.model
       formMode = data.mode || 'create'
@@ -84,20 +99,32 @@ export async function initModelFormApp(): Promise<void> {
       recordId = data.recordId || null
       hiddenValues = data.hiddenValues || {}
       parentContext = data.parentContext || null
+      drawnFor = call
+      edited.clear()
       renderForm(data.schema)
+    }
+    if (data.schema) {
       if (formMode === 'update') {
         const unset = Object.fromEntries(data.schema.fields.map((f) => [f.name, null]))
         prefillForm({ ...unset, ...data.defaults })
       } else if (data.defaults) {
         prefillForm(data.defaults)
       }
-      updateSubmitGate()
     } else {
       prefillForm(data.defaults || data)
-      updateSubmitGate()
     }
-    baseline = formMode === 'update' ? readFields() : null
+    updateSubmitGate()
+    // An edit diffs against the stored record: a field the user changed keeps
+    // the stored value it was changed from.
+    const kept = Object.fromEntries([...edited].map((name) => [name, before?.[name] ?? null]))
+    baseline = formMode === 'update' ? { ...readFields(), ...kept } : null
   })
+
+  /** The host's id of the tool call this view renders, or null when it gives none. */
+  function toolCallId(): string | null {
+    const id = app.getHostContext()?.toolInfo?.id
+    return id === undefined || id === null ? null : String(id)
+  }
 
   initApp(app)
   await connectApp(app)
@@ -210,17 +237,19 @@ export async function initModelFormApp(): Promise<void> {
     container.className = STACKED_TYPES.has(field.type) ? 'mr-field mr-field--stacked' : 'mr-field'
     container.dataset.field = field.name
 
-    // Label
-    const label = document.createElement('label')
-    label.setAttribute('for', field.name)
-    label.textContent = field.label
-    if (field.required) {
-      const req = document.createElement('span')
-      req.className = 'mr-flabel__req'
-      req.textContent = ' *'
-      label.appendChild(req)
+    // Label. A checkbox is named by the label that wraps it, so it has no
+    // other; a group of checkboxes is named by this text through its id; a
+    // searchable select by a label for the textbox a person types in.
+    if (field.type !== 'checkbox') {
+      const grouped = GROUP_TYPES.has(field.type)
+      const label = document.createElement(grouped ? 'span' : 'label')
+      label.id = labelId(field.name)
+      if (grouped) label.className = 'mr-flabel'
+      else label.setAttribute('for', isSearchable(field) ? comboboxInputId(field.name) : field.name)
+      label.textContent = field.label
+      if (field.required) label.appendChild(requiredMark())
+      container.appendChild(label)
     }
-    container.appendChild(label)
 
     // Input element based on type
     switch (field.type) {
@@ -241,9 +270,7 @@ export async function initModelFormApp(): Promise<void> {
         break
       case 'select':
         container.appendChild(
-          field.options && field.options.length > 10
-            ? createSearchableSelect(field)
-            : createSelect(field)
+          isSearchable(field) ? createSearchableSelect(field) : createSelect(field)
         )
         break
       case 'multiselect':
@@ -274,13 +301,32 @@ export async function initModelFormApp(): Promise<void> {
     if (field.optionsError || field.optionsTotal) {
       const hint = document.createElement('span')
       hint.className = 'mr-fhint'
+      hint.id = `${field.name}-hint`
       hint.textContent = field.optionsError
         ? `The options could not be read: ${field.optionsError}`
         : `Showing ${required(field.options, 'options').length} of ${field.optionsTotal}`
       container.appendChild(hint)
+      for (const control of controlsIn(container)) describeBy(control, hint.id)
     }
 
     return container
+  }
+
+  /** The id of the element that names a field. */
+  function labelId(name: string): string {
+    return `${name}-label`
+  }
+
+  function requiredMark(): HTMLElement {
+    const req = document.createElement('span')
+    req.className = 'mr-flabel__req'
+    req.textContent = ' *'
+    return req
+  }
+
+  /** Whether a select has more options than a native select shows well: it is searched. */
+  function isSearchable(field: AppFormFieldDefinition): boolean {
+    return field.type === 'select' && (field.options?.length ?? 0) > 10
   }
 
   // ─── Field Renderers ─────────────────────────────────────────────────────
@@ -329,7 +375,14 @@ export async function initModelFormApp(): Promise<void> {
     return textarea
   }
 
-  function createSelect(field: AppFormFieldDefinition): HTMLSelectElement {
+  /**
+   * A native select, in a wrapper that draws its arrow: an arrow drawn as the
+   * select's own background image leaves the contrast of its text for a
+   * person to judge, where a plain background is measured.
+   */
+  function createSelect(field: AppFormFieldDefinition): HTMLElement {
+    const wrapper = document.createElement('span')
+    wrapper.className = 'mr-select'
     const select = document.createElement('select')
     select.id = field.name
     select.name = field.name
@@ -353,80 +406,34 @@ export async function initModelFormApp(): Promise<void> {
       }
     }
 
-    return select
+    wrapper.appendChild(select)
+    return wrapper
   }
 
   function createSearchableSelect(field: AppFormFieldDefinition): HTMLElement {
-    const options = field.options ?? []
-    const wrapper = document.createElement('div')
-    wrapper.className = 'mr-srselect'
-
-    const hidden = document.createElement('input')
-    hidden.type = 'hidden'
-    hidden.id = field.name
-    hidden.name = field.name
-    if (field.default !== undefined) hidden.value = String(field.default ?? '')
-
-    const search = document.createElement('input')
-    search.type = 'text'
-    search.className = 'mr-srselect__input'
-    search.placeholder = `Search ${field.label.toLowerCase()}…`
-    search.autocomplete = 'off'
-
-    const dropdown = document.createElement('div')
-    dropdown.className = 'mr-srselect__dropdown'
-
-    // Set initial display text from default value
-    if (field.default !== undefined && field.options) {
-      const match = options.find((o) => String(o.value) === String(field.default))
-      if (match) search.value = match.label
-    }
-
-    function renderOptions(query: string): void {
-      dropdown.innerHTML = ''
-      const q = (query || '').toLowerCase()
-      const filtered = options.filter((o) => o.label.toLowerCase().includes(q))
-
-      if (filtered.length === 0) {
-        const empty = document.createElement('div')
-        empty.className = 'mr-srselect__empty'
-        empty.textContent = 'No matches'
-        dropdown.appendChild(empty)
-      } else {
-        for (const opt of filtered.slice(0, 20)) {
-          const item = document.createElement('div')
-          item.className = 'mr-srselect__option'
-          item.textContent = opt.label
-          item.dataset.value = opt.value
-          item.addEventListener('mousedown', (e) => {
-            e.preventDefault()
-            hidden.value = opt.value
-            search.value = opt.label
-            dropdown.style.display = 'none'
-          })
-          dropdown.appendChild(item)
-        }
-      }
-      dropdown.style.display = 'block'
-    }
-
-    search.addEventListener('focus', () => renderOptions(search.value))
-    search.addEventListener('input', () => renderOptions(search.value))
-    search.addEventListener('blur', () => {
-      setTimeout(() => {
-        dropdown.style.display = 'none'
-      }, 150)
+    const combobox = createCombobox({
+      name: field.name,
+      labelId: labelId(field.name),
+      placeholder: `Search ${field.label.toLowerCase()}…`,
+      options: field.options ?? [],
+      value: field.default === undefined ? undefined : String(field.default ?? ''),
+      required: field.required
     })
+    searchables.set(field.name, combobox)
+    return combobox.element
+  }
 
-    wrapper.appendChild(hidden)
-    wrapper.appendChild(search)
-    wrapper.appendChild(dropdown)
+  /** The element that holds a group's checkboxes, named by the field's label. */
+  function checkboxGroup(field: AppFormFieldDefinition, className: string): HTMLElement {
+    const wrapper = document.createElement('div')
+    wrapper.className = className
+    wrapper.setAttribute('role', 'group')
+    wrapper.setAttribute('aria-labelledby', labelId(field.name))
     return wrapper
   }
 
   function createMultiselect(field: AppFormFieldDefinition): HTMLElement {
-    const wrapper = document.createElement('div')
-    wrapper.className = 'mr-multi'
+    const wrapper = checkboxGroup(field, 'mr-multi')
     wrapper.dataset.field = field.name
 
     if (!field.options || field.options.length === 0) {
@@ -467,8 +474,7 @@ export async function initModelFormApp(): Promise<void> {
   }
 
   function createCheckboxGroup(field: AppFormFieldDefinition): HTMLElement {
-    const wrapper = document.createElement('div')
-    wrapper.className = 'mr-checks'
+    const wrapper = checkboxGroup(field, 'mr-checks')
 
     for (const opt of field.options || []) {
       const label = document.createElement('label')
@@ -493,6 +499,7 @@ export async function initModelFormApp(): Promise<void> {
     cb.name = field.name
     label.appendChild(cb)
     label.appendChild(document.createTextNode(' ' + field.label))
+    if (field.required) label.appendChild(requiredMark())
     return label
   }
 
@@ -506,6 +513,7 @@ export async function initModelFormApp(): Promise<void> {
    * also supports `notEquals` for inverse conditions.
    */
   function setupConditionalVisibility(fields: AppFormFieldDefinition[]): void {
+    visibilityRules = []
     const conditionalFields = fields.filter((f) => f.visibleWhen)
     if (conditionalFields.length === 0) return
 
@@ -529,6 +537,7 @@ export async function initModelFormApp(): Promise<void> {
 
       controlEl.addEventListener('change', evaluate)
       controlEl.addEventListener('input', evaluate)
+      visibilityRules.push(evaluate)
       evaluate() // Initial evaluation
     }
   }
@@ -703,6 +712,7 @@ export async function initModelFormApp(): Promise<void> {
     const fieldByName = new Map((formSchema?.fields ?? []).map((f) => [f.name, f]))
 
     for (const [key, val] of Object.entries(values)) {
+      if (edited.has(key)) continue
       const empty = val === null || val === undefined || val === ''
       if (empty && formMode !== 'update') continue
       const field = fieldByName.get(key)
@@ -722,12 +732,13 @@ export async function initModelFormApp(): Promise<void> {
       const input = controlOf<HTMLInputElement>(key)
       if (!input) continue
 
-      if (input.type === 'checkbox') {
+      const searchable = searchables.get(key)
+      if (searchable) {
+        searchable.setValue(empty ? '' : String(val))
+      } else if (input.type === 'checkbox') {
         input.checked = val === true || val === 'true'
       } else if (empty) {
         input.value = ''
-        const search = input.parentElement?.querySelector<HTMLInputElement>('.mr-srselect__input')
-        if (search) search.value = ''
       } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))
@@ -735,6 +746,8 @@ export async function initModelFormApp(): Promise<void> {
         input.value = String(val)
       }
     }
+    // A prefill fires no event: the fields that depend on one are shown anew here.
+    for (const evaluate of visibilityRules) evaluate()
   }
 
   // ─── Lookups ─────────────────────────────────────────────────────────────
@@ -742,6 +755,26 @@ export async function initModelFormApp(): Promise<void> {
   /** The control with this field's name as its id, typed as the control the field renders. */
   function controlOf<T extends Control = Control>(name: string): T | null {
     return document.getElementById(name) as T | null
+  }
+
+  /** The controls a person fills in a field's container: no hidden value, no group. */
+  function controlsIn(container: Element): NodeListOf<HTMLElement> {
+    return container.querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea')
+  }
+
+  /** Add `id` to what describes `el`. */
+  function describeBy(el: Element, id: string): void {
+    const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+    if (!ids.includes(id)) el.setAttribute('aria-describedby', [...ids, id].join(' '))
+  }
+
+  /** Take `id` out of what describes `el`. */
+  function undescribeBy(el: Element, id: string): void {
+    const ids = (el.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .filter((i) => i && i !== id)
+    if (ids.length) el.setAttribute('aria-describedby', ids.join(' '))
+    else el.removeAttribute('aria-describedby')
   }
 
   /** The container a field is rendered in. */
@@ -762,16 +795,39 @@ export async function initModelFormApp(): Promise<void> {
 
   const statusBar = byId('status-bar')
   for (const type of ['input', 'change']) {
-    byId('model-form').addEventListener(type, () => clearStatus(statusBar))
+    byId('model-form').addEventListener(type, (event) => {
+      clearStatus(statusBar)
+      const name = (event.target as Element | null)?.closest<HTMLElement>('.mr-field')?.dataset
+        .field
+      if (name) edited.add(name)
+    })
   }
 
+  /**
+   * Field errors are tied to their controls: each control of a refused field
+   * is `aria-invalid` and described by the message shown beside it, so a
+   * screen reader reads the message on the control.
+   */
   function clearFieldErrors(): void {
     const form = byId('model-form')
-    for (const el of form.querySelectorAll('.mr-field--error')) {
+    for (const el of form.querySelectorAll<HTMLElement>('.mr-field--error')) {
       el.classList.remove('mr-field--error')
       const errMsg = el.querySelector('.mr-field__err')
       if (errMsg) errMsg.remove()
+      for (const control of describedIn(el)) {
+        control.removeAttribute('aria-invalid')
+        undescribeBy(control, errorId(el.dataset.field ?? ''))
+      }
     }
+  }
+
+  function errorId(name: string): string {
+    return `${name}-error`
+  }
+
+  /** What a field's message describes: its controls, and the group that holds them. */
+  function describedIn(container: Element): HTMLElement[] {
+    return [...container.querySelectorAll<HTMLElement>('[role="group"]'), ...controlsIn(container)]
   }
 
   function showFieldError(fieldName: string, message: string): void {
@@ -788,8 +844,38 @@ export async function initModelFormApp(): Promise<void> {
     container.classList.add('mr-field--error')
     const errEl = document.createElement('div')
     errEl.className = 'mr-field__err'
+    errEl.id = errorId(fieldName)
     errEl.textContent = message
     container.appendChild(errEl)
+    for (const control of describedIn(container)) {
+      if (control.getAttribute('role') !== 'group') control.setAttribute('aria-invalid', 'true')
+      describeBy(control, errEl.id)
+    }
+  }
+
+  /** Move the focus to the first field, in the order a person reads them, that carries an error. */
+  function focusFirstInvalid(): void {
+    const first = byId('model-form').querySelector('.mr-field--error')
+    if (first) controlsIn(first)[0]?.focus()
+  }
+
+  /**
+   * The visible fields whose control refuses its value, as a number outside
+   * its range or an address that is not one, with the control's own message.
+   */
+  function refusedByControls(): Array<[string, string]> {
+    const form = byId('model-form')
+    const refused: Array<[string, string]> = []
+    for (const field of formSchema?.fields ?? []) {
+      const container = fieldContainer(form, field.name)
+      if (!container || container.style.display === 'none') continue
+      const control = [...controlsIn(container)].find(
+        (el) => (el as Control).validity?.valid === false
+      ) as Control | undefined
+      if (control)
+        refused.push([field.name, control.validationMessage || `${field.label} is not valid`])
+    }
+    return refused
   }
 
   // ─── Button Handlers ─────────────────────────────────────────────────────
@@ -828,8 +914,18 @@ export async function initModelFormApp(): Promise<void> {
           `${missing.length} required field${missing.length !== 1 ? 's' : ''} missing`,
           'error'
         )
+        focusFirstInvalid()
         return
       }
+    }
+
+    const refused = refusedByControls()
+    if (refused.length > 0) {
+      for (const [name, message] of refused) showFieldError(name, message)
+      const n = refused.length
+      showStatus(statusBar, `${n} field${n !== 1 ? 's are' : ' is'} not valid`, 'error')
+      focusFirstInvalid()
+      return
     }
 
     const label = humanize(required(modelName, 'model'))
@@ -881,6 +977,7 @@ export async function initModelFormApp(): Promise<void> {
           showFieldError(name, msg)
         }
         showStatus(statusBar, message || 'Submission failed', 'error')
+        focusFirstInvalid()
         return
       }
 
@@ -889,9 +986,35 @@ export async function initModelFormApp(): Promise<void> {
       else created = true
       const summary = isUpdate ? `${label} updated` : `${label} created`
       showStatus(statusBar, summary, 'success')
-      app.sendLog({ level: 'info', data: { type: 'completed', summary } })
+      const id = isUpdate ? recordId : readToolResult<{ id?: unknown }>(result, statusBar).data?.id
+      // The save is done: Done does not wait on the host to take the message.
+      void tellModel(`${summary} in the form${id ? ` (id ${String(id)})` : ''}.`, summary)
     } catch (err) {
       showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     }
+  }
+
+  /**
+   * Tell the model what a direct save did. A host that takes messages
+   * (`message` in its capabilities) adds it to the conversation; one that
+   * takes only context updates holds it for the model's next turn; one that
+   * takes neither is sent a log, which reaches no model.
+   */
+  async function tellModel(text: string, summary: string): Promise<void> {
+    const host = app.getHostCapabilities()
+    const content = [{ type: 'text' as const, text }]
+    try {
+      if (host?.message) {
+        await app.sendMessage({ role: 'user', content })
+        return
+      }
+      if (host?.updateModelContext) {
+        await app.updateModelContext({ content })
+        return
+      }
+    } catch {
+      // The record is saved; the status bar says so.
+    }
+    app.sendLog({ level: 'info', data: { type: 'completed', summary } })
   }
 }

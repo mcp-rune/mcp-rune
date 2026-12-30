@@ -221,7 +221,7 @@ describe('a form with every kind of field', () => {
         (option) => option.textContent
       )
 
-    fireEvent.focus(search)
+    fireEvent.click(search)
     expect(options()).toHaveLength(12)
 
     fireEvent.input(search, { target: { value: 'project 1' } })
@@ -250,7 +250,7 @@ describe('submitting a form with every kind of field', () => {
       target: { value: 'scheduled' }
     })
     fireEvent.input(view.document.getElementById('due_on')!, { target: { value: '2027-03-01' } })
-    fireEvent.focus(screen.getByPlaceholderText('Search project…'))
+    fireEvent.click(screen.getByPlaceholderText('Search project…'))
     fireEvent.mouseDown(fieldOf(view, 'project_id').querySelector('.mr-srselect__option')!)
     fireEvent.click(within(fieldOf(view, 'tag_ids')).getByRole('checkbox', { name: 'Home' }))
     fireEvent.click(within(fieldOf(view, 'channels')).getByRole('checkbox', { name: 'Email' }))

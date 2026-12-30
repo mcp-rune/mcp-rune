@@ -76,7 +76,6 @@ export interface ManualCheck {
   matches(incomplete: string): boolean
 }
 
-const FORMS = 'axis 6a of #482 (forms)'
 const LISTS = 'axis 6b of #482 (lists and pickers)'
 
 const check = (views: string, rule: string, owner: string, pattern: RegExp): ManualCheck => ({
@@ -92,24 +91,6 @@ const check = (views: string, rule: string, owner: string, pattern: RegExp): Man
  * test; each is attached to the spec's report as "needs a manual check".
  */
 export const MANUAL_CHECKS: ManualCheck[] = [
-  check(
-    'new and edit: the Status select (`select#status`)',
-    'color-contrast (WCAG 1.4.3): the select draws its own background',
-    FORMS,
-    /^(new|edit)-model-app: color-contrast at \["iframe","#status"\]$/
-  ),
-  check(
-    'edit: the arrow in Done (`.arr`)',
-    'color-contrast (WCAG 1.4.3)',
-    FORMS,
-    /^edit-model-app: color-contrast at \["iframe","\.arr"\]$/
-  ),
-  check(
-    'new and edit: the Available checkbox (`#available`)',
-    'form-field-multiple-labels (WCAG 3.3.2)',
-    FORMS,
-    /^(new|edit)-model-app: form-field-multiple-labels at \["iframe","#available"\]$/
-  ),
   check(
     'find: each row\'s "Open" arrow button',
     'label-content-name-mismatch (WCAG 2.5.3) and color-contrast (WCAG 1.4.3) of the "→" glyph',

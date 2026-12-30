@@ -28,12 +28,15 @@
 .mr-field--stacked {
   grid-template-columns: 1fr;
 }
-.mr-field--stacked label {
+.mr-field--stacked label,
+.mr-field--stacked .mr-flabel {
   text-align: left;
   padding-top: 0;
 }
 
-.mr-form label {
+/* A field's name: a label, or the text that names a group of checkboxes. */
+.mr-form label,
+.mr-form .mr-flabel {
   display: block;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -101,11 +104,26 @@
 .mr-form select {
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%239a9aa8' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
   padding-right: 34px;
   cursor: pointer;
+}
+/* The select's arrow, drawn by its wrapper: on the select itself, as a
+   background image, it would leave the contrast of its text unmeasured. */
+.mr-select {
+  position: relative;
+  display: block;
+}
+.mr-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 12px;
+  height: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%239a9aa8' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat center;
 }
 
 /* ── checkbox_group (fixed enums like formats) ──────────────── */
@@ -237,6 +255,9 @@
 }
 .mr-srselect__dropdown {
   display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   position: absolute;
   top: 100%;
   left: 0;
@@ -261,6 +282,17 @@
   background: var(--acc-tint);
   color: var(--acc-2);
 }
+/* The option a key moved to: the focus stays in the textbox, so the option
+   shows it the way a focused control does. */
+.mr-srselect__option--active {
+  background: var(--acc-tint);
+  color: var(--acc-2);
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.mr-srselect__option[aria-selected='true'] {
+  font-weight: 600;
+}
 .mr-srselect__empty {
   padding: 9px 12px;
   font-family: var(--font-mono);
@@ -273,6 +305,13 @@
   display: flex;
   gap: 10px;
   margin-top: 18px;
+}
+/* Done's arrow is drawn, with no text of its own (the empty alternative
+   after the slash): a one-glyph text leaves its contrast for a person to
+   judge, and adds nothing to the button's name. */
+#btn-done::after {
+  content: '→' / '';
+  font-family: var(--font-mono);
 }
 .mr-actions button[disabled] {
   opacity: 0.45;
@@ -304,7 +343,8 @@
   grid-template-columns: 1fr;
   border-bottom: 1px solid var(--line);
 }
-.mr-field-row > .mr-field label {
+.mr-field-row > .mr-field label,
+.mr-field-row > .mr-field .mr-flabel {
   text-align: left;
   padding-top: 0;
 }
@@ -317,7 +357,8 @@
   .mr-field {
     grid-template-columns: 1fr;
   }
-  .mr-field label {
+  .mr-field label,
+  .mr-field .mr-flabel {
     text-align: left;
     padding-top: 0;
   }
