@@ -14,12 +14,12 @@ import { z } from 'zod'
 import type { Built, PickPayload } from '#src/mcp/apps/app-payloads.js'
 import { PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
-  appResponseMeta,
   extractIds,
   formatAppSummary,
+  viewResult,
   withSummary
 } from '#src/mcp/apps/lib/format-summary.js'
-import { appError } from '#src/mcp/apps/lib/helpers.js'
+import { appError, pickerRow, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
@@ -30,7 +30,6 @@ import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { appView } from '../lib/app-view.js'
 
 const view = appView('pick-model-app')
-const getHtml = view.getHtml
 
 /**
  * The most results one search asks the backend for. A type-ahead list is
@@ -94,7 +93,8 @@ export function createPickModelApp({
 
   if (modelNames.length === 0 && !hasGroups) return []
 
-  const resourceUri = view.resourceUri(namespace)
+  const served = view.served(namespace)
+  const { resourceUri, getHtml } = served
 
   // Build typeToModel mapping for group mode
   const typeToModel = hasGroups ? buildTypeToModelMap(eligible) : {}
@@ -151,7 +151,7 @@ export function createPickModelApp({
   }
 
   const autocompleteTool = {
-    resourceUri,
+    ...served,
     toolName: 'pick_model_app',
     needsAuth: true,
     searchGroups: groupNames,
@@ -160,7 +160,6 @@ export function createPickModelApp({
     // It reads: what the user picks is stored by its select tool, which writes.
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
-    ui: { prefersBorder: true },
 
     toolDescription: toolDesc,
 
@@ -193,7 +192,7 @@ export function createPickModelApp({
         return appError(
           hasGroups
             ? `Provide either model (${modelNames.join(', ')}) or group (${groupNames.join(', ')}).`
-            : `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
+            : `Unknown model: ${String(model)}. Available: ${modelNames.join(', ')}`
         )
       }
 
@@ -233,7 +232,7 @@ export function createPickModelApp({
 
       // --- Single-model lookup path (routes through DataLayer.lookupNormalized) ---
       if (!eligible[model!]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = eligible[model!]!
@@ -242,14 +241,7 @@ export function createPickModelApp({
 
       if (dataLayer && query) {
         const { records } = await dataLayer.lookupNormalized(model!, query, { perPage: limit })
-        results = records.map((record) => {
-          const instance = new ModelClass(record)
-          return {
-            id: record.id,
-            display: instance.displayValue,
-            ...instance.lookupFields
-          }
-        })
+        results = records.map((record) => pickerRow(ModelClass, record))
       }
 
       return pickResult(
@@ -257,9 +249,7 @@ export function createPickModelApp({
         model!,
         rendersViews
       )
-    },
-
-    getHtml
+    }
   }
 
   const selectionTools = createSelectionTools(
@@ -288,9 +278,9 @@ function pickResult(
       : `Opened for ${searched} with no query: the user types to search.`,
     viewContext: PICK_VIEW_CONTEXT
   })
-  return {
-    content: [{ type: 'text', text: summary }],
-    structuredContent: { ...payload, summary } satisfies Built<PickPayload, 'results'>,
-    ...appResponseMeta(summary, rendersViews)
-  }
+  return viewResult(
+    summary,
+    { ...payload, summary } satisfies Built<PickPayload, 'results'>,
+    rendersViews
+  )
 }

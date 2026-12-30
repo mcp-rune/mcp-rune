@@ -17,16 +17,16 @@ import { z } from 'zod'
 import type { Built, FindPayload } from '#src/mcp/apps/app-payloads.js'
 import { FIND_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
-  appResponseMeta,
   extractIds,
   formatAppSummary,
+  viewResult,
   withSummary
 } from '#src/mcp/apps/lib/format-summary.js'
-import { appError, derivedOnce } from '#src/mcp/apps/lib/helpers.js'
+import { derivedOnce, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import {
-  applyColumnSelection,
   generateListSchema,
   getAvailableColumnNames,
+  listSchemaFor,
   recordsForList
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
@@ -39,12 +39,11 @@ import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
-import type { AppModelClass, ListSchema } from '../lib/app-shared-entities.js'
+import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { appView } from '../lib/app-view.js'
 
 const MAX_PER_PAGE = 20
 const view = appView('find-model-app')
-const getHtml = view.getHtml
 
 interface FindModelAppOptions {
   modelClasses: Record<string, AppModelClass>
@@ -63,7 +62,8 @@ export function createFindModelApp({
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
   if (modelNames.length === 0) return []
 
-  const resourceUri = view.resourceUri(namespace)
+  const served = view.served(namespace)
+  const { resourceUri, getHtml } = served
   const listSchemaOf = derivedOnce((model) => generateListSchema(modelClasses[model]!))
 
   const columnInfo = Object.entries(modelClasses)
@@ -84,13 +84,12 @@ export function createFindModelApp({
     `Choose columns relevant to what the user wants to see, or omit to use defaults.`
 
   const findTool = {
-    resourceUri,
+    ...served,
     toolName: 'find_model_app',
     needsAuth: true,
     name: 'Find Records',
     description: 'Interactive table for finding records via text search and/or structured filters',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to find records visually in an interactive, paginated table they can filter and select from. ` +
@@ -152,17 +151,16 @@ export function createFindModelApp({
       }
 
       if (!model || !modelClasses[model]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = modelClasses[model]
-      const fullSchema = listSchemaOf(model)
-      const schema: ListSchema & { model?: string } = applyColumnSelection(
-        fullSchema,
+      const schema = listSchemaFor(
+        listSchemaOf(model),
         args.columns as string[] | undefined,
-        ModelClass
+        ModelClass,
+        model
       )
-      schema.model = model
       const rawFilterDefinitions = getSearchConfig(ModelClass)?.filters ?? {}
       // TODO post-v1: support cascading filters. For now, definitions that
       // declare `dependsOn: '<other-filter>'` are hidden from the Filters UI
@@ -223,9 +221,9 @@ export function createFindModelApp({
         viewContext: `Users may select records and click Send Selection (Replace or Add) — if they later refer to "selected" records, call get_selection to retrieve the stored IDs.`
       })
 
-      return {
-        content: [{ type: 'text', text: summary }],
-        structuredContent: {
+      return viewResult(
+        summary,
+        {
           schema,
           records,
           pagination,
@@ -234,11 +232,9 @@ export function createFindModelApp({
           filterDefinitions,
           summary
         } satisfies Built<FindPayload, 'filterDefinitions'>,
-        ...appResponseMeta(summary, rendersViews)
-      }
-    },
-
-    getHtml
+        rendersViews
+      )
+    }
   }
 
   const selectionTools = createSelectionTools('select_find_records', resourceUri, modelNames, {

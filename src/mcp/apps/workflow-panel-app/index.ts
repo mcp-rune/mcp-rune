@@ -24,7 +24,6 @@ import { appView } from '../lib/app-view.js'
 import type { AppDefinition } from '../lib/registry.js'
 
 const view = appView('workflow-panel-app')
-const getHtml = view.getHtml
 
 /**
  * A workflow a deployer gives the panel. The panel's result carries each as
@@ -70,16 +69,13 @@ export function createWorkflowPanelApp({
   namespace,
   requiredScopes
 }: WorkflowPanelOptions): AppDefinition[] {
-  const resourceUri = view.resourceUri(namespace)
-
   const panelApp: AppDefinition = {
-    resourceUri,
+    ...view.served(namespace),
     toolName: 'workflow_panel_app',
     name: 'Workflow Panel',
     description: 'Interactive launcher showing available workflows as categorized cards',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Show an interactive panel with all available workflows. ` +
@@ -104,9 +100,7 @@ export function createWorkflowPanelApp({
         content: [{ type: 'text', text }],
         structuredContent: { workflows, summary: text } satisfies Built<WorkflowPanelPayload>
       })
-    },
-
-    getHtml
+    }
   }
 
   const dataApp: AppDefinition = {
