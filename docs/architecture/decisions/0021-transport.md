@@ -68,6 +68,7 @@ Form elicitation was evaluated against the form-strategy tools and the model-for
 ### Left open
 
 - **Cancellation from a 2025-11-25 client over HTTP.** That client cancels by sending `notifications/cancelled` in a request of its own, and leaves the call's response stream open. With no session, the endpoint cannot tell which call, of which client, the notification names: request ids repeat across clients, and in token mode every client is the same caller. The read stops when the client closes the call's connection, as any disconnect does. Reopen with a sessionful 2025 leg (below), which ties the notification to its session.
+- **The error code for a resource that does not exist, for a 2025-11-25 client.** Revision 2025-11-25 names `-32002` for it; the SDK's `resources/read` handler answers `-32602` with `Resource not found` on both revisions, which is what 2026-07-28 asks. The seam could remap the code for a 2025-11-25 request in a request middleware, but only by recognising the SDK's error from its message, which an SDK release may change without notice; the only resources the framework serves are the `ui://` views its apps register, which a client reads by the URI a tool names. Reopen when the SDK answers by revision, or a client is seen to depend on `-32002`. The test `a 2025-11-25 client reading a resource that does not exist is answered -32602` holds the code until then.
 
 ## Options considered
 

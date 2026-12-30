@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **BREAKING: a text query goes only where the model declares a text search.** With no search declared, `SearchService` sent the text as a query parameter named after the first `lookup.fields` entry: a lenient backend ignored it and answered every record as a match, a strict one refused it. `searchNormalized` with a query and `lookupNormalized` now throw a `DataLayerError` for such a model, and `pick_model_app` offers only models with `lookup.endpoint` or a `query` (`hasLookup`). Migration: a backend that does filter its list by that field declares it, in full since `namespace` does not apply to search endpoints: `lookup: { endpoint: 'api/v1/books', fields: ['title'], queryParam: 'title' }`.
 - **BREAKING: `SearchService.list` and its static `getSearchCapability`, `getLookupCapability` and `getSearchGroup` are gone.** Nothing in the framework called the last three. Migration: call `dataLayer.listNormalized`; read a model's search with `getSearchConfig`, `hasTextSearch` or `hasLookup`.
 
+### Changed
+
+- **The conformance suite runs on `@modelcontextprotocol/conformance` 0.2.0**, its first stable release with the 2026-07-28 scenarios, in place of `0.2.0-alpha.12` (#491). Both revisions pass at their baselines, unchanged: 2025-11-25 with 49 checks passed and 12 failed, 2026-07-28 with 141 passed and 41 failed, every failure baselined.
+
 ### Fixed
 
 - **A body the MCP endpoint cannot parse is answered as JSON-RPC, with its own status** (#491). A malformed JSON body, or one over the 100 kB limit, was answered 500 with `{ error: 'Internal server error' }`, which no client reads as a reply. Malformed JSON is now answered 400 with a JSON-RPC parse error (`-32700`), a body over the limit 413, and any other refused body its own 4xx status, each with `id: null`, on both revisions.
