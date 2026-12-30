@@ -2,8 +2,7 @@
  * find-model-app — app-specific overrides.
  *
  * base.css supplies tokens, reset, .mr-titlebar/.mr-title/.mr-selcount/.mr-btn,
- * .mr-badge, .mr-check, .mr-table, .mr-pager, .mr-selbar, .mr-statusbar, and
- * .mr-empty. This file carries layout tweaks specific to find-model-app:
+ * .mr-badge, .mr-check, .mr-table, .mr-pager, .mr-statusbar, and .mr-empty. This file carries layout tweaks specific to find-model-app:
  * the filter popover, two-button Send group, and Filters button badge.
  */
 
