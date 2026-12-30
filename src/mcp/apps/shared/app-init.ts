@@ -138,7 +138,7 @@ export type ToolRead<T> =
  * from an older server, so a view tests for the fields it cannot render
  * without.
  */
-export function readToolResult<T = Record<string, unknown>>(
+export function readToolResult<T extends object = Record<string, unknown>>(
   result: ToolResult | undefined,
   statusBar: HTMLElement
 ): ToolRead<T> {

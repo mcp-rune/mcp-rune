@@ -183,13 +183,21 @@ export function getKindRenderer(kind: string | undefined, format?: string): Kind
   return { ...descriptor, render }
 }
 
+/** What picks a cell's renderer: the column's kind (or `type`) and its format. */
+type CellColumn = { kind?: string; type?: string; format?: string }
+
 /**
  * Single consumption point for list/detail/search cell rendering.
  * Returns a DOM Node ready to append. Null/undefined renders as an em-dash.
+ *
+ * `column` is the column or field the cell belongs to: one a list or detail
+ * schema declares, passed as it is, or any object that names a kind. A
+ * renderer reads whatever else it carries (`enumHints`, `max`) from
+ * `opts.column`.
  */
 export function renderCellValue(
   rawApiValue: unknown,
-  column: { kind?: string; type?: string; format?: string; [k: string]: unknown } = {},
+  column: CellColumn | (CellColumn & { [k: string]: unknown }) = {},
   opts: KindRenderOpts = {}
 ): Node {
   if (rawApiValue === null || rawApiValue === undefined || rawApiValue === '') {

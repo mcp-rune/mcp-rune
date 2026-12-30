@@ -12,38 +12,47 @@
  * to views, then re-invoke view_selection_app to refresh.
  */
 
-import { createApp } from '../../shared/apps-client.js'
-import { humanize, shownSummary } from '../../shared/helpers.js'
-import {
-  initApp,
-  connectApp,
-  showStatus,
-  clearStatus,
-  showLoadError,
-  readToolResult,
-  announce
-} from '../../shared/app-init.js'
-import { renderFilterChips } from '../../shared/filter-chips.js'
-import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
 
-let currentSelectionId = null
-let currentModel = null
-let currentSchema = null
-let currentRecords = []
-let currentFilters = {}
-let filterDefinitions = {}
-let currentView = null
+import type {
+  FilterDefinition,
+  FilterValues,
+  ListSchema,
+  SelectionSummaryPayload,
+  ViewSelectionPayload
+} from '#src/mcp/apps/app-payloads.js'
+
+import {
+  announce,
+  clearStatus,
+  connectApp,
+  initApp,
+  readToolResult,
+  showLoadError,
+  showStatus
+} from '../../shared/app-init.js'
+import { createApp } from '../../shared/apps-client.js'
+import { renderFilterChips } from '../../shared/filter-chips.js'
+import { byId, humanize, shownSummary } from '../../shared/helpers.js'
+import { renderCellValue } from '../../shared/kind-renderers.js'
+
+let currentSelectionId: string | null = null
+let currentModel: string | null = null
+let currentSchema: ListSchema | null = null
+let currentRecords: Record<string, unknown>[] = []
+let currentFilters: FilterValues = {}
+let filterDefinitions: Record<string, FilterDefinition> = {}
+let currentView: ViewSelectionPayload['view'] | null = null
 let currentTotal = 0
 
 const app = createApp({ name: 'View Selection', version: '1.0.0' })
 
 app.addEventListener('toolresult', (result) => {
-  const { data, error } = readToolResult(result, statusBar)
-  if (error) {
+  const { data, error } = readToolResult<ViewSelectionPayload>(result, statusBar)
+  if (!data) {
     showLoadError(statusBar, error, {
-      title: document.getElementById('view-title'),
-      container: document.getElementById('table-container')
+      title: byId('view-title'),
+      container: byId('table-container')
     })
     return
   }
@@ -53,18 +62,18 @@ app.addEventListener('toolresult', (result) => {
 initApp(app)
 await connectApp(app)
 
-function render(data) {
+function render(data: ViewSelectionPayload): void {
   currentView = data.view
   currentSelectionId = data.selectionId || null
   currentModel = data.model || null
   currentSchema = data.schema || null
   filterDefinitions = data.filterDefinitions || {}
 
-  const titleEl = document.getElementById('view-title')
-  const clearBtn = document.getElementById('btn-clear')
-  const materializeBtn = document.getElementById('btn-materialize')
-  const chipsEl = document.getElementById('filter-chips')
-  const metaEl = document.getElementById('selection-meta')
+  const titleEl = byId('view-title')
+  const clearBtn = byId('btn-clear')
+  const materializeBtn = byId('btn-materialize')
+  const chipsEl = byId('filter-chips')
+  const metaEl = byId('selection-meta')
 
   // Reset shared controls per render — only the active view re-enables them.
   clearBtn.style.display = 'none'
@@ -80,7 +89,7 @@ function render(data) {
 
   if (currentView === 'empty') {
     titleEl.textContent = 'Selection'
-    document.getElementById('table-container').innerHTML =
+    byId('table-container').innerHTML =
       '<div class="mr-empty">This selection has expired or was cleared. Use find_model_app to start a selection.</div>'
     return
   }
@@ -88,7 +97,7 @@ function render(data) {
   if (currentView === 'filter') {
     currentFilters = data.filters || {}
     currentTotal = data.total || 0
-    titleEl.textContent = `${humanize(currentModel)} selection (filter-mode)`
+    titleEl.textContent = `${humanize(currentModel!)} selection (filter-mode)`
     clearBtn.style.display = ''
     materializeBtn.style.display = ''
     chipsEl.style.display = 'flex'
@@ -109,14 +118,14 @@ function render(data) {
     if (!chipsEl.hasChildNodes()) chipsEl.style.display = 'none'
     metaEl.style.display = 'block'
     metaEl.textContent = `${currentTotal} record(s) match. Materialize to prune individual rows.`
-    document.getElementById('table-container').innerHTML = ''
+    byId('table-container').innerHTML = ''
     return
   }
 
   if (currentView === 'ids') {
     currentRecords = data.records || []
     currentTotal = data.total || currentRecords.length
-    titleEl.textContent = `${humanize(currentModel)} selection`
+    titleEl.textContent = `${humanize(currentModel!)} selection`
     clearBtn.style.display = ''
     metaEl.style.display = 'block'
     metaEl.textContent =
@@ -127,8 +136,8 @@ function render(data) {
   }
 }
 
-function renderSummary(selections) {
-  const container = document.getElementById('table-container')
+function renderSummary(selections: SelectionSummaryPayload[]): void {
+  const container = byId('table-container')
   container.innerHTML = ''
 
   if (selections.length === 0) {
@@ -170,8 +179,12 @@ function renderSummary(selections) {
   container.appendChild(card)
 }
 
-function renderTable(schema, records, errors) {
-  const container = document.getElementById('table-container')
+function renderTable(
+  schema: ListSchema | null,
+  records: Record<string, unknown>[],
+  errors: Record<string, string>
+): void {
+  const container = byId('table-container')
 
   if (!schema || records.length === 0) {
     container.innerHTML = '<div class="mr-empty">No records.</div>'
@@ -201,12 +214,13 @@ function renderTable(schema, records, errors) {
   const tbody = document.createElement('tbody')
   for (const record of records) {
     const tr = document.createElement('tr')
-    tr.dataset.id = record.id
+    const id = String(record.id)
+    tr.dataset.id = id
 
-    if (errors[record.id]) {
+    if (errors[id]) {
       const td = document.createElement('td')
       td.colSpan = schema.columns.length
-      td.textContent = `${record.id} could not be read: ${errors[record.id]}`
+      td.textContent = `${id} could not be read: ${errors[id]}`
       tr.appendChild(td)
     } else {
       for (const col of schema.columns) {
@@ -229,7 +243,7 @@ function renderTable(schema, records, errors) {
       tr.classList.add('removing')
       const removed = await callShared('remove_from_selection', {
         selectionId: currentSelectionId,
-        ids: [String(record.id)]
+        ids: [id]
       })
       if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
       else tr.classList.remove('removing')
@@ -245,49 +259,53 @@ function renderTable(schema, records, errors) {
   container.appendChild(table)
 }
 
-async function callShared(name, args) {
+/** Call a tool the server registers beside this app; answers its data, or null once the failure is shown. */
+async function callShared<T extends object = Record<string, unknown>>(
+  name: string,
+  args: Record<string, unknown>
+): Promise<T | null> {
   try {
     const result = await app.callServerTool({ name, arguments: args })
-    const { data, error } = readToolResult(result, statusBar)
-    if (error) {
+    const { data, error } = readToolResult<T>(result, statusBar)
+    if (error !== undefined) {
       showStatus(statusBar, error, 'error')
       return null
     }
     return data
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + err.message, 'error')
+    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     return null
   }
 }
 
-async function refresh(args) {
+async function refresh(args: { selectionId?: string | null }): Promise<void> {
   clearStatus(statusBar)
-  const data = await callShared('view_selection_app', args)
+  const data = await callShared<ViewSelectionPayload>('view_selection_app', args)
   if (!data) return
   render(data)
   announce(shownNow(data))
 }
 
-function shownNow(data) {
+function shownNow(data: ViewSelectionPayload): string {
   if (data.view === 'summary') return `${(data.selections || []).length} active selection(s)`
   if (data.view === 'filter') return `${data.total || 0} record(s) match the selection's filters`
   if (data.view === 'ids') {
     const shown = (data.records || []).length
-    return shownSummary({ shown, total: data.total || shown, model: data.model })
+    return shownSummary({ shown, total: data.total || shown, model: data.model! })
   }
   return 'This selection has expired or was cleared'
 }
 
-const statusBar = document.getElementById('status-bar')
+const statusBar = byId('status-bar')
 
-document.getElementById('btn-clear').addEventListener('click', async () => {
+byId('btn-clear').addEventListener('click', async () => {
   if (!currentSelectionId) return
   if (await callShared('clear_selection', { selectionId: currentSelectionId })) {
     await refresh({})
   }
 })
 
-document.getElementById('btn-materialize').addEventListener('click', async () => {
+byId('btn-materialize').addEventListener('click', async () => {
   if (!currentSelectionId) return
   showStatus(statusBar, 'Materializing…', 'info')
   if (await callShared('materialize_selection', { selectionId: currentSelectionId })) {
