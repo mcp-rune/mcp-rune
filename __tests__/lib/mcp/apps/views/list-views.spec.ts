@@ -172,3 +172,79 @@ test('a failed fetch restores the filters that were showing', async () => {
     'reading'
   )
 })
+
+test("two models' records with the same id can both be picked", async () => {
+  const stored: Array<Record<string, unknown>> = []
+  const { view, screen } = await render(
+    'pick-model-app',
+    {
+      group: 'library',
+      groupLabel: 'the library',
+      typeToModel: { book: 'book', author: 'author' },
+      limit: 5,
+      query: 'her',
+      results: [
+        { id: 1, display: 'Dune', entityType: 'book' },
+        { id: 1, display: 'Frank Herbert', entityType: 'author' }
+      ]
+    },
+    async (call) => {
+      stored.push(call.arguments)
+      return jsonResult({
+        selection: { selectionId: `sel-${stored.length}`, model: call.arguments.model }
+      })
+    }
+  )
+  const dune = (await screen.findByRole('checkbox', { name: 'Select Dune' })) as HTMLInputElement
+  const herbert = screen.getByRole('checkbox', { name: 'Select Frank Herbert' }) as HTMLInputElement
+
+  fireEvent.click(dune)
+  fireEvent.click(herbert)
+  expect(view.document.getElementById('selection-count')!.textContent).toBe('2 selected')
+
+  // Unchecking one leaves the other picked.
+  fireEvent.click(herbert)
+  expect(view.document.getElementById('selection-count')!.textContent).toBe('1 selected')
+  fireEvent.click(herbert)
+
+  fireEvent.click(screen.getByRole('button', { name: /Send selection/ }))
+  await waitFor(() => expect(stored).toHaveLength(2))
+  expect(stored).toEqual([
+    { model: 'book', mode: 'ids', ids: ['1'], total: 1 },
+    { model: 'author', mode: 'ids', ids: ['1'], total: 1 }
+  ])
+})
+
+test('a search that brings back a picked record shows it picked, and only that one', async () => {
+  const host = heldHost()
+  const { screen } = await render(
+    'pick-model-app',
+    {
+      group: 'library',
+      typeToModel: { book: 'book', author: 'author' },
+      limit: 5,
+      query: 'du',
+      results: [{ id: 1, display: 'Dune', entityType: 'book' }]
+    },
+    host.callTool
+  )
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+  fireEvent.input(screen.getByRole('textbox'), { target: { value: 'her' } })
+  await waitFor(() => expect(host.calls).toHaveLength(1))
+  host.calls[0]!.answer(
+    jsonResult({
+      group: 'library',
+      results: [
+        { id: 1, display: 'Dune', entityType: 'book' },
+        { id: 1, display: 'Frank Herbert', entityType: 'author' }
+      ]
+    })
+  )
+  const herbert = (await screen.findByRole('checkbox', {
+    name: 'Select Frank Herbert'
+  })) as HTMLInputElement
+  expect(herbert.checked).toBe(false)
+  expect((screen.getByRole('checkbox', { name: 'Select Dune' }) as HTMLInputElement).checked).toBe(
+    true
+  )
+})

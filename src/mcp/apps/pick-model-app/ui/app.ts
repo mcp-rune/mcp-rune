@@ -29,7 +29,11 @@ let modelName: string | null = null
 let searchFields: string[] = []
 let currentResults: PickResultPayload[] = []
 let maxLimit = 10
-const selectedIds = new Map<string, PickResultPayload>() // id → { display, entityType?, ...fields }
+/**
+ * The picked results, by `selectionKey`: a group search returns records of
+ * several models, whose ids may be the same.
+ */
+const selected = new Map<string, PickResultPayload>()
 const sentSelections = new Map<string | null | undefined, string>() // model → the selectionId its last send stored
 let debounceTimer: number | undefined
 
@@ -53,8 +57,8 @@ app.addEventListener('toolresult', (result) => {
   // Detect context change and clear stale selections
   const newContext = data.model || data.group || null
   if (newContext !== currentContext) {
-    selectedIds.clear()
-    updateSelectionBar(selectedIds.size)
+    selected.clear()
+    updateSelectionBar(selected.size)
   }
   currentContext = newContext
 
@@ -137,7 +141,7 @@ function renderResults(results: PickResultPayload[]): void {
   for (const result of results) {
     list.appendChild(
       buildResultRow(result, {
-        selected: selectedIds.has(String(result.id)),
+        selected: selected.has(selectionKey(result)),
         typed: true,
         onToggle: (checked) => toggleSelection(result, checked)
       })
@@ -150,39 +154,37 @@ function renderResults(results: PickResultPayload[]): void {
 
 // ─── Selection ──────────────────────────────────────────────────────────────
 
-function toggleSelection(result: PickResultPayload, checked: boolean): void {
-  const id = String(result.id)
-  if (checked) {
-    selectedIds.set(id, result)
-  } else {
-    selectedIds.delete(id)
-  }
-  updateSelectionBar(selectedIds.size)
+/** What tells a result apart from every other: the model it is a record of, and its id. */
+function selectionKey(result: PickResultPayload): string {
+  return JSON.stringify([modelOf(result) ?? null, String(result.id)])
 }
 
-async function sendSelection(): Promise<void> {
-  if (selectedIds.size === 0) return
+/** The model a result is a record of: the one searched, or, in a group, the one its entity type maps to. */
+function modelOf(result: PickResultPayload): string | null | undefined {
+  if (!groupName) return modelName
+  // A result the search gave no entity type goes under no model, which the select tool refuses.
+  const entityType = result.entityType
+  return entityType === undefined ? undefined : typeToModel?.[entityType] || entityType
+}
 
-  if (groupName && typeToModel) {
-    // Group mode: group selected IDs by entity type, send one selection per model key
-    // A result the search gave no entity type goes under no model, which the select tool refuses.
-    const byModel = new Map<string | undefined, string[]>()
-    for (const [id, result] of selectedIds) {
-      const entityType = result.entityType
-      const modelKey = entityType === undefined ? undefined : typeToModel[entityType] || entityType
-      if (!byModel.has(modelKey)) {
-        byModel.set(modelKey, [])
-      }
-      byModel.get(modelKey)!.push(id)
-    }
-
-    // Send one selection per model key
-    for (const [modelKey, ids] of byModel) {
-      await sendIds(modelKey, ids)
-    }
+function toggleSelection(result: PickResultPayload, checked: boolean): void {
+  if (checked) {
+    selected.set(selectionKey(result), result)
   } else {
-    await sendIds(modelName, [...selectedIds.keys()])
+    selected.delete(selectionKey(result))
   }
+  updateSelectionBar(selected.size)
+}
+
+/** Send one selection per model the picked results are records of. */
+async function sendSelection(): Promise<void> {
+  if (selected.size === 0) return
+  const byModel = new Map<string | null | undefined, string[]>()
+  for (const result of selected.values()) {
+    const model = modelOf(result)
+    byModel.set(model, [...(byModel.get(model) ?? []), String(result.id)])
+  }
+  for (const [model, ids] of byModel) await sendIds(model, ids)
 }
 
 async function sendIds(model: string | null | undefined, ids: string[]): Promise<void> {
