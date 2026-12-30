@@ -38,15 +38,22 @@ export default defineConfig({
         }
       }
     },
-    // The view tests compare each source a bundle was built from against the
-    // hash recorded here, to refuse a bundle built from other content.
+    // The view tests compare each input a bundle was built from against the
+    // hash recorded here, to refuse a bundle built from other content. The
+    // inputs are every module bundled, the bundled dependencies' own files
+    // included, so a dependency bump makes the bundle stale; this build
+    // configuration; and the package manifests of the tools that build it.
     {
       name: 'inputs-manifest',
       generateBundle() {
-        const files = [...this.getModuleIds()]
+        const modules = [...this.getModuleIds()]
           .filter((id) => !id.startsWith('\0'))
           .map((id) => id.split('?')[0])
-          .filter((file) => path.isAbsolute(file) && !file.split(path.sep).includes('node_modules'))
+          .filter((file) => path.isAbsolute(file) && fs.existsSync(file))
+        const toolchain = ['vite', 'vite-plugin-singlefile'].map((name) =>
+          path.join(repoRoot, 'node_modules', name, 'package.json')
+        )
+        const files = [...modules, import.meta.filename, ...toolchain]
         const inputs = Object.fromEntries(
           [...new Set(files)]
             .map((file) => [

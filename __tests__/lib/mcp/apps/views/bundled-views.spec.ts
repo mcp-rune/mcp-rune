@@ -1260,8 +1260,11 @@ describe('the policy each view declares', () => {
   function scriptLoads(appName: string): Load[] {
     const manifest = path.join(APPS_DIR, 'dist', `${appName}.inputs.json`)
     const inputs = Object.keys(JSON.parse(fs.readFileSync(manifest, 'utf8')))
+    // The manifest also names the bundled dependencies and the build's own
+    // files, to tell a stale bundle; the view's own sources are those under `src`.
     return inputs
-      .filter((input) => /\.(js|ts|mjs)$/.test(input))
+      .filter((input) => input.startsWith('src/') && /\.(js|ts|mjs)$/.test(input))
+      .filter((input) => input !== 'src/mcp/apps/vite.config.js')
       .flatMap((input) => {
         const source = fs.readFileSync(path.join(REPO_ROOT, input), 'utf8')
         return SCRIPT_LOADS.flatMap(({ pattern, directive }) =>

@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { assertBundleBuilt } from './view-harness.js'
+import { appsWithViews, assertBundleBuilt, bundleInputs } from './view-harness.js'
 
 let root: string
 
@@ -75,4 +75,17 @@ it('a manifest from before inputs were hashed asks for a rebuild', () => {
   fs.writeFileSync(path.join(root, 'dist/app.inputs.json'), JSON.stringify(['ui/app.js']))
 
   expect(() => assertBundleBuilt('app', location())).toThrow(/has no hashed inputs manifest/)
+})
+
+it('every view bundle records its bundled dependencies and its build configuration among its inputs', () => {
+  const bundleDir = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps/dist')
+  for (const app of appsWithViews()) {
+    const inputs = Object.keys(bundleInputs(bundleDir, app) ?? {})
+    // A dependency bump changes the files the bundle inlined, so it makes the bundle stale.
+    expect(inputs.some((input) => input.startsWith('node_modules/@modelcontextprotocol/'))).toBe(
+      true
+    )
+    expect(inputs).toContain('src/mcp/apps/vite.config.js')
+    expect(inputs).toContain('node_modules/vite/package.json')
+  }
 })

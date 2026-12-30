@@ -103,7 +103,10 @@ function appNameOf(resourceUri: string): string {
  * The files a bundle was built from, each with the SHA-256 of its content at
  * build time, as the Vite build records them in `<app>.inputs.json` beside it.
  */
-function bundleInputs(bundleDir: string, appName: string): Record<string, string> | undefined {
+export function bundleInputs(
+  bundleDir: string,
+  appName: string
+): Record<string, string> | undefined {
   const manifest = path.join(bundleDir, `${appName}.inputs.json`)
   if (!fs.existsSync(manifest)) return undefined
   const inputs: unknown = JSON.parse(fs.readFileSync(manifest, 'utf8'))
