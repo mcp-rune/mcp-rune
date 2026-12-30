@@ -35,6 +35,10 @@
  * the client it names and the auth the framework attached (ADR 0021). Each
  * entry seals the request state its servers' tools return with the key it is
  * given, bound to the principal, the tool and its arguments, for ten minutes.
+ * A server's tools and resources are registered before it serves and never
+ * change, so their capabilities say `listChanged: false`. Both entries hand
+ * tools and app handlers the request's abort signal, aborted when the
+ * client cancels the call or disconnects.
  *
  * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
  */
@@ -701,6 +705,24 @@ export function matchesJsonSchema(schema: JsonSchema, value: unknown): boolean {
 }
 
 /**
+ * Advertise the `kind` list as one that never changes (`listChanged: false`),
+ * unless the server already declared it. The framework registers a server's
+ * tools and resources before it serves a request and changes none of them
+ * afterwards, so it never sends a `list_changed` notification; the SDK would
+ * otherwise advertise `listChanged: true`, and a client listening for one
+ * would wait for ever. A server that does change a list declares the
+ * capability with `listChanged: true` before registering into it.
+ */
+function declareFixedList(server: McpServer, kind: 'tools' | 'resources'): void {
+  // A stand-in a unit test hands a registry may hold no capabilities.
+  const connection: Partial<Pick<McpServer['server'], 'getCapabilities' | 'registerCapabilities'>> =
+    server.server
+  if (!connection.getCapabilities || !connection.registerCapabilities) return
+  if (connection.getCapabilities()[kind] !== undefined) return
+  connection.registerCapabilities({ [kind]: { listChanged: false } })
+}
+
+/**
  * Register a tool; its `inputSchema` validates the arguments before
  * `handler` runs, and its `outputSchema` the structured content of every
  * complete result it returns. A request state the call carries is verified
@@ -714,6 +736,7 @@ export function registerTool(
   handler: ToolCallHandler
 ): void {
   const sdk = sdkServer(server)
+  declareFixedList(sdk, 'tools')
   bindToolCalls(sdk)
   const { inputSchema, outputSchema, ...metadata } = registration
   sdk.registerTool(
@@ -775,6 +798,7 @@ export function registerAppTool(
   handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
   const { ui, inputSchema, ...rest } = registration
+  declareFixedList(sdkServer(server), 'tools')
   registerAppsTool(
     sdkServer(server),
     name,
@@ -804,6 +828,7 @@ export function registerAppResource(
   // The Apps helper passes its config on to `registerResource` as given, which
   // takes the hint; its own config type does not name the field.
   const config = { ...metadata, cacheHint }
+  declareFixedList(sdkServer(server), 'resources')
   registerAppsResource(sdkServer(server), name, uri, config, read)
 }
 
