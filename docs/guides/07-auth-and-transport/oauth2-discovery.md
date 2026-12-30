@@ -129,6 +129,8 @@ GET /.well-known/oauth-protected-resource/mcp   → 404
 
 When `HttpServer` is constructed with a non-empty `pathPrefix`, it serves that document itself, at the origin root of its own listener, naming `oauth.resourceUri` (`${baseUrl}/mcp` unless set) as `resource`; the OAuth router under the prefix serves none. Both endpoints, `${baseUrl}/mcp` and the base path `${baseUrl}`, answer `401` with a `WWW-Authenticate` pointing at it, and only tokens bound to `oauth.resourceUri` are accepted. A token bound to the bare prefix URL, which often names a sibling API, is refused.
 
+**A client connecting to the base path is served only when `basePathResource` is set.** By default its `401` points at the metadata of `${baseUrl}/mcp`, which names a resource other than the URL the client connected to, so a client that checks the two (RFC 9728 §3.3), as the MCP SDK client does, fails discovery on the mismatch. Configure clients with `${baseUrl}/mcp`, or set `basePathResource: true` below.
+
 `basePathResource: true` on `HttpServer` declares the base path a resource of its own, for a client configured with `${baseUrl}` rather than `${baseUrl}/mcp`: the server then also serves `/.well-known/oauth-protected-resource/my-mcp-server`, naming `${baseUrl}`, the base path's `401` points at it, and tokens bound to `${baseUrl}` are accepted. A backend resource equal to `${baseUrl}` is then refused at construction.
 
 Example for a deployment at `https://example.com/my-mcp-server/mcp`:
@@ -148,7 +150,7 @@ location = /.well-known/oauth-protected-resource/my-mcp-server/mcp {
 }
 ```
 
-With `basePathResource`, forward `/.well-known/oauth-protected-resource/my-mcp-server` too. A proxy that serves the document itself instead must serve every document the server would, each naming the same `resource` (`oauth.resourceUri`, and `${baseUrl}` with `basePathResource`), with `authorization_servers` holding the authorization server's issuer exactly as its metadata declares it, never the MCP server's origin.
+With `basePathResource`, forward `/.well-known/oauth-protected-resource/my-mcp-server` too. These paths hold for the default `resourceUri`: the document is served, and the challenge points, at `/.well-known/oauth-protected-resource` followed by `oauth.resourceUri`'s path, on `oauth.resourceUri`'s origin, so with a `resourceUri` on another origin both `401`s point at that origin's well-known path, and the proxy there must forward that path to this server. A proxy that serves the document itself instead must serve every document the server would, each naming the same `resource` (`oauth.resourceUri`, and `${baseUrl}` with `basePathResource`), with `authorization_servers` holding the authorization server's issuer exactly as its metadata declares it, never the MCP server's origin.
 
 For the root-mount case (`pathPrefix` empty / unset), nothing changes: mcp-rune serves both PRM forms itself.
 
