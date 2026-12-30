@@ -45,6 +45,10 @@ npm run test:coverage
 # The official MCP conformance suite against a started server
 npm run test:conformance
 
+# Every app view in the installed Chrome (after build:full), and the same host by hand
+npm run test:browser
+npm run test:browser:serve
+
 # Lint and format
 npm run lint
 npm run format
