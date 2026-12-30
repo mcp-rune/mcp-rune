@@ -30,7 +30,7 @@ Every control has an accessible name, every record and workflow opens from a nat
 
 ### Each bundle stays within 275 kB.
 
-A view carries its own copy of the Apps runtime and its schema library, since its policy loads nothing from elsewhere. Measured on `@modelcontextprotocol/ext-apps` 2.0.4, the bundles are 228 to 253 kB; the budget is the largest rounded up to the next 25 kB, a test fails a bundle over it, and it rises only with a new measurement recorded here.
+A view carries its own copy of the Apps runtime and its schema library, since its policy loads nothing from elsewhere. The budget was set from the largest bundle measured on `@modelcontextprotocol/ext-apps` 2.0.4, rounded up to the next 25 kB; `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts` fails a bundle over it, and it rises only with a new measurement.
 
 ### Draft-only features stay out until a dated revision includes them.
 
@@ -42,6 +42,7 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 - Throwing in the iframe on an unknown kind: boot validation cannot see the iframe's registry, so the throw only crashes the UI.
 - Text-only tool variants per host: the data tools already are the text variants.
 - Treating an unknown host as rendering, or as not rendering: the first claims a view the user may not have seen, the second hides views from hosts that render them.
+- One `light-dark()` declaration per token: the light and dark blocks give the same result under the `data-theme` and `color-scheme` that `applyDocumentTheme` sets, and the test DOM evaluates them but not `light-dark()`.
 - Bundling a font, declaring a font service in each policy, or loading the runtime from a CDN: blocked by the default policy, or a third-party request per view a host may block.
 
 ## Left open
@@ -49,7 +50,7 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 - View-provided tools (`appCapabilities.tools`), in the dated revision: reopen when a view has state the model should change, the find view's filters first.
 - View state persistence, entrypoints, metadata on the `resources/list` entry, file download, the teardown request and sampling from a view: draft only, each reopens when a dated revision includes it and a view needs it.
 - Display modes beyond inline: reopens if a host is seen clipping the find view's filter popover in an inline card.
-- A content hash in a view's resource URI: reopens when a host is seen serving a stale view after a release; the view's cache hint stays `public` for five minutes.
+- A content hash in a view's resource URI: reopens when a host is seen serving a stale view after a release; the view's cache hint is set as the protocol record states.
 - A closed vocabulary of value transforms in `KindRenderHint`: reopens when a consumer needs display a top-level custom kind's hint cannot express, never as a function channel.
 - The unknown case: reopens if 2025-11-25 is served over HTTP with a session, which would carry the `initialize` capabilities to later requests.
 

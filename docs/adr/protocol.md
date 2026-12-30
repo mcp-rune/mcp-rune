@@ -26,7 +26,7 @@ A call reaches the records its token reaches: no tool takes an argument naming a
 
 ### One stateless endpoint serves both revisions, judged per request.
 
-The HTTP server answers through the SDK's per-request handler (`createMcpHandler` with `legacy: 'stateless'`): a 2026-07-28 request takes the modern path, a 2025-11-25 one is served statelessly by the same factory, `GET` and `DELETE` answer `405`, and a session id is ignored; stdio serves both through `serveStdio`, where the opening message fixes the connection's revision. `HttpServer` runs origin check, authentication, rate limiter and the `401`/`403` step before the handler, and calls its `createServer` option per request with `{ transport, era, client, principal, getAccessToken }`; `sessionId` stays on that request as a deprecated `never`, to be removed before 1.0.0. A 2025-11-25 request over HTTP carries no client capabilities, since only its `initialize`, served by a server of its own, declared them. `server/discover` lists 2026-07-28 only, the revision a client may name in its next envelope; on 2026-07-28 the lists and discover carry the `cache` option of `createServer`, five minutes and `private` by default, and an app's view is read `public`. The conformance suite runs each revision against one server with its own baseline, each admitted failure naming its reason.
+The HTTP server answers through the SDK's per-request handler (`createMcpHandler` with `legacy: 'stateless'`): a 2026-07-28 request takes the modern path, a 2025-11-25 one is served statelessly by the same factory, `GET` and `DELETE` answer `405`, and a session id is ignored; stdio serves both through `serveStdio`, where the opening message fixes the connection's revision. `HttpServer` runs origin check, authentication, rate limiter and the `401`/`403` step before the handler, and calls its `createServer` option per request with `{ transport, era, client, principal, getAccessToken }`; `sessionId` stays on that request as a deprecated `never`, to be removed before 1.0.0. A 2025-11-25 request over HTTP carries no client capabilities, since only its `initialize`, served by a server of its own, declared them. `server/discover` lists 2026-07-28 only, the revision a client may name in its next envelope; on 2026-07-28 the lists and discover carry the `cache` option of `createServer`, five minutes and `private` by default; an app's view is read `public` for the same lifetime, since it is the same bundle for every caller, and `private` in a server built for a caller's `grantedScopes`, since whether a caller may read it then depends on its token. The conformance suite runs each revision against one server with its own baseline, each admitted failure naming its reason.
 
 ### State that outlives a request lives at process scope, by principal and handle.
 
@@ -42,7 +42,7 @@ Only `create_model` asks: when the data layer refuses a create with `MissingRequ
 
 ### App tools run outside the interceptor pipeline.
 
-Tools registered through `ToolRegistry` run logging, the deployer's interceptors and error handling (`src/mcp/tools/interceptors.ts`, `tool-pipeline.ts`); app tools run a fixed logging and error wrapper, and the extensions guide says so.
+Tools registered through `ToolRegistry` run logging, the deployer's interceptors and error handling (`src/mcp/tools/interceptors.ts`, `tool-pipeline.ts`); app tools run a fixed logging and error wrapper.
 
 ### Logging is declared on 2026-07-28 servers because tools emit log messages.
 
@@ -52,6 +52,8 @@ A tool sends a log message through `ToolHandlerExtra.sendNotification`, so a ser
 
 - SDK types re-exported under framework names: the declaration still names the SDK package.
 - One output schema per model, through a tool per model and verb, or required attributes in a record schema: `tools/list` would multiply by the model count, and `fields` selects a subset.
+- Sending list-change notifications: a server is built for one request or one stdio connection with its tools, prompts and resources fixed, so nothing changes for a notification to announce.
+- Resources beyond the apps' views: the framework models none; a deployer who needs them builds its own SDK `McpServer`, registers the registries on it, and returns it from the `createServer` option.
 - Serving 2026-07-28 only: most hosts speak only 2025-11-25.
 - Keeping a tool's request state behind a handle instead of sealing it: every process would need the shared store a shared key avoids.
 - Eliciting every missing field, or replacing the form-strategy walk with forms: a flat form cannot carry them, and a partial one leaves the create refused after the user answered.
