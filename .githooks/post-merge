@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 CHANGED=$(git diff HEAD@{1} --name-only -- src/)
 if [ -n "$CHANGED" ]; then
-  echo "Source files changed — rebuilding dist/..."
-  npm run build
+  echo "Source files changed — rebuilding dist/ and the view bundles..."
+  npm run build:full
 fi
