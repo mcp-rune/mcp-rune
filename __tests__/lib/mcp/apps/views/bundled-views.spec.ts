@@ -987,6 +987,32 @@ describe('selecting every result', () => {
     expect(materialized.isError).toBeFalsy()
     expect((await getSelection(server, selectionId)).ids.sort()).toEqual(['1', '3'])
   })
+  it('the selection view names the text query a filter selection was made under', async () => {
+    const server = await startServer({
+      fixtures: DUNES,
+      models: { book: SearchableBook },
+      wrapDataLayer: searchingTitles
+    })
+    const found = await open(server, 'find_model_app', {
+      model: 'book',
+      query: 'dune',
+      per_page: 1
+    })
+    const [header] = await found.screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(found.screen.getByRole('link', { name: /Select all 2 results/ }))
+    fireEvent.click(found.screen.getByRole('button', { name: /Replace/ }))
+    await waitFor(() => expect(found.view.modelContext).toHaveLength(1), {
+      container: found.view.document.body
+    })
+
+    const { screen } = await open(server, 'view_selection_app', {
+      selectionId: handedSelectionId(found.view)
+    })
+
+    expect(await screen.findByText('dune')).toBeTruthy()
+    expect(screen.getByText('Search')).toBeTruthy()
+  })
 })
 
 describe('a failed read', () => {

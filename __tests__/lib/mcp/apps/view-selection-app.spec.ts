@@ -135,6 +135,25 @@ describe('view_selection_app', () => {
     expect(dataLayer.calls).toHaveLength(0)
   })
 
+  it('a filter selection made under a text query names the query', async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'filter',
+      filters: {},
+      query: 'dune',
+      total: 2
+    })
+    const result = await viewTool.handleToolCall(
+      { selectionId },
+      { selectionStore, dataLayer: fakeDataLayer(), principal }
+    )
+
+    expect(JSON.parse(result.content[0].text).query).toBe('dune')
+    expect(result.content[1].text).toMatch(/2 record\(s\) match the text query "dune"/)
+    expect(result.content[1].text).not.toMatch(/0 filter/)
+  })
+
   it('returns the per-app select tool plus the shared model-visible surface', () => {
     const names = tools.map((t) => t.toolName)
     expect(names).toEqual(
