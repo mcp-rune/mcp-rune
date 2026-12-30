@@ -41,29 +41,23 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { type CallToolResult, type Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { type CallToolResult, type Client } from '@modelcontextprotocol/client'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
-import type { ApiClient } from '#src/core/api-client.js'
-import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
-import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import type { ThemeOverrides } from '#src/mcp/apps/lib/registry.js'
-import {
-  createWorkflowPanelApp,
-  type WorkflowPanelEntry
-} from '#src/mcp/apps/workflow-panel-app/index.js'
+import type { WorkflowPanelEntry } from '#src/mcp/apps/workflow-panel-app/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { StubFixtures } from '#src/mcp/data-layer/stub.js'
-import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
-import { InMemoryDomainAdapter } from '#src/mcp/domain/adapters/index.js'
-import { DomainRegistry } from '#src/mcp/domain/registry.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
-import { createServer } from '#src/mcp/server-factory.js'
-import { DATA_TOOL_CLASSES } from '#src/mcp/tools/data/index.js'
-import { DOMAIN_TOOL_CLASSES } from '#src/mcp/tools/domain/index.js'
-import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
+import {
+  Book,
+  DARK_HOST,
+  LIGHT_HOST,
+  type Server,
+  startServer,
+  startServerWithEveryTool
+} from '../../../../__fixtures__/bookshelf-apps.js'
 import {
   assertEveryBundleBuilt,
   bundleHtml,
@@ -71,115 +65,12 @@ import {
   type MountedView,
   type MountOptions,
   mountView,
-  openApp,
-  renderingHostClient
+  openApp
 } from './view-harness.js'
-
-class Book extends BaseModel {
-  static override api = { endpoint: 'books' }
-  static override extensions = {
-    search: {
-      lookup: { endpoint: 'books', fields: ['title'] },
-      filters: {
-        status: { type: 'enum', label: 'Status', enumValues: ['unread', 'reading', 'completed'] },
-        rating: { type: 'integer_range', label: 'Rating' },
-        author: { type: 'text', label: 'Author' }
-      }
-    }
-  }
-  static override attributes = {
-    title: { type: 'string', label: 'Title', required: true },
-    author: { type: 'string', label: 'Author' },
-    status: {
-      type: 'enum',
-      label: 'Status',
-      enumValues: ['unread', 'reading', 'completed'],
-      default: 'unread'
-    },
-    rating: { type: 'integer', label: 'Rating' },
-    notes: { type: 'text', label: 'Notes' },
-    available: { type: 'boolean', label: 'Available' }
-  }
-}
-
-const MODELS = { book: Book }
-
-const BOOKS: StubFixtures = {
-  book: {
-    '1': {
-      id: '1',
-      title: 'Dune',
-      author: 'Frank Herbert',
-      status: 'reading',
-      rating: 4,
-      notes: 'Spice',
-      available: true
-    },
-    '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons', available: false }
-  }
-}
 
 configureLogging({ level: 'error' })
 
 beforeAll(assertEveryBundleBuilt)
-
-const unusedApiClient = () => ({}) as ApiClient
-
-interface Server {
-  client: Client
-  store: DataLayer
-}
-
-async function startServer({
-  fixtures = BOOKS,
-  workflowPanel = false,
-  workflows = [],
-  models = MODELS,
-  themeOverrides,
-  wrapDataLayer
-}: {
-  fixtures?: StubFixtures
-  workflowPanel?: boolean
-  workflows?: WorkflowPanelEntry[]
-  themeOverrides?: ThemeOverrides
-  models?: Record<string, typeof BaseModel>
-  wrapDataLayer?: (dataLayer: DataLayer) => DataLayer
-} = {}): Promise<Server> {
-  const dataLayer = createInMemoryDataLayer({ fixtures: structuredClone(fixtures) })
-  const inMemory = dataLayer({ models })
-  const store = wrapDataLayer ? wrapDataLayer(inMemory) : inMemory
-  const toolRegistry = new ToolRegistry({
-    toolClasses: DATA_TOOL_CLASSES,
-    models,
-    serverContext: { name: 'Bookshelf' },
-    dataLayer: wrapDataLayer ? () => store : dataLayer,
-    createApiClient: unusedApiClient
-  })
-  const appRegistry = createDefaultAppRegistry({
-    modelClasses: models,
-    namespace: 'bookshelf',
-    themeOverrides
-  })
-  if (workflowPanel) {
-    for (const app of createWorkflowPanelApp({ workflows, namespace: 'bookshelf' })) {
-      appRegistry.registerApp(app)
-    }
-  }
-  const server = createServer({
-    name: 'bookshelf',
-    version: '1.0.0',
-    transport: 'in-memory',
-    client: { name: 'view-harness', version: '1.0.0', rendersViews: true },
-    toolRegistry,
-    appRegistry,
-    getAccessToken: async () => 'token'
-  })
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  await server.connect(serverTransport)
-  const client = renderingHostClient()
-  await client.connect(clientTransport)
-  return { client, store }
-}
 
 const views: MountedView[] = []
 
@@ -629,41 +520,6 @@ describe('showing a record with an association', () => {
     })
   })
 })
-
-/**
- * A server registering every tool a bundled view can call: the data and
- * domain tools, the default apps, the workflow panel and the form-data
- * tools of the center-of-control extension.
- */
-async function startServerWithEveryTool(): Promise<Client> {
-  const toolRegistry = new ToolRegistry({
-    toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
-    models: MODELS,
-    serverContext: { name: 'Bookshelf' },
-    dataLayer: createInMemoryDataLayer({ fixtures: structuredClone(BOOKS) }),
-    createApiClient: unusedApiClient,
-    domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter({}), models: MODELS })
-  })
-  const appRegistry = createDefaultAppRegistry({ modelClasses: MODELS, namespace: 'bookshelf' })
-  for (const app of createWorkflowPanelApp({ workflows: [], namespace: 'bookshelf' })) {
-    appRegistry.registerApp(app)
-  }
-  const server = createServer({
-    name: 'bookshelf',
-    version: '1.0.0',
-    transport: 'in-memory',
-    client: { name: 'view-harness', version: '1.0.0', rendersViews: true },
-    toolRegistry,
-    appRegistry,
-    toolFlowExtensions: { centerOfControl: centerOfControlExtension() },
-    getAccessToken: async () => 'token'
-  })
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  await server.connect(serverTransport)
-  const client = renderingHostClient()
-  await client.connect(clientTransport)
-  return client
-}
 
 describe('tool visibility', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
@@ -1403,7 +1259,7 @@ describe('the policy each view declares', () => {
   /** Every origin the view's own sources load from, by the forms this file's header lists. */
   function scriptLoads(appName: string): Load[] {
     const manifest = path.join(APPS_DIR, 'dist', `${appName}.inputs.json`)
-    const inputs = JSON.parse(fs.readFileSync(manifest, 'utf8')) as string[]
+    const inputs = Object.keys(JSON.parse(fs.readFileSync(manifest, 'utf8')))
     return inputs
       .filter((input) => /\.(js|ts|mjs)$/.test(input))
       .flatMap((input) => {
@@ -1462,31 +1318,6 @@ describe('the policy each view declares', () => {
  * the view's body, and the text and rule colour of its first row.
  */
 describe('the host theme', () => {
-  type StyleVariables = NonNullable<NonNullable<HostContext>['styles']>['variables']
-
-  const DARK_HOST: NonNullable<HostContext> = {
-    theme: 'dark',
-    styles: {
-      variables: {
-        '--color-background-primary': '#262624',
-        '--color-text-primary': '#faf9f5',
-        '--color-text-secondary': '#c2c0b6',
-        '--color-border-tertiary': '#3e3e38'
-      } as StyleVariables
-    }
-  }
-  const LIGHT_HOST: NonNullable<HostContext> = {
-    theme: 'light',
-    styles: {
-      variables: {
-        '--color-background-primary': '#faf9f5',
-        '--color-text-primary': '#141413',
-        '--color-text-secondary': '#3d3d3a',
-        '--color-border-tertiary': '#e8e6dc'
-      } as StyleVariables
-    }
-  }
-
   /** A colour as six-digit hex, since the bundle's minifier shortens `#ffffff` to `#fff`. */
   function hex(colour: string): string {
     const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(colour)
