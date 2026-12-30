@@ -210,6 +210,12 @@ export interface AppToolRegistration {
   title?: string
   description?: string
   inputSchema?: Record<string, unknown>
+  /**
+   * The object the view reads from every complete result's
+   * `structuredContent`; the SDK refuses a result that does not validate
+   * against it with an error result.
+   */
+  outputSchema?: JsonSchema
   annotations?: Record<string, unknown>
   ui: { resourceUri?: string; visibility: string[] }
 }
@@ -813,9 +819,10 @@ export function readElicitationResponse<S extends ZodTypeAny>(
 }
 
 /**
- * Register an MCP App's tool, with the `_meta.ui` that links it to its view.
- * Its handler receives the request's abort signal, aborted when the client cancels the
- * call or disconnects.
+ * Register an MCP App's tool, with the `_meta.ui` that links it to its view,
+ * and its `outputSchema`, which every complete result's structured content
+ * validates against. Its handler receives the request's abort signal,
+ * aborted when the client cancels the call or disconnects.
  */
 export function registerAppTool(
   server: McpServerHandle,
@@ -823,7 +830,7 @@ export function registerAppTool(
   registration: AppToolRegistration,
   handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
-  const { ui, inputSchema, ...rest } = registration
+  const { ui, inputSchema, outputSchema, ...rest } = registration
   declareFixedList(sdkServer(server), 'tools')
   registerAppsTool(
     sdkServer(server),
@@ -831,6 +838,7 @@ export function registerAppTool(
     {
       ...rest,
       inputSchema: objectSchema(inputSchema),
+      ...(outputSchema && { outputSchema: compiledSchema(outputSchema) }),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },
     // A stand-in a unit test hands the Apps helper may call it without a request context.

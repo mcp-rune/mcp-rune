@@ -160,7 +160,7 @@ describe('find_model_app', () => {
       { model: 'unknown' },
       { dataLayer: fakeDataLayer() }
     )
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.error).toMatch(/Unknown model/)
   })
 
@@ -185,7 +185,7 @@ describe('find_model_app', () => {
   it('strips filter definitions with dependsOn from the client payload', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall({ model: 'activity' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(Object.keys(payload.filterDefinitions)).toEqual(
       expect.arrayContaining(['domain', 'status'])
     )
@@ -195,7 +195,7 @@ describe('find_model_app', () => {
   it('forwards enumValues on relation filter definitions to the client', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall({ model: 'activity' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.filterDefinitions.domain.type).toBe('relation')
     expect(payload.filterDefinitions.domain.enumValues).toEqual([
       'Distributed Systems',
@@ -232,7 +232,9 @@ describe('find_model_app', () => {
       { dataLayer: fakeDataLayer([stored]), modelLayer: createModelLayerFactory(derivedModels) }
     )
 
-    expect(JSON.parse(result.content[0].text).records[0].author_name).toBe('Frank Herbert')
+    expect(
+      (result.structuredContent ?? JSON.parse(result.content[0].text)).records[0].author_name
+    ).toBe('Frank Herbert')
     expect(stored).toEqual({ id: '1', title: 'Dune', author: { name: 'Frank Herbert' } })
   })
 })

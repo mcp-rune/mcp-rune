@@ -13,11 +13,12 @@
 
 import { z } from 'zod'
 
+import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -31,6 +32,30 @@ const getHtml = createHtmlLoader('pick-model-app')
  */
 const MAX_LIMIT = 50
 const DEFAULT_LIMIT = 10
+
+/** What the picker shows: one model's or one search group's results for the query. */
+const PICK_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    model: { type: 'string' },
+    searchFields: { type: 'array', items: { type: 'string' } },
+    group: { type: 'string' },
+    groupLabel: { type: 'string' },
+    typeField: { type: 'string' },
+    typeToModel: { type: 'object' },
+    results: {
+      type: 'array',
+      items: { type: 'object' },
+      description: "Each result's id and the text it is shown by"
+    },
+    query: { type: 'string' },
+    limit: { type: 'number' }
+  },
+  required: ['results', 'query', 'limit']
+}
+
+const PICK_VIEW_CONTEXT =
+  'The user picks records and sends them; when they refer to what they picked, call get_selection to read the stored IDs.'
 
 /**
  * Build a typeToModel mapping from modelClasses.
@@ -152,10 +177,11 @@ export function createPickModelApp({
     toolDescription: toolDesc,
 
     toolInputSchema,
+    outputSchema: PICK_OUTPUT_SCHEMA,
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { dataLayer }: { dataLayer?: DataLayer } = {}
+      { dataLayer, rendersViews }: { dataLayer?: DataLayer; rendersViews?: boolean } = {}
     ): Promise<ToolResult> {
       const {
         model,
@@ -225,28 +251,19 @@ export function createPickModelApp({
           }))
         }
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                group,
-                groupLabel: groupConfig.label ?? group,
-                typeField: groupConfig.typeField ?? 'type',
-                typeToModel,
-                results,
-                query: query || '',
-                limit
-              })
-            },
-            {
-              type: 'text',
-              text: query
-                ? `Autocomplete picker opened for ${groupConfig.name} with ${results.length} results for "${query}".`
-                : `Autocomplete picker opened for ${groupConfig.name}. Type to search.`
-            }
-          ]
-        }
+        return pickResult(
+          {
+            group,
+            groupLabel: groupConfig.label ?? group,
+            typeField: groupConfig.typeField ?? 'type',
+            typeToModel,
+            results,
+            query: query || '',
+            limit
+          },
+          groupConfig.label ?? group,
+          rendersViews
+        )
       }
 
       // --- Single-model lookup path (routes through DataLayer.lookupNormalized) ---
@@ -279,26 +296,11 @@ export function createPickModelApp({
         })
       }
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              model,
-              searchFields,
-              results,
-              query: query || '',
-              limit
-            })
-          },
-          {
-            type: 'text',
-            text: query
-              ? `Autocomplete picker opened for ${model} with ${results.length} results for "${query}".`
-              : `Autocomplete picker opened for ${model}. Type to search.`
-          }
-        ]
-      }
+      return pickResult(
+        { model: model!, searchFields, results, query: query || '', limit },
+        model!,
+        rendersViews
+      )
     },
 
     getHtml
@@ -312,4 +314,27 @@ export function createPickModelApp({
   )
 
   return [autocompleteTool, ...selectionTools]
+}
+
+/** The picker's result: what it shows, and the shared summary of it. */
+function pickResult(
+  payload: { results: Array<Record<string, unknown>>; query: string } & Record<string, unknown>,
+  searched: string,
+  rendersViews: boolean | undefined
+): ToolResult {
+  const summary = formatAppSummary({
+    toolName: 'pick_model_app',
+    count: payload.results.length,
+    ids: extractIds(payload.results),
+    rendersViews,
+    context: payload.query
+      ? `Search for "${payload.query}" in ${searched}.`
+      : `Opened for ${searched} with no query: the user types to search.`,
+    viewContext: PICK_VIEW_CONTEXT
+  })
+  return {
+    content: [{ type: 'text', text: summary }],
+    structuredContent: payload,
+    ...appResponseMeta(summary, rendersViews)
+  }
 }

@@ -4,7 +4,7 @@
  * Done saves it.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 test('a person edits and saves a record in the edit view with the keyboard alone', async ({
   openApp,
@@ -38,4 +38,5 @@ test('a person edits and saves a record in the edit view with the keyboard alone
     status: 'completed',
     author: 'Frank Herbert'
   })
+  await expectRenderedFromStructuredContent(view, 'edit_model_app')
 })

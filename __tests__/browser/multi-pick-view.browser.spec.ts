@@ -4,7 +4,7 @@
  * still shown, and Enter on Send hands the selection to the model.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 const book = (id: string, title: string) => ({ id, title })
 
@@ -46,4 +46,5 @@ test('a person filters and picks several records with the keyboard alone', async
   expect(call.arguments).toMatchObject({ model: 'book', mode: 'ids', total: 3 })
   expect([...(call.arguments.ids as string[])].sort()).toEqual(['1', '2', '4'])
   await expect.poll(async () => (await view.record()).modelContext.length).toBe(1)
+  await expectRenderedFromStructuredContent(view, 'multi_pick_model_app')
 })

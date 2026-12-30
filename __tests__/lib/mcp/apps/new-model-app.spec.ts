@@ -65,7 +65,7 @@ describe('lib/mcp/apps/new-model-app', () => {
     it('returns form schema when mode is "form"', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', mode: 'form' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.schema).toBeDefined()
       expect(data.schema.model).toBe('book')
       expect(data.defaults).toBeDefined()
@@ -75,7 +75,7 @@ describe('lib/mcp/apps/new-model-app', () => {
     it('returns error for unknown model even with mode: "form"', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'unknown', mode: 'form' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.error).toContain('Unknown model')
     })
   })
@@ -84,7 +84,7 @@ describe('lib/mcp/apps/new-model-app', () => {
     it('defaults submitMode to "direct" when no context is provided', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', mode: 'form' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('direct')
     })
 
@@ -94,7 +94,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         { model: 'book', mode: 'form' },
         { formSubmitMode: 'collect' }
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('collect')
     })
   })
@@ -107,7 +107,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         mode: 'form',
         prefill: { platform_link: '/platforms/1', content_id: '42' }
       })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.hiddenValues).toEqual({
         platform_link: '/platforms/1',
         content_id: '42'
@@ -121,14 +121,14 @@ describe('lib/mcp/apps/new-model-app', () => {
         mode: 'form',
         prefill: { title: 'My Book' }
       })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.hiddenValues).toBeUndefined()
     })
 
     it('omits hiddenValues key when prefill is empty', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', mode: 'form' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.hiddenValues).toBeUndefined()
     })
   })
@@ -189,7 +189,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         { model: 'subdomain', mode: 'form', prefill: { domain_id: '7' } },
         { dataLayer } as unknown as Record<string, unknown>
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toEqual({
         parentModel: 'domain',
         parentId: '7',
@@ -207,7 +207,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         { model: 'subdomain', mode: 'form', prefill: { domain_id: '7' } },
         { dataLayer } as unknown as Record<string, unknown>
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toEqual({
         parentModel: 'domain',
         parentId: '7',
@@ -221,7 +221,7 @@ describe('lib/mcp/apps/new-model-app', () => {
       const result = await app.handleToolCall({ model: 'subdomain', mode: 'form' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toBeUndefined()
       expect(dataLayer.find).not.toHaveBeenCalled()
     })
@@ -233,7 +233,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         mode: 'form',
         prefill: { domain_id: '7' }
       })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toBeUndefined()
     })
 
@@ -243,7 +243,7 @@ describe('lib/mcp/apps/new-model-app', () => {
       const result = await app.handleToolCall({ model: 'book', mode: 'form' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toBeUndefined()
     })
 
@@ -258,7 +258,7 @@ describe('lib/mcp/apps/new-model-app', () => {
         { model: 'subdomain', mode: 'form', prefill: { domain_id: '7' } },
         { dataLayer } as unknown as Record<string, unknown>
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.parentContext).toBeUndefined()
     })
   })

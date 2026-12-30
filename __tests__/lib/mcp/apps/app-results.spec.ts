@@ -38,6 +38,10 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { Window } from 'happy-dom'
+
+import { readToolResult } from '#src/mcp/apps/shared/app-init.js'
 import { HttpServer } from '#src/mcp/http-server.js'
 import { configureLogging } from '#src/runtime/logger.js'
 
@@ -52,11 +56,13 @@ import {
   connectOverHttp,
   connectOverStdio
 } from '../../../__fixtures__/protocol-client.js'
+import { openApp } from './views/view-harness.js'
 
 configureLogging({ level: 'error' })
 
 const LEGACY_REVISION = '2025-11-25'
 const STDIO_SERVER = path.resolve(import.meta.dirname, '../../../__fixtures__/app-results-stdio.ts')
+const ajv = new Ajv2020({ strict: false, allErrors: true })
 
 interface ToolResultShape {
   content: Array<{ type: string; text?: string }>
@@ -64,6 +70,23 @@ interface ToolResultShape {
   isError?: boolean
   _meta?: Record<string, unknown>
 }
+
+/** Every app tool whose result a view renders, with arguments that open it on the bookshelf. */
+const VIEW_TOOLS: Array<[string, Record<string, unknown>]> = [
+  ['find_model_app', { model: 'book' }],
+  ['show_model_app', { model: 'book', ids: ['1', '2'] }],
+  ['view_selection_app', {}],
+  ['pick_model_app', { model: 'book', query: 'Dune' }],
+  ['multi_pick_model_app', { model: 'book' }],
+  ['new_model_app', { model: 'book', mode: 'form' }],
+  ['edit_model_app', { model: 'book', record_id: '1' }]
+]
+
+/** The tools a host known not to render views is listed, whose results carry records. */
+const RECORD_TOOLS: Array<[string, Record<string, unknown>]> = [
+  ['find_model_app', { model: 'book' }],
+  ['show_model_app', { model: 'book', ids: ['1', '2'] }]
+]
 
 let listener: http.Server | null = null
 
@@ -130,6 +153,16 @@ function textOf(result: ToolResultShape): string {
   return result.content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join('\n')
 }
 
+/** Whether `text` is a JSON object, as a view payload sent as text is. */
+function isJsonObject(text: string | undefined): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text ?? '')
+    return typeof parsed === 'object' && parsed !== null
+  } catch {
+    return false
+  }
+}
+
 /** The data a view reads from `result`: its structured content, or the JSON its first text carries. */
 function payloadOf(result: ToolResultShape): Record<string, unknown> {
   return (
@@ -139,6 +172,11 @@ function payloadOf(result: ToolResultShape): Record<string, unknown> {
       unknown
     >)
   )
+}
+
+/** A status bar the shared `readToolResult` reads and clears, outside any view. */
+function statusBar(): HTMLElement {
+  return new Window().document.createElement('div') as unknown as HTMLElement
 }
 
 describe.each(CLASSES)('a client on $name', (clientClass) => {
@@ -165,11 +203,153 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
     return (await connection.client.callTool({ name, arguments: args })) as ToolResultShape
   }
 
+  async function outputSchemas(connection: Connection): Promise<Map<string, unknown>> {
+    const { tools } = await connection.client.listTools()
+    return new Map(tools.map((tool) => [tool.name, tool.outputSchema]))
+  }
+
   async function selectionOf(connection: Connection, ids: string[]): Promise<string> {
     const added = await call(connection, 'add_to_selection', { model: 'book', ids })
     return (JSON.parse(textOf(added)) as { selection: { selectionId: string } }).selection
       .selectionId
   }
+
+  it('a host that renders views gets the view payload in structuredContent and the summary first in content', async () => {
+    const declared = await outputSchemas(renders)
+
+    for (const [tool, args] of VIEW_TOOLS) {
+      const result = await call(renders, tool, args)
+      const schema = declared.get(tool)
+
+      expect({ tool, isError: result.isError ?? false }).toEqual({ tool, isError: false })
+      expect({ tool, structured: typeof result.structuredContent }).toEqual({
+        tool,
+        structured: 'object'
+      })
+      expect({ tool, declaresSchema: typeof schema }).toEqual({ tool, declaresSchema: 'object' })
+      const validates = ajv.validate(schema as object, result.structuredContent)
+      expect({ tool, validates, errors: ajv.errors ?? null }).toEqual({
+        tool,
+        validates: true,
+        errors: null
+      })
+      const [first] = result.content
+      expect({ tool, firstIsText: first?.type === 'text' }).toEqual({ tool, firstIsText: true })
+      expect({ tool, firstIsPayload: isJsonObject(first?.text) }).toEqual({
+        tool,
+        firstIsPayload: false
+      })
+      expect({ tool, payloadInContent: result.content.some((b) => isJsonObject(b.text)) }).toEqual({
+        tool,
+        payloadInContent: false
+      })
+    }
+
+    const found = await call(renders, 'find_model_app', { model: 'book' })
+    expect(found.content[0]!.text).toMatch(/2 records/)
+    expect(found.content[0]!.text).toContain('ids: [1, 2]')
+    expect(textOf(found)).not.toContain('Frank Herbert')
+    expect(found.structuredContent).toMatchObject({
+      records: expect.arrayContaining([expect.objectContaining({ title: 'Dune' })])
+    })
+    if (knowsAHostWithoutViews) expect(textOf(found)).toMatch(/user can see these records/)
+  })
+
+  it('a host known not to render views gets the records as text and no output schema', async () => {
+    if (!knowsAHostWithoutViews) {
+      // A 2025-11-25 request over HTTP declares no capabilities: its host is unknown.
+      const found = await call(withoutViews, 'find_model_app', { model: 'book' })
+      expect(textOf(found)).toMatch(/may not have been shown/)
+      return
+    }
+    const declared = await outputSchemas(withoutViews)
+
+    for (const [tool, args] of RECORD_TOOLS) {
+      expect({ tool, listed: declared.has(tool), outputSchema: declared.get(tool) }).toEqual({
+        tool,
+        listed: true,
+        outputSchema: undefined
+      })
+      const result = await call(withoutViews, tool, args)
+
+      expect({ tool, structured: result.structuredContent }).toEqual({
+        tool,
+        structured: undefined
+      })
+      const text = textOf(result)
+      expect({
+        tool,
+        dune: text.includes('Dune'),
+        herbert: text.includes('Frank Herbert')
+      }).toEqual({ tool, dune: true, herbert: true })
+      expect(text).toMatch(/present these records to the user/i)
+    }
+    expect(declared.get('view_selection_app')).toBeUndefined()
+  })
+
+  it("an unknown host's text names the count and the ids", async () => {
+    // Only a 2025-11-25 request over HTTP leaves the host unknown; on the
+    // other classes a host declares its capabilities and is known.
+    const unknown = knowsAHostWithoutViews ? null : renders
+    if (!unknown) {
+      const found = await call(renders, 'find_model_app', { model: 'book' })
+      expect(textOf(found)).not.toMatch(/may not have been shown/)
+      return
+    }
+    const selectionId = await selectionOf(unknown, ['1', '2'])
+    const results = {
+      find_model_app: await call(unknown, 'find_model_app', { model: 'book' }),
+      show_model_app: await call(unknown, 'show_model_app', { model: 'book', ids: ['1', '2'] }),
+      view_selection_app: await call(unknown, 'view_selection_app', { selectionId })
+    }
+
+    for (const [tool, result] of Object.entries(results)) {
+      const text = textOf(result)
+      expect({ tool, text }).toEqual({
+        tool,
+        text: expect.stringMatching(
+          /\b2 records\b[\s\S]*ids: \[1, 2\][\s\S]*may not have been shown/
+        )
+      })
+      expect({ tool, fields: text.includes('Frank Herbert') }).toEqual({ tool, fields: false })
+      expect({ tool, structured: typeof result.structuredContent }).toEqual({
+        tool,
+        structured: 'object'
+      })
+    }
+  })
+
+  it('a view renders from structuredContent, and from the JSON in content when structuredContent is absent', async () => {
+    for (const [tool, args] of VIEW_TOOLS) {
+      const result = await call(renders, tool, args)
+      const read = readToolResult(result, statusBar())
+      expect({ tool, error: read.error, data: read.data }).toEqual({
+        tool,
+        error: undefined,
+        data: result.structuredContent
+      })
+
+      // A server on the old shape: the payload as JSON in the first text block.
+      const { structuredContent, ...rest } = result
+      const old = {
+        ...rest,
+        content: [{ type: 'text', text: JSON.stringify(structuredContent) }, ...result.content]
+      }
+      expect({ tool, data: readToolResult(old, statusBar()).data }).toEqual({
+        tool,
+        data: structuredContent
+      })
+    }
+
+    const view = await openApp(renders.client, 'find_model_app', { model: 'book' })
+    try {
+      await vi.waitFor(() => {
+        expect(view.document.querySelectorAll('tbody tr')).toHaveLength(2)
+      })
+    } finally {
+      await view.close()
+    }
+  })
 
   it('the find tool sends only the columns asked for, and the schema once per result', async () => {
     for (const connection of knowsAHostWithoutViews ? [renders, withoutViews] : [renders]) {

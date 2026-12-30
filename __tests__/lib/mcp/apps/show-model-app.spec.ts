@@ -43,7 +43,7 @@ describe('show_model_app', () => {
       { dataLayer, rendersViews: true }
     )
 
-    const block1 = result.content[1]
+    const block1 = result.content[0]
     expect(block1.text).toMatch(/Displayed 2/)
     expect(block1.text).toMatch(/show_model_app/)
     expect(block1.text).toMatch(/Do NOT repeat/)

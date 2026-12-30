@@ -4,7 +4,7 @@
  * cleared with Enter, and the view follows each change.
  */
 
-import { callTool, expect, test } from './harness/index.js'
+import { callTool, expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 test('a person clears and materializes a selection with the keyboard alone', async ({
   openApp,
@@ -36,4 +36,5 @@ test('a person clears and materializes a selection with the keyboard alone', asy
   })
   await expect(frame.getByRole('heading', { name: 'Current selections' })).toBeVisible()
   await expect(frame.getByText('No active selections.')).toBeVisible()
+  await expectRenderedFromStructuredContent(view, 'view_selection_app')
 })

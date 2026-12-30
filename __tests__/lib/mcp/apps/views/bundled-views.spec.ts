@@ -939,16 +939,16 @@ describe('the pager', () => {
       name: 'find_model_app',
       arguments: { model: 'book' }
     })) as CallToolResult
-    const [first, ...rest] = result.content as Array<{ type: 'text'; text: string }>
-    const payload = JSON.parse(first.text)
-    payload.pagination = {
-      page: '2<img id="page-markup">',
-      per_page: '<img id="per-page-markup">',
-      total: '45<img id="total-markup">'
-    }
     await view.sendToolResult({
       ...result,
-      content: [{ type: 'text', text: JSON.stringify(payload) }, ...rest]
+      structuredContent: {
+        ...result.structuredContent,
+        pagination: {
+          page: '2<img id="page-markup">',
+          per_page: '<img id="per-page-markup">',
+          total: '45<img id="total-markup">'
+        }
+      }
     })
 
     expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()

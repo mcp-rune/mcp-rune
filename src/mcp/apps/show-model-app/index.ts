@@ -19,7 +19,7 @@ import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type {
@@ -31,6 +31,21 @@ import { createHtmlLoader } from '../lib/html-loader.js'
 
 const MAX_RECORDS = 20
 const getHtml = createHtmlLoader('show-model-app')
+
+/** The detail cards the show view renders: each record read, or why it could not be. */
+const SHOW_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    schema: { type: 'object', description: 'The fields each card shows' },
+    records: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'Each record as `{ data }`, or `{ id, error }` when it could not be read'
+    },
+    cappedMessage: { type: 'string' }
+  },
+  required: ['schema', 'records']
+}
 
 /**
  * Resolve association field IDs to human-readable labels across multiple records.
@@ -131,6 +146,8 @@ export function createShowModelApp({
       `The result carries the records with their associations' labels and tells you to present them to the user. ` +
       `For raw JSON suitable for programmatic processing, use find_records instead. ` +
       `Available models: ${modelNames.join(', ')}.`,
+
+    outputSchema: SHOW_OUTPUT_SCHEMA,
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to view'),
@@ -243,16 +260,8 @@ export function createShowModelApp({
       })
 
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(response)
-          },
-          {
-            type: 'text',
-            text: summary
-          }
-        ],
+        content: [{ type: 'text', text: summary }],
+        structuredContent: response,
         ...appResponseMeta(summary, rendersViews)
       }
     },

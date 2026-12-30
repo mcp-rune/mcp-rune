@@ -4,7 +4,7 @@
  * cut off in the host's frame.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 test('a person reads a record in the show view', async ({ openApp, page }) => {
   const view = await openApp('show_model_app', { model: 'book', ids: ['1'] })
@@ -24,4 +24,5 @@ test('a person reads a record in the show view', async ({ openApp, page }) => {
     .poll(async () => (await page.locator('#host iframe').boundingBox())?.height)
     .toBeGreaterThanOrEqual(documentHeight)
   await expect(frame.getByText('Spice', { exact: true })).toBeInViewport()
+  await expectRenderedFromStructuredContent(view, 'show_model_app')
 })

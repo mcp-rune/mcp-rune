@@ -84,7 +84,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
     it('returns mode "update" and echoes recordId on the result', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', record_id: '42' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.mode).toBe('update')
       expect(data.recordId).toBe('42')
       expect(data.schema).toBeDefined()
@@ -100,7 +100,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
     it('returns error for unknown model', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'unknown', record_id: '1' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.error).toContain('Unknown model')
     })
 
@@ -112,7 +112,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
       const result = await app.handleToolCall({ model: 'book', record_id: '42' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.defaults).toMatchObject({
         id: 42,
         title: 'Refactoring',
@@ -153,14 +153,14 @@ describe('lib/mcp/apps/edit-model-app', () => {
         { model: 'book', record_id: '42' },
         { formSubmitMode: 'collect' }
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('collect')
     })
 
     it('defaults submitMode to "direct" when no context is provided', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', record_id: '42' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('direct')
     })
   })

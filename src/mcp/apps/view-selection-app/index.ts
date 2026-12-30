@@ -31,13 +31,37 @@ import {
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
 
 /** The records of a selection the view reads and shows, at most. */
 const ROWS = 50
+
+/**
+ * What the selection view renders: every live selection (`summary`), a
+ * selection that is gone (`empty`), a filter-mode selection's filters
+ * (`filter`), or the first page of an ids-mode selection's records (`ids`).
+ */
+const VIEW_SELECTION_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    view: { type: 'string', enum: ['summary', 'empty', 'filter', 'ids'] },
+    selections: { type: 'array', items: { type: 'object' } },
+    selectionId: { type: 'string' },
+    model: { type: 'string' },
+    schema: { type: 'object' },
+    filterDefinitions: { type: 'object' },
+    filters: { type: 'object' },
+    query: { type: ['string', 'null'] },
+    records: { type: 'array', items: { type: 'object' } },
+    errors: { type: 'object' },
+    total: { type: 'number' },
+    createdAt: { type: 'number' }
+  },
+  required: ['view']
+}
 
 const getHtml = createHtmlLoader('view-selection-app')
 
@@ -80,6 +104,8 @@ export function createViewSelectionApp({
       `Remove records with remove_from_selection, and turn a filter-mode selection into explicit IDs with materialize_selection. ` +
       `Available models: ${modelNames.join(', ')}. ` +
       `Available columns — ${columnInfo}.`,
+
+    outputSchema: VIEW_SELECTION_OUTPUT_SCHEMA,
 
     toolInputSchema: {
       selectionId: z
@@ -127,13 +153,8 @@ export function createViewSelectionApp({
             .join('; ') || 'none'
         }.`
         return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({ view: 'summary', selections: summary })
-            },
-            { type: 'text', text: summaryText }
-          ],
+          content: [{ type: 'text', text: summaryText }],
+          structuredContent: { view: 'summary', selections: summary },
           ...appResponseMeta(summaryText, rendersViews)
         }
       }
@@ -142,10 +163,8 @@ export function createViewSelectionApp({
       if (!entry) {
         const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
         return {
-          content: [
-            { type: 'text', text: JSON.stringify({ view: 'empty', selectionId }) },
-            { type: 'text', text }
-          ],
+          content: [{ type: 'text', text }],
+          structuredContent: { view: 'empty', selectionId },
           ...appResponseMeta(text, rendersViews)
         }
       }
@@ -183,23 +202,18 @@ export function createViewSelectionApp({
         ].join(' and ')
         const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${criteria}. Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
         return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                view: 'filter',
-                selectionId,
-                model,
-                schema,
-                filterDefinitions,
-                filters: entry.filters,
-                query: entry.query ?? null,
-                total: entry.total,
-                createdAt: entry.createdAt
-              })
-            },
-            { type: 'text', text: summary }
-          ],
+          content: [{ type: 'text', text: summary }],
+          structuredContent: {
+            view: 'filter',
+            selectionId,
+            model,
+            schema,
+            filterDefinitions,
+            filters: entry.filters,
+            query: entry.query ?? null,
+            total: entry.total,
+            createdAt: entry.createdAt
+          },
           ...appResponseMeta(summary, rendersViews)
         }
       }
@@ -235,23 +249,18 @@ export function createViewSelectionApp({
       })
 
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              view: 'ids',
-              selectionId,
-              model,
-              schema,
-              filterDefinitions,
-              records,
-              errors,
-              total: entry.total,
-              createdAt: entry.createdAt
-            })
-          },
-          { type: 'text', text: summary }
-        ],
+        content: [{ type: 'text', text: summary }],
+        structuredContent: {
+          view: 'ids',
+          selectionId,
+          model,
+          schema,
+          filterDefinitions,
+          records,
+          errors,
+          total: entry.total,
+          createdAt: entry.createdAt
+        },
         ...appResponseMeta(summary, rendersViews)
       }
     },

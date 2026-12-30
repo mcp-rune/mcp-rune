@@ -106,7 +106,10 @@ export type ToolContent =
  * result with `isError: true`, not a thrown error. `structuredContent` is an
  * object, as revision 2025-11-25 requires; a tool declaring an output schema
  * returns one that validates against it, with its serialized JSON as the
- * text, since some hosts show the model only one of the two.
+ * text, since some hosts show the model only one of the two. An app tool
+ * declaring one instead puts the data its view renders there and a summary
+ * for the model first in `content`, as the MCP Apps revision 2026-01-26
+ * puts it (the apps record).
  */
 export interface ToolResult {
   content: ToolContent[]

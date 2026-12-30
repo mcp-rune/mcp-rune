@@ -5,7 +5,7 @@
  * and shows in detail is the happy-dom suite's; this proves a person can do it.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 const book = (id: string, title: string, status: string) => ({ id, title, status })
 
@@ -83,4 +83,5 @@ test('a person filters, pages and selects in the find view with the keyboard alo
   })
   await expect(frame.getByRole('status').first()).toHaveText('1 Book selected')
   await expect.poll(async () => (await view.record()).modelContext.length).toBe(1)
+  await expectRenderedFromStructuredContent(view, 'find_model_app')
 })

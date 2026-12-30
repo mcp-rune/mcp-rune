@@ -37,9 +37,20 @@ export interface ToolCallRecord {
   arguments: Record<string, unknown>
 }
 
+/** How a tool result the host handed the view carried its data. */
+export interface ToolResultRecord {
+  name: string
+  /** Whether it carried `structuredContent`. */
+  structured: boolean
+  /** Whether a text block of its `content` was a JSON object, as a payload sent as text is. */
+  payloadInContent: boolean
+}
+
 /** What the host saw of the view it has open. */
 export interface HostRecord {
   toolCalls: ToolCallRecord[]
+  /** Every tool result the host handed the view: the one it opened with, then each call's. */
+  toolResults: ToolResultRecord[]
   /** The text of every context update the view handed the model. */
   modelContext: string[]
   /** The text of every message the view sent the conversation. */
@@ -114,12 +125,43 @@ function hold(tool: string): () => void {
   }
 }
 
-const record: HostRecord = { toolCalls: [], modelContext: [], messages: [], sizes: [], links: [] }
+const record: HostRecord = {
+  toolCalls: [],
+  toolResults: [],
+  modelContext: [],
+  messages: [],
+  sizes: [],
+  links: []
+}
 let bridge: AppBridge | undefined
 let frame: HTMLIFrameElement | undefined
 
 function texts(content: Array<{ type: string; text?: string }> | undefined): string[] {
   return (content ?? []).flatMap((block) => (block.type === 'text' ? [block.text ?? ''] : []))
+}
+
+function isJsonObject(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null
+  } catch {
+    return false
+  }
+}
+
+/** Record how `result` of `name` carries its data, and hand it on. */
+function recordResult<T extends { content?: unknown; structuredContent?: unknown }>(
+  name: string,
+  result: T
+): T {
+  record.toolResults.push({
+    name,
+    structured: result.structuredContent !== undefined,
+    payloadInContent: texts(result.content as Array<{ type: string; text?: string }>).some(
+      isJsonObject
+    )
+  })
+  return result
 }
 
 async function serveView(uri: string, html: string, ui: McpUiResourceMeta): Promise<string> {
@@ -139,6 +181,7 @@ async function open(
 ): Promise<void> {
   unmount()
   record.toolCalls = []
+  record.toolResults = []
   record.modelContext = []
   record.messages = []
   record.sizes = []
@@ -178,7 +221,9 @@ async function open(
   appBridge.oncalltool = async (params) => {
     record.toolCalls.push({ name: params.name, arguments: params.arguments ?? {} })
     await held.get(params.name)
-    return mcp.callTool(params) as ReturnType<NonNullable<AppBridge['oncalltool']>>
+    return recordResult(params.name, await mcp.callTool(params)) as Awaited<
+      ReturnType<NonNullable<AppBridge['oncalltool']>>
+    >
   }
   appBridge.onupdatemodelcontext = async ({ content }) => {
     record.modelContext.push(...texts(content as Array<{ type: string; text?: string }>))
@@ -209,7 +254,7 @@ async function open(
 
   await appBridge.sendToolInput({ arguments: args })
   await appBridge.sendToolResult(
-    (await mcp.callTool({ name: tool, arguments: args })) as Parameters<
+    recordResult(tool, await mcp.callTool({ name: tool, arguments: args })) as Parameters<
       AppBridge['sendToolResult']
     >[0]
   )

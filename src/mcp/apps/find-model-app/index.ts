@@ -30,13 +30,31 @@ import {
 } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, ListSchema } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
 
 const MAX_PER_PAGE = 20
 const getHtml = createHtmlLoader('find-model-app')
+
+/** The page of records the find view shows, with the columns and the filters it offers. */
+const FIND_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    schema: { type: 'object', description: 'The columns the table shows' },
+    records: {
+      type: 'array',
+      items: { type: 'object' },
+      description: "Each record's id and the values of the columns shown"
+    },
+    pagination: { type: 'object', description: 'The page shown, the page size and the total' },
+    query: { type: ['string', 'null'] },
+    activeFilters: { type: 'object' },
+    filterDefinitions: { type: 'object' }
+  },
+  required: ['schema', 'records', 'pagination']
+}
 
 interface FindModelAppOptions {
   modelClasses: Record<string, AppModelClass>
@@ -92,6 +110,8 @@ export function createFindModelApp({
       `Use this when the user wants to find records, a page at a time, by a text \`query\` for the models that declare a search, and by structured \`filters\`. ` +
       `The result carries the page of records and tells you to present them to the user. ` +
       findDetails,
+
+    outputSchema: FIND_OUTPUT_SCHEMA,
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to browse'),
@@ -222,20 +242,15 @@ export function createFindModelApp({
       })
 
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              schema,
-              records,
-              pagination,
-              query: query ?? null,
-              activeFilters: filters,
-              filterDefinitions
-            })
-          },
-          { type: 'text', text: summary }
-        ],
+        content: [{ type: 'text', text: summary }],
+        structuredContent: {
+          schema,
+          records,
+          pagination,
+          query: query ?? null,
+          activeFilters: filters,
+          filterDefinitions
+        },
         ...appResponseMeta(summary, rendersViews)
       }
     },

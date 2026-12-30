@@ -224,7 +224,7 @@ describe('lib/mcp/boot-validation', () => {
           arguments: { group: 'catalogue', query: 'du' }
         })
         expect(result.isError).toBeFalsy()
-        expect(JSON.parse(result.content[0].text).results).toEqual([
+        expect(result.structuredContent.results).toEqual([
           expect.objectContaining({ id: '1', entityType: 'book' })
         ])
       })
