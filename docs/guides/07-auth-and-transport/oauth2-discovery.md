@@ -178,7 +178,7 @@ At the authorization server, the machine client needs:
 
 With the MCP SDK's client, `ClientCredentialsProvider` discovers the authorization server from the server's challenge and requests the token:
 
-```ts
+```ts file=examples/oauth2-discovery-02.ts
 import {
   Client,
   ClientCredentialsProvider,
@@ -189,6 +189,25 @@ const transport = new StreamableHTTPClientTransport(new URL('https://bookshelf.e
   authProvider: new ClientCredentialsProvider({
     clientId: process.env.BOOKSHELF_SYNC_CLIENT_ID!,
     clientSecret: process.env.BOOKSHELF_SYNC_CLIENT_SECRET!,
+    scope: 'books:read',
+    expectedIssuer: 'https://identity.example.com'
+  })
+})
+const client = new Client({ name: 'bookshelf-sync', version: '1.0.0' })
+await client.connect(transport)
+await client.callTool({ name: 'find_records', arguments: { model: 'book' } })
+```
+
+```js file=examples/oauth2-discovery-02.js
+import {
+  Client,
+  ClientCredentialsProvider,
+  StreamableHTTPClientTransport
+} from '@modelcontextprotocol/client'
+const transport = new StreamableHTTPClientTransport(new URL('https://bookshelf.example.com/mcp'), {
+  authProvider: new ClientCredentialsProvider({
+    clientId: process.env.BOOKSHELF_SYNC_CLIENT_ID,
+    clientSecret: process.env.BOOKSHELF_SYNC_CLIENT_SECRET,
     scope: 'books:read',
     expectedIssuer: 'https://identity.example.com'
   })
@@ -221,11 +240,21 @@ When a tool or app calls your backend API, it never sends the token the MCP clie
 
 By default it is obtained by RFC 8693 token exchange at the authorization server the server discovered. Name the backend in `OAuthService`'s `backend` option, by its `resource` (an absolute URI, RFC 8707), its `audience` (a name the authorization server knows it by), or both, and optionally the `scope` to request:
 
-```ts
+```ts file=examples/oauth2-discovery-03.ts
 const oauth = new OAuthService({
   authServerUrl: 'https://identity.example.com',
   clientId: process.env.MCP_CLIENT_ID!,
   clientSecret: process.env.MCP_CLIENT_SECRET!,
+  redirectUri: 'https://bookshelf.example.com/oauth/callback',
+  backend: { audience: 'bookshelf-api' }
+})
+```
+
+```js file=examples/oauth2-discovery-03.js
+const oauth = new OAuthService({
+  authServerUrl: 'https://identity.example.com',
+  clientId: process.env.MCP_CLIENT_ID,
+  clientSecret: process.env.MCP_CLIENT_SECRET,
   redirectUri: 'https://bookshelf.example.com/oauth/callback',
   backend: { audience: 'bookshelf-api' }
 })
@@ -244,7 +273,16 @@ The backend must accept an active token whose audience names the backend, and no
 
 An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead of `backend`: a function given the client's token and its principal, returning the backend token by whatever grant the authorization server offers, such as an on-behalf-of `jwt-bearer` grant or a client-credentials token for a service identity. It caches as it sees fit.
 
-```ts
+```ts file=examples/oauth2-discovery-04.ts
+new HttpServer({
+  port: 3000,
+  oauth,
+  backendToken: ({ token, principal }) => backendTokens.obtain(token, principal),
+  mcp
+})
+```
+
+```js file=examples/oauth2-discovery-04.js
 new HttpServer({
   port: 3000,
   oauth,
