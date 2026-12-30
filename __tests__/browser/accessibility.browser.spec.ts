@@ -3,8 +3,8 @@
  * (`@axe-core/playwright`) runs in the view's frame on its real layout and
  * computed colours, which happy-dom has neither of. Each view is checked in a
  * light and a dark host, each with the style variables a real host sends and
- * with none, where the framework's own palette applies; the selection view is
- * checked empty, listing selections, and showing a selection's records.
+ * with none, where the framework's own palette applies; the selection view, opened
+ * after a selection is stored, is checked listing it and showing its records.
  *
  * Axe does not run its page-level rules in a framed document, so the language
  * and title every view's document must carry (WCAG 3.1.1, 2.4.2) are asserted

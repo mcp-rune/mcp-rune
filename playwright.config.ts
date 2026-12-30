@@ -5,7 +5,8 @@
  *
  * It runs on the Chrome already on the machine (`channel: 'chrome'`) and never
  * downloads a browser. `MCP_RUNE_BROWSER` chooses another: a Playwright channel
- * name (`chromium`, `msedge`, `chrome-beta`) or the path of a Chrome or
+ * name of an installed browser (`msedge`, `chrome-beta`; not `chromium`, which
+ * is Playwright's own downloaded build) or the path of a Chrome or
  * Chromium executable (`harness/browser.ts`), and a run whose browser cannot
  * be launched fails once, before any test, saying so. There is no `webServer` and no port: the harness serves
  * every request through `page.route` and starts the framework's server on an

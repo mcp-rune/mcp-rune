@@ -1,7 +1,7 @@
 /**
  * The browser the suite runs on: the Chrome already on the machine, or the
- * one `MCP_RUNE_BROWSER` names, a Playwright channel (`chromium`, `msedge`,
- * `chrome-beta`) or the path of a Chrome or Chromium executable. The suite
+ * one `MCP_RUNE_BROWSER` names, an installed browser's channel (`chrome`, `msedge`,
+ * `chrome-beta`; not `chromium`, Playwright's own downloaded build) or the path of a Chrome or Chromium executable. The suite
  * never downloads a browser.
  */
 
@@ -33,7 +33,7 @@ export default async function checkBrowser(): Promise<void> {
       `The browser suite cannot launch ${which} (${reason}). ` +
         'It runs on a Chrome or Chromium already on this machine and never downloads one: ' +
         'install Google Chrome, or set MCP_RUNE_BROWSER to another channel ' +
-        '(chromium, msedge, chrome-beta) or to the path of a Chrome or Chromium executable.'
+        'of an installed browser (chrome, msedge, chrome-beta) or to the path of a Chrome or Chromium executable.'
     )
     failure.stack = failure.message
     throw failure

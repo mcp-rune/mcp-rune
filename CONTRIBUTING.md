@@ -30,7 +30,7 @@ npm run test:conformance # The official MCP conformance suite against a started 
 npm run test:browser  # Every app view in the installed Chrome (after build:full)
 npm run lint          # ESLint
 npm run format        # Prettier
-npm run verify        # Every CI gate but the executable docs; the pre-push hook runs it
+npm run verify        # Every CI gate but the executable docs, and the browser suite CI does not run; the pre-push hook runs it
 ```
 
 ## Code Style
