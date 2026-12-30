@@ -218,6 +218,12 @@ export interface AppToolRegistration {
   outputSchema?: JsonSchema
   annotations?: Record<string, unknown>
   ui: { resourceUri?: string; visibility: string[] }
+  /**
+   * `false` keeps the tool out of `tools/list` while a call to it is still
+   * served, for a tool the request's host is not listed but whose view may
+   * call it. Default: listed.
+   */
+  listed?: boolean
 }
 
 /** What an MCP App's tool handler receives besides its arguments. */
@@ -818,11 +824,34 @@ export function readElicitationResponse<S extends ZodTypeAny>(
   return content === undefined ? undefined : { action: 'accept', content: content as z.infer<S> }
 }
 
+const unlistedTools = new WeakMap<McpServer, Set<string>>()
+
+/**
+ * Keep `name` out of `server`'s `tools/list`, leaving a call to it served:
+ * the first tool kept out installs one filter on the list's result.
+ */
+function unlistTool(server: McpServer, name: string): void {
+  let unlisted = unlistedTools.get(server)
+  if (!unlisted) {
+    const names = new Set<string>()
+    unlisted = names
+    unlistedTools.set(server, names)
+    server.server.use('tools/list', async (request, ctx, next) => {
+      const result = (await next(request, ctx)) as { tools?: Array<{ name: string }> }
+      return Array.isArray(result.tools)
+        ? { ...result, tools: result.tools.filter((tool) => !names.has(tool.name)) }
+        : result
+    })
+  }
+  unlisted.add(name)
+}
+
 /**
  * Register an MCP App's tool, with the `_meta.ui` that links it to its view,
  * and its `outputSchema`, which every complete result's structured content
  * validates against. Its handler receives the request's abort signal,
- * aborted when the client cancels the call or disconnects.
+ * aborted when the client cancels the call or disconnects. A registration
+ * with `listed: false` is served on a call and left out of `tools/list`.
  */
 export function registerAppTool(
   server: McpServerHandle,
@@ -830,8 +859,9 @@ export function registerAppTool(
   registration: AppToolRegistration,
   handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
-  const { ui, inputSchema, outputSchema, ...rest } = registration
+  const { ui, inputSchema, outputSchema, listed, ...rest } = registration
   declareFixedList(sdkServer(server), 'tools')
+  if (listed === false) unlistTool(sdkServer(server), name)
   registerAppsTool(
     sdkServer(server),
     name,

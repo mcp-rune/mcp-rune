@@ -28,10 +28,13 @@
  *
  * Whether the host renders views reaches the registry as the `rendersViews`
  * option of `registerTools`, which `createServer` passes from its `client`
- * (the apps record). For a host known not to render them, no tool a model cannot
- * see is registered, nor an app whose definition sets
- * `listedWithoutViews: false`; every handler's context carries
- * `rendersViews`, so an app words its result for what the user saw.
+ * (the apps record). A host known not to render them is listed no tool a
+ * model cannot see, nor an app whose definition sets
+ * `listedWithoutViews: false`; a call to one is still served, since on
+ * 2026-07-28 a host declares its capabilities per request and one that
+ * renders views may leave the Apps extension off the calls its view makes.
+ * Every handler's context carries `rendersViews`, so an app words its result
+ * for what the user saw.
  *
  * An app whose result a view renders declares the shape of that data as its
  * `outputSchema` and returns it in `structuredContent`, with a summary for
@@ -267,9 +270,10 @@ interface RegisterToolsOptions {
   extraContext?: Record<string, unknown>
   /**
    * Whether the host renders views, handed to every app as
-   * `context.rendersViews`. `false` leaves out every tool whose visibility
-   * lacks `model` and every app with `listedWithoutViews: false`; absent, the
-   * host's support is unknown and every tool is registered. `createServer`
+   * `context.rendersViews`. `false` leaves out of `tools/list` every tool
+   * whose visibility lacks `model` and every app with
+   * `listedWithoutViews: false`, and still serves a call to them; absent,
+   * the host's support is unknown and every tool is listed. `createServer`
    * passes `client.rendersViews`.
    */
   rendersViews?: boolean
@@ -444,9 +448,9 @@ export class AppRegistry {
       if (!granted(app, grantedScopes)) continue
 
       const visibility = app.visibility || ['model', 'app']
-      if (rendersViews === false && (!visibility.includes('model') || !listedWithoutViews(app))) {
-        continue
-      }
+      // Only the list is filtered: a view's call is served whatever the request declares.
+      const listed =
+        rendersViews !== false || (visibility.includes('model') && listedWithoutViews(app))
 
       registerAppTool(
         mcpServer,
@@ -460,7 +464,8 @@ export class AppRegistry {
           inputSchema: app.toolInputSchema,
           ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
           ...(app.annotations ? { annotations: app.annotations } : {}),
-          ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }
+          ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility },
+          ...(!listed && { listed: false })
         },
         async (args: Record<string, unknown>, extra?: AppToolCallExtra) => {
           logger.info('App tool called', { service: 'mcp-app', app: app.toolName })
