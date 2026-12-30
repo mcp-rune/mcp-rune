@@ -12,14 +12,15 @@ import {
   applyHostStyleVariables,
   stopSending
 } from './apps-client.js'
+import { setHostFormat } from './host-format.js'
 
 /** What a status bar says a message is; its class and its live-region role follow. */
 export type StatusType = 'info' | 'success' | 'error'
 
 /**
  * Apply what the host context says to the document: the theme, the host's
- * style variables and fonts, its safe-area insets and its container's
- * dimensions. `ctx` is the whole context the App holds, which it merges from
+ * style variables and fonts, its safe-area insets, its container's
+ * dimensions, and the locale and time zone dates are shown in. `ctx` is the whole context the App holds, which it merges from
  * every change the host sent, so a change that names one field leaves the
  * others as they were.
  *
@@ -39,6 +40,7 @@ export function applyHostContext(ctx: McpUiHostContext | undefined, rootEl?: HTM
     }
   }
   if (ctx?.containerDimensions) applyContainerDimensions(ctx.containerDimensions)
+  setHostFormat({ locale: ctx?.locale, timeZone: ctx?.timeZone })
 }
 
 /** The dimensions a host gives the frame it shows the view in. */

@@ -19,6 +19,8 @@ import { humanize } from '#src/mcp/models/kinds/helpers.js'
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
 import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
 
+import { hostFormat } from './host-format.js'
+
 export interface FormatHelpers {
   text(str: string | null | undefined): HTMLSpanElement
   empty(): HTMLSpanElement
@@ -26,10 +28,16 @@ export interface FormatHelpers {
   link(href: string, label?: string): HTMLAnchorElement
   tagList(items: unknown[] | null | undefined, opts?: { humanizeItems?: boolean }): HTMLSpanElement
   rating(value: number, max?: number): HTMLSpanElement
+  /** A date and time, in the host's locale and time zone unless `locale` names another. */
   intlDateTime(
     date: Date,
     opts?: { locale?: string; dateStyle?: string; timeStyle?: string }
   ): string
+  /**
+   * A date-only value, in the host's locale unless `locale` names another,
+   * formatted in UTC: a date is stored as its UTC midnight, so the day shown
+   * is the day stored in every time zone.
+   */
   intlDate(date: Date, opts?: { locale?: string; dateStyle?: string }): string
 }
 
@@ -96,15 +104,18 @@ export const helpers: FormatHelpers = {
   },
   intlDateTime(date, { locale, dateStyle = 'medium', timeStyle = 'short' } = {}) {
     if (!(date instanceof Date) || isNaN(date.getTime())) return ''
-    return new Intl.DateTimeFormat(locale, {
+    const host = hostFormat()
+    return new Intl.DateTimeFormat(locale ?? host.locale, {
       dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short',
-      timeStyle: timeStyle as 'full' | 'long' | 'medium' | 'short'
+      timeStyle: timeStyle as 'full' | 'long' | 'medium' | 'short',
+      ...(host.timeZone && { timeZone: host.timeZone })
     }).format(date)
   },
   intlDate(date, { locale, dateStyle = 'medium' } = {}) {
     if (!(date instanceof Date) || isNaN(date.getTime())) return ''
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short'
+    return new Intl.DateTimeFormat(locale ?? hostFormat().locale, {
+      dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short',
+      timeZone: 'UTC'
     }).format(date)
   }
 }

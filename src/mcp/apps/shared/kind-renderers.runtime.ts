@@ -22,6 +22,7 @@
 
 import type { KindRenderHint } from '#src/mcp/models/kinds/index.js'
 
+import { hostFormat } from './host-format.js'
 import type { KindRenderer } from './kind-renderers.js'
 import { helpers, registerKindRenderer } from './kind-renderers.js'
 
@@ -32,7 +33,12 @@ declare global {
   }
 }
 
-function hintToRenderer(hint: KindRenderHint | undefined): KindRenderer | null {
+/**
+ * The renderer a hint asks for. A locale hint formats a `date` kind, a
+ * date-only value, in UTC, so the stored day is the day shown; any other
+ * kind in the host's time zone.
+ */
+function hintToRenderer(hint: KindRenderHint | undefined, kind: string): KindRenderer | null {
   if (hint?.template) {
     const tpl = hint.template
     return (v) => helpers.text(tpl.replace('{value}', String(v)))
@@ -41,13 +47,16 @@ function hintToRenderer(hint: KindRenderHint | undefined): KindRenderer | null {
     const locale = hint.locale
     const dateStyle = hint.dateStyle ?? 'medium'
     const timeStyle = hint.timeStyle
+    const dateOnly = kind.toLowerCase() === 'date'
     return (v) => {
       if (!(v instanceof Date) || isNaN(v.getTime())) return helpers.empty()
+      const timeZone = dateOnly ? 'UTC' : hostFormat().timeZone
       return helpers.text(
-        new Intl.DateTimeFormat(
-          locale,
-          timeStyle ? { dateStyle, timeStyle } : { dateStyle }
-        ).format(v)
+        new Intl.DateTimeFormat(locale, {
+          dateStyle,
+          ...(timeStyle && { timeStyle }),
+          ...(timeZone && { timeZone })
+        }).format(v)
       )
     }
   }
@@ -66,7 +75,7 @@ export function applyKindRenderers(
 
   for (const [k, hint] of Object.entries(declarative)) {
     const sep = k.indexOf(':')
-    const render = hintToRenderer(hint)
+    const render = hintToRenderer(hint, sep === -1 ? k : k.slice(0, sep))
     if (!render) continue
     if (sep === -1) registerKindRenderer(k, { render })
     else registerKindRenderer(k.slice(0, sep), { render }, { format: k.slice(sep + 1) })
