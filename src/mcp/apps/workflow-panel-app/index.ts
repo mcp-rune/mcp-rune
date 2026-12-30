@@ -8,6 +8,11 @@
  * The framework owns the panel chrome and the data-tool plumbing; the
  * launcher tool is wired by the deployer. Categories are derived
  * client-side from each workflow's `tags`.
+ *
+ * Access is the `requiredScopes` option: `createWorkflowPanelApp({ workflows,
+ * namespace, requiredScopes: ['workflows:read'] })` makes `workflow_panel_app`
+ * and `workflow_panel_app_data` require those OAuth scopes, enforced by
+ * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
