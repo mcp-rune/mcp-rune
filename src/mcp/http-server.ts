@@ -159,6 +159,30 @@ interface HttpServerConfig {
   requestState?: RequestStateOptions
 }
 
+/** JSON-RPC's code for a body that is not valid JSON. */
+const PARSE_ERROR = -32700
+/** JSON-RPC's code for a request that is not a valid one. */
+const INVALID_REQUEST = -32600
+
+/**
+ * The answer to a body the body parser refused, as a JSON-RPC error with no
+ * id, since none could be read: malformed JSON is 400 with a parse error,
+ * a body over the limit 413, any other refusal its own 4xx status. Any other
+ * error is not a refusal of the body, and `undefined`.
+ */
+function bodyRefusal(err: unknown): { status: number; code: number; message: string } | undefined {
+  const { type, status } = err as { type?: unknown; status?: unknown }
+  if (typeof type !== 'string' || !type.startsWith('entity.')) return undefined
+  if (typeof status !== 'number' || status < 400 || status > 499) return undefined
+  if (type === 'entity.parse.failed') {
+    return { status, code: PARSE_ERROR, message: 'Parse error: the body is not valid JSON' }
+  }
+  if (type === 'entity.too.large') {
+    return { status, code: INVALID_REQUEST, message: 'Request body too large' }
+  }
+  return { status, code: INVALID_REQUEST, message: 'Invalid request body' }
+}
+
 /** Extended request with requestId from request-id middleware. */
 interface McpRequest extends Request {
   requestId?: string
@@ -406,6 +430,23 @@ export class HttpServer {
 
     // Error handling middleware (must be registered last)
     this.app.use((err: Error, req: McpRequest, res: Response, _next: NextFunction) => {
+      const refusal = bodyRefusal(err)
+      if (refusal) {
+        logger.warn('Request body refused', {
+          service: this.mcp.name,
+          method: req.method,
+          path: req.path,
+          requestId: req.requestId,
+          status: refusal.status,
+          error: err.message
+        })
+        res.status(refusal.status).json({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: refusal.code, message: refusal.message }
+        })
+        return
+      }
       logger.error('Unhandled error', {
         service: this.mcp.name,
         method: req.method,
