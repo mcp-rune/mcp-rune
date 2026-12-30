@@ -246,7 +246,6 @@ export function createViewSelectionApp({
               filterDefinitions,
               records,
               errors,
-              ids: entry.ids,
               total: entry.total,
               createdAt: entry.createdAt
             })

@@ -16,7 +16,15 @@ import type { AppFormFieldDefinition, AppModelClass } from './app-shared-entitie
 const OPTIONS_PER_FIELD = 200
 
 /**
- * Fetch association options from the API for fields that declare associations.
+ * The options a form offers in all, at most: its association fields share
+ * them evenly, each up to `OPTIONS_PER_FIELD`, so a form with many
+ * associations stays a payload a host renders (the apps record).
+ */
+const OPTIONS_PER_FORM = 400
+
+/**
+ * Fetch association options from the API for fields that declare associations,
+ * at most `OPTIONS_PER_FORM` in all, shared evenly between the fields.
  * Mutates the fields array in place, adding `options` to association fields,
  * `optionsTotal` when the backend holds more than the form offers, and
  * `optionsError` when they could not be read: an empty select alone would say
@@ -28,11 +36,16 @@ export async function resolveAssociationOptions(
   dataLayer: DataLayer,
   defaults: Record<string, unknown> = {}
 ): Promise<void> {
+  const associations = fields.filter((field) => field.association).length
+  const perField = Math.min(
+    OPTIONS_PER_FIELD,
+    Math.max(1, Math.floor(OPTIONS_PER_FORM / Math.max(1, associations)))
+  )
   await Promise.all(
     fields.map(async (field) => {
       if (!field.association) return
       try {
-        await resolveOptions(field, field.association, dataLayer, defaults)
+        await resolveOptions(field, field.association, dataLayer, defaults, perField)
       } catch (err) {
         field.options = []
         field.optionsError = (err as Error).message
@@ -59,7 +72,8 @@ async function resolveOptions(
   field: AppFormFieldDefinition,
   association: NonNullable<AppFormFieldDefinition['association']>,
   dataLayer: DataLayer,
-  defaults: Record<string, unknown>
+  defaults: Record<string, unknown>,
+  perPage: number
 ): Promise<void> {
   const { nested, valueField = 'id', labelField } = association
   const target = dataLayer.models[association.model]
@@ -82,7 +96,7 @@ async function resolveOptions(
   }
 
   const convention = association.convention ?? target?.api.convention ?? dataLayer.defaultConvention
-  const page = { page: 1, perPage: OPTIONS_PER_FIELD }
+  const page = { page: 1, perPage }
   const data = await dataLayer.dispatch(
     'GET',
     endpoint,

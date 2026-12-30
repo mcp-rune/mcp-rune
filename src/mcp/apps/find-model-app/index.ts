@@ -198,6 +198,8 @@ export function createFindModelApp({
 
       records = records.map((record) => ({ ...record }))
       modelLayer?.(model).resolveDerivedFields(records)
+      // The view shows the columns asked for, and opens or selects a row by its id.
+      records = records.map((record) => pickColumns(record, schema))
       const totalRecords = pagination.total || records.length
 
       const parts: string[] = []
@@ -247,4 +249,13 @@ export function createFindModelApp({
   })
 
   return [findTool, ...selectionTools]
+}
+
+/** `record` narrowed to its id and the values of the columns `schema` shows. */
+function pickColumns(record: Record<string, unknown>, schema: ListSchema): Record<string, unknown> {
+  const picked: Record<string, unknown> = { id: record.id }
+  for (const { name } of schema.columns) {
+    if (name in record) picked[name] = record[name]
+  }
+  return picked
 }

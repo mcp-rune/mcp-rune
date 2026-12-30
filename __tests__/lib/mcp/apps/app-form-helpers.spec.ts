@@ -101,4 +101,23 @@ describe('the options of an association field', () => {
     expect((await resolved(associationField('genre'), answering(450))).optionsTotal).toBe(450)
     expect((await resolved(associationField('genre'), answering(1))).optionsTotal).toBeUndefined()
   })
+
+  it('of a form with several association fields are read at most 400 in all', async () => {
+    const get = vi.fn().mockResolvedValue({ data: [] })
+    const dataLayer = new ModelService({ apiClient: { get }, models, namespace: 'api/v1' } as never)
+    const fields = ['genre', 'category', 'genre', 'category'].map((model, i) => ({
+      ...associationField(model),
+      name: `${model}_${i}_id`
+    }))
+
+    await resolveAssociationOptions(fields, dataLayer)
+
+    expect(get.mock.calls.map(([, params]) => params.per_page)).toEqual([100, 100, 100, 100])
+    get.mockClear()
+    await resolveAssociationOptions(
+      [associationField('genre'), associationField('category')],
+      dataLayer
+    )
+    expect(get.mock.calls.map(([, params]) => params.per_page)).toEqual([200, 200])
+  })
 })

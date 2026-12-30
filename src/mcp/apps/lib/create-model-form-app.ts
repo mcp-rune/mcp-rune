@@ -301,7 +301,9 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       let defaults: Record<string, unknown>
       if (record_id && dataLayer) {
         // A failed read fails the call: a blank form would invite a save over values nobody saw.
-        defaults = await findRecord(dataLayer, model as string, record_id as string)
+        const record = await findRecord(dataLayer, model as string, record_id as string)
+        // The form shows, and saves, only the fields it renders.
+        defaults = pickFields(record, ['id', ...schema.fields.map((field) => field.name)])
       } else if (PromptClass) {
         defaults = new PromptClass(prefillArgs).getDefaultFormState()
         Object.assign(defaults, filterEmpty(prefillArgs))
@@ -332,6 +334,13 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
 
     getHtml: getEditAppHtml
   }
+}
+
+/** The values `record` holds for `names`, and none other. */
+function pickFields(record: Record<string, unknown>, names: string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    names.filter((name) => name in record).map((name) => [name, record[name]])
+  )
 }
 
 /**

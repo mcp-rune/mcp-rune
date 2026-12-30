@@ -121,6 +121,21 @@ describe('lib/mcp/apps/edit-model-app', () => {
       expect(dataLayer.find).toHaveBeenCalledWith('book', '42')
     })
 
+    it('sends the values of the fields its form renders, not the whole record', async () => {
+      const dataLayer = {
+        find: vi.fn(async () => ({
+          data: { id: 42, title: 'Refactoring', status: 'active', notes: 'x'.repeat(5000) }
+        }))
+      }
+      const result = await createApp().handleToolCall({ model: 'book', record_id: '42' }, {
+        dataLayer
+      } as unknown as Record<string, unknown>)
+      const data = (result.structuredContent ?? JSON.parse(result.content[0].text)) as {
+        defaults: Record<string, unknown>
+      }
+      expect(data.defaults).toEqual({ id: 42, title: 'Refactoring', status: 'active' })
+    })
+
     it('opens no form when the record cannot be read', async () => {
       const dataLayer = {
         find: async () => {

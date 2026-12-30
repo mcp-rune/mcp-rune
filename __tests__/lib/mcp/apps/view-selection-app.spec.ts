@@ -111,7 +111,9 @@ describe('view_selection_app', () => {
     )
 
     expect(dataLayer.calls).toEqual(ids.slice(0, 50))
-    expect(JSON.parse(result.content[0].text)).toMatchObject({ total: 300, ids })
+    const payload = JSON.parse(result.content[0].text)
+    expect(payload).toMatchObject({ total: 300 })
+    expect(payload).not.toHaveProperty('ids')
   })
 
   it('returns filter-mode view without fetching records', async () => {
