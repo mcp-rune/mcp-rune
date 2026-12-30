@@ -22,7 +22,7 @@
  * type it stands for. The lint rule in `eslint.config.js` and the guard test
  * `only the protocol seam imports the MCP SDK packages` keep the SDK out of
  * every other file. The view bundles running in the host's iframe have their
- * own browser-side seam, `src/mcp/apps/shared/apps-client.js`.
+ * own browser-side seam, `src/mcp/apps/shared/apps-client.ts`.
  *
  * Moving to another SDK line changes this file: its imports, and the body of
  * each function. What it exports keeps its signature, so the rest of the

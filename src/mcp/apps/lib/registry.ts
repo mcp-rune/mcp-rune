@@ -188,7 +188,7 @@ export interface ThemeOverrides {
  * htmlInputType, promptType, …) is registered with `src/mcp/models/kinds/` at
  * `AppRegistry` construction time and runs server-side. Only `render` flows
  * into the iframe via a `<script>` tag — the runtime in
- * `kind-renderers.runtime.js` compiles the hint into a DOM renderer through
+ * `kind-renderers.runtime.ts` compiles the hint into a DOM renderer through
  * a closed allowlist of operations (template, Intl locale, badge variant),
  * so the channel stays CSP-safe.
  *
@@ -221,7 +221,7 @@ interface RegistryOptions {
    * optional `render` hint for the iframe. AppRegistry registers the
    * descriptor half with `src/mcp/models/kinds/` at construction time and
    * serializes `render` into a CSP-safe `<script>` block consumed by
-   * `kind-renderers.runtime.js`.
+   * `kind-renderers.runtime.ts`.
    *
    * Boot validation runs after construction (`createDefaultAppRegistry`
    * validates its declarations itself; `createServer` validates the tool

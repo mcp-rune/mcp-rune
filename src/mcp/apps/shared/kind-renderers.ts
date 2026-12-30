@@ -10,17 +10,14 @@
  * `render` function. `renderCellValue` is the single consumption point for
  * list, detail, and search cell rendering. Deployers extend rendering
  * through the `kinds: { <name>: { render: { … } } }` option on
- * `AppRegistry`, which the iframe runtime in `kind-renderers.runtime.js`
+ * `AppRegistry`, which the iframe runtime in `kind-renderers.runtime.ts`
  * translates into `registerKindRenderer` calls before the bundled app code
  * runs.
  */
 
+import { humanize } from '#src/mcp/models/kinds/helpers.js'
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
 import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
-
-function humanize(str: string): string {
-  return str.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 export interface FormatHelpers {
   text(str: string | null | undefined): HTMLSpanElement

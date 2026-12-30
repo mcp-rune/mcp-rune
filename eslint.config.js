@@ -46,16 +46,16 @@ const DATA_LAYER_ADAPTER_GUARD = {
 
 // The MCP SDK and the MCP Apps packages are imported only by the protocol
 // seams: `src/mcp/protocol/index.ts` for the server, and
-// `src/mcp/apps/shared/apps-client.js` for the view bundles. The pattern names
+// `src/mcp/apps/shared/apps-client.ts` for the view bundles. The pattern names
 // the whole `@modelcontextprotocol/` scope, so a package of another SDK line
 // is caught too. Dynamic imports are outside this rule; the guard test
 // `only the protocol seam imports the MCP SDK packages` covers them.
 const PROTOCOL_SEAM_GUARD = {
   group: ['@modelcontextprotocol/*'],
   message:
-    'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.js in a view), never directly.'
+    'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.ts in a view), never directly.'
 }
-const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.js']
+const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.ts']
 
 // The layers of `src`, bottom first. A module imports from its own layer and
 // the layers below it, never from one above, and no two modules import each

@@ -8,7 +8,8 @@
  * view file imports the Apps client from here; the lint rule in
  * `eslint.config.js` and the guard test
  * `only the protocol seam imports the MCP SDK packages` keep it out of the
- * rest of `src`.
+ * rest of `src`. The types the views name, such as `App` and `ToolResult`,
+ * are exported from here too, so no view names the package for a type.
  *
  * Moving the Apps package to another line changes this file. A name the new
  * line drops or renames is re-exported here under the name the views use, so
@@ -27,11 +28,18 @@ import './zod-jitless.js'
 
 import { App } from '@modelcontextprotocol/ext-apps'
 
+export type { App, McpUiHostContext } from '@modelcontextprotocol/ext-apps'
 export {
   applyDocumentTheme,
   applyHostFonts,
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps'
+
+/** A tool result: what the host delivers to a view, and what a tool the view calls answers. */
+export type ToolResult = Awaited<ReturnType<App['callServerTool']>>
+
+/** What a view tells the host of itself: its name and its version. */
+export type AppInfo = ConstructorParameters<typeof App>[0]
 
 /**
  * Create a view's App with the options every view shares, so no view sets
@@ -51,7 +59,7 @@ export {
  *   `document.modelContext`. The bridge is on by default from 2.1.0 and targets
  *   a WebMCP draft that has since changed shape; no view registers a tool.
  */
-export function createApp(info) {
+export function createApp(info: AppInfo): App {
   const app = new App(
     info,
     { availableDisplayModes: ['inline'] },
@@ -62,7 +70,7 @@ export function createApp(info) {
 }
 
 /** The Apps whose host has torn them down, which send it nothing more. */
-const tornDown = new WeakSet()
+const tornDown = new WeakSet<App>()
 
 /**
  * What an App sends the host, and what it answers a call with after teardown:
@@ -82,23 +90,27 @@ const OUTGOING_REQUESTS = [
   'sendOpenLink',
   'downloadFile',
   'requestDisplayMode'
-]
+] as const satisfies readonly (keyof App)[]
 const OUTGOING_NOTIFICATIONS = [
   'sendLog',
   'sendSizeChanged',
   'requestTeardown',
   'sendToolListChanged'
-]
+] as const satisfies readonly (keyof App)[]
 
-function silenceAfterTeardown(app) {
-  for (const name of OUTGOING_REQUESTS) {
-    const send = app[name]
-    app[name] = (...args) => (tornDown.has(app) ? new Promise(() => {}) : send.apply(app, args))
-  }
-  for (const name of OUTGOING_NOTIFICATIONS) {
-    const send = app[name]
-    app[name] = (...args) => (tornDown.has(app) ? Promise.resolve() : send.apply(app, args))
-  }
+type Outgoing = (typeof OUTGOING_REQUESTS)[number] | (typeof OUTGOING_NOTIFICATIONS)[number]
+type Send = (...args: unknown[]) => Promise<unknown>
+
+/** Replace `app[name]` with a send that answers `afterTeardown()` once the App is torn down. */
+function silence<K extends Outgoing>(app: App, name: K, afterTeardown: () => Promise<unknown>) {
+  const send = app[name] as Send
+  const silenced: Send = (...args) => (tornDown.has(app) ? afterTeardown() : send.apply(app, args))
+  app[name] = silenced as App[K]
+}
+
+function silenceAfterTeardown(app: App): void {
+  for (const name of OUTGOING_REQUESTS) silence(app, name, () => new Promise(() => {}))
+  for (const name of OUTGOING_NOTIFICATIONS) silence(app, name, () => Promise.resolve())
 }
 
 /**
@@ -108,6 +120,6 @@ function silenceAfterTeardown(app) {
  * that goes on writing to it, with a result that arrives late or an input
  * typed after, acts on a conversation it is no longer part of.
  */
-export function stopSending(app) {
+export function stopSending(app: App): void {
   tornDown.add(app)
 }

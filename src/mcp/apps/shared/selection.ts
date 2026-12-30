@@ -8,8 +8,33 @@
  * table apps (find-model-app, view-selection-app).
  */
 
-import { humanize, pluralize } from './helpers.js'
-import { showStatus, readToolResult, handResultToModel } from './app-init.js'
+import type { FilterValues, PagePayload } from '#src/mcp/apps/app-payloads.js'
+
+import { handResultToModel, readToolResult, showStatus } from './app-init.js'
+import type { App, ToolResult } from './apps-client.js'
+import { byId, humanize, pluralize } from './helpers.js'
+
+/** How a send combines with the selection already stored for the model. */
+export type SelectionStrategy = 'replace' | 'add'
+
+/** What a select tool is called with: the records chosen, by id or by the filters that match them. */
+export type SelectionArgs = {
+  /** The selection this send replaces or adds to; absent, a new one is stored. */
+  selectionId?: string
+  model: string | null
+  mode?: 'ids' | 'filter'
+  ids?: string[]
+  filters?: FilterValues
+  query?: string
+  total?: number
+  strategy?: SelectionStrategy
+}
+
+/** A selection as the select tool answers it, with the handle the server minted. */
+export interface StoredSelection {
+  selectionId: string
+  model: string
+}
 
 // ─── Core ────────────────────────────────────────────────────────────────────
 
@@ -35,13 +60,14 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * calling the server, so a second click cannot store a second selection
  * before the first one's handle is known.
  *
- * @param {Object} app - MCP App instance
- * @param {HTMLElement} statusBar - Status bar element
- * @param {string} selectToolName - Server-side select tool name
- * @param {Object} args - Selection args (selectionId?, model, mode, ids/filters, total, strategy)
- * @returns {Promise<Object|null>} The stored selection, with its `selectionId`; null on failure
+ * Answers the stored selection, with its `selectionId`; null on failure.
  */
-export async function storeSelection(app, statusBar, selectToolName, args) {
+export async function storeSelection(
+  app: App,
+  statusBar: HTMLElement,
+  selectToolName: string,
+  args: SelectionArgs
+): Promise<StoredSelection | null> {
   if (sending) return null
   sending = true
   setSendButtonsDisabled(true)
@@ -55,14 +81,19 @@ export async function storeSelection(app, statusBar, selectToolName, args) {
 
 let sending = false
 
-function setSendButtonsDisabled(disabled) {
-  for (const button of document.querySelectorAll('[data-sends-selection]')) {
+function setSendButtonsDisabled(disabled: boolean): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sends-selection]')) {
     button.disabled = disabled
   }
 }
 
-async function sendSelection(app, statusBar, selectToolName, args) {
-  let stored
+async function sendSelection(
+  app: App,
+  statusBar: HTMLElement,
+  selectToolName: string,
+  args: SelectionArgs
+): Promise<StoredSelection | null> {
+  let stored: SelectToolAnswer
   try {
     stored = await callSelectTool(app, statusBar, selectToolName, args)
     if (stored.code === 'selection_not_found' && args.selectionId) {
@@ -70,10 +101,10 @@ async function sendSelection(app, statusBar, selectToolName, args) {
       stored = await callSelectTool(app, statusBar, selectToolName, fresh)
     }
   } catch (err) {
-    showStatus(statusBar, 'Failed to save selection: ' + err.message, 'error')
+    showStatus(statusBar, 'Failed to save selection: ' + (err as Error).message, 'error')
     return null
   }
-  if (stored.error) {
+  if (!stored.data) {
     showStatus(statusBar, stored.error, 'error')
     return null
   }
@@ -89,13 +120,39 @@ async function sendSelection(app, statusBar, selectToolName, args) {
   return stored.data.selection ?? null
 }
 
-async function callSelectTool(app, statusBar, selectToolName, args) {
+async function callSelectTool(
+  app: App,
+  statusBar: HTMLElement,
+  selectToolName: string,
+  args: SelectionArgs
+): Promise<SelectToolAnswer> {
   const result = await app.callServerTool({ name: selectToolName, arguments: args })
-  const { data, error, code } = readToolResult(result, statusBar)
-  return { result, data, error, code }
+  return { result, ...readToolResult<{ selection?: StoredSelection }>(result, statusBar) }
 }
 
+type SelectToolAnswer = { result: ToolResult } & ReturnType<
+  typeof readToolResult<{ selection?: StoredSelection }>
+>
+
 // ─── Table Selection Factory ─────────────────────────────────────────────────
+
+/** What a paginated table shows now, as its view holds it. */
+export interface TableState {
+  modelName: string | null
+  currentRecords: Record<string, unknown>[]
+  currentPagination: PagePayload | null
+  activeFilters: FilterValues
+  currentQuery: string | null
+}
+
+/** The selection of a paginated table: what its checkboxes and its send buttons drive. */
+export interface TableSelection {
+  clear(): void
+  toggleRecord(id: unknown, checked: boolean): void
+  toggleAll(checked: boolean): void
+  selectAllResults(): void
+  send(strategy?: SelectionStrategy): Promise<void>
+}
 
 /**
  * Create a table selection controller for paginated table apps.
@@ -105,16 +162,23 @@ async function callSelectTool(app, statusBar, selectToolName, args) {
  * The app provides a `getState()` callback so the controller always reads
  * fresh data without maintaining duplicate state.
  *
- * @param {Object} options
- * @param {Object} options.app - MCP App instance
- * @param {HTMLElement} options.statusBar - Status bar element
- * @param {string} options.selectToolName - Server-side select tool name
- * @param {Function} options.getState - Returns { modelName, currentRecords, currentPagination, activeFilters, currentQuery }
  */
-export function createTableSelection({ app, statusBar, selectToolName, getState }) {
-  const selectedIds = new Set()
+export function createTableSelection({
+  app,
+  statusBar,
+  selectToolName,
+  getState
+}: {
+  /** MCP App instance */
+  app: App
+  statusBar: HTMLElement
+  /** Server-side select tool name */
+  selectToolName: string
+  getState: () => TableState
+}): TableSelection {
+  const selectedIds = new Set<string>()
   let allResultsSelected = false
-  let sent = null
+  let sent: StoredSelection | null = null
 
   function clear() {
     selectedIds.clear()
@@ -122,7 +186,7 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
     updateBar()
   }
 
-  function toggleRecord(id, checked) {
+  function toggleRecord(id: unknown, checked: boolean): void {
     const key = String(id)
     if (checked) {
       selectedIds.add(key)
@@ -136,10 +200,12 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
     updateCheckbox()
   }
 
-  function toggleAll(checked) {
-    const checkboxes = document.querySelectorAll('tbody td.check input[type="checkbox"]')
+  function toggleAll(checked: boolean): void {
+    const checkboxes = document.querySelectorAll<HTMLInputElement>(
+      'tbody td.check input[type="checkbox"]'
+    )
     for (const cb of checkboxes) {
-      const id = cb.dataset.id
+      const id = cb.dataset.id!
       cb.checked = checked
       if (checked) {
         selectedIds.add(id)
@@ -156,11 +222,12 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
 
   function updateBar() {
     const { currentRecords, currentPagination } = getState()
-    const info = document.getElementById('selection-info')
+    const info = byId('selection-info')
     const sendGroup = document.getElementById('send-selection-group')
     const addBtn = document.getElementById('btn-send-add')
-    const banner = document.getElementById('select-all-banner')
-    const totalCount = document.getElementById('total-results-count')
+    const banner = byId('select-all-banner')
+    const totalCount = byId('total-results-count')
+    const count = byId('selection-count')
 
     if (selectedIds.size > 0 || allResultsSelected) {
       info.style.display = 'inline'
@@ -168,18 +235,18 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
 
       if (allResultsSelected) {
         const total = currentPagination?.total || selectedIds.size
-        document.getElementById('selection-count').textContent = `All ${total} selected`
+        count.textContent = `All ${total} selected`
         banner.style.display = 'none'
         if (addBtn) addBtn.style.display = 'none'
       } else {
-        document.getElementById('selection-count').textContent = `${selectedIds.size} selected`
+        count.textContent = `${selectedIds.size} selected`
         if (addBtn) addBtn.style.display = ''
 
         const allOnPageSelected =
           selectedIds.size === currentRecords.length && currentRecords.length > 0
-        const moreResultsExist = currentPagination?.total > currentRecords.length
-        if (allOnPageSelected && moreResultsExist) {
-          totalCount.textContent = currentPagination.total
+        const total = currentPagination?.total ?? 0
+        if (allOnPageSelected && total > currentRecords.length) {
+          totalCount.textContent = String(total)
           banner.style.display = 'inline'
         } else {
           banner.style.display = 'none'
@@ -193,7 +260,7 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
   }
 
   function updateCheckbox() {
-    const selectAll = document.getElementById('select-all')
+    const selectAll = document.getElementById('select-all') as HTMLInputElement | null
     if (!selectAll) return
     const total = document.querySelectorAll('tbody td.check input[type="checkbox"]').length
     if (total === 0) return
@@ -207,18 +274,16 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
   }
 
   /**
-   * Submit the current selection to the server.
-   *
-   * @param {'replace' | 'add'} [strategy='replace'] — how to combine with the
-   *   stored selection for this model. 'add' is rejected by the server when
-   *   either side is filter-mode; callers should hide the "Add" button under
-   *   those conditions to keep the UX honest.
+   * Submit the current selection to the server. `strategy` is how to combine
+   * it with the stored selection for this model. 'add' is rejected by the
+   * server when either side is filter-mode; callers should hide the "Add"
+   * button under those conditions to keep the UX honest.
    */
-  async function send(strategy = 'replace') {
+  async function send(strategy: SelectionStrategy = 'replace'): Promise<void> {
     if (selectedIds.size === 0 && !allResultsSelected) return
 
     const { modelName, activeFilters, currentPagination, currentQuery } = getState()
-    const args = { model: modelName, strategy }
+    const args: SelectionArgs = { model: modelName, strategy }
     if (sent?.model === modelName) args.selectionId = sent.selectionId
     if (allResultsSelected) {
       // The query and the filters together name the results the user saw.

@@ -20,9 +20,19 @@
  * construction time; only the `render` hint flows through this module.
  */
 
+import type { KindRenderHint } from '#src/mcp/models/kinds/index.js'
+
+import type { KindRenderer } from './kind-renderers.js'
 import { helpers, registerKindRenderer } from './kind-renderers.js'
 
-function hintToRenderer(hint) {
+declare global {
+  interface Window {
+    /** The render hints `AppRegistry` injects, keyed by `kind` or `kind:format`. */
+    __MCP_RUNE_KIND_RENDERERS__?: Record<string, KindRenderHint>
+  }
+}
+
+function hintToRenderer(hint: KindRenderHint | undefined): KindRenderer | null {
   if (hint?.template) {
     const tpl = hint.template
     return (v) => helpers.text(tpl.replace('{value}', String(v)))
@@ -48,7 +58,9 @@ function hintToRenderer(hint) {
   return null
 }
 
-export function applyKindRenderers(win = globalThis) {
+export function applyKindRenderers(
+  win: Pick<Window, '__MCP_RUNE_KIND_RENDERERS__'> = window
+): void {
   const declarative = win.__MCP_RUNE_KIND_RENDERERS__
   if (!declarative || typeof declarative !== 'object') return
 

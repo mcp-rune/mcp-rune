@@ -188,7 +188,7 @@ describe('lint/import-direction', () => {
       ['#src/mcp/extensions/tool-flow.js', 'src/mcp/apps/lib/guard-fixture.ts'],
       ['#src/server.js', 'src/mcp/http-server.ts'],
       ['#src/mcp/data-layer/data-layer.js', 'src/mcp/protocol/index.ts'],
-      ['#src/mcp/http-server.js', 'src/mcp/apps/shared/apps-client.js'],
+      ['#src/mcp/http-server.js', 'src/mcp/apps/shared/apps-client.ts'],
       ['./data-layer.js', 'src/mcp/data-layer/types.ts'],
       ['./request-shapers/default.js', 'src/mcp/data-layer/api-extensions/search/types.ts'],
       ['../types.js', 'src/mcp/data-layer/api-extensions/search/capabilities.ts'],
