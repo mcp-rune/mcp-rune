@@ -1,7 +1,7 @@
 /**
  * Loads an optional peer package for an integration the deployer configured.
  *
- * The tracing and error-tracking packages are optional peers (ADR 0005): a
+ * The tracing and error-tracking packages are optional peers (the packaging record): a
  * deployer who configures neither does not install them, so the integrations
  * import them only once configuration asks for them. When it does and the
  * package is absent, start-up fails with an error naming what to install

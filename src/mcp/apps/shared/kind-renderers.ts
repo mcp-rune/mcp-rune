@@ -148,7 +148,7 @@ const warnedUnknownKinds = new Set<string>()
  * warning) instead of killing the cell or the form — server-side behavior
  * (parse, validate, describe) remains authoritative and loud. Render-hint
  * resolution mirrors `getKind`'s three steps: `kind:format` narrowing, then
- * `format` as a top-level kind, then the bare `kind`. See ADR 0010.
+ * `format` as a top-level kind, then the bare `kind`. See the apps record.
  */
 export function getKindRenderer(kind: string | undefined, format?: string): KindWithRenderer {
   let descriptor: KindDescriptor

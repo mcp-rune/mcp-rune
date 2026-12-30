@@ -10,7 +10,7 @@
  * - The from-scratch OAuth2 implementation (core/)
  * - The interface expected by StdioServer and HttpServer
  *
- * Interface contract (signatures shared with OAuthService, ADR 0006):
+ * Interface contract (signatures shared with OAuthService, the authorization record):
  * - authServerUrl: string
  * - revokeToken(token): Promise<void>
  * - backendToken(subjectToken, principal): Promise<string>

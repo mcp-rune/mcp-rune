@@ -19,7 +19,7 @@
  *      label / htmlInputType / promptType    (form + prompt metadata)
  *
  * One place, one responsibility. `prompts/` and `apps/` are downstream
- * readers — kinds are shared vocabulary (ADR 0009): they call
+ * readers — kinds are shared vocabulary (the models record): they call
  * `getKind(name, format)`, build opts with `kindOptsFrom(definition)`, and
  * resolve input widening with `resolveInputType`, consuming whatever this
  * directory says. The browser DOM renderer in

@@ -6,7 +6,7 @@
  * shared `sanitizers` redaction into every event's `beforeSend`, turns
  * capture into a no-op when no DSN is configured (graceful-disable), and
  * keeps this module's surface stable across Sentry major versions. See
- * ADR 0005.
+ * the packaging record.
  *
  * `@sentry/node` is an optional peer, loaded only by `initErrorTracking`
  * with a DSN: a deployer who tracks errors installs `@sentry/node`

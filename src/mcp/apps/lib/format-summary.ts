@@ -4,8 +4,8 @@
  * App tools return two content blocks: block 0 carries the UI payload the
  * sandboxed iframe consumes, block 1 is the LLM directive built here, with an
  * explicit id list so the model can reference rows by id. What block 1 tells
- * the model follows whether the host renders views (`rendersViews`, see ADR
- * 0022): shown, the records are on screen and must not be repeated; not
+ * the model follows whether the host renders views (`rendersViews`, see the
+ * apps record): shown, the records are on screen and must not be repeated; not
  * shown, the model presents them from block 0; unknown, they may not have
  * been shown, so the model gives the count and the ids rather than every
  * field, and never claims the user sees them.

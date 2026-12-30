@@ -870,7 +870,7 @@ The convention also handles:
 
 ### Error Parsing
 
-Each convention knows its API's error response shape, but parsing happens exactly once — at the adapter boundary, not in the tool layer. `ModelService` wraps every `ApiClient` call in `_call`, which routes transport failures through `translateApiError` using the failing model's convention (`api.convention`, falling back to the service's `defaultConvention`). A record-scoped 404 becomes `RecordNotFoundError`; any other HTTP failure becomes `ApiRequestError` with `messages` already parsed through the convention. `BaseTool.formatError()` then just renders `error.message` and logs `ApiRequestError.status` — it never touches the convention. See [ADR 0014](../../architecture/decisions/0014-seam-error-taxonomy.md) for the full reasoning.
+Each convention knows its API's error response shape, but parsing happens exactly once — at the adapter boundary, not in the tool layer. `ModelService` wraps every `ApiClient` call in `_call`, which routes transport failures through `translateApiError` using the failing model's convention (`api.convention`, falling back to the service's `defaultConvention`). A record-scoped 404 becomes `RecordNotFoundError`; any other HTTP failure becomes `ApiRequestError` with `messages` already parsed through the convention. `BaseTool.formatError()` then just renders `error.message` and logs `ApiRequestError.status` — it never touches the convention. See [the data access record](../../adr/data-access.md) for the full reasoning.
 
 The convention method receives an `ErrorResponse` object (`{ status?, data? }`) and returns a flat `string[]` of error messages:
 

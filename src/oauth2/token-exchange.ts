@@ -3,7 +3,7 @@
  * this server is exchanged at the authorization server for a token issued
  * for the backend's resource or audience, on behalf of the same principal.
  * The MCP authorization specification forbids passing the client's token on
- * to another service, since its audience is this server (ADR 0019).
+ * to another service, since its audience is this server (the authorization record).
  *
  * The exchange uses the configuration `OAuthService` discovers, with this
  * server's client authentication. A backend token is cached in memory, per

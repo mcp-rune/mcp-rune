@@ -28,7 +28,7 @@
  * other method the server answers is deliberately unguarded, each in a set
  * named for the reason (`CLASSIFIED_METHODS` lists them all). A request whose
  * token lacks them is refused with `403 insufficient_scope`; an operation
- * that declares no scope is callable by any valid token. See ADR 0019.
+ * that declares no scope is callable by any valid token. See the authorization record.
  *
  * A prompt's scopes guard its content on every route that hands it out. A
  * tool whose call reads another operation's content states what that call
@@ -47,7 +47,7 @@
  * still judged per call on the scopes its arguments add. Off by default: a
  * client asks for a broader scope only when a call is refused, which it never
  * makes for a tool it is not shown, so filtering suits an authorization
- * server that grants a user every scope it holds at sign-in. See ADR 0019.
+ * server that grants a user every scope it holds at sign-in. See the authorization record.
  */
 
 import type { ScopeImplications } from '#src/oauth2/scopes.js'

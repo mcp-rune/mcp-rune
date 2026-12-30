@@ -6,7 +6,7 @@
  * scores the (query, document) pair jointly, which is far more precise but too
  * slow to run over a whole corpus. The standard fix is two-stage retrieval:
  * over-fetch a candidate pool by cosine, then rerank that small pool with the
- * cross-encoder and cut to the final `topK` (ADR 0018).
+ * cross-encoder and cut to the final `topK` (the analysis record).
  *
  * Runs entirely locally through the already-optional `@huggingface/transformers`
  * dependency — no API key, deterministic inference. Lazy-loaded: no cost until

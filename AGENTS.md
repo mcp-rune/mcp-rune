@@ -18,7 +18,7 @@ Surface: `resolveDerivedFields(records)`.
 
 Never import `resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`, `deriveFieldDefinitions`, `validateRequired`, `validateEnum`, or `validateUrl` from `src/mcp/model-layer/*` in a projection-layer file.
 
-Kind descriptors are NOT behind this layer: kinds are shared vocabulary (ADR 0009) — projection code reads them directly via `getKind` / `kindOptsFrom` / `resolveInputType` from `src/mcp/models/kinds/`.
+Kind descriptors are NOT behind this layer: kinds are shared vocabulary (the [models record](docs/adr/models.md)) — projection code reads them directly via `getKind` / `kindOptsFrom` / `resolveInputType` from `src/mcp/models/kinds/`.
 
 ### `AnalysisLayer` — per-model-bound, per-request analysis projections
 
@@ -81,7 +81,7 @@ Every folder of `src` belongs to one layer, and a module imports only from its o
 
 ## The protocol seam
 
-Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.js` imports the Apps client the view bundles use; every other file in `src` imports one of them (ADR 0020). When code needs something from the SDK the Node seam does not offer, add a typed function to `src/mcp/protocol/index.ts`, written in framework types, rather than importing the package; the Node seam never re-exports from the SDK, and a value it passes on, such as a constant, is its own export with a declared type. The browser-side seam is the one place that re-exports, and only the Apps client names the views use. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK, and every type declared there is exported by name from a public subpath; a type only the seam's own functions take is declared in the seam. Every export of the seam declares its parameter and return types, so the compiler never writes an SDK shape it inferred into a declaration. The `no-restricted-imports` rule in `eslint.config.js` and the tests in `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts` enforce this. How the transports serve the protocol's revisions, and where state that outlives a request lives, is ADR 0021.
+Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.js` imports the Apps client the view bundles use; every other file in `src` imports one of them (the [protocol record](docs/adr/protocol.md)). When code needs something from the SDK the Node seam does not offer, add a typed function to `src/mcp/protocol/index.ts`, written in framework types, rather than importing the package; the Node seam never re-exports from the SDK, and a value it passes on, such as a constant, is its own export with a declared type. The browser-side seam is the one place that re-exports, and only the Apps client names the views use. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK, and every type declared there is exported by name from a public subpath; a type only the seam's own functions take is declared in the seam. Every export of the seam declares its parameter and return types, so the compiler never writes an SDK shape it inferred into a declaration. The `no-restricted-imports` rule in `eslint.config.js` and the tests in `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts` enforce this. How the transports serve the protocol's revisions, and where state that outlives a request lives, is the [protocol record](docs/adr/protocol.md).
 
 ## Seams must be self-documenting
 
@@ -137,7 +137,7 @@ Strict SemVer from 1.0.0, no notice period: a stable-tier break ships in a major
 
 ## Decision records
 
-Non-trivial architecture and AI/LLM decisions get an ADR in `docs/architecture/decisions/` — see that folder's README for the template, numbering, and statuses. "Evaluated and deliberately deferred, with the constraints a future implementation must honor" is a first-class ADR outcome, as valuable as shipped code. PR descriptions summarize the decision; the ADR is the durable record a future maintainer reads to answer _"why is it built this way?"_.
+Non-trivial architecture and AI/LLM decisions are recorded in `docs/adr/`, in seven themed records (analysis, data access, models, protocol, authorization, apps, packaging) listed in its README with the format they follow. **A decision amends the record that owns its theme; never open a record per decision.** A record states the current position only, with what was rejected and what is left open and reopens it, and carries no dates or log; each amendment adds a dated line to the theme's `decision-log` issue. "Evaluated and deliberately deferred, with the constraints a future implementation must honor" is a first-class outcome, as valuable as shipped code. A citation names the theme in words ("the protocol record"), never a number. PR descriptions summarize the decision; the record is what a future maintainer reads to answer _"why is it built this way?"_.
 
 ## Epic workflow for complex changes
 

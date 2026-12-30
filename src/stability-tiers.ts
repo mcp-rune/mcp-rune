@@ -43,13 +43,13 @@ export const SUBPATH_TIERS: Readonly<Record<string, StabilityTier>> = {
 }
 
 const ASKING_FOR_INPUT =
-  'Follows the input-required results MCP revision 2026-07-28 introduced, which, of the hosts ADR 0021 checked, only Claude Code speaks by default. A 2025-11-25 client over HTTP cannot be asked, and serving it through a sessionful leg is a fork that ADR leaves open. The elicitation field, schema, request and response types they carry are stable: they follow the form and URL elicitation of revision 2025-11-25.'
+  'Follows the input-required results MCP revision 2026-07-28 introduced, which, of the hosts the protocol record names, only Claude Code and the hosted connectors of Claude speak by default. A 2025-11-25 client over HTTP cannot be asked, and serving it through a sessionful leg is a fork the protocol record leaves open. The elicitation field, schema, request and response types they carry are stable: they follow the form and URL elicitation of revision 2025-11-25.'
 
 const REQUEST_STATE_SEALING =
-  'The key of the `requestState` option of `HttpServer` and `StdioServer`, which seals the state of the input-required results. The option holds one key: a key ring that rotates without failing the requests in flight is a fork ADR 0021 leaves open.'
+  'The key of the `requestState` option of `HttpServer` and `StdioServer`, which seals the state of the input-required results. The option holds one key: a key ring that rotates without failing the requests in flight is a fork the protocol record leaves open.'
 
 const CACHE_HINTS =
-  'The `cache` option of `createServer` follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced, the revision only Claude Code speaks by default of the hosts ADR 0021 checked.'
+  'The `cache` option of `createServer` follows `ttlMs` and `cacheScope`, which MCP revision 2026-07-28 introduced, the revision that, of the hosts the protocol record names, only Claude Code and the hosted connectors of Claude speak by default.'
 
 const PROTOCOL_ERA =
   'Names the MCP revisions the server serves; a later revision may add a value, which widens what a stable `era` returns.'

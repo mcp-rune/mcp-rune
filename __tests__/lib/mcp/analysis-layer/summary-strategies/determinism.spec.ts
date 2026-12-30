@@ -5,12 +5,12 @@ import type {
 } from '../../../../../src/mcp/analysis-layer/summary-strategies/types.js'
 
 /**
- * ADR 0007: built-in summary strategies are guaranteed deterministic. This
- * double-invoke-and-compare probe runs every built-in twice over one fixture
+ * Built-in summary strategies are guaranteed deterministic (the analysis
+ * record). This double-invoke-and-compare probe runs every built-in twice over one fixture
  * corpus and asserts byte-identical output — wall-clock time, randomness, or
  * iteration-order sensitivity would fail the build.
  */
-describe('lib/mcp/analysis-layer/summary-strategies — determinism (ADR 0007)', () => {
+describe('lib/mcp/analysis-layer/summary-strategies — every built-in strategy gives identical output for identical input', () => {
   const records: Array<Record<string, unknown>> = [
     {
       id: '1',
