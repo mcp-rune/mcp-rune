@@ -592,6 +592,47 @@ function objectSchema(shape: Record<string, unknown> = {}): z.ZodObject {
   return z.strictObject(shape as Record<string, ZodTypeAny>)
 }
 
+type AppInputSchema = StandardSchemaWithJSON<Record<string, unknown>, Record<string, unknown>>
+
+const appInputSchemas = new WeakMap<object, AppInputSchema>()
+const NO_ARGUMENTS: Record<string, unknown> = {}
+
+/**
+ * An app tool's input shape as `objectSchema` builds it, built once per
+ * shape and kept, with its JSON Schema converted once per target: an app's
+ * shape is the same object on every server built for a request, so neither
+ * the object nor the conversion `tools/list` asks for is redone per request.
+ * It validates as the object schema does.
+ */
+function appInputSchema(shape: Record<string, unknown> = NO_ARGUMENTS): AppInputSchema {
+  const kept = appInputSchemas.get(shape)
+  if (kept) return kept
+  const object = objectSchema(shape)
+  const standard = object['~standard']
+  const converted = new Map<string, Record<string, unknown>>()
+  const convert =
+    (io: 'input' | 'output') =>
+    (options: { target: string }): Record<string, unknown> => {
+      const key = `${io} ${options.target}`
+      let json = converted.get(key)
+      if (!json) {
+        json = standard.jsonSchema[io](options as Parameters<typeof standard.jsonSchema.input>[0])
+        converted.set(key, json)
+      }
+      return json
+    }
+  const schema = {
+    '~standard': {
+      version: 1,
+      vendor: standard.vendor,
+      validate: (value: unknown) => standard.validate(value),
+      jsonSchema: { input: convert('input'), output: convert('output') }
+    }
+  } as unknown as AppInputSchema
+  appInputSchemas.set(shape, schema)
+  return schema
+}
+
 /**
  * What a tool handler receives besides its arguments, read from the SDK's
  * request context. A log message goes through the context's own logger,
@@ -867,7 +908,7 @@ export function registerAppTool(
     name,
     {
       ...rest,
-      inputSchema: objectSchema(inputSchema),
+      inputSchema: appInputSchema(inputSchema),
       ...(outputSchema && { outputSchema: compiledSchema(outputSchema) }),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },

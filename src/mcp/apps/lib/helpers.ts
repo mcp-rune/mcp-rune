@@ -17,6 +17,23 @@ export function appError(message: string, details: Record<string, unknown> = {})
   }
 }
 
+/**
+ * A schema derived once per key and handed to each caller as its own copy:
+ * `derive` runs on the first call for a key, and every call answers a deep
+ * copy of what it derived, so a handler that fills the schema in for its
+ * request (a title, a form field's options, the model it lists) changes
+ * nothing another request reads. A schema derives from model, form and
+ * prompt classes only, fixed for the life of the process, and is plain data;
+ * the keys are the models an app serves, so the memo holds one per model.
+ */
+export function derivedOnce<V>(derive: (key: string) => V): (key: string) => V {
+  const derived = new Map<string, V>()
+  return (key) => {
+    if (!derived.has(key)) derived.set(key, derive(key))
+    return structuredClone(derived.get(key) as V)
+  }
+}
+
 /** Humanize a snake_case field name, stripping _id/_ids suffixes. */
 export function humanize(str: string): string {
   return str

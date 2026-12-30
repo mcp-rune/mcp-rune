@@ -22,7 +22,7 @@ import {
   formatAppSummary,
   withSummary
 } from '#src/mcp/apps/lib/format-summary.js'
-import { appError } from '#src/mcp/apps/lib/helpers.js'
+import { appError, derivedOnce } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
@@ -64,6 +64,7 @@ export function createFindModelApp({
   if (modelNames.length === 0) return []
 
   const resourceUri = view.resourceUri(namespace)
+  const listSchemaOf = derivedOnce((model) => generateListSchema(modelClasses[model]!))
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)
@@ -155,7 +156,7 @@ export function createFindModelApp({
       }
 
       const ModelClass = modelClasses[model]
-      const fullSchema = generateListSchema(ModelClass)
+      const fullSchema = listSchemaOf(model)
       const schema: ListSchema & { model?: string } = applyColumnSelection(
         fullSchema,
         args.columns as string[] | undefined,

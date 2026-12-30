@@ -24,7 +24,7 @@ import type { Built, ViewSelectionPayload } from '#src/mcp/apps/app-payloads.js'
 import { VIEW_SELECTION_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { appError } from '#src/mcp/apps/lib/helpers.js'
+import { appError, derivedOnce } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
@@ -59,6 +59,7 @@ export function createViewSelectionApp({
 }: ViewSelectionOptions): unknown[] {
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
   const resourceUri = view.resourceUri(namespace)
+  const listSchemaOf = derivedOnce((model) => generateListSchema(modelClasses[model]!))
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)
@@ -159,7 +160,7 @@ export function createViewSelectionApp({
       }
 
       const ModelClass = modelClasses[model]
-      const fullSchema = generateListSchema(ModelClass)
+      const fullSchema = listSchemaOf(model)
       const schema: ListSchema & { model?: string } = applyColumnSelection(
         fullSchema,
         args.columns as string[] | undefined,

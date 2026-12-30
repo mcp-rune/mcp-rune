@@ -65,7 +65,10 @@ import { registerKind } from '#src/mcp/models/kinds/index.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import {
   APP_RESOURCE_MIME_TYPE,
+  type AppResourceContents,
+  type AppResourceRegistration,
   type AppToolCallExtra,
+  type AppToolRegistration,
   assertServerHandle,
   DEFAULT_CACHE_TTL_MS,
   registerAppResource,
@@ -81,8 +84,54 @@ import { grantsAll } from '#src/oauth2/scopes.js'
 import * as logger from '#src/runtime/logger.js'
 import { getPrincipal } from '#src/runtime/request-context.js'
 
+import { BoundedMemo } from './bounded-memo.js'
 import { InMemorySelectionStore, type SelectionStore } from './selection-store.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
+
+/**
+ * How many distinct sets of request facets an app registry keeps the tool
+ * registrations, and apart from them the view registrations, of: a facet set
+ * is whether the host renders views, the scopes the caller is granted and,
+ * for views, the cache scope and lifetime they are served with. Callers
+ * share a handful of scope sets in practice; past the bound, the set used
+ * least recently is derived again when next needed.
+ */
+export const APP_PLANS_PER_REGISTRY = 64
+
+/** One app tool as a caller with given facets is served it. */
+interface ToolPlanEntry {
+  app: AppDefinition
+  registration: AppToolRegistration
+}
+
+/** One view as a caller with given facets is served it. */
+interface ResourcePlanEntry {
+  app: AppDefinition
+  resourceUri: string
+  registration: AppResourceRegistration
+  read: () => AppResourceContents
+}
+
+/** What a derived registration depends on, as the key it is kept by. */
+interface PlanFacets {
+  rendersViews?: boolean | undefined
+  grantedScopes?: readonly string[] | undefined
+  cacheScope?: string
+  ttlMs?: number
+}
+
+/**
+ * The key a plan is kept by: every facet it depends on, the granted scopes
+ * as a sorted set, so callers granted the same scopes share it and no others.
+ */
+function planKey({ rendersViews, grantedScopes, cacheScope, ttlMs }: PlanFacets): string {
+  return JSON.stringify([
+    rendersViews ?? null,
+    grantedScopes ? [...new Set(grantedScopes)].sort() : null,
+    cacheScope ?? null,
+    ttlMs ?? null
+  ])
+}
 
 /** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
 export type FormSubmitMode = 'direct' | 'collect'
@@ -311,6 +360,12 @@ export class AppRegistry {
   private _kindRenderHints: Record<string, KindRenderHint> = {}
   private _formSubmitMode: FormSubmitMode = 'direct'
   private _selectionStore: SelectionStore
+  /** Tool registrations, by the facets of the requests they serve. */
+  private _toolPlans = new BoundedMemo<string, ToolPlanEntry[]>(APP_PLANS_PER_REGISTRY)
+  /** Resource registrations, by the facets of the requests they serve. */
+  private _resourcePlans = new BoundedMemo<string, ResourcePlanEntry[]>(APP_PLANS_PER_REGISTRY)
+  /** Each view as served, by its resource URI. */
+  private _views = new Map<string, string>()
 
   constructor(apps: AppDefinition[] = [], options: RegistryOptions = {}) {
     refuseToolRegistryOptions('AppRegistry', options)
@@ -385,6 +440,10 @@ export class AppRegistry {
       )
     }
     this._apps.set(app.toolName, app)
+    // What was derived from the earlier apps no longer holds.
+    this._toolPlans.clear()
+    this._resourcePlans.clear()
+    this._views.clear()
     return this
   }
 
@@ -441,35 +500,23 @@ export class AppRegistry {
    *
    * Apps with `needsAuth: true` receive `{ dataLayer, analysisLayer }` in
    * their handleToolCall context, from `createDataLayer`.
+   *
+   * What each tool is registered with is derived once per distinct view
+   * support and granted scopes, and reused by every later server built for
+   * the same ones (`APP_PLANS_PER_REGISTRY`).
    */
   registerTools(mcpServer: McpServerHandle, options: RegisterToolsOptions = {}): void {
     refuseToolRegistryOptions('AppRegistry.registerTools', options)
     assertServerHandle(mcpServer, 'AppRegistry.registerTools')
     const { createDataLayer, principal, extraContext, rendersViews, grantedScopes } = options
-    for (const app of this._apps.values()) {
-      if (!app.toolName || !app.handleToolCall) continue
-      if (!granted(app, grantedScopes)) continue
-
-      const visibility = app.visibility || ['model', 'app']
-      // Only the list is filtered: a view's call is served whatever the request declares.
-      const listed =
-        rendersViews !== false || (visibility.includes('model') && listedWithoutViews(app))
-
+    const plan = this._toolPlans.get(planKey({ rendersViews, grantedScopes }), () =>
+      this.toolPlan(rendersViews, grantedScopes)
+    )
+    for (const { app, registration } of plan) {
       registerAppTool(
         mcpServer,
-        app.toolName,
-        {
-          title: app.title ?? app.name,
-          description:
-            rendersViews === false
-              ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
-              : app.toolDescription,
-          inputSchema: app.toolInputSchema,
-          ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
-          annotations: declaredHints(app.annotations),
-          ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility },
-          ...(!listed && { listed: false })
-        },
+        app.toolName!,
+        registration,
         async (args: Record<string, unknown>, extra?: AppToolCallExtra) => {
           logger.info('App tool called', { service: 'mcp-app', app: app.toolName })
 
@@ -479,10 +526,9 @@ export class AppRegistry {
               formSubmitMode: this._formSubmitMode,
               selectionStore: this._selectionStore,
               principal: getPrincipal() ?? principal,
-              rendersViews
+              rendersViews,
+              modelLayer: this._modelLayer
             }
-
-            context.modelLayer = this._modelLayer
 
             if (app.needsAuth && createDataLayer) {
               const dataLayer = await createDataLayer(extra?.signal)
@@ -530,48 +576,113 @@ export class AppRegistry {
    * A view is the app's static bundle, the same for every caller, so a
    * 2026-07-28 `resources/read` of it is `public`, fresh for `ttlMs`, unless
    * the views are filtered by `grantedScopes`.
+   *
+   * Which views are registered, and under which cache scope, is derived once
+   * per distinct granted scopes, cache scope and lifetime; a view's HTML,
+   * with the deployment's theme and kind renderers injected, is derived on
+   * its first read and served as it is from then on.
    */
   registerResources(
     mcpServer: McpServerHandle,
     { ttlMs = DEFAULT_CACHE_TTL_MS, grantedScopes }: RegisterResourcesOptions = {}
   ): void {
     assertServerHandle(mcpServer, 'AppRegistry.registerResources')
+    const cacheScope = grantedScopes ? 'private' : 'public'
+    const plan = this._resourcePlans.get(planKey({ grantedScopes, cacheScope, ttlMs }), () =>
+      this.resourcePlan(grantedScopes, { ttlMs, scope: cacheScope })
+    )
+    for (const { app, resourceUri, registration, read } of plan) {
+      registerAppResource(mcpServer, app.name, resourceUri, registration, read)
+    }
+  }
+
+  /** What each app tool a caller with these facets is served is registered with. */
+  private toolPlan(
+    rendersViews: boolean | undefined,
+    grantedScopes: readonly string[] | undefined
+  ): ToolPlanEntry[] {
+    const plan: ToolPlanEntry[] = []
+    for (const app of this._apps.values()) {
+      if (!app.toolName || !app.handleToolCall) continue
+      if (!granted(app, grantedScopes)) continue
+
+      const visibility = app.visibility || ['model', 'app']
+      // Only the list is filtered: a view's call is served whatever the request declares.
+      const listed =
+        rendersViews !== false || (visibility.includes('model') && listedWithoutViews(app))
+
+      plan.push({
+        app,
+        registration: {
+          title: app.title ?? app.name,
+          description:
+            rendersViews === false
+              ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
+              : app.toolDescription,
+          inputSchema: app.toolInputSchema,
+          ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
+          annotations: declaredHints(app.annotations),
+          ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility },
+          ...(!listed && { listed: false })
+        }
+      })
+    }
+    return plan
+  }
+
+  /** Which views a caller with these scopes is served, and how. */
+  private resourcePlan(
+    grantedScopes: readonly string[] | undefined,
+    cache: AppResourceRegistration['cache']
+  ): ResourcePlanEntry[] {
+    const plan: ResourcePlanEntry[] = []
     const registered = new Set<string>()
-    const scope = grantedScopes ? 'private' : 'public'
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue
       if (!granted(app, grantedScopes)) continue
-      registered.add(app.resourceUri)
-      const ui = this.declaredPolicy(app.resourceUri)
-      registerAppResource(
-        mcpServer,
-        app.name,
-        app.resourceUri,
-        { description: app.description, cache: { ttlMs, scope } },
-        () => {
-          try {
-            const html = this.injectIntoHead(app.getHtml!())
-            return {
-              contents: [
-                {
-                  uri: app.resourceUri!,
-                  mimeType: APP_RESOURCE_MIME_TYPE,
-                  text: html,
-                  ...(ui && { _meta: { ui } })
-                }
-              ]
+      const resourceUri = app.resourceUri
+      registered.add(resourceUri)
+      const ui = this.declaredPolicy(resourceUri)
+      plan.push({
+        app,
+        resourceUri,
+        registration: { description: app.description, cache },
+        read: () => ({
+          contents: [
+            {
+              uri: resourceUri,
+              mimeType: APP_RESOURCE_MIME_TYPE,
+              text: this.viewHtml(app, resourceUri),
+              ...(ui && { _meta: { ui } })
             }
-          } catch (err) {
-            logger.error('Failed to load app HTML', {
-              service: 'mcp-app',
-              app: app.name,
-              resourceUri: app.resourceUri,
-              ...errorMeta(err)
-            })
-            throw err
-          }
-        }
-      )
+          ]
+        })
+      })
+    }
+    return plan
+  }
+
+  /**
+   * The view at `resourceUri` as it is served: the app's HTML with the
+   * deployment's overrides injected, derived on the first read and kept. It
+   * depends only on the app's bundle and the registry's theme and kinds,
+   * which are the same for every caller.
+   */
+  private viewHtml(app: AppDefinition, resourceUri: string): string {
+    const kept = this._views.get(resourceUri)
+    if (kept !== undefined) return kept
+    try {
+      const html = this.injectIntoHead(app.getHtml!())
+      this._views.set(resourceUri, html)
+      return html
+    } catch (err) {
+      logger.error('Failed to load app HTML', {
+        service: 'mcp-app',
+        app: app.name,
+        resourceUri,
+        ...errorMeta(err)
+      })
+      throw err
     }
   }
 
