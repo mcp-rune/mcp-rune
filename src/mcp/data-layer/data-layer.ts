@@ -30,7 +30,9 @@
  * adapter passes it to the API client as `RequestOptions.signal` on every
  * read and on no write, so a deployer's API client stops a read by handing
  * that signal to its HTTP library, and a write once sent completes; once a
- * call has written, its later reads are not aborted either.
+ * call has written, its later reads are not aborted either. A request that
+ * only reads but is not a `GET`, such as a search sent as `POST`, goes
+ * through the optional `dispatchRead`, which carries the signal as a read.
  *
  * Design constraints:
  *   - Returns raw API responses; no MCP framing here.
@@ -262,9 +264,10 @@ export interface DataLayer {
 
   /**
    * Dispatch a request that only reads, whatever its method: a search sent
-   * as `POST`. Optional. An adapter that honours the request's abort signal
-   * applies it here as to `find` and `list`, and does not count the request
-   * as a write; callers fall back to `dispatch` when it is absent.
+   * as `POST`. Optional. A request sent through it carries the call's abort
+   * signal whatever its method, as `find` and `list` do, and is not counted
+   * as a write, so it is for requests that only read; one that writes goes
+   * through `dispatch`. Callers fall back to `dispatch` when it is absent.
    */
   dispatchRead?(
     method: string,
@@ -368,7 +371,8 @@ export interface DataLayerFactoryContext {
    * and never of a write, so a read stops and a write once sent completes.
    * It reaches a read only while the call has dispatched no write through
    * this data layer: after the first write, the call's later reads are not
-   * aborted, so a call that has started writing runs to completion. A
+   * aborted, so a call that has started writing runs to completion (a read
+   * already in flight when the first write is sent can still be aborted). A
    * signal the caller passes in a read's options is kept, combined with
    * this one, so either aborts the read. Custom `dataLayer` factories may
    * honor or ignore this (same contract as `namespace`); one that honors it
