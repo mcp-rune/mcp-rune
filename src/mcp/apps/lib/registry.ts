@@ -451,16 +451,27 @@ export class AppRegistry {
 
             return await app.handleToolCall!(args, context)
           } catch (err) {
+            // A call the client cancelled, or dropped, is not an error of the app.
+            if (extra?.signal?.aborted) {
+              logger.info('App tool call cancelled', { service: 'mcp-app', app: app.toolName })
+              return {
+                content: [
+                  { type: 'text' as const, text: `${app.toolName} was cancelled by the client` }
+                ],
+                isError: true
+              }
+            }
             logger.error('App tool error', {
               service: 'mcp-app',
               app: app.toolName,
               ...errorMeta(err)
             })
+            const reason = err instanceof Error ? err.message : String(err)
             return {
               content: [
                 {
                   type: 'text' as const,
-                  text: `Error: ${app.toolName} failed -- ${(err as Error).message}`
+                  text: `Error: ${app.toolName} failed -- ${reason}`
                 }
               ],
               isError: true

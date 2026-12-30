@@ -57,6 +57,43 @@ describe('AppRegistry logging', () => {
       })
     })
 
+    it.each([
+      ['an error', new DOMException('This operation was aborted', 'AbortError')],
+      ['a bare string', 'AbortError: This operation was aborted']
+    ])(
+      'logs a cancelled call once, below error level, when the call rejects with %s',
+      async (_shape, rejection) => {
+        const app = makeApp({ handleToolCall: vi.fn(() => Promise.reject(rejection)) })
+        const registry = new AppRegistry([app])
+        registry.registerTools(server)
+        const cancel = new AbortController()
+        cancel.abort()
+
+        const handler = mockRegisterAppTool.mock.calls[0][3]
+        const result = await handler({}, { mcpReq: { signal: cancel.signal } })
+
+        expect(mockLogger.error).not.toHaveBeenCalled()
+        expect(mockLogger.info).toHaveBeenCalledWith('App tool call cancelled', {
+          service: 'mcp-app',
+          app: 'test_tool'
+        })
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toContain('cancelled')
+        expect(result.content[0].text).not.toContain('undefined')
+      }
+    )
+
+    it('names a failure that rejects with a bare string, never undefined', async () => {
+      const app = makeApp({ handleToolCall: vi.fn(() => Promise.reject('backend unreachable')) })
+      const registry = new AppRegistry([app])
+      registry.registerTools(server)
+
+      const handler = mockRegisterAppTool.mock.calls[0][3]
+      const result = await handler({})
+
+      expect(result.content[0].text).toBe('Error: test_tool failed -- backend unreachable')
+    })
+
     it('logs error and returns isError response on auth failure', async () => {
       const app = makeApp({ needsAuth: true })
       const createDataLayer = vi.fn(async () => {
