@@ -287,7 +287,7 @@ getKind('uuid') // 3. base kind
 getKind('totally-fake') // 4. throws UnknownKindError
 ```
 
-Both arguments are case-insensitive (`getKind('URL')` and `getKind('url')` are the same). The format-hop fallback (step 2) is what makes JSON-schema-style `format: 'email'` or `format: 'date-time'` work without each deployer registering every narrowing. Boot validation (`validateRegistries`) catches every model-driven call site before the throw can surface at runtime; the iframe display layer instead degrades unknown kinds to string semantics with a console warning ([ADR 0010](../../architecture/decisions/0010-server-authoritative-kinds-declarative-iframes.md)).
+Both arguments are case-insensitive (`getKind('URL')` and `getKind('url')` are the same). The format-hop fallback (step 2) is what makes JSON-schema-style `format: 'email'` or `format: 'date-time'` work without each deployer registering every narrowing. Boot validation (`validateRegistries`) catches every model-driven call site before the throw can surface at runtime; the iframe display layer instead degrades unknown kinds to string semantics with a console warning ([the apps record](../../adr/apps.md)).
 
 ## Worked Example: ISBN as `string:isbn`
 
@@ -463,7 +463,7 @@ Inside the apps, a top-level custom kind like `currency` therefore:
 - **degrades to string semantics** (raw value display, passthrough input handling) when no hint exists, with a one-time console warning rather than a crashed cell or a dead form;
 - **keeps your full custom behavior on every server surface** — `validate_form`, form-schema generation, prompt summaries — regardless.
 
-When the form inputs should inherit a built-in's handling (number coercion for currency, say), declare the attribute as a `kind:format` narrowing instead — `invoice_total: { type: 'decimal', format: 'currency' }` with `kinds: { 'decimal:currency': { … } }`. The server applies your narrowed descriptor end-to-end; the iframe, which cannot see it, falls back to the base `decimal` kind for input handling and to your `render` hint for display. [ADR 0010](../../architecture/decisions/0010-server-authoritative-kinds-declarative-iframes.md) records the full design.
+When the form inputs should inherit a built-in's handling (number coercion for currency, say), declare the attribute as a `kind:format` narrowing instead — `invoice_total: { type: 'decimal', format: 'currency' }` with `kinds: { 'decimal:currency': { … } }`. The server applies your narrowed descriptor end-to-end; the iframe, which cannot see it, falls back to the base `decimal` kind for input handling and to your `render` hint for display. [The apps record](../../adr/apps.md) holds the full design.
 
 ## Worked Example: DOM-Only Override
 

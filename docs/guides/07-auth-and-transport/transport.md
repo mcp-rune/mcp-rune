@@ -77,11 +77,11 @@ const mcpConfig = {
 }
 ```
 
-Validation and tool-flow extensions run once per set of registries, not per request, and `start()` builds one server before it listens, so a configuration boot validation refuses rejects `start()` and the process never listens. Nothing a server keeps outlives its request: state that must, such as an app's selection, is held by the process, partitioned by principal and reached through a handle the client passes back ([ADR 0021](../../architecture/decisions/0021-transport.md)). A deployment running several processes behind a load balancer shares that store between them.
+Validation and tool-flow extensions run once per set of registries, not per request, and `start()` builds one server before it listens, so a configuration boot validation refuses rejects `start()` and the process never listens. Nothing a server keeps outlives its request: state that must, such as an app's selection, is held by the process, partitioned by principal and reached through a handle the client passes back ([the protocol record](../../adr/protocol.md)). A deployment running several processes behind a load balancer shares that store between them.
 
 A tool's log message reaches a 2026-07-28 client only when its request names a log level in `_meta`; a 2025-11-25 server declares no `logging` capability.
 
-`client.rendersViews` says whether the host renders MCP App views, read from the capabilities the request declares: `true` when they include the Apps extension, `false` when they omit it, absent when none were declared. A 2026-07-28 request declares them in its envelope, over HTTP and over stdio, so it is always known. Over stdio, a 2025-11-25 connection's `initialize` declares them for the connection. Over HTTP, a 2025-11-25 request after its `initialize` declares none, so it is absent there, and the apps are served as for a host whose support is unknown ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)). Spreading the request into `createServer`, as above, passes it on.
+`client.rendersViews` says whether the host renders MCP App views, read from the capabilities the request declares: `true` when they include the Apps extension, `false` when they omit it, absent when none were declared. A 2026-07-28 request declares them in its envelope, over HTTP and over stdio, so it is always known. Over stdio, a 2025-11-25 connection's `initialize` declares them for the connection. Over HTTP, a 2025-11-25 request after its `initialize` declares none, so it is absent there, and the apps are served as for a host whose support is unknown ([the apps record](../../adr/apps.md)). Spreading the request into `createServer`, as above, passes it on.
 
 ### Cache hints
 

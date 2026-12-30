@@ -75,7 +75,7 @@ export interface ToolDependencies {
 - `lookupNormalized` / `groupSearchNormalized` — cross-model search
 - `buildPayload(model, modelConfig, attrs)` — convention-aware payload assembly
 
-Failures cross the seam as typed `DataLayerError` subclasses — `RecordNotFoundError` and `ApiRequestError` (with `.status`) — whose messages were already parsed through the failing model's convention ([ADR 0014](../../architecture/decisions/0014-seam-error-taxonomy.md)). Tools never duck-type transport errors; `formatError()` just renders them.
+Failures cross the seam as typed `DataLayerError` subclasses — `RecordNotFoundError` and `ApiRequestError` (with `.status`) — whose messages were already parsed through the failing model's convention ([the data access record](../../adr/data-access.md)). Tools never duck-type transport errors; `formatError()` just renders them.
 
 **In a tool:**
 
@@ -107,7 +107,7 @@ async execute(args) {
 
 - `resolveDerivedFields(records)` → flattens `derived: { from, field }` declarations in place
 
-Kind descriptors are not on this surface: kinds are shared vocabulary ([ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md)) — read them directly via `getKind` / `kindOptsFrom` / `resolveInputType` from `@mcp-rune/mcp-rune/models`.
+Kind descriptors are not on this surface: kinds are shared vocabulary ([the models record](../../adr/models.md)) — read them directly via `getKind` / `kindOptsFrom` / `resolveInputType` from `@mcp-rune/mcp-rune/models`.
 
 **In a tool:**
 
@@ -177,7 +177,7 @@ The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/a
 
 ## The eslint guard
 
-`eslint.config.js` declares a `no-restricted-imports` block scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. From those folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`) or the analysis-layer helpers fails the build. The adapter names (`ApiClient`, `ModelService`, `SearchService`, `EndpointResolver`) are AGENTS.md rules rather than lint errors. Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately _not_ restricted — kinds are shared vocabulary ([ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md)).
+`eslint.config.js` declares a `no-restricted-imports` block scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. From those folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`) or the analysis-layer helpers fails the build. The adapter names (`ApiClient`, `ModelService`, `SearchService`, `EndpointResolver`) are AGENTS.md rules rather than lint errors. Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately _not_ restricted — kinds are shared vocabulary ([the models record](../../adr/models.md)).
 
 If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. The interfaces are designed to grow; the projection layer is designed to stay narrow.
 

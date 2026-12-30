@@ -5,7 +5,7 @@
  * MCP server creation to an injected factory.
  *
  * One endpoint serves protocol revisions 2026-07-28 and 2025-11-25, judged per
- * request, with no session (ADR 0021): each request is authenticated, rate
+ * request, with no session (the protocol record): each request is authenticated, rate
  * limited and scope-checked on its own, then answered by a server the
  * `createServer` option builds for it, told the request's era, the client it
  * names, its principal and its token. GET and DELETE on the endpoint are
@@ -33,7 +33,7 @@
  *   server (RFC 8693) when `oauth` was built with its `backend` option, or
  *   returned by the deployer's `backendToken` function for any other grant.
  *   Construction throws unless exactly one of them is set, and a backend
- *   token equal to the client's is refused (see ADR 0019).
+ *   token equal to the client's is refused (see the authorization record).
  *   With `isProduction`, construction also throws unless `oauth` reaches its
  *   authorization server over HTTPS, or `allowPlainHttpAuthorizationServer`
  *   says a plain-HTTP one is meant (one on a private network, behind the
@@ -46,7 +46,7 @@
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
  * prompts and apps in the registries it names declare `requiredScopes`, and
  * a token lacking an operation's scopes is refused with 403
- * `insufficient_scope` (see `src/mcp/scope-enforcement.ts` and ADR 0019).
+ * `insufficient_scope` (see `src/mcp/scope-enforcement.ts` and the authorization record).
  * With `scopes.filterLists`, each request's server is built for the scopes
  * its token grants (`grantedScopes` on the request the `createServer` option
  * receives), so it lists only what they satisfy.

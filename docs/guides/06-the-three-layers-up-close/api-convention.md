@@ -127,7 +127,7 @@ class MyConvention extends BaseConvention {
 }
 ```
 
-The first five are the must-implement methods. The rest have sensible defaults you can override when your wire format demands it. `serializeListParams` is one such hook: it defaults to flat `{ ...filters, page, per_page }`, but a backend that paginates as JSON:API `page[number]` / `page[size]` overrides it so the pagination shape lives here at the convention rather than being hardcoded in the data layer ([ADR 0017](../../architecture/decisions/0017-list-params-and-list-normalization-live-at-the-convention-seam.md)):
+The first five are the must-implement methods. The rest have sensible defaults you can override when your wire format demands it. `serializeListParams` is one such hook: it defaults to flat `{ ...filters, page, per_page }`, but a backend that paginates as JSON:API `page[number]` / `page[size]` overrides it so the pagination shape lives here at the convention rather than being hardcoded in the data layer ([the data access record](../../adr/data-access.md)):
 
 ```ts file=examples/json-api-pagination.ts
 class JsonApiConvention extends BaseConvention {

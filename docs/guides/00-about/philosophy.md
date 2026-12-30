@@ -80,7 +80,7 @@ Tools, apps, prompts, and api-extensions reach the rest of the framework through
 ```
 
 - **`DataLayer`** — per-authenticated-request backend I/O. Tools and apps call `this.dataLayer.find()`, `.list()`, `.searchNormalized()`, `.dispatch()`. Built-in implementations: in-memory stub, `ModelService` (HTTP via `ApiClient`), `SearchEnabledDataLayer` wrapper.
-- **`ModelLayer`** — per-model-bound, synchronous reads against the model's static config. Surface: `resolveDerivedFields(records)`. Constructed via `modelLayer(name)`; no I/O, no DB. Kind descriptors are shared vocabulary read directly from `src/mcp/models/kinds/` (ADR 0009), not a layer method.
+- **`ModelLayer`** — per-model-bound, synchronous reads against the model's static config. Surface: `resolveDerivedFields(records)`. Constructed via `modelLayer(name)`; no I/O, no DB. Kind descriptors are shared vocabulary read directly from `src/mcp/models/kinds/` (the [models record](../../adr/models.md)), not a layer method.
 - **`AnalysisLayer`** — per-model-bound, per-request analysis projections that carry the authenticated `DataLayer` for any I/O they need. Surface today: `extractEdges(record)`, `buildEmbeddingText(record)`, `walkHops(rootRecords, options)`. Designed to host `summarize` and `buildStratifier` next.
 
 Projection-layer code never imports the underlying helpers directly. For layer-internal helpers (`resolveDerivedFields`, edge extraction, multi-hop fetch, …) the boundary is enforced by `no-restricted-imports` in `eslint.config.js`; keeping `ModelService` and `ApiClient` behind the `DataLayer` interface is a convention documented in [`AGENTS.md`](../../../AGENTS.md), which holds the canonical rules for both.

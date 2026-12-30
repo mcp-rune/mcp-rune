@@ -86,7 +86,7 @@ export async function searchIngestedRecords(
     return adapter.ingestedRecords.searchRecordsSemantic(analysisId, embedding, options)
   }
 
-  // Two-stage retrieval (ADR 0018): over-fetch by cosine, then rerank the pool
+  // Two-stage retrieval (the analysis record): over-fetch by cosine, then rerank the pool
   // with the cross-encoder and cut to topK. Falls back to cosine order when the
   // reranker is unavailable (rerank() returns []).
   const topK = options.topK ?? 10

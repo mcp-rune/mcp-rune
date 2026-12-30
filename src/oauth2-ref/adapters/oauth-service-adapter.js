@@ -8,7 +8,7 @@
  * validates no token and has no default resource, so `HttpServer` must not
  * be given it (see `../index.js`).
  *
- * Signatures shared with OAuthService (ADR 0006):
+ * Signatures shared with OAuthService (the authorization record):
  * - authServerUrl: string
  * - revokeToken(token): Promise<void>
  * - backendToken(subjectToken, principal): Promise<string>

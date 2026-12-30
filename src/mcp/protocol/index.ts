@@ -32,11 +32,11 @@
  * Both entries serve revisions 2026-07-28 and 2025-11-25 from one builder,
  * with no session: the HTTP handler builds a server per request, the stdio
  * entry one per connection, and each tells the builder the request's era,
- * the client it names and the auth the framework attached (ADR 0021). Each
+ * the client it names and the auth the framework attached (the protocol record). Each
  * entry seals the request state its servers' tools return with the key it is
  * given, bound to the principal, the tool and its arguments, for ten minutes.
  *
- * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
+ * See docs/adr/protocol.md.
  */
 
 import { createHash } from 'node:crypto'
@@ -636,7 +636,7 @@ export function isInputRequiredResult(result: ToolCallResult): result is InputRe
 /**
  * The error result a 2025-11-25 client over HTTP gets for a tool that asks
  * for input: that revision is served there without a session, so the server
- * has no channel for the `elicitation/create` request (ADR 0021).
+ * has no channel for the `elicitation/create` request (the protocol record).
  */
 function unreachableInputResult(): CallToolResult {
   return {

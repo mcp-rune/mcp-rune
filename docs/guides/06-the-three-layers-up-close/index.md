@@ -18,7 +18,7 @@ If Part I is "the contract every projection consumes," Part II is "the contract 
 
 ### ModelLayer — per-model model-config reads
 
-8. [Model layer](./model-layer.md) — the synchronous, per-model-bound interface: `model` + `resolveDerivedFields`. Kinds are shared vocabulary read beside it ([ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md)). No I/O.
+8. [Model layer](./model-layer.md) — the synchronous, per-model-bound interface: `model` + `resolveDerivedFields`. Kinds are shared vocabulary read beside it ([the models record](../../adr/models.md)). No I/O.
 
 ### AnalysisLayer — per-model analysis projections
 

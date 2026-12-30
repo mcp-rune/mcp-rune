@@ -16,7 +16,7 @@
  * A 2026-07-28 client is served over any transport, a 2025-11-25 client over
  * stdio through an `elicitation/create` request, and a 2025-11-25 client over
  * HTTP, where the server has no channel to send that request, gets an error
- * result naming the capability (ADR 0021).
+ * result naming the capability (the protocol record).
  *
  * Without the seal a client could rewrite the state to act on a record the
  * user never confirmed, or replay one user's state as another's.

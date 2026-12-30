@@ -2,7 +2,7 @@
  * The one way a call to the authorization server fails without a verdict:
  * the server cannot be reached or will not answer this client now. Discovery,
  * introspection and token exchange all throw it, carrying how long a caller
- * should wait before retrying (ADR 0019).
+ * should wait before retrying (the authorization record).
  */
 
 import * as logger from '#src/runtime/logger.js'

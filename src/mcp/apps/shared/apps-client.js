@@ -14,7 +14,7 @@
  * line drops or renames is re-exported here under the name the views use, so
  * the views and their tests change only where the protocol itself changes.
  *
- * See docs/architecture/decisions/0020-one-seam-around-the-mcp-sdk.md.
+ * See docs/adr/protocol.md.
  */
 
 export {

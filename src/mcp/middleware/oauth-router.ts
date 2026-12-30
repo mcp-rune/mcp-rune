@@ -7,7 +7,7 @@
  * declares when discovered at `oauth.authServerUrl`; clients fetch its
  * metadata from it directly, and this router serves no authorization server
  * metadata of its own. See `docs/guides/07-auth-and-transport/oauth2-discovery.md` and
- * ADR 0019.
+ * the authorization record.
  *
  * Routes:
  * - GET  /.well-known/oauth-protected-resource      - RFC 9728 metadata (origin-only form)
@@ -36,7 +36,7 @@
  *
  * No route issues a token, or adds this server's own client credentials to a
  * request it forwards: a client without a user obtains its token at the
- * authorization server with its own credentials (ADR 0019).
+ * authorization server with its own credentials (the authorization record).
  */
 
 import { URLSearchParams } from 'node:url'
@@ -233,7 +233,7 @@ export function createProtectedResourceMetadataRouter({
  * needing more is reached by step-up after a 403. Leaving the field absent
  * makes clients fall back to the AS-wide catalog, which may hold scopes that
  * do not apply to this resource and produce spurious `invalid_scope` errors.
- * See ADR 0019.
+ * See the authorization record.
  *
  * RFC 8414 §3.3: a client compares the metadata's `issuer` with the
  * identifier it was given character for character, so only the issuer as the
@@ -504,7 +504,7 @@ export function createOAuthRouter({
    * RFC 7591: OAuth 2.0 Dynamic Client Registration Protocol
    *
    * Deprecated by MCP authorization specification revision 2026-07-28 in
-   * favour of Client ID Metadata Documents and pre-registration. See ADR 0019
+   * favour of Client ID Metadata Documents and pre-registration. See the authorization record
    * for the condition that reopens removing this route.
    */
   router.post(

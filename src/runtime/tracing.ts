@@ -6,7 +6,7 @@
  * place with three jobs: it injects the shared `sanitizers` redaction into
  * every span, turns tracing into a no-op when no key is configured
  * (graceful-disable), and keeps this module's surface stable across the
- * OpenTelemetry/Langfuse major-version churn underneath. See ADR 0005.
+ * OpenTelemetry/Langfuse major-version churn underneath. See the packaging record.
  *
  * The tracing packages are optional peers, loaded only by `initTracing` with
  * both keys: a deployer who traces installs `@langfuse/otel` `^6.0.0`,

@@ -5,7 +5,7 @@
  * `HttpServer` and `StdioServer` take it as their `requestState: { key }`
  * option and give it to the protocol seam, which seals each state with
  * HMAC-SHA256, bound to the principal, the tool and its arguments, for ten
- * minutes (ADR 0021). Every process that may receive a retry must hold the
+ * minutes (the protocol record). Every process that may receive a retry must hold the
  * same key, so a deployment of several processes behind one endpoint sets
  * it; without it each process draws a random key of its own, which seals
  * correctly but refuses a retry that reaches another process.

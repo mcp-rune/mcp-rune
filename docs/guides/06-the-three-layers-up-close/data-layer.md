@@ -125,7 +125,7 @@ Filter validation also lives at the seam: `validateFilters` checks each filter k
 
 ## Error contract
 
-Backend failures cross the seam as a typed taxonomy ([ADR 0014](../../architecture/decisions/0014-seam-error-taxonomy.md)), so projection code branches on error class instead of duck-typing transport shapes:
+Backend failures cross the seam as a typed taxonomy ([the data access record](../../adr/data-access.md)), so projection code branches on error class instead of duck-typing transport shapes:
 
 - **`DataLayerError`** — base class for every backend-failure error the seam throws; carries the `model` the operation failed on.
 - **`RecordNotFoundError`** — a record lookup the backend answered with 404; carries `model` and `recordId`, with a message like `No book found with id "9"`.

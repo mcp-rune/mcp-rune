@@ -24,7 +24,7 @@
  * connection. Boot validation and the tool-flow extensions run once per set
  * of registries and are remembered, so a per-request build only registers
  * the prepared definitions; a server that state must outlive keeps it by
- * principal and handle (ADR 0021), never on the built server.
+ * principal and handle (the protocol record), never on the built server.
  */
 
 import type { AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
@@ -85,7 +85,7 @@ interface CreateServerConfig {
   /**
    * The client the request names, for the log, error-tracking and tracing
    * context. Its `rendersViews` decides which app tools are registered and
-   * what their results say (ADR 0022); without it the host's support is
+   * what their results say (the apps record); without it the host's support is
    * unknown, and every app tool is registered.
    */
   client?: ClientIdentity

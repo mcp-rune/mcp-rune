@@ -20,7 +20,7 @@ The MCP server never issues tokens. All authentication, of users and of clients 
 
 `oauth.authServerUrl` must therefore be the authorization server's issuer identifier, reachable by clients. `OAuthService` discovers the authorization server from it and rejects metadata whose `issuer` differs; Protected Resource Metadata then advertises that `issuer` exactly as the authorization server declares it, since a client compares it character for character (RFC 8414 §3.3). Until the first discovery succeeds, the Protected Resource Metadata route answers `503` with `Retry-After` rather than name an issuer it has not verified; once discovered, the issuer is cached and still served while the authorization server is down.
 
-**The authorization server must serve OpenID Connect Discovery at `{issuer}/.well-known/openid-configuration`.** `OAuthService` discovers it there only. An authorization server that serves only RFC 8414 metadata at `/.well-known/oauth-authorization-server` is not supported: discovery fails, and Protected Resource Metadata answers `503`. The requirement lifts once the server falls back to RFC 8414 metadata, a fork [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) leaves open; the design and the alternatives weighed are there too.
+**The authorization server must serve OpenID Connect Discovery at `{issuer}/.well-known/openid-configuration`.** `OAuthService` discovers it there only. An authorization server that serves only RFC 8414 metadata at `/.well-known/oauth-authorization-server` is not supported: discovery fails, and Protected Resource Metadata answers `503`. The requirement lifts once the server falls back to RFC 8414 metadata, a fork [the authorization record](../../adr/authorization.md) leaves open; the design and the alternatives weighed are there too.
 
 ## RFC Map
 
@@ -162,7 +162,7 @@ A client needs a `client_id` at the authorization server before it authorizes. T
 
 All three happen between the client and the authorization server; the MCP server takes no part. Configure your authorization server to accept pre-registered clients and Client ID Metadata Documents.
 
-`POST /oauth/register` still forwards a registration request to the authorization server, and logs a deprecation warning each time it is used. No metadata advertises it, so only a client configured with that URL reaches it. It stays while the specification keeps Dynamic Client Registration, at least until 2027-07-28; [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) states the condition for removing it.
+`POST /oauth/register` still forwards a registration request to the authorization server, and logs a deprecation warning each time it is used. No metadata advertises it, so only a client configured with that URL reaches it. It stays while the specification keeps Dynamic Client Registration, at least until 2027-07-28; [the authorization record](../../adr/authorization.md) states the condition for removing it.
 
 The opt-in `cimd` extension is not part of client registration for MCP clients: an MCP client hosts its own metadata document. The extension serves a Client ID Metadata Document on the MCP server's own origin, for an OAuth client whose identity belongs there. See [Extensions (HTTP)](../10-extensions/extensions-http.md#the-built-in-cimd-extension).
 
@@ -178,7 +178,7 @@ At the authorization server, the machine client needs:
 
 With the MCP SDK's client, `ClientCredentialsProvider` discovers the authorization server from the server's challenge and requests the token:
 
-```ts
+```ts file=examples/oauth2-discovery-02.ts
 import {
   Client,
   ClientCredentialsProvider,
@@ -198,6 +198,25 @@ await client.connect(transport)
 await client.callTool({ name: 'find_records', arguments: { model: 'book' } })
 ```
 
+```js file=examples/oauth2-discovery-02.js
+import {
+  Client,
+  ClientCredentialsProvider,
+  StreamableHTTPClientTransport
+} from '@modelcontextprotocol/client'
+const transport = new StreamableHTTPClientTransport(new URL('https://bookshelf.example.com/mcp'), {
+  authProvider: new ClientCredentialsProvider({
+    clientId: process.env.BOOKSHELF_SYNC_CLIENT_ID,
+    clientSecret: process.env.BOOKSHELF_SYNC_CLIENT_SECRET,
+    scope: 'books:read',
+    expectedIssuer: 'https://identity.example.com'
+  })
+})
+const client = new Client({ name: 'bookshelf-sync', version: '1.0.0' })
+await client.connect(transport)
+await client.callTool({ name: 'find_records', arguments: { model: 'book' } })
+```
+
 A client-credentials token names no `sub`, so its principal is its `client_id`: its state and its rate count are the client's, across token renewals (see [Rate limiting and requests](#rate-limiting-and-requests)). It is judged against each operation's scopes like any token; a client-credentials client may treat a `403 insufficient_scope` as final rather than ask for more.
 
 ## Token validation
@@ -207,7 +226,7 @@ The server introspects every bearer token presented on `/mcp` at the introspecti
 - its `aud` names this server's resource URI, `${baseUrl}/mcp` (RFC 8707): a token issued for another resource is refused, so a token a client obtained for some other server cannot be replayed here;
 - its `iss`, when present, equals the issuer discovered at `oauth.authServerUrl`, character for character: the same value Protected Resource Metadata advertises in `authorization_servers`. A token whose introspection names another issuer is refused.
 
-RFC 7662 makes `iss` optional, and many authorization servers leave it out. A response without `iss` is judged by its audience alone: it came from the discovered issuer's own introspection endpoint, over a connection the server authenticated to, so the issuer is the one that answered. Requiring `iss` would refuse every token from those authorization servers. The reasoning is in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+RFC 7662 makes `iss` optional, and many authorization servers leave it out. A response without `iss` is judged by its audience alone: it came from the discovered issuer's own introspection endpoint, over a connection the server authenticated to, so the issuer is the one that answered. Requiring `iss` would refuse every token from those authorization servers. The reasoning is in [the authorization record](../../adr/authorization.md).
 
 A refused token is answered like a missing one, with the 401 of the [Unauthorized Response Contract](#unauthorized-response-contract); the mismatch is logged and sent to error tracking as an `AudienceMismatchError` or `IssuerMismatchError`.
 
@@ -221,11 +240,21 @@ When a tool or app calls your backend API, it never sends the token the MCP clie
 
 By default it is obtained by RFC 8693 token exchange at the authorization server the server discovered. Name the backend in `OAuthService`'s `backend` option, by its `resource` (an absolute URI, RFC 8707), its `audience` (a name the authorization server knows it by), or both, and optionally the `scope` to request:
 
-```ts
+```ts file=examples/oauth2-discovery-03.ts
 const oauth = new OAuthService({
   authServerUrl: 'https://identity.example.com',
   clientId: process.env.MCP_CLIENT_ID!,
   clientSecret: process.env.MCP_CLIENT_SECRET!,
+  redirectUri: 'https://bookshelf.example.com/oauth/callback',
+  backend: { audience: 'bookshelf-api' }
+})
+```
+
+```js file=examples/oauth2-discovery-03.js
+const oauth = new OAuthService({
+  authServerUrl: 'https://identity.example.com',
+  clientId: process.env.MCP_CLIENT_ID,
+  clientSecret: process.env.MCP_CLIENT_SECRET,
   redirectUri: 'https://bookshelf.example.com/oauth/callback',
   backend: { audience: 'bookshelf-api' }
 })
@@ -244,7 +273,7 @@ The backend must accept an active token whose audience names the backend, and no
 
 An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead of `backend`: a function given the client's token and its principal, returning the backend token by whatever grant the authorization server offers, such as an on-behalf-of `jwt-bearer` grant or a client-credentials token for a service identity. It caches as it sees fit.
 
-```ts
+```ts file=examples/oauth2-discovery-04.ts
 new HttpServer({
   port: 3000,
   oauth,
@@ -253,7 +282,16 @@ new HttpServer({
 })
 ```
 
-`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+```js file=examples/oauth2-discovery-04.js
+new HttpServer({
+  port: 3000,
+  oauth,
+  backendToken: ({ token, principal }) => backendTokens.obtain(token, principal),
+  mcp
+})
+```
+
+`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [the authorization record](../../adr/authorization.md).
 
 ## Rate limiting and requests
 
@@ -267,7 +305,7 @@ A limited request is answered `429 Too Many Requests` with a JSON-RPC error body
 What this accepts:
 
 - **An address at its limit gets `429` in place of a `401` challenge or a metadata document until the window ends.** A client behind it sees no `WWW-Authenticate` on `/mcp` and cannot fetch Protected Resource Metadata, so it cannot start authorization until `Retry-After` has passed. A request with an active token is counted against its principal, not the address, and is still served.
-- **Every request carrying an unknown token costs one introspection at the authorization server, before and after the address limit is reached.** The limiter runs after authentication, so it bounds what the server answers, not what it asks upstream: 10,000 distinct invalid tokens from one address get 1,000 answers of `401` and 9,000 of `429`, and cost 10,000 introspections. The introspection cache does not help, since each token is new. Shield the authorization server with its own rate limit or one at the reverse proxy; [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md) explains why the server does not check the address before introspecting.
+- **Every request carrying an unknown token costs one introspection at the authorization server, before and after the address limit is reached.** The limiter runs after authentication, so it bounds what the server answers, not what it asks upstream: 10,000 distinct invalid tokens from one address get 1,000 answers of `401` and 9,000 of `429`, and cost 10,000 introspections. The introspection cache does not help, since each token is new. Shield the authorization server with its own rate limit or one at the reverse proxy; [the authorization record](../../adr/authorization.md) explains why the server does not check the address before introspecting.
 - **Behind a reverse proxy, every caller shares one address unless Express trusts the proxy.** Every request's address is the proxy's, so all unauthenticated traffic spends one count. Set `httpServer.app.set('trust proxy', 1)` (or the hop count or proxy addresses of your deployment) so the address is the client's.
 
 The endpoint keeps no session. Every request is authenticated, rate limited and judged on its own, and its tools reach the backend with a backend token obtained for that request's caller and token (see [Backend tokens](#backend-tokens)), so a refreshed token is used from the next request on. State that outlives a request, such as an app's selection, is reached only through a handle bound to the principal that created it: a handle another principal presents is answered as an unknown one. `GET` and `DELETE` on the endpoint are answered `405`, and a session id a 2025-11-25 client sends is ignored.
@@ -331,7 +369,7 @@ Content-Type: application/json
 { "error": "insufficient_scope", "error_description": "This operation requires the scopes: projects:write tasks:write." }
 ```
 
-Protected Resource Metadata lists in `scopes_supported` the minimal set basic use needs: the scopes of `oauth.scopes`, never `offline_access`, which governs refresh-token issuance between the client and the authorization server and grants nothing on this resource. A client that has no challenge to go by requests that set, and reaches an operation needing more by step-up after a 403. Keep `oauth.scopes` to what every user needs, and declare the rest on the operations that need it. The design and the options weighed are in [ADR 0019](../../architecture/decisions/0019-resource-server-authorization.md).
+Protected Resource Metadata lists in `scopes_supported` the minimal set basic use needs: the scopes of `oauth.scopes`, never `offline_access`, which governs refresh-token issuance between the client and the authorization server and grants nothing on this resource. A client that has no challenge to go by requests that set, and reaches an operation needing more by step-up after a 403. Keep `oauth.scopes` to what every user needs, and declare the rest on the operations that need it. The design and the options weighed are in [the authorization record](../../adr/authorization.md).
 
 ### Listing each caller only what its scopes allow
 

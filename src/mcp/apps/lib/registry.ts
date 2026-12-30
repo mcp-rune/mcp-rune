@@ -28,7 +28,7 @@
  *
  * Whether the host renders views reaches the registry as the `rendersViews`
  * option of `registerTools`, which `createServer` passes from its `client`
- * (ADR 0022). For a host known not to render them, no tool a model cannot
+ * (the apps record). For a host known not to render them, no tool a model cannot
  * see is registered, nor an app whose definition sets
  * `listedWithoutViews: false`; every handler's context carries
  * `rendersViews`, so an app words its result for what the user saw.

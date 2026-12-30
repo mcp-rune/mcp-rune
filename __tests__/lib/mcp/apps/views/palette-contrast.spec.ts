@@ -8,7 +8,7 @@
  * Contract: in both palettes, every text token meets WCAG 2.2 AA (4.5:1) on
  * every background token, the text drawn on a tint meets it on that tint over
  * the page and surface backgrounds, and the accent button's text meets it on
- * its fill, as ADR 0022 claims. A view's stylesheet colours text only with
+ * its fill, as the apps record claims. A view's stylesheet colours text only with
  * those tokens, so the pairs checked here are the pairs a user sees. Read from
  * the source: without it, tertiary text, the status colours and the accent
  * button fell below AA in a host that passes no colours, and no view test,
