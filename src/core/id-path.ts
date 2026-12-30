@@ -13,8 +13,9 @@
  * so an id the caller already encoded reaches the wire unchanged (`a%20b`,
  * and `10.1000%2F182`, which is how an id that holds a slash is addressed),
  * while `?`, `#` and a literal `%` are encoded. A compound id
- * (`titles/42/assets/7`) keeps its separators. A segment that is `.` or `..`
- * once decoded is refused with `IdPathError`.
+ * (`titles/42/assets/7`) keeps its separators. A segment that, once decoded
+ * and split on '/' and '\', holds a `.` or `..` part is refused with
+ * `IdPathError` (`..`, `%2e%2e`, `..%2F..%2Fusers`, `..%5Cusers`).
  */
 
 /** An id whose path would climb out of where it is written: a `.` or `..` segment. */
@@ -40,7 +41,11 @@ export function encodeIdPath(id: string): string {
     .split('/')
     .map((segment) => {
       const plain = decoded(segment)
-      if (plain === '.' || plain === '..') throw new IdPathError(text)
+      // A backend or proxy that decodes before it normalizes reads an encoded
+      // '/' or '\' as a separator, so each part between them counts too.
+      if (plain.split(/[/\\]/).some((part) => part === '.' || part === '..')) {
+        throw new IdPathError(text)
+      }
       return encodeURIComponent(plain)
     })
     .join('/')

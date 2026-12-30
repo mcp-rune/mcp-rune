@@ -17,4 +17,11 @@ describe('encodeIdPath', () => {
     }
     expect(() => encodeIdPath('..')).toThrow(/"\.\."/)
   })
+
+  it('a dot segment beside an encoded separator is refused', () => {
+    for (const id of ['..%2F..%2Fusers', '%2e%2e%2fusers', '..%5C..%5Cusers', 'a%2F.%2Fb']) {
+      expect(() => encodeIdPath(id), id).toThrow(IdPathError)
+    }
+    expect(encodeIdPath('10.1000%2F182')).toBe('10.1000%2F182')
+  })
 })
