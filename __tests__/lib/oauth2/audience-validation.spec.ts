@@ -32,7 +32,7 @@ import * as logger from '#src/runtime/logger.js'
 
 import { AudienceMismatchError, OAuthService } from '../../../src/oauth2/service.js'
 
-const RESOURCE_URI = 'https://dsaenz.dev/engineer-mcp/mcp'
+const RESOURCE_URI = 'https://mcp.example.com/bookshelf/mcp'
 const WRONG_RESOURCE = 'https://evil.example.com/mcp'
 
 const baseOptions = {
@@ -84,9 +84,9 @@ describe('RFC 8707 Audience Validation', () => {
 
     it('an audience that differs only in case or a trailing slash is accepted', async () => {
       const spellings = [
-        'HTTPS://DSAENZ.DEV/engineer-mcp/mcp',
-        'https://dsaenz.dev/engineer-mcp/mcp/',
-        'https://Dsaenz.Dev:443/engineer-mcp/mcp/'
+        'HTTPS://MCP.EXAMPLE.COM/bookshelf/mcp',
+        'https://mcp.example.com/bookshelf/mcp/',
+        'https://Mcp.Example.Com:443/bookshelf/mcp/'
       ]
       const accepted: boolean[] = []
       for (const [index, aud] of spellings.entries()) {
@@ -97,7 +97,7 @@ describe('RFC 8707 Audience Validation', () => {
       client.tokenIntrospection.mockResolvedValue({
         active: true,
         sub: 'user-1',
-        aud: 'https://dsaenz.dev/Engineer-MCP/mcp'
+        aud: 'https://mcp.example.com/Bookshelf/mcp'
       })
       const otherPath = await oauth.introspectToken('token-other-path')
 

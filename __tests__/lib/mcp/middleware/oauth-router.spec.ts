@@ -281,8 +281,8 @@ describe('lib/mcp/middleware/oauth-router', () => {
 
       // RFC 9728 §2: scopes_supported is the resource-scoped scope catalog.
       // Without it, clients fall back to the AS-wide scopes_supported and may
-      // request scopes this resource doesn't accept — the original cause of
-      // the `invalid_scope` reports against engineer-mcp.
+      // request scopes this resource doesn't accept, which the authorization
+      // server answers with spurious `invalid_scope` errors.
       it('should expose oauth.scopes as scopes_supported, splitting on whitespace', async () => {
         const multiScopeRouter = createOAuthRouter({
           oauth: { ...mockOauth, scopes: 'read write' },
