@@ -40,6 +40,10 @@ Every token in `shared/base.css` reads one host style variable, with the framewo
 
 Every control has an accessible name, every record and workflow opens from a native button, focus shows in the host's ring colour, each list announces a new page, refresh or filter through one polite live region, and a popover reports its state, closes on Escape and returns focus. Every text colour of both palettes meets 4.5:1 on every background and tint it is drawn on, held by a test computing each pair from `shared/base.css`.
 
+### A form is used by keyboard, says where it was refused, tells the model what it saved, and keeps what its user typed.
+
+A select of more than ten options is an editable combobox with list autocomplete after the WAI-ARIA pattern (`shared/model-form/combobox.ts`): the focus stays in the textbox and `aria-activedescendant` names the option a key moved to, so typing filters and the arrows move through the matches without leaving the field; Down, Up, Alt+Down, Alt+Up, Enter, Escape, and Home and End once a key is in the list. Its value is a hidden input that fires `input` and `change` when a person chooses or empties it, which the submit gate and `visibleWhen` listen for; a prefill fires nothing, and the form re-evaluates `visibleWhen` after every prefill. A refused field, by its control (a number out of range) before anything is sent or by the server after, marks each of its controls `aria-invalid` and describes them with its message, and the focus moves to the first refused field in reading order. A group of checkboxes is a `role="group"` named by the field's label; a checkbox is named by the one label that wraps it. A direct save tells the model what it saved, with the record's id, through `sendMessage` when the host's capabilities include `message`, through a model-context update when they include only `updateModelContext`, and through a log, which reaches no model, otherwise; Done does not wait for the host to take it. A tool result delivered again for the call the form was drawn for, by the host context's `toolInfo.id` or, when the host gives none, any second result with the same model, redraws nothing: the fields the user changed keep their value and an edit keeps the stored value it diffs them against, and the others take the new values. The forms' skeleton bars are judged decorative under WCAG 1.4.11: the loading state they stand for is announced as text, and the result replaces them.
+
 ### Each bundle stays within 275 kB.
 
 A view carries its own copy of the Apps runtime and its schema library, since its policy loads nothing from elsewhere. The budget was set from the largest bundle measured on `@modelcontextprotocol/ext-apps` 2.0.4, rounded up to the next 25 kB; `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts` fails a bundle over it, and it rises only with a new measurement.
@@ -83,6 +87,12 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.ts`) and 
 - The Apps package's `app-with-deps` entry: it is built for loading from a CDN, which a view's policy forbids, and is about a quarter larger than the plain entry.
 - One npm script per app: eight scripts that differed only in `BUILD_TARGET`, and one more place for an app's name to be wrong.
 - Type-checking the views with the server's `tsconfig`: it would give a view Node's globals and the server the DOM's.
+- Roving focus into the combobox's options: the textbox would lose the focus each time a key moved, and typing to filter would need it back.
+- A native `<datalist>` for a long select: it sends what the person typed, not an option's value, and its list is drawn and announced differently in every browser.
+- Opening the searchable list on focus: a person tabbing through the form would open every list on the way.
+- Telling the model through a log alone: a host adds no log to the conversation.
+- Holding Done until the host takes the message: the record is saved, and a host slow to answer would keep a second edit from being saved.
+- Redrawing the form for a result delivered again: it silently drops what the user typed.
 
 ## Left open
 
