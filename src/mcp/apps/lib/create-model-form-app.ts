@@ -299,11 +299,11 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       schema.title = `Edit ${humanize(ModelClass.singularName)}`
 
       let defaults: Record<string, unknown>
+      let record: Record<string, unknown> | undefined
       if (record_id && dataLayer) {
         // A failed read fails the call: a blank form would invite a save over values nobody saw.
-        const record = await findRecord(dataLayer, model as string, record_id as string)
-        // The form shows, and saves, only the fields it renders.
-        defaults = pickFields(record, ['id', ...schema.fields.map((field) => field.name)])
+        record = await findRecord(dataLayer, model as string, record_id as string)
+        defaults = record
       } else if (PromptClass) {
         defaults = new PromptClass(prefillArgs).getDefaultFormState()
         Object.assign(defaults, filterEmpty(prefillArgs))
@@ -313,8 +313,12 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       }
 
       if (dataLayer) {
+        // Options are read from the whole record: a nested association's parent id
+        // (`genre_id` for a category under a genre) need not be a field of the form.
         await resolveAssociationOptions(schema.fields, dataLayer, defaults)
       }
+      // The form shows, and saves, only the fields it renders.
+      if (record) defaults = pickFields(record, ['id', ...schema.fields.map((field) => field.name)])
 
       const summary = formatFormSummary({
         toolName: 'edit_model_app',
