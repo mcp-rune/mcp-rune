@@ -63,6 +63,15 @@ jobs:
         # `case "X"` arm in the bundled client.
         run: npm run build:full
 
+      - name: Browser suite
+        # Every view in a real engine (playwright.config.ts), on the bundles
+        # the build above makes. It launches the Google Chrome the
+        # ubuntu-latest image already has (the `chrome` channel) and never
+        # downloads a browser; Playwright starts Chrome without its sandbox
+        # by default, so the runner's restriction on user namespaces does
+        # not stop it.
+        run: npm run test:browser
+
       - name: Test with coverage thresholds
         # The suite under coverage; fails when coverage drops below the
         # thresholds in vitest.config.js, the project's one stated bar.
