@@ -328,10 +328,9 @@ const popover = createFilterPopover({
   applyBtn: document.getElementById('btn-apply-filters'),
   getDefinitions: () => filterDefinitions,
   getCurrentFilters: () => activeFilters,
-  onApply: (filters) => {
-    activeFilters = filters
-    fetchPage(1, { filters })
-  }
+  // The active filters change only when the read made with them succeeds
+  // (fetchPage), so a failed read leaves "Select all" storing what is shown.
+  onApply: (filters) => fetchPage(1, { filters })
 })
 
 document.getElementById('btn-prev').addEventListener('click', () => {

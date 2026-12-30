@@ -989,6 +989,60 @@ describe('selecting every result', () => {
   })
 })
 
+describe('a failed read', () => {
+  it('a filter whose read failed is not what Select all stores', async () => {
+    const server = await startServer({
+      fixtures: {
+        book: {
+          '1': { id: '1', title: 'Dune', status: 'reading' },
+          '2': { id: '2', title: 'Hyperion', status: 'unread' },
+          '3': { id: '3', title: 'Dune Messiah', status: 'reading' }
+        }
+      }
+    })
+    let readsFail = false
+    const view = await mountView(bundleHtml('find-model-app'), async (call) =>
+      readsFail && call.name === 'find_model_app'
+        ? { isError: true, content: [{ type: 'text', text: 'Backend down' }] }
+        : (server.client.callTool(call) as Promise<CallToolResult>)
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    const args = { model: 'book', filters: { status: 'reading' }, per_page: 1 }
+    await view.sendToolInput(args)
+    await view.sendToolResult(
+      (await server.client.callTool({ name: 'find_model_app', arguments: args })) as CallToolResult
+    )
+    const [header] = await screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('link', { name: /Select all 2 results/ }))
+    expect(screen.getByText('All 2 selected')).toBeTruthy()
+
+    readsFail = true
+    const filters = screen.getByRole('button', { name: /Filters/ })
+    fireEvent.click(filters)
+    const popover = within(controlledBy(filters))
+    fireEvent.change(popover.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'unread' }
+    })
+    fireEvent.click(popover.getByRole('button', { name: 'Apply' }))
+    await view.waitForToolCall('find_model_app')
+    expect((await screen.findByRole('alert')).textContent).toContain('Backend down')
+
+    fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+    await view.waitForToolCall('select_find_records')
+    await waitFor(() => expect(view.modelContext).toHaveLength(1), {
+      container: view.document.body
+    })
+
+    expect(await getSelection(server, handedSelectionId(view))).toMatchObject({
+      mode: 'filter',
+      filters: { status: 'reading' },
+      total: 2
+    })
+  })
+})
+
 describe('the pager', () => {
   it('pager values from the backend are shown as numbers, never as markup', async () => {
     const server = await startServer()
