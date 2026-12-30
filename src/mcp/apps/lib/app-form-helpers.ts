@@ -71,7 +71,7 @@ async function resolveOptions(
     if (!parentValue) throw new Error(`${nested.parentModel}_id has no value`)
     endpoint = dataLayer.endpointResolver.applyNamespace(
       parent,
-      `${endpoint}/${String(parentValue)}/${nested.childEndpoint}`
+      `${endpoint}/${encodeURIComponent(String(parentValue))}/${nested.childEndpoint}`
     )
   } else if (target) {
     endpoint = dataLayer.endpointResolver.resolveCollection({

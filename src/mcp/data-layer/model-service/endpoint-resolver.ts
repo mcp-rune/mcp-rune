@@ -13,6 +13,9 @@
  *
  * Supports compound IDs (e.g., 'titles/42/assets/7') that encode the full
  * resource hierarchy, eliminating the need for separate nested routing logic.
+ * A record id enters the path URL-encoded, each '/'-separated segment of a
+ * compound id on its own, so an id is always path segments and never a query
+ * or a fragment.
  *
  * Custom-action URL resolution lives in the `custom-actions` ApiExtension
  * (@mcp-rune/mcp-rune/api-extensions/custom-actions), which composes
@@ -134,7 +137,7 @@ export class EndpointResolver {
    */
   resolveRecord(ctx: EndpointContext, action?: CrudAction): string {
     const overrides = this._getOverrides(ctx.modelConfig)
-    const recordId = ctx.recordId
+    const recordId = ctx.recordId ? encodeIdPath(ctx.recordId) : ctx.recordId
 
     // 1. Per-action override with :id substitution
     if (action && overrides?.[action as keyof EndpointOverrides]) {
@@ -194,4 +197,9 @@ export class EndpointResolver {
   private _resolveNamespace(modelConfig: ModelConfig): string | undefined {
     return modelConfig.api?.namespace ?? this._namespace
   }
+}
+
+/** `id` as path segments: each '/'-separated segment URL-encoded, the separators kept. */
+function encodeIdPath(id: string): string {
+  return String(id).split('/').map(encodeURIComponent).join('/')
 }

@@ -44,6 +44,15 @@ describe('the options of an association field', () => {
     expect(get.mock.calls[0][0]).toBe('api/v1/genres/7/categories')
   })
 
+  it("the parent's id is encoded where it enters the backend path", async () => {
+    const get = vi.fn().mockResolvedValue({ data: [] })
+    const nested = { parentModel: 'genre', childEndpoint: 'categories' }
+    await resolved(associationField('category', { endpoint: 'genres', nested }), get, {
+      genre_id: '7/../../users?all=1'
+    })
+    expect(get.mock.calls[0][0]).toBe('api/v1/genres/7%2F..%2F..%2Fusers%3Fall%3D1/categories')
+  })
+
   it('carry the reason when they cannot be read', async () => {
     const get = vi.fn().mockRejectedValue(new Error('insufficient_scope (403)'))
     const field = await resolved(associationField('genre'), get)

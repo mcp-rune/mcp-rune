@@ -146,6 +146,20 @@ describe('lib/mcp/services/endpoint-resolver', () => {
       expect(result).toBe('books')
     })
 
+    it('ids are encoded where they enter a backend path, each segment of a compound id on its own', () => {
+      const resolver = new EndpointResolver()
+      const record = (recordId: string, api = {}) =>
+        resolver.resolveRecord({ model: 'book', modelConfig: makeConfig(api), recordId }, 'update')
+
+      expect(record('1?admin=true#x')).toBe('books/1%3Fadmin%3Dtrue%23x')
+      expect(record('a b%')).toBe('books/a%20b%25')
+      expect(record('authors/4?x/books/7')).toBe('authors/4%3Fx/books/7')
+      expect(record('7?x', { api: { endpoints: { update: 'books/:id/revise' } } })).toBe(
+        'books/7%3Fx/revise'
+      )
+      expect(record('7?x', { api: { endpoints: { record: 'books/:id' } } })).toBe('books/7%3Fx')
+    })
+
     describe('compound ID support', () => {
       it('uses compound ID as full path', () => {
         const resolver = new EndpointResolver()
