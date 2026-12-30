@@ -372,7 +372,7 @@ export function createServer({
 
   if (appRegistry) {
     appRegistry.registerTools(mcpServer, {
-      createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
+      createDataLayer: (signal) => toolRegistry.createDataLayer(getAccessToken, { signal }),
       ...(principal !== undefined && { principal }),
       ...(client.rendersViews !== undefined && { rendersViews: client.rendersViews }),
       ...(grantedScopes && { grantedScopes }),

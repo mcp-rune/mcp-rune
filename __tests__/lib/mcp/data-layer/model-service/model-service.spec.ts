@@ -603,4 +603,40 @@ describe('lib/mcp/services/model-service', () => {
       expect(result.records).toEqual([{ id: '1' }])
     })
   })
+
+  describe("the request's abort signal", () => {
+    function signalled(): { service: ModelService; apiClient: ApiClient; signal: AbortSignal } {
+      const apiClient = makeApiClient()
+      const signal = new AbortController().signal
+      const service = new ModelService({ apiClient, models: makeModels(), signal })
+      return { service, apiClient, signal }
+    }
+
+    it('reaches the API client on every read', async () => {
+      const { service, apiClient, signal } = signalled()
+
+      await service.find('book', '1')
+      await service.list('book')
+      await service.dispatch('GET', 'books/search')
+
+      for (const [, , options] of vi.mocked(apiClient.get).mock.calls) {
+        expect(options).toEqual({ signal })
+      }
+      expect(apiClient.get).toHaveBeenCalledTimes(3)
+    })
+
+    it('reaches the API client on no write, so a write once sent completes', async () => {
+      const { service, apiClient } = signalled()
+
+      await service.create('book', { title: 'Dune', author: 'Frank Herbert' })
+      await service.update('book', '1', { title: 'Dune Messiah' })
+      await service.delete('book', '1')
+      await service.dispatch('POST', 'books/1/archive', {})
+
+      expect(apiClient.post).toHaveBeenCalledWith('books', expect.anything())
+      expect(apiClient.post).toHaveBeenCalledWith('books/1/archive', {})
+      expect(apiClient.patch).toHaveBeenCalledWith('books/1', expect.anything())
+      expect(apiClient.delete).toHaveBeenCalledWith('books/1')
+    })
+  })
 })

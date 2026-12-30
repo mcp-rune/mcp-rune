@@ -209,6 +209,12 @@ export interface AppToolRegistration {
   ui: { resourceUri?: string; visibility: string[] }
 }
 
+/** What an MCP App's tool handler receives besides its arguments. */
+export interface AppToolCallExtra {
+  /** Aborted when the client cancels the call or disconnects. */
+  signal?: AbortSignal
+}
+
 export interface AppResourceRegistration {
   description?: string
   /** How long, and by whom, a 2026-07-28 client may reuse what `resources/read` returns. */
@@ -757,12 +763,16 @@ export function readElicitationResponse<S extends ZodTypeAny>(
   return content === undefined ? undefined : { action: 'accept', content: content as z.infer<S> }
 }
 
-/** Register an MCP App's tool, with the `_meta.ui` that links it to its view. */
+/**
+ * Register an MCP App's tool, with the `_meta.ui` that links it to its view.
+ * Its handler receives the request's abort signal, aborted when the client cancels the
+ * call or disconnects.
+ */
 export function registerAppTool(
   server: McpServerHandle,
   name: string,
   registration: AppToolRegistration,
-  handler: (args: Record<string, unknown>) => Promise<ToolResult>
+  handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
   const { ui, inputSchema, ...rest } = registration
   registerAppsTool(
@@ -773,7 +783,11 @@ export function registerAppTool(
       inputSchema: objectSchema(inputSchema),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },
-    (args: Record<string, unknown>) => handler(args)
+    // A stand-in a unit test hands the Apps helper may call it without a request context.
+    (args: Record<string, unknown>, ctx?: Partial<ServerContext>) => {
+      const signal = ctx?.mcpReq?.signal
+      return handler(args, signal ? { signal } : {})
+    }
   )
 }
 

@@ -24,6 +24,13 @@
  * `ModelService`. Per-model `api.convention` always wins over this
  * server-wide default.
  *
+ * Cancellation needs no configuration either: `ToolRegistry` hands every
+ * factory the request's abort signal as `DataLayerFactoryContext.signal`,
+ * aborted when the MCP client cancels its call or disconnects. The default
+ * adapter passes it to the API client as `RequestOptions.signal` on every
+ * read and on no write, so a deployer's API client stops a read by handing
+ * that signal to its HTTP library, and a write once sent completes.
+ *
  * Design constraints:
  *   - Returns raw API responses; no MCP framing here.
  *   - Throws domain errors; tools/apps catch and format for MCP.
@@ -337,6 +344,17 @@ export interface DataLayerFactoryContext {
    */
   defaultConvention?: BaseConvention
   logger?: ToolLogger
+  /**
+   * The abort signal of the MCP request this data layer serves, aborted
+   * when the client cancels the call or disconnects. `ToolRegistry` sets
+   * it from the request for every tool and app call. The default
+   * `ModelService` adapter hands it to the API client in the options of
+   * every read (`get`) and never of a write, so a read stops and a write
+   * once sent completes. Custom `dataLayer` factories may honor or ignore
+   * this (same contract as `namespace`); one that honors it must keep the
+   * same rule for writes.
+   */
+  signal?: AbortSignal
 }
 
 export type DataLayerFactory = (ctx: DataLayerFactoryContext) => DataLayer

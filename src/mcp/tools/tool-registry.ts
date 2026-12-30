@@ -306,7 +306,7 @@ export class ToolRegistry {
     const mixins = this._modelServiceMixins
     this._dataLayerFactory =
       config.dataLayer ??
-      (({ apiClient, models, namespace, logger: log, defaultConvention }): DataLayer => {
+      (({ apiClient, models, namespace, logger: log, defaultConvention, signal }): DataLayer => {
         if (!apiClient) {
           throw new Error(
             'Default DataLayer factory requires an apiClient. Provide one via createApiClient ' +
@@ -318,7 +318,8 @@ export class ToolRegistry {
           models,
           namespace,
           defaultConvention,
-          logger: log
+          logger: log,
+          ...(signal && { signal })
         })
         for (const mixin of mixins) {
           Object.assign(service, mixin(service))
@@ -503,7 +504,7 @@ export class ToolRegistry {
         extra?: ToolHandlerExtra
       ): Promise<ToolCallResult> => {
         const instance = ToolCls.requiresAuth
-          ? await this._createAuthenticatedInstance(ToolCls, getAccessToken, served)
+          ? await this._createAuthenticatedInstance(ToolCls, getAccessToken, served, extra?.signal)
           : this._createInstance(ToolCls, served)
 
         instance._extra = extra
@@ -634,8 +635,14 @@ export class ToolRegistry {
    * operation routes through the `*Normalized` seam methods. Tools receive it
    * as `this.dataLayer`; `createServer` hands this method to
    * `AppRegistry.registerTools`, so apps reach the same backend as tools.
+   * `signal`, the request's abort signal, reaches the factory as
+   * `DataLayerFactoryContext.signal`, so a read stops when the client
+   * cancels the call or disconnects.
    */
-  async createDataLayer(getAccessToken: () => Promise<string>): Promise<DataLayer> {
+  async createDataLayer(
+    getAccessToken: () => Promise<string>,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<DataLayer> {
     const token = await getAccessToken()
     if (!token) {
       throw new Error('Not authenticated. Please ensure you are authenticated.')
@@ -651,7 +658,8 @@ export class ToolRegistry {
       models: this._models,
       namespace: this._namespace,
       defaultConvention: this._defaultConvention,
-      logger: this._logger
+      logger: this._logger,
+      ...(signal && { signal })
     })
     return withSearchEnabledDataLayer(baseDataLayer, {
       searchGroups: this._searchGroups,
@@ -666,9 +674,10 @@ export class ToolRegistry {
     { promptRegistry, serverContext }: ServedTo = {
       promptRegistry: this._promptRegistry,
       serverContext: this.serverContext as ServerContext
-    }
+    },
+    signal?: AbortSignal
   ): Promise<BaseTool> {
-    const dataLayer = await this.createDataLayer(getAccessToken)
+    const dataLayer = await this.createDataLayer(getAccessToken, { signal })
     const analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
     return new ToolCls({
       dataLayer,

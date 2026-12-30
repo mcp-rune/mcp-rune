@@ -61,6 +61,14 @@ Form elicitation was evaluated against the form-strategy tools and the model-for
 - **The form is the model layer's** (`ModelLayer.formFor(fields)`): string, text, email, url, date, datetime, integer, decimal, rating, boolean, enum, and an array with `enumValues` as a multi-select, titled by `label` and described by `description`. Every field is required but a boolean, which the form shows preset to `false`, so a boolean the user leaves unset is recorded with the value the form showed. A string or text field declares `minLength: 1`, so an empty answer is asked again rather than recorded.
 - **Nothing else asks.** The form-strategy tools and the model-form app are unchanged and remain the path for guided and complex models; every call whose client cannot be asked answers as before.
 
+### Cancellation
+
+- **A read stops when its call is cancelled or its client disconnects; a write once sent completes.** The SDK aborts a request's signal when a 2026-07-28 client aborts the call's stream, when a client over stdio sends `notifications/cancelled`, and when the HTTP connection that carries the call closes. The seam hands that signal to tools and to app handlers, `ToolRegistry` hands it to the data layer factory, and the default adapter passes it to the deployer's API client on reads only: aborting a write the backend already received could leave it half done, and the client cannot tell whether it landed.
+
+### Left open
+
+- **Cancellation from a 2025-11-25 client over HTTP.** That client cancels by sending `notifications/cancelled` in a request of its own, and leaves the call's response stream open. With no session, the endpoint cannot tell which call, of which client, the notification names: request ids repeat across clients, and in token mode every client is the same caller. The read stops when the client closes the call's connection, as any disconnect does. Reopen with a sessionful 2025 leg (below), which ties the notification to its session.
+
 ## Options considered
 
 - **Serve 2026-07-28 only** (`legacy: 'reject'`): rejected while most hosts speak only 2025-11-25; a 2026-only server is unreachable from VS Code, Cursor and, as far as anything published shows, ChatGPT.

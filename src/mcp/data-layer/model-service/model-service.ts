@@ -55,6 +55,12 @@ export interface ModelServiceConfig {
   /** Custom endpoint resolver (optional — uses default if omitted). */
   endpointResolver?: EndpointResolver
   logger?: ToolLogger
+  /**
+   * The request's abort signal, aborted when the MCP client cancels its
+   * call or disconnects. Handed to the API client in the options of every
+   * read (`get`), never of a write: a write once sent completes.
+   */
+  signal?: AbortSignal
 }
 
 // ============================================================================
@@ -95,12 +101,14 @@ export class ModelService implements DataLayer {
   private _models: ModelsRegistry
   private _resolver: EndpointResolver
   private _logger?: ToolLogger
+  private _signal?: AbortSignal
   readonly defaultConvention: BaseConvention
 
   constructor(config: ModelServiceConfig) {
     this._apiClient = config.apiClient
     this._models = config.models
     this._logger = config.logger
+    this._signal = config.signal
     this.defaultConvention = config.defaultConvention ?? jsonApiConvention
     this._resolver =
       config.endpointResolver ??
@@ -166,10 +174,11 @@ export class ModelService implements DataLayer {
     )
 
     this._log('info', 'Finding model', { model, recordId })
+    const readOptions = this._readOptions(options)
     return this._call(
       () =>
-        options !== undefined
-          ? this._apiClient.get(endpoint, {}, options)
+        readOptions !== undefined
+          ? this._apiClient.get(endpoint, {}, readOptions)
           : this._apiClient.get(endpoint, {}),
       { model, recordId, modelConfig }
     )
@@ -200,14 +209,15 @@ export class ModelService implements DataLayer {
     })
 
     this._log('info', 'Listing models', { model })
+    const readOptions = this._readOptions(options)
     // Trim trailing `undefined` so third-party API clients see the same call
     // shape they'd get from a direct caller. Same treatment v0.49.1 applied
     // to `dispatch`; surfaced after v0.50 routed apps through `list()` via
     // `listNormalized`.
     return this._call(
       () =>
-        options !== undefined
-          ? this._apiClient.get(endpoint, queryParams, options)
+        readOptions !== undefined
+          ? this._apiClient.get(endpoint, queryParams, readOptions)
           : this._apiClient.get(endpoint, queryParams),
       { model, modelConfig }
     )
@@ -422,10 +432,12 @@ export class ModelService implements DataLayer {
     // of spurious `undefined` trailing args.
     const run = (): Promise<Record<string, unknown>> => {
       switch (method) {
-        case 'GET':
-          if (options !== undefined) return this._apiClient.get(url, params, options)
+        case 'GET': {
+          const readOptions = this._readOptions(options)
+          if (readOptions !== undefined) return this._apiClient.get(url, params, readOptions)
           if (params !== undefined) return this._apiClient.get(url, params)
           return this._apiClient.get(url)
+        }
         case 'POST':
           if (options !== undefined) return this._apiClient.post(url, payload, options)
           if (payload !== undefined) return this._apiClient.post(url, payload)
@@ -519,6 +531,16 @@ export class ModelService implements DataLayer {
     ) as MissingParentError
     enriched.name = 'MissingParentError'
     return enriched
+  }
+
+  /**
+   * The options of a read: `options` with the request's abort signal, so a
+   * client that cancels or disconnects stops it. Left as given without one,
+   * so the API client sees the call shape a direct caller would send.
+   */
+  private _readOptions<T extends RequestOptions>(options: T | undefined): T | undefined {
+    if (this._signal === undefined) return options
+    return { ...options, signal: this._signal } as T
   }
 
   /** Log with optional logger. */
