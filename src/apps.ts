@@ -6,6 +6,8 @@ export type {
   AppFormDataStore
 } from './mcp/apps/lib/app-form-data-store.js'
 export {
+  FIELDS_PER_FORM,
+  FORM_DATA_BYTES,
   FORM_DATA_PER_PRINCIPAL,
   FORM_DATA_TTL_MS,
   InMemoryAppFormDataStore
@@ -33,6 +35,7 @@ export type { AppSummaryInput } from './mcp/apps/lib/format-summary.js'
 export { appResponseMeta, extractIds, formatAppSummary } from './mcp/apps/lib/format-summary.js'
 export { humanize, pluralize } from './mcp/apps/lib/helpers.js'
 export { generateListSchema } from './mcp/apps/lib/list-schema.js'
+export { PRINCIPALS_PER_STORE, StoreBoundError } from './mcp/apps/lib/principal-entries.js'
 export type { AppDefinition, KindExtension, ThemeOverrides } from './mcp/apps/lib/registry.js'
 export { AppRegistry } from './mcp/apps/lib/registry.js'
 export type {
@@ -42,6 +45,8 @@ export type {
   SelectionStrategy
 } from './mcp/apps/lib/selection-store.js'
 export {
+  FILTER_BYTES_PER_SELECTION,
+  FILTERS_PER_SELECTION,
   IDS_PER_SELECTION,
   InMemorySelectionStore,
   SELECTION_TTL_MS,

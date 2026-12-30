@@ -25,6 +25,8 @@ import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppFormDataInput } from './app-form-data-store.js'
 import type { AppToolContext } from './app-shared-entities.js'
+import { StoreBoundError } from './principal-entries.js'
+import { boundError } from './selection-tools.js'
 
 interface AppToolDefinition {
   resourceUri?: string
@@ -79,7 +81,13 @@ export function createAppFormDataTools(
     ) {
       if (!formDataStore) return noFormDataStore()
 
-      const entry = await formDataStore.set(principal, args as unknown as AppFormDataInput)
+      let entry
+      try {
+        entry = await formDataStore.set(principal, args as unknown as AppFormDataInput)
+      } catch (err) {
+        if (err instanceof StoreBoundError) return boundError(err)
+        throw err
+      }
       const fieldCount = Object.keys(entry.fields).length
       return {
         content: [

@@ -40,6 +40,7 @@ import { appError } from '#src/mcp/apps/lib/helpers.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext } from './app-shared-entities.js'
+import { StoreBoundError } from './principal-entries.js'
 import {
   IDS_PER_SELECTION,
   type SelectionEntry,
@@ -105,8 +106,14 @@ async function storeSelection(
     if (err instanceof SelectionMergeError || err instanceof SelectionSizeError) {
       return errorResult(err.message)
     }
+    if (err instanceof StoreBoundError) return boundError(err)
     throw err
   }
+}
+
+/** The error result for a write a store refused past a bound, naming the bound. */
+export function boundError(err: StoreBoundError): ToolResult {
+  return appError(err.message, { code: 'store_bound', bound: err.bound, limit: err.limit })
 }
 
 function isToolResult(value: SelectionEntry | ToolResult): value is ToolResult {

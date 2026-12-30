@@ -13,16 +13,34 @@
  * `centerOfControlExtension({ formDataStore })`, keeping the same rules as
  * the selection store: handles of 128 random bits, one partition per
  * principal, entries dropped `FORM_DATA_TTL_MS` after they were written and
- * beyond `FORM_DATA_PER_PRINCIPAL`, oldest first.
+ * beyond `FORM_DATA_PER_PRINCIPAL`, oldest first, no more than
+ * `PRINCIPALS_PER_STORE` principals, the one written to least recently
+ * dropped first, and no form storing more than `FIELDS_PER_FORM` fields or
+ * `FORM_DATA_BYTES` bytes of fields as JSON. A write past a bound is refused
+ * with `StoreBoundError` and stores nothing.
  */
 
-import { mintHandle, PrincipalEntries } from './principal-entries.js'
+import { jsonBytes, mintHandle, PrincipalEntries, StoreBoundError } from './principal-entries.js'
 
 /** How long collected form data lives after it was written. */
 export const FORM_DATA_TTL_MS = 30 * 60 * 1000
 
 /** How many collected forms one principal holds; collecting one more drops the oldest. */
 export const FORM_DATA_PER_PRINCIPAL = 100
+
+/**
+ * How many fields one collected form stores. A form renders the fields its
+ * form class names, tens for a model; a write naming more is refused with
+ * `StoreBoundError`.
+ */
+export const FIELDS_PER_FORM = 256
+
+/**
+ * How many bytes one collected form's fields take as JSON: room for long
+ * text fields, and below what one entry should cost a process holding a
+ * hundred per principal. A write past it is refused with `StoreBoundError`.
+ */
+export const FORM_DATA_BYTES = 256 * 1024
 
 export interface AppFormDataEntry {
   formDataId: string
@@ -43,11 +61,36 @@ export interface AppFormDataInput {
  * over stdio) and answers only from that principal's entries.
  */
 export interface AppFormDataStore {
-  /** Stores collected fields under a new `formDataId`. */
+  /**
+   * Stores collected fields under a new `formDataId`. Rejects with
+   * `StoreBoundError` when they pass `FIELDS_PER_FORM` or `FORM_DATA_BYTES`.
+   */
   set(principal: string | undefined, input: AppFormDataInput): Promise<AppFormDataEntry>
   get(principal: string | undefined, formDataId: string): Promise<AppFormDataEntry | undefined>
   /** The principal's live entries, oldest first. */
   list(principal: string | undefined): Promise<AppFormDataEntry[]>
+}
+
+/** Throws `StoreBoundError` for fields past the form's bounds. */
+function refuseFieldsPastBounds(fields: Record<string, unknown> | undefined): void {
+  const count = Object.keys(fields ?? {}).length
+  if (count > FIELDS_PER_FORM) {
+    throw new StoreBoundError(
+      'FIELDS_PER_FORM',
+      FIELDS_PER_FORM,
+      count,
+      'A collected form stores a limited number of fields'
+    )
+  }
+  const bytes = jsonBytes(fields ?? {})
+  if (bytes > FORM_DATA_BYTES) {
+    throw new StoreBoundError(
+      'FORM_DATA_BYTES',
+      FORM_DATA_BYTES,
+      bytes,
+      'A collected form stores a limited number of bytes of fields'
+    )
+  }
 }
 
 export class InMemoryAppFormDataStore implements AppFormDataStore {
@@ -60,6 +103,7 @@ export class InMemoryAppFormDataStore implements AppFormDataStore {
     principal: string | undefined,
     { model, fields, mode }: AppFormDataInput
   ): Promise<AppFormDataEntry> {
+    refuseFieldsPastBounds(fields)
     const entry: AppFormDataEntry = {
       formDataId: mintHandle(),
       model,
