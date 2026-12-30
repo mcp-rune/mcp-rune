@@ -901,6 +901,25 @@ describe('selecting every result', () => {
   })
 })
 
+describe('the multi-pick view', () => {
+  it('the multi-pick view says how many of the total it shows', async () => {
+    const books = Object.fromEntries(
+      Array.from({ length: 450 }, (_, i) => [String(i), { id: String(i), title: `Book ${i}` }])
+    )
+    const server = await startServer({ fixtures: { book: books } })
+    const { screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+
+    expect(await screen.findByText('Showing 200 of 450')).toBeTruthy()
+  })
+
+  it('a multi-pick holding every record says how many there are', async () => {
+    const server = await startServer()
+    const { screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+
+    expect(await screen.findByText('2 records available')).toBeTruthy()
+  })
+})
+
 describe('refresh', () => {
   it('refreshing a list shows a record created since it was opened', async () => {
     const server = await startServer()

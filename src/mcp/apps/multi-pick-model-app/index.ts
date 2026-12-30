@@ -2,7 +2,9 @@
  * Multi-Pick Records MCP App
  *
  * Browse all records for a model and pick one or many.
- * Loads all records upfront, then filters client-side.
+ * Loads up to `MAX_RECORDS` records upfront, then filters client-side; the
+ * result carries the total the backend reports, so the view says how many of
+ * it it shows when the model holds more.
  * Best suited for small-to-medium sets (tags, categories, themes, locations).
  *
  * Build: npm run build:engineer:apps
@@ -89,9 +91,10 @@ export function createMultiPickModelApp({
 
       const ModelClass = eligible[model]!
       let records: Array<{ id: unknown; display: string; [key: string]: unknown }> = []
+      let total = 0
 
       if (dataLayer) {
-        const { records: rawRecords } = await dataLayer.searchNormalized(
+        const { records: rawRecords, pagination } = await dataLayer.searchNormalized(
           model,
           undefined,
           undefined,
@@ -105,17 +108,22 @@ export function createMultiPickModelApp({
             ...instance.lookupFields
           }
         })
+        total = pagination.total ?? 0
       }
+      total = Math.max(total, records.length)
 
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ model, records })
+            text: JSON.stringify({ model, records, total })
           },
           {
             type: 'text',
-            text: `Multi-select picker opened for ${model} with ${records.length} records. Select items and send.`
+            text:
+              total > records.length
+                ? `Multi-select picker opened for ${model} with the first ${records.length} of ${total} records. Select items and send.`
+                : `Multi-select picker opened for ${model} with ${records.length} records. Select items and send.`
           }
         ]
       }

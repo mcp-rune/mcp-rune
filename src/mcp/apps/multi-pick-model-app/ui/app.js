@@ -13,6 +13,7 @@ import { storeSelection } from '../../shared/selection.js'
 
 let modelName = null
 let allRecords = []
+let total = 0 // the records the model holds, of which allRecords is the first page
 const selectedIds = new Map() // id → { display, ...fields }
 let sent = null // the selection the last send stored, with its selectionId
 
@@ -32,6 +33,7 @@ app.ontoolresult = (result) => {
 
   modelName = data.model
   allRecords = data.records || []
+  total = Math.max(Number(data.total) || 0, allRecords.length)
 
   renderHeader()
   renderResults()
@@ -46,7 +48,10 @@ initApp(app)
 function renderHeader() {
   const label = humanize(modelName)
   document.getElementById('title').textContent = `Select ${label}s`
-  document.getElementById('subtitle').textContent = `${allRecords.length} records available`
+  document.getElementById('subtitle').textContent =
+    total > allRecords.length
+      ? `Showing ${allRecords.length} of ${total}`
+      : `${allRecords.length} records available`
 }
 
 function renderResults() {
