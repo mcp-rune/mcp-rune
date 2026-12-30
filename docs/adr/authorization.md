@@ -30,7 +30,7 @@ With `scopes.filterLists`, the middleware hands the token's expanded scopes to `
 
 ### In production the authorization server is reached over HTTPS unless the deployer allows plain HTTP by name.
 
-`HttpServer` with `isProduction` refuses an `oauth.authServerUrl` that is not `https:`, and its OAuth proxies use only `https:` endpoints. `allowPlainHttpAuthorizationServer` allows plain HTTP for an authorization server behind the deployer's own TLS and keeps every other production default; turning production off to reach one would also drop HSTS, answer cross-origin requests from any origin when `corsOrigins` lists none, admit loopback origins past the origin check, and put the error message in a `500`.
+`HttpServer` with `isProduction` refuses an `oauth.authServerUrl` that is not `https:`, and its OAuth proxies use only `https:` endpoints. `allowPlainHttpAuthorizationServer` allows plain HTTP for an authorization server behind the deployer's own TLS and keeps every other production default; turning production off to reach one would also drop HSTS, admit loopback origins past the origin check when `corsOrigins` lists none, and put the error message in a `500`.
 
 ### Pre-registration and Client ID Metadata Documents are what the guides present; Dynamic Client Registration is deprecated.
 

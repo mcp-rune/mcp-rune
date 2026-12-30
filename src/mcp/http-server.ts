@@ -151,9 +151,9 @@ interface HttpServerConfig {
    * authorization server over plain HTTP, and the OAuth proxies to forward
    * to `http:` endpoints it advertises, which production otherwise refuses.
    * For an authorization server on a private network behind the deployer's
-   * own TLS. Everything else production does stays on: HSTS, CORS closed
-   * unless `corsOrigins` lists origins, no loopback origins admitted without
-   * a list, and no error message in a 500. Off by default.
+   * own TLS. Everything else production does stays on: HSTS, no loopback
+   * origins admitted without a `corsOrigins` list, and no error message in
+   * a 500. Off by default.
    */
   allowPlainHttpAuthorizationServer?: boolean
   /**
