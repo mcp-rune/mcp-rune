@@ -3,14 +3,12 @@
 /**
  * OAuth2 Reference Service Adapter
  *
- * Adapter that makes the OAuth2 reference implementation (from-scratch)
- * compatible with the MCP OAuth interface used by lib/mcp servers.
+ * Adapter giving the OAuth2 reference implementation (from-scratch, core/)
+ * some of `OAuthService`'s signatures. It is not a replacement for it: it
+ * validates no token and has no default resource, so `HttpServer` must not
+ * be given it (see `../index.js`).
  *
- * This adapter bridges the gap between:
- * - The from-scratch OAuth2 implementation (core/)
- * - The interface expected by StdioServer and HttpServer
- *
- * Interface contract (signatures shared with OAuthService, ADR 0006):
+ * Signatures shared with OAuthService (ADR 0006):
  * - authServerUrl: string
  * - revokeToken(token): Promise<void>
  * - backendToken(subjectToken, principal): Promise<string>
