@@ -989,6 +989,40 @@ describe('selecting every result', () => {
   })
 })
 
+describe('the pager', () => {
+  it('pager values from the backend are shown as numbers, never as markup', async () => {
+    const server = await startServer()
+    const view = await mountView(
+      bundleHtml('find-model-app'),
+      (call) => server.client.callTool(call) as Promise<CallToolResult>
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    await view.sendToolInput({ model: 'book' })
+    const result = (await server.client.callTool({
+      name: 'find_model_app',
+      arguments: { model: 'book' }
+    })) as CallToolResult
+    const [first, ...rest] = result.content as Array<{ type: 'text'; text: string }>
+    const payload = JSON.parse(first.text)
+    payload.pagination = {
+      page: '2<img id="page-markup">',
+      per_page: '<img id="per-page-markup">',
+      total: '45<img id="total-markup">'
+    }
+    await view.sendToolResult({
+      ...result,
+      content: [{ type: 'text', text: JSON.stringify(payload) }, ...rest]
+    })
+
+    expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()
+    expect(view.document.querySelector('#pagination img')).toBeNull()
+    expect(view.document.getElementById('page-info')!.textContent).toMatch(
+      /^Page \d+( of \d+ · \d+ records)?$/
+    )
+  })
+})
+
 describe('the multi-pick view', () => {
   it('the multi-pick view says how many of the total it shows', async () => {
     const books = Object.fromEntries(
