@@ -85,6 +85,11 @@ import { refuseToolRegistryOptions } from './tool-registry-options.js'
 export type FormSubmitMode = 'direct' | 'collect'
 
 export interface AppDefinition {
+  /**
+   * The `ui://` resource the app's view is served as, e.g.
+   * `ui://bookshelf/booking-calendar`. Any other URI is refused when the app
+   * is registered, since a host renders a view only from a `ui://` resource.
+   */
   resourceUri?: string
   toolName?: string
   needsAuth?: boolean
@@ -329,6 +334,7 @@ export class AppRegistry {
     this._modelLayer = createModelLayerFactory(this._models)
 
     for (const app of apps) {
+      refuseResourceUri(app)
       if (app.toolName) {
         this._apps.set(app.toolName, app)
       }
@@ -361,6 +367,7 @@ export class AppRegistry {
     if (!app.toolName) {
       throw new Error('AppRegistry.registerApp: AppDefinition.toolName is required')
     }
+    refuseResourceUri(app)
     if (this._apps.has(app.toolName)) {
       // Deliberate wrapping (getApp + re-register) is supported, but a silent
       // clobber usually means two contributors picked the same tool name.
@@ -641,6 +648,19 @@ function asText(result: ToolResult): ToolResult {
     ...rest,
     content: [{ type: 'text', text: JSON.stringify(payload) }, ...result.content]
   }
+}
+
+/**
+ * Throws for an app whose `resourceUri` is not a `ui://` URI: a host loads a
+ * view only from a `ui://` resource, so the app would register and then
+ * never render, with nothing said at start-up.
+ */
+function refuseResourceUri(app: AppDefinition): void {
+  if (app.resourceUri === undefined || app.resourceUri.startsWith('ui://')) return
+  throw new Error(
+    `AppRegistry: app "${app.toolName ?? app.name}" names the resource ${JSON.stringify(app.resourceUri)}; ` +
+      'a view is served from a ui:// resource, such as ui://bookshelf/booking-calendar.'
+  )
 }
 
 function granted(app: AppDefinition, grantedScopes: readonly string[] | undefined): boolean {
