@@ -76,7 +76,9 @@ export function initApp(
     onTeardown
   }: { rootEl?: HTMLElement; onTeardown?: () => void | Promise<void> } = {}
 ): void {
-  app.onerror = console.error
+  // Called through the console, not handed it: a console whose methods need
+  // their receiver (happy-dom's) throws on an unbound call.
+  app.onerror = (error) => console.error(error)
   app.onteardown = async () => {
     await onTeardown?.()
     stopSending(app)
