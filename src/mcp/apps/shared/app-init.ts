@@ -172,9 +172,11 @@ export function clearStatus(statusBar: HTMLElement): void {
 }
 
 /**
- * Replace a view's loading state with the error that stopped it from loading:
- * the heading falls back to the document title, the placeholder is removed,
- * and the message is announced in the status bar.
+ * Replace a view's loading state, or the result it showed, with the error
+ * that stopped it from loading: the heading falls back to the document
+ * title, the content is removed, the message is announced in the status
+ * bar, and every control the view still shows is disabled, since what it
+ * would act on is gone.
  */
 export function showLoadError(
   statusBar: HTMLElement,
@@ -183,7 +185,20 @@ export function showLoadError(
 ): void {
   if (title) title.textContent = document.title
   container.replaceChildren()
+  disableActions()
   showStatus(statusBar, message, 'error')
+}
+
+function disableActions(): void {
+  for (const control of document.querySelectorAll<
+    HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >('button, input, select, textarea')) {
+    control.disabled = true
+  }
+  for (const link of document.querySelectorAll<HTMLElement>('a[href]')) {
+    link.setAttribute('aria-disabled', 'true')
+    link.tabIndex = -1
+  }
 }
 
 /**

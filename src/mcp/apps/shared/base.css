@@ -567,6 +567,12 @@ input[type='checkbox']:not(.mr-check) {
   color: var(--acc);
 }
 
+/* A link whose view failed to load: it acts on nothing (app-init.ts). */
+a[aria-disabled='true'] {
+  pointer-events: none;
+  opacity: 0.45;
+}
+
 /* ── focus ───────────────────────────────────────────────────── */
 :focus-visible {
   outline: 2px solid var(--ring);

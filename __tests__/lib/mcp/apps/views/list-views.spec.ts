@@ -248,3 +248,23 @@ test('a search that brings back a picked record shows it picked, and only that o
     true
   )
 })
+
+test('an error after a good result disables the actions that depended on it', async () => {
+  const { view, screen } = await render('find-model-app', FIND)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+  const actions = () =>
+    [/Filters/, /Next/, /Replace/, /^Add$/].map(
+      (name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
+    )
+  expect(actions()).toEqual([false, false, false, false])
+
+  // The host sends the view another result, which failed.
+  await view.sendToolResult(failure('The list could not be read'))
+
+  expect((await screen.findByRole('alert')).textContent).toBe('The list could not be read')
+  expect(actions()).toEqual([true, true, true, true])
+  expect(
+    view.document.getElementById('btn-select-all-results')!.getAttribute('aria-disabled')
+  ).toBe('true')
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
