@@ -344,7 +344,7 @@ registry.registerResources(mcpServer)
     and the app's ui policy as the content item's _meta.ui
 ```
 
-Boot validation runs automatically inside `createDefaultAppRegistry` — it is the composition root that actually holds the form declarations, so it validates them itself rather than deferring to `createServer` (see [ADR 0012](../../architecture/decisions/0012-boot-validation-runs-automatically.md)). Declaration errors (unknown kind, form field that doesn't exist on the model, enum without values) fail at boot with a formatted report instead of surfacing as request-time errors; `validate: 'warn'` is the migration hatch, `'off'` skips.
+Boot validation runs automatically inside `createDefaultAppRegistry` — it is the composition root that actually holds the form declarations, so it validates them itself rather than deferring to `createServer` (see [the models record](../../adr/models.md)). Declaration errors (unknown kind, form field that doesn't exist on the model, enum without values) fail at boot with a formatted report instead of surfacing as request-time errors; `validate: 'warn'` is the migration hatch, `'off'` skips.
 
 ### Authentication Integration
 
@@ -644,7 +644,7 @@ A view's colours, borders, focus ring, radii, border width, shadow, weights and 
 2. **The host**: `applyHostStyleVariables()` writes the variables the host passes (`--color-background-primary`, `--color-text-primary`, …) on the root at `ui/initialize` and on every `ui/notifications/host-context-changed`, and each token takes the host's value.
 3. **The framework's palette** for the theme on the root: dark when `applyDocumentTheme()` sets `[data-theme='dark']`, or when the host sets no theme and `prefers-color-scheme` is dark; light otherwise.
 
-The mapping is in `base.css`, one host variable per token, and ADR 0022 states the precedence.
+The mapping is in `base.css`, one host variable per token, and the [apps record](../../adr/apps.md) states the precedence.
 
 ---
 
@@ -1055,7 +1055,7 @@ MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS a
 
 ### A Declared Policy for Every View
 
-A host enforces the content security policy a view's resource declares and blocks every origin it does not name; without one it applies the MCP Apps default, which allows no network request and no font from anywhere. Each bundled app declares `ui: { prefersBorder: true }` and no CSP domains, since it loads nothing, and asks for a border because hosts' defaults differ. The registry serves the policy as `_meta.ui` on the `resources/read` content item, where every host reads it. A test reads each built bundle with the policy its resource declares and fails on an origin the policy does not cover among those it can read without running the view: a `link`, `script`, `img` or `iframe` origin, a CSS `url()` or `@import` in the served markup, and, in the view's sources, the address given to `fetch`, `WebSocket`, `EventSource`, `sendBeacon` or an XMLHttpRequest, a `.src` assignment, or an absolute address in a string's `url(…)` or `src="…"`. An address assembled at run time from a variable is outside what it reads, so a view declares every origin it loads from whether the test sees it or not. `domain` is passed through as given, since each host sets its format ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)).
+A host enforces the content security policy a view's resource declares and blocks every origin it does not name; without one it applies the MCP Apps default, which allows no network request and no font from anywhere. Each bundled app declares `ui: { prefersBorder: true }` and no CSP domains, since it loads nothing, and asks for a border because hosts' defaults differ. The registry serves the policy as `_meta.ui` on the `resources/read` content item, where every host reads it. A test reads each built bundle with the policy its resource declares and fails on an origin the policy does not cover among those it can read without running the view: a `link`, `script`, `img` or `iframe` origin, a CSS `url()` or `@import` in the served markup, and, in the view's sources, the address given to `fetch`, `WebSocket`, `EventSource`, `sendBeacon` or an XMLHttpRequest, a `.src` assignment, or an absolute address in a string's `url(…)` or `src="…"`. An address assembled at run time from a variable is outside what it reads, so a view declares every origin it loads from whether the test sees it or not. `domain` is passed through as given, since each host sets its format ([the apps record](../../adr/apps.md)).
 
 Fonts are inherited, never loaded: `--font-sans` and `--font-mono` in `shared/base.css` fall back to the platform's system stacks, and a host that passes its own font variables sets them on the root, so its font wins.
 
@@ -1203,7 +1203,7 @@ renderWorkflows(data.workflows)
 ### Summary Block Guidelines
 
 - State the count or summary of what was displayed
-- Word it for what the host renders: `formatAppSummary` (exported from `@mcp-rune/mcp-rune/apps`) takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md))
+- Word it for what the host renders: `formatAppSummary` (exported from `@mcp-rune/mcp-rune/apps`) takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([the apps record](../../adr/apps.md))
 - Include "Do not repeat or summarize the data" only where the host renders views, to prevent the LLM from echoing JSON
 - Mention interactive capabilities (selection, card clicks, pagination)
 - Keep to 1-3 sentences — the goal is minimal LLM context overhead

@@ -600,7 +600,7 @@ describe('lib/runtime/integrations/pgvector/ingested-records', () => {
     })
   })
 
-  describe('multi-model sessions (ADR 0013)', () => {
+  describe('a multi-model session answers a shape-sensitive query for one model at a time', () => {
     beforeEach(() => {
       mockPool.query.mockReset()
       mockPool.query.mockResolvedValueOnce({ rowCount: 0 })

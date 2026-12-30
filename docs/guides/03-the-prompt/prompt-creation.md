@@ -52,7 +52,7 @@ The three strategies are an escalation: as form complexity grows, the framework 
         Simple forms       Medium forms          Complex forms
 ```
 
-Same model definition drives all three — choose by setting `static formStrategy = 'stateless' | 'hybrid' | 'stateful'` on the prompt class. Upgrading later doesn't change the model. Boot validation rejects unknown strategy strings ([ADR 0012](../../architecture/decisions/0012-boot-validation-runs-automatically.md)), but it cannot catch a wrong property _name_ — a typo like `static strategy = 'stateful'` silently falls back to the stateless default.
+Same model definition drives all three — choose by setting `static formStrategy = 'stateless' | 'hybrid' | 'stateful'` on the prompt class. Upgrading later doesn't change the model. Boot validation rejects unknown strategy strings ([the models record](../../adr/models.md)), but it cannot catch a wrong property _name_ — a typo like `static strategy = 'stateful'` silently falls back to the stateless default.
 
 | Strategy    | Use Case      | Fields       | Validation           |
 | ----------- | ------------- | ------------ | -------------------- |
@@ -390,7 +390,7 @@ promptRegistry.register('create_activity', ActivityPrompt, {
 | Option | Description |
 | --- | --- |
 | `description` | Surfaced in MCP `prompts/list` and in tool-doc description lists |
-| `model` | Binds the prompt to a model — powers `getPromptClassByModel` lookups and includes the prompt in automatic boot validation via `getModelBoundClasses` ([ADR 0012](../../architecture/decisions/0012-boot-validation-runs-automatically.md)). One prompt per model; a second binding to the same model throws at registration. |
+| `model` | Binds the prompt to a model — powers `getPromptClassByModel` lookups and includes the prompt in automatic boot validation via `getModelBoundClasses` ([the models record](../../adr/models.md)). One prompt per model; a second binding to the same model throws at registration. |
 | `required` | When `true`, `SaveModelBaseTool` injects a "call `get_prompt_guide` FIRST" usage rule into the `create_model`/`update_model` descriptions — guidance for the LLM, not hard blocking. |
 
 ## Testing Prompts

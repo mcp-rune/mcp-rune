@@ -104,7 +104,7 @@ export interface SemanticRecordSearchOptions {
   /** Cosine-similarity floor. Omitted = rank-only, no threshold. */
   minSimilarity?: number
   /**
-   * Two-stage retrieval (ADR 0018): over-fetch a candidate pool by cosine, then
+   * Two-stage retrieval (the analysis record): over-fetch a candidate pool by cosine, then
    * rerank it with the local cross-encoder and cut to `topK`. Off by default;
    * degrades to cosine order when transformers is unavailable.
    */

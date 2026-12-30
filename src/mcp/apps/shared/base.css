@@ -5,7 +5,7 @@
  * generated app (list, form, picker, panel, …). Every view stylesheet reads
  * the framework's tokens below, never a host variable directly.
  *
- * Each token resolves through the host's style variable (ADR 0022): a host
+ * Each token resolves through the host's style variable (the apps record): a host
  * that passes `--color-background-primary`, `--color-text-primary`, … sets
  * them on the root, and the token takes the host's value. A variable the
  * host omits falls back to the framework's palette for the theme on the

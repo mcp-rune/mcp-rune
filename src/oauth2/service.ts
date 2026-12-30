@@ -104,7 +104,7 @@ export class AudienceMismatchError extends Error {
  * discovered at `authServerUrl`, which Protected Resource Metadata advertises.
  * An introspection result that carries no `iss` is not a mismatch: RFC 7662
  * makes it optional, and the result came from the discovered issuer's own
- * introspection endpoint (ADR 0019).
+ * introspection endpoint (the authorization record).
  */
 export class IssuerMismatchError extends Error {
   readonly expectedIssuer: string
@@ -389,7 +389,7 @@ export class OAuthService {
    *
    * A result whose `aud` does not name `resourceUri` (RFC 8707), or whose
    * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
-   * result without `iss` is judged by its audience alone (ADR 0019).
+   * result without `iss` is judged by its audience alone (the authorization record).
    *
    * Only an introspection response decides the token. Anything else, a
    * network failure, a timeout or any non-success status, throws

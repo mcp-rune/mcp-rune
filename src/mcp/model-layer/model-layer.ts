@@ -30,7 +30,7 @@
  * directly from projection code.
  *
  * Kind descriptors are NOT reached through this layer: kinds are shared
- * vocabulary (ADR 0009, `docs/architecture/decisions/`), read directly via
+ * vocabulary (the models record, `docs/adr/models.md`), read directly via
  * `getKind` / `kindOptsFrom` / `resolveInputType` from
  * `#src/mcp/models/kinds/index.js` — they are boot-static, pure, and also
  * needed for prompt-only fields no model ever declares.

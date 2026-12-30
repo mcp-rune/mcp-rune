@@ -1,0 +1,59 @@
+# Apps
+
+**Status:** Accepted · **Decision log:** #499
+
+## Context
+
+The MCP Apps extension has one dated revision, 2026-01-26; everything since is in its draft, which `@modelcontextprotocol/ext-apps` 2.x types. A host that renders views declares `extensions["io.modelcontextprotocol/ui"]` with `text/html;profile=mcp-app` in its client capabilities, hides a tool whose visibility lacks `model`, and enforces the content security policy a view's `resources/read` content item declares in `_meta.ui`, applying one with no `font-src` and `connect-src 'none'` when none is declared. Each view is a single-file bundle built at build time, with the built-in kinds baked in, and reaches the host only through data. This record states how the apps adapt to the host, what a view declares, and what it promises the user.
+
+## Decisions
+
+### The server is authoritative for kind behaviour, and the iframe degrades an unknown kind instead of crashing.
+
+A deployer's kind registers its behaviour on the server, and its functions never reach the iframe, which executes no deployer code. `getKindRenderer` never throws: a kind the bundle does not know renders with string semantics and a one-time console warning naming it and both remedies, and every cell, form collect and form prefill path goes through it. Display crosses declaratively, through the `render` hints `AppRegistry({ kinds })` forwards, resolved like `getKind` (`kind:format`, then `format` as a kind, then the bare kind) and independently of the descriptor. A `kind:format` narrowing of a built-in is the path when form input should inherit the built-in's handling: the server applies the narrowed descriptor, and the iframe falls back to the base kind.
+
+### The apps adapt to whether the host renders views, read from the capabilities each request declares.
+
+`ClientIdentity.rendersViews` is `true` when the capabilities include the extension with the app MIME type, `false` when they were declared without it, and absent when none were seen, as for a 2025-11-25 request over HTTP; `createServer` hands it to the `AppRegistry`, and every handler's context carries it. A host known to render gets every app tool, the view, and a result saying the user sees the records, its payload marked `transient`. A host known not to render gets no tool whose visibility lacks `model` and no app marked `listedWithoutViews: false` (the pickers, the forms and the workflow panel, whose outcome `find_records`, `create_model`, `update_model` and `suggest_workflow` reach), and a result telling the model to present the records, nothing `transient`. An unknown host gets every tool and the view, and a result saying the records may not have been shown, so the model gives the count and the ids; nothing is `transient`. App-only tools stay listed to an unknown host, since hiding them would take the pickers and forms from hosts that render them, VS Code over HTTP among them.
+
+### A view declares what it loads, and the bundled views load nothing.
+
+`AppDefinition.ui` (`AppResourcePolicy`, after the dated revision's `UIResourceMeta`) declares CSP domains, permissions, a border preference and a dedicated origin, served as `_meta.ui` on the `resources/read` content item; `domain` passes through as given, since each host sets its format. Every bundled view declares no CSP domains and `prefersBorder: true`, and a test over the built bundles fails on an origin a view's policy does not cover. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
+
+### A view takes its theme from the deployer, then the host, then the framework.
+
+Every token in `shared/base.css` reads one host style variable, with the framework's light or dark value as its fallback, and the view stylesheets read only the tokens; the accent is the framework's, since hosts pass none. The token blocks sit in `:where()`, so a deployer's `themeOverrides` win over host and palette, and a host's theme change re-colours an open view through `ui/notifications/host-context-changed`.
+
+### Views meet WCAG 2.2 AA.
+
+Every control has an accessible name, every record and workflow opens from a native button, focus shows in the host's ring colour, each list announces a new page, refresh or filter through one polite live region, and a popover reports its state, closes on Escape and returns focus. Every text colour of both palettes meets 4.5:1 on every background and tint it is drawn on, held by a test computing each pair from `shared/base.css`.
+
+### Each bundle stays within 275 kB.
+
+A view carries its own copy of the Apps runtime and its schema library, since its policy loads nothing from elsewhere. The budget was set from the largest bundle measured on `@modelcontextprotocol/ext-apps` 2.0.4, rounded up to the next 25 kB; `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts` fails a bundle over it, and it rises only with a new measurement.
+
+### Draft-only features stay out until a dated revision includes them.
+
+Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and `AppDefinition`.
+
+## Rejected
+
+- Serializing a kind's functions into the iframe, or mirroring its scalars: the first executes arbitrary strings, the second duplicates what the form schema already carries.
+- Throwing in the iframe on an unknown kind: boot validation cannot see the iframe's registry, so the throw only crashes the UI.
+- Text-only tool variants per host: the data tools already are the text variants.
+- Treating an unknown host as rendering, or as not rendering: the first claims a view the user may not have seen, the second hides views from hosts that render them.
+- One `light-dark()` declaration per token: the light and dark blocks give the same result under the `data-theme` and `color-scheme` that `applyDocumentTheme` sets, and the test DOM evaluates them but not `light-dark()`.
+- Bundling a font, declaring a font service in each policy, or loading the runtime from a CDN: blocked by the default policy, or a third-party request per view a host may block.
+
+## Left open
+
+- View-provided tools (`appCapabilities.tools`), in the dated revision: reopen when a view has state the model should change, the find view's filters first.
+- View state persistence, entrypoints, metadata on the `resources/list` entry, file download, the teardown request and sampling from a view: draft only, each reopens when a dated revision includes it and a view needs it.
+- Display modes beyond inline: reopens if a host is seen clipping the find view's filter popover in an inline card.
+- A content hash in a view's resource URI: reopens when a host is seen serving a stale view after a release; the view's cache hint is set as the protocol record states.
+- A closed vocabulary of value transforms in `KindRenderHint`: reopens when a consumer needs display a top-level custom kind's hint cannot express, never as a function channel.
+- The unknown case: reopens if 2025-11-25 is served over HTTP with a session, which would carry the `initialize` capabilities to later requests.
+
+## References
+
+`src/mcp/apps/lib/registry.ts`, `src/mcp/apps/lib/format-summary.ts`, `src/mcp/apps/shared/kind-renderers.ts`, `src/mcp/apps/shared/base.css`, `src/mcp/apps/shared/apps-client.js`; `__tests__/lib/mcp/apps/kind-renderers.spec.ts`, `__tests__/lib/mcp/apps/views/bundled-views.spec.ts`, `__tests__/lib/mcp/apps/views/palette-contrast.spec.ts`, `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts`.

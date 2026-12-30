@@ -80,7 +80,7 @@ There is no per-model wiring. `ToolRegistry` reads the `models:` map and the too
 | `validate_form` | Runs the kind validators on a partial payload — no backend call |
 | `get_form_summary` | Returns the "what would I be submitting" human-readable summary |
 
-These three tools don't take an authenticated `dataLayer` — `validate_form` deliberately can't write, because its purpose is to give the LLM cheap feedback before it commits. They read kind descriptors from `src/mcp/models/kinds/` (shared vocabulary — ADR 0009) and consume `PromptRegistry` for the guide text.
+These three tools don't take an authenticated `dataLayer` — `validate_form` deliberately can't write, because its purpose is to give the LLM cheap feedback before it commits. They read kind descriptors from `src/mcp/models/kinds/` (shared vocabulary — the [models record](../../adr/models.md)) and consume `PromptRegistry` for the guide text.
 
 ### Two optional search tools
 

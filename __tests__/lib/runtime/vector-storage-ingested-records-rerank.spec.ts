@@ -35,7 +35,7 @@ function installAdapter(): void {
   initVectorStorage({ adapter })
 }
 
-describe('lib/runtime/vector-storage-ingested-records — reranking (ADR 0018)', () => {
+describe('lib/runtime/vector-storage-ingested-records — reranking reorders the cosine pool by cross-encoder score', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     closeVectorStorage()

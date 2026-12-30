@@ -12,7 +12,7 @@
  *
  * It is not how MCP clients register: each hosts its own document. Nothing in
  * the framework reads it; `OAuthService` authenticates with its pre-registered
- * `clientId`. See ADR 0019.
+ * `clientId`. See the authorization record.
  *
  * Built-in canonical registration key: `cimd`.
  *

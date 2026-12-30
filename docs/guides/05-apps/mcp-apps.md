@@ -276,7 +276,7 @@ That's the whole workflow. `review` has no form class above, so the registry syn
 
 ### Boot validation is automatic
 
-You don't have to remember a validation call: `createDefaultAppRegistry` runs `validateRegistries` over the models, the resolved form classes (explicit and synthesized), and any prompt classes as part of construction ([ADR 0012](../../architecture/decisions/0012-boot-validation-runs-automatically.md)). The `validate` option sets the policy:
+You don't have to remember a validation call: `createDefaultAppRegistry` runs `validateRegistries` over the models, the resolved form classes (explicit and synthesized), and any prompt classes as part of construction ([the models record](../../adr/models.md)). The `validate` option sets the policy:
 
 - `'throw'` (default) — error-level issues (an `enum` without `enumValues`, a form field that isn't a model attribute, an unknown kind) raise `SchemaValidationError` at boot with a full report.
 - `'warn'` — logs the report and continues; the migration hatch for deployments cleaning up latent declaration errors.
@@ -1067,7 +1067,7 @@ Each app gets its **own** `select_*_records` tool bound to its `resourceUri`, be
 
 ## Hosts with and without views
 
-Not every host renders MCP App views: Claude, ChatGPT and VS Code do, a terminal client does not. A host that does declares the Apps extension (`io.modelcontextprotocol/ui`) in its client capabilities; the framework reads it from each request and hands it to `createServer` as `client.rendersViews`, which `HttpServer` and `StdioServer` pass to the `createServer` callback with the rest of the request. Forward `client` from the request to `createServer`, or every request is served as a host whose support is unknown. What each case gets ([ADR 0022](../../architecture/decisions/0022-mcp-apps.md)):
+Not every host renders MCP App views: Claude, ChatGPT and VS Code do, a terminal client does not. A host that does declares the Apps extension (`io.modelcontextprotocol/ui`) in its client capabilities; the framework reads it from each request and hands it to `createServer` as `client.rendersViews`, which `HttpServer` and `StdioServer` pass to the `createServer` callback with the rest of the request. Forward `client` from the request to `createServer`, or every request is served as a host whose support is unknown. What each case gets ([the apps record](../../adr/apps.md)):
 
 | `client.rendersViews` | Tools listed | What a result tells the model |
 | --- | --- | --- |

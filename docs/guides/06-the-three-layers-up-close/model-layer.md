@@ -16,7 +16,7 @@ const layer = this.modelLayer('book')
 layer.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
 
-Its surface is deliberately small. Kind descriptors — the parse/validate/describe/input machinery per attribute type — are **not** behind this layer: kinds are shared vocabulary ([ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md)), read directly from `src/mcp/models/kinds/`. See [Attributes & kinds](../02-the-model/attributes-and-kinds.md) for that surface.
+Its surface is deliberately small. Kind descriptors — the parse/validate/describe/input machinery per attribute type — are **not** behind this layer: kinds are shared vocabulary ([the models record](../../adr/models.md)), read directly from `src/mcp/models/kinds/`. See [Attributes & kinds](../02-the-model/attributes-and-kinds.md) for that surface.
 
 ## What you use it for
 
@@ -146,7 +146,7 @@ Every method operates on the model bound at construction. There's no `(modelName
 ### What it doesn't do
 
 - **No I/O.** No `find`, `list`, or `dispatch`. If you find yourself wanting a `ModelLayer` method that needs the backend, you actually want `DataLayer`.
-- **No kind resolution.** Kinds are shared vocabulary read via `getKind` / `kindOptsFrom` / `resolveInputType` from `src/mcp/models/kinds/` — see [ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md) for why they are not a layer method.
+- **No kind resolution.** Kinds are shared vocabulary read via `getKind` / `kindOptsFrom` / `resolveInputType` from `src/mcp/models/kinds/` — see [the models record](../../adr/models.md) for why they are not a layer method.
 - **No mutation of model state.** `resolveDerivedFields` mutates the records you pass in (in place, for performance) but never touches the model class itself.
 - **No analysis projections.** Edge extraction, embedding text, hop walks — those are `AnalysisLayer`'s domain.
 
@@ -177,7 +177,7 @@ If you are contributing to mcp-rune itself (not a deployer extending a server), 
 2. Implement it in the factory.
 3. Add any new internal helper to [`AGENTS.md`](../../../AGENTS.md)'s forbidden-from-projection-layer list. The `no-restricted-imports` eslint rule from [chapter 4](../04-tools/the-three-layers.md) enforces it.
 
-Importing helpers like `resolveDerivedFields` or `collectValidFieldNames` from `src/mcp/model-layer/` into projection-layer code (tools, prompts, apps, api-extensions) is a lint error by design — projection-layer code talks only through the three peer interfaces. Kinds imports are the deliberate exception, per [ADR 0009](../../architecture/decisions/0009-kinds-are-shared-vocabulary.md).
+Importing helpers like `resolveDerivedFields` or `collectValidFieldNames` from `src/mcp/model-layer/` into projection-layer code (tools, prompts, apps, api-extensions) is a lint error by design — projection-layer code talks only through the three peer interfaces. Kinds imports are the deliberate exception, per [the models record](../../adr/models.md).
 
 ## What's next
 

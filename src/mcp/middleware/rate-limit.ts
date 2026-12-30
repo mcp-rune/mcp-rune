@@ -9,7 +9,7 @@
  *   that principal, `PRINCIPAL_LIMIT` per `RATE_LIMIT_WINDOW_MS`, whatever its
  *   address, token or client, so callers behind one NAT do not starve each
  *   other. Every client of one user shares the count, so the limit sits well
- *   above what interactive use across several clients reaches (ADR 0019);
+ *   above what interactive use across several clients reaches (the authorization record);
  * - every other request counts against its address, `ADDRESS_LIMIT` per
  *   window: the metadata and OAuth routes, `/cache-stats`, extensions, and a
  *   request to `/mcp` without an active token. A caller cannot escape the
@@ -18,7 +18,7 @@
  * The limiter bounds answers, not the authorization server's load: every
  * request carrying an unknown token costs one introspection upstream,
  * before and after the address limit is reached, since authentication runs
- * first (ADR 0019).
+ * first (the authorization record).
  *
  * The paths in `unlimitedPaths` are outside the limiter: `HttpServer` names
  * its health route, so an orchestrator's probe never shares a count with
