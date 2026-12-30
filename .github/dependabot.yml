@@ -5,7 +5,7 @@
 #   - Dependabot (this file) opens PRs for every available update — the
 #     visibility layer. It catches the exact drift that let patched-but-unpinned
 #     transitives (form-data, protobufjs, tar) sit stale in the lockfile.
-#   - `npm audit --audit-level=high` in CI hard-blocks master/publish on
+#   - `npm audit --audit-level=high --registry=https://registry.npmjs.org` in CI hard-blocks master/publish on
 #     high+critical advisories — the enforcement layer.
 #
 # Repo Settings → Code security → "Dependabot security updates" should also be
