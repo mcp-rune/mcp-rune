@@ -11,7 +11,7 @@ Each record here owns one theme of mcp-rune's architecture and states the positi
 | [Models](models.md) | How a deployer declares models, kinds, prompts and forms, and how they are checked at boot |
 | [Protocol](protocol.md) | How the framework speaks MCP: the SDK seam, the public protocol types, transport and revisions, cross-request state, a tool call's pipeline |
 | [Authorization](authorization.md) | The HTTP server as an OAuth resource server: tokens, scopes, discovery, registration, backend tokens, rate limits |
-| [Apps](apps.md) | MCP Apps in the host: rendering by declared capability, view policy, theme, accessibility, bundle budget, kinds in the iframe |
+| [Apps](apps.md) | MCP Apps in the host: rendering by declared capability, view policy, theme, accessibility, bundle budget, kinds in the iframe, how the views are written and built |
 | [Packaging](packaging.md) | What the npm package publishes and depends on: exports, optional peers, integration facades, overrides |
 
 ## Format

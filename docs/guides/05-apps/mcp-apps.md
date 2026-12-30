@@ -291,9 +291,9 @@ No rebuild is ever needed. The app HTML bundles ship prebuilt inside the npm pac
 ```
 src/mcp/apps/
 ├── new-model-app/              # Create-record form
-│   └── ui/                     # Thin shim → shared/model-form/main.js
+│   └── ui/                     # Thin shim → shared/model-form/main.ts
 │       ├── index.html
-│       └── app.js
+│       └── app.ts
 ├── edit-model-app/             # Edit-record form (same shim, update mode)
 │   └── ui/
 ├── find-model-app/             # Browseable table — query + filter popover + selection
@@ -329,12 +329,12 @@ src/mcp/apps/
 │   ├── selection-store.ts      # SelectionStore — per-principal entries by handle
 │   ├── selection-tools.ts      # createSelectionTools() — per-app selection
 │   └── …                       # form-data store/tools, validators, html-loader, helpers
-├── shared/                     # Shared client-side JS/CSS for ui/ folders
-│   ├── base.css, app-init.js, helpers.js, …
+├── shared/                     # Shared client-side TypeScript/CSS for ui/ folders
+│   ├── base.css, app-init.ts, helpers.ts, …
 │   ├── kind-renderers.ts       # kind → DOM renderer decoration
-│   ├── kind-renderers.runtime.js # applies deployer render hints in the iframe
+│   ├── kind-renderers.runtime.ts # applies deployer render hints in the iframe
 │   └── model-form/             # Shared form UI consumed by new + edit
-│       ├── main.js             # initModelFormApp() — bulk of form code
+│       ├── main.ts             # initModelFormApp() — bulk of form code
 │       └── styles.css
 ├── scripts/build-all.mjs       # build:all-apps driver
 ├── vite.config.js              # BUILD_TARGET-driven single-file HTML build
@@ -370,7 +370,7 @@ One factory, parameterized by `mode: 'create' | 'update'`, produces both form ap
 
 **`new_model_app`**: requires `mode: "form"` (calling without it returns guidance to use `get_prompt_guide` first); runs an association pre-check so required associations are resolved via pickers before the form opens; builds defaults from `PromptClass.getDefaultFormState()` (or attribute defaults), merges `prefill` args, and resolves a parent-context banner when the model is nested. **`edit_model_app`**: requires `record_id`; fetches the existing record through the `DataLayer` and uses the record data as defaults.
 
-Both bundles wrap the same `src/mcp/apps/shared/model-form/main.js` client module, so they render identical UI. The runtime mode (`'create'` / `'update'`) is set from the server's tool result, not from the bundle.
+Both bundles wrap the same `src/mcp/apps/shared/model-form/main.ts` client module, so they render identical UI. The runtime mode (`'create'` / `'update'`) is set from the server's tool result, not from the bundle.
 
 ### `AppRegistry` — `src/mcp/apps/lib/registry.ts`
 
@@ -382,9 +382,9 @@ Registry that manages app registrations. Key methods:
 
 Data access comes from the server: `createServer` passes `createDataLayer: () => toolRegistry.createDataLayer(getAccessToken)`, and every call of an app with `needsAuth: true` gets its result as `context.dataLayer`. The `ToolRegistry` builds it as it does for its tools — an API client from the session's access token through its `createApiClient`, its `dataLayer` factory (or the default adapter with its `ApiExtension` mixins), wrapped in the search-enabled seam — so apps and tools share one data layer and apps never see the raw API client. With no token, or no `createApiClient` on the `ToolRegistry`, the app call fails with that error. The app registry has no data-access option of its own.
 
-### Client-side App — `src/mcp/apps/shared/model-form/main.js`
+### Client-side App — `src/mcp/apps/shared/model-form/main.ts`
 
-Generic form renderer (called by both `new-model-app/ui/app.js` and `edit-model-app/ui/app.js`) that:
+Generic form renderer (called by both `new-model-app/ui/app.ts` and `edit-model-app/ui/app.ts`) that:
 
 1. Receives schema via `ontoolresult`
 2. Dynamically creates fieldsets and fields based on schema
@@ -392,26 +392,23 @@ Generic form renderer (called by both `new-model-app/ui/app.js` and `edit-model-
 4. Gates the submit button on required fields client-side (no server round-trip to validate)
 5. Submits via `callServerTool('create_model')` / `callServerTool('update_model')` — or `callServerTool('collect_form_data')` when the server advertised `submitMode: 'collect'`
 6. Renders backend validation errors (422) inline next to the offending fields
-7. Applies host theme via the shared `app-init.js` bootstrap (`applyDocumentTheme`, `applyHostStyleVariables`, `applyHostFonts`)
+7. Applies host theme via the shared `app-init.ts` bootstrap (`applyDocumentTheme`, `applyHostStyleVariables`, `applyHostFonts`)
 
 ## Building
 
 **These commands are for framework contributors only.** Deployers never build app bundles: the prebuilt `dist/*.html` files ship inside the npm package, and each app's `getHtml()` reads them at serve time. Adding models, forms, prompts, kinds, or theme overrides requires no build step.
 
-If you are working on the framework itself, the apps are built into single-file HTML bundles using Vite + `vite-plugin-singlefile`:
+If you are working on the framework itself, the apps are built into single-file HTML bundles using Vite + `vite-plugin-singlefile`, through one entry:
 
 ```bash
 # Build every app bundle
 npm run build:all-apps
 
-# Build one app (defaults to new-model-app via BUILD_TARGET)
-npm run build:apps
-
-# Build a specific app
-npm run build:apps:find-model-app
+# Build the apps named, and leave the other bundles as they are
+npm run build:all-apps -- find-model-app
 ```
 
-`vite.config.js` maps `BUILD_TARGET` to a sibling app directory: every app ships its iframe entry at `<app>/ui/index.html` and bundles to `dist/<app>.html`, so adding a new app is a filesystem-only change. The build inlines all CSS and JavaScript into a single HTML file, which is read by the server lazily and served via the MCP resources protocol.
+The views are TypeScript with no framework (`<app>/ui/app.ts` and the modules under `shared/`), and `npm run build:check` type-checks them under `strict` with their own `src/mcp/apps/tsconfig.json`; Vite compiles them as it bundles. `build-all.mjs` sets `BUILD_TARGET` for each build, and `vite.config.js` maps it to a sibling app directory: every app ships its iframe entry at `<app>/ui/index.html` and bundles to `dist/<app>.html`, so adding a new app is a filesystem-only change. The build inlines all CSS and JavaScript into a single HTML file, which is read by the server lazily and served via the MCP resources protocol.
 
 **Important (contributors):** after modifying any file in `shared/model-form/` (or in a per-app `ui/` folder), rebuild before the changes take effect.
 

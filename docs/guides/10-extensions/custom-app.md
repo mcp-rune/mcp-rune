@@ -137,8 +137,8 @@ Take `show-model-app`:
 src/mcp/apps/
 ├── show-model-app/
 │   ├── index.ts              ← server-side AppDefinition factory + handleToolCall
-│   └── ui/                   ← iframe source (HTML + app.js + styles)
-│       ├── app.js
+│   └── ui/                   ← iframe source (HTML + app.ts + styles)
+│       ├── app.ts
 │       ├── index.html
 │       └── styles.css
 └── dist/
@@ -222,7 +222,7 @@ export function createShowModelApp(opts) {
 
 The handler fetches data, ships `{ schema, records }` in `structuredContent` (the channel the iframe reads, of the shape its `outputSchema` declares), and a short summary from `formatAppSummary` in `content`, which the host shows the model; a host known not to render views is listed the tool without its `outputSchema` and gets the payload as JSON text before the summary ([the apps record](../../adr/apps.md)); `appResponseMeta(summary, context.rendersViews)` marks the payload transient only for a host that renders views, so a harness may drop it from the model's context only where the cards show it. All three are exported from `@mcp-rune/mcp-rune/apps`. The summary says what is true for the host: where it renders views, the cards already display the records, so the model does not re-narrate them; where it does not, the model presents them from the payload; where that is unknown, the model gives the count and the ids.
 
-The iframe (`show-model-app/ui/app.js`) reads the records out of the host message through `readToolResult`, which takes `structuredContent` and falls back to the JSON in `content`, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
+The iframe (`show-model-app/ui/app.ts`) reads the records out of the host message through `readToolResult`, which takes `structuredContent` and falls back to the JSON in `content`, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
 
 > The custom booking-calendar example below uses its own `_meta['mcp-rune/payload']` key to pass data to a hand-authored iframe. That's a valid deployer choice — `_meta` is a free-form envelope reaching the iframe via `ontoolresult` — but note it differs from how the framework's own apps ship data (the payload in `structuredContent`, the summary in `content`). Pick one channel and use it consistently.
 
@@ -325,12 +325,14 @@ The `_meta` envelope is your communication channel from server to iframe — any
 
 ## Vite-Bundled Custom App
 
-For end-to-end references, mcp-rune's own `src/mcp/apps/*/ui/app.js` files and the upstream [`basic-server-vanillajs`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-server-vanillajs) example both follow the pattern below.
+For end-to-end references, mcp-rune's own `src/mcp/apps/*/ui/app.ts` files and the upstream [`basic-server-vanillajs`](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-server-vanillajs) example both follow the pattern below. Both are TypeScript with no framework; your own view may be JavaScript, as the example below is, or TypeScript, which Vite compiles with no configuration.
+
+> **What a custom view imports from the framework.** One thing: the kind renderers, from `@mcp-rune/mcp-rune/apps/kind-renderers`. The package also publishes, under `src/mcp/apps/shared/`, the sources of the modules its own views share, and no `exports` entry names them: they are the framework's own, they change with its views, and a view that reaches them by file path takes that on. Those sources are TypeScript: where such a build named `apps-client.js`, `zod-jitless.js`, `app-init.js`, `helpers.js`, `selection.js`, `filter-chips.js`, `filter-popover.js`, `kind-renderers.runtime.js` or `model-form/main.js`, it names the same file with `.ts`, and its bundler must compile TypeScript. `renderAvailableFilters` is no longer in `filter-chips`, and the style rules no bundled view used are no longer in the stylesheets: `.mr-selbar`, `.mr-cell-title`, `.mr-cell-mute` and `.mr-check.indet` in `base.css`, `.mr-input`, `.mr-textarea`, `.mr-select` and `.mr-formfoot` in `model-form/styles.css`.
 
 Build the page into one file the way the framework builds its own:
 
 1. Create `your-server/apps/booking-calendar-ui/`:
-   - `index.html` — page skeleton, loading `app.js` as a module.
+   - `index.html` — page skeleton, loading `app.js` (or `app.ts`) as a module.
    - `app.js` — UI logic, importing `App` from `@modelcontextprotocol/ext-apps` and, to reuse the kind taxonomy, the renderers from `@mcp-rune/mcp-rune/apps/kind-renderers`.
    - `styles.css` — your styles.
 2. Add a `vite.config.js` mirroring `src/mcp/apps/vite.config.js`. Use `viteSingleFile()` so the output is one self-contained `.html`.

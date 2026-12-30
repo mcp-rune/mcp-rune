@@ -14,7 +14,7 @@
  *     extension's `AppFormDataStore` and answers its `formDataId`. Its
  *     iframe UI is bound to the
  *     `new_model_app` bundle's resourceUri + getHtml; since both form-app
- *     bundles wrap the same shared `shared/model-form/main.js` module,
+ *     bundles wrap the same shared `shared/model-form/main.ts` module,
  *     the review interstitial renders identically whether the source was a
  *     new or edit submission.
  *   - `get_form_data` (model-only) lets the LLM retrieve the staged payload

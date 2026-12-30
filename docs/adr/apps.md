@@ -44,9 +44,21 @@ Every control has an accessible name, every record and workflow opens from a nat
 
 A view carries its own copy of the Apps runtime and its schema library, since its policy loads nothing from elsewhere. The budget was set from the largest bundle measured on `@modelcontextprotocol/ext-apps` 2.0.4, rounded up to the next 25 kB; `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts` fails a bundle over it, and it rises only with a new measurement.
 
+### The views are TypeScript with no framework, and one declaration gives a tool its schema and its view its type.
+
+Every file under `src/mcp/apps/*/ui` and `src/mcp/apps/shared` is TypeScript that builds its DOM by hand, after the Apps package's `basic-server-vanillajs` example: the view's HTML names its `.ts` entry, Vite compiles it into the bundle, and `tsc` checks it with a `tsconfig` of its own (`src/mcp/apps/tsconfig.json`: `strict`, `noEmit`, the DOM library and no Node types), which `npm run build:check` runs after the server's. ESLint gives the views browser globals and no Node ones. `src/mcp/apps/app-payloads.ts`, in the vocabulary layer, declares each app result once: the `outputSchema` its tool serves and, derived from it, the payload type its view reads `structuredContent` under. The views count toward the coverage thresholds as the rest of `src` does, so the view tests run each view's source as well as its served bundle. The Apps runtime with its schema library is most of every bundle; `apps-client.ts` imports the package's plain entry, as the examples do, and the bundler drops what no view uses.
+
+### What two views share is written once.
+
+The result row and selection bar of the pick and multi-pick views, the record table of the find and selection views, `humanize` (the kinds' own), `escapeHtml` and the reading of a failed tool call each have one definition under `shared/`. The form reads a failed submit through the parser every view's status bar uses, so one error reads the same wherever it is shown.
+
+### The views have one build entry, and an app's name one source.
+
+`npm run build:all-apps` runs `scripts/build-all.mjs`, which builds every `<app>/ui/index.html` it finds, or the apps named after `--`; `vite.config.js` builds the one view `BUILD_TARGET` names and refuses to run without it. An app's name is its view's directory. `APP_VIEW_NAMES` in `lib/app-view.ts` is the union of them, a factory names its view once, `appView('find-model-app')`, and takes both the bundle's loader and the `ui://` resource URI from it, and `__tests__/lint/app-names.spec.ts` holds the directories, the factories and the union to one another.
+
 ### Draft-only features stay out until a dated revision includes them.
 
-Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and `AppDefinition`.
+Each is added, when it reopens, in the browser-side seam (`apps-client.ts`) and `AppDefinition`.
 
 ## Rejected
 
@@ -66,11 +78,16 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 - A form total of 400 options: five associations of 300 records each offered 80 per field where they had offered 200.
 - Versioned view resource URIs, so a host fetches the new view with the new result: a host that cached the tool listing holds the old URIs with it, so the cached view is what it opens either way.
 - A spinner or "Loading…" text as first paint: a skeleton shows the shape of what is coming and changes the layout least when it arrives.
+- A UI framework in the views: the reference example does without one, and a framework's runtime would grow every bundle.
+- The Apps package's `app-with-deps` entry: it is built for loading from a CDN, which a view's policy forbids, and is about a quarter larger than the plain entry.
+- One npm script per app: eight scripts that differed only in `BUILD_TARGET`, and one more place for an app's name to be wrong.
+- Type-checking the views with the server's `tsconfig`: it would give a view Node's globals and the server the DOM's.
 
 ## Left open
 
 - Removing `workflow_panel_app_data`: in the release after the panel's result carries its workflows.
 - Options beyond a form's cap: a field offers the first 200 at most and says how many there are; reaching the rest needs a search against the server from the field, as the pickers search.
+- A content security policy without `'unsafe-inline'`: three things in the views would not survive one, and no change is assigned to them: the `onsubmit="return false"` attribute of the form in `new-model-app/ui/index.html` and `edit-model-app/ui/index.html`; the `style` attributes in the HTML of the pick, multi-pick, find, selection and both form views, which hide an element until the view shows it or space a toolbar (the styles the view sources set from script go through `element.style`, which such a policy allows); and the inline `<script>` and `<style>` blocks `AppRegistry.injectIntoHead` adds to a view's head for a deployment's kind render hints and theme overrides, beside the inline module and stylesheet every single-file bundle is. Reopens when a host is seen serving views under such a policy.
 
 - View-provided tools (`appCapabilities.tools`), in the dated revision: reopen when a view has state the model should change, the find view's filters first.
 - View state persistence, entrypoints, metadata on the `resources/list` entry, file download, the teardown request and sampling from a view: draft only, each reopens when a dated revision includes it and a view needs it.
@@ -81,4 +98,4 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 
 ## References
 
-`src/mcp/apps/lib/registry.ts`, `src/mcp/apps/lib/format-summary.ts`, `src/mcp/apps/lib/helpers.ts`, `src/mcp/apps/lib/app-form-helpers.ts`, `src/mcp/apps/shared/app-init.js`, `src/mcp/apps/shared/kind-renderers.ts`, `src/mcp/apps/shared/base.css`, `src/mcp/apps/shared/apps-client.js`; `__tests__/lib/mcp/apps/kind-renderers.spec.ts`, `__tests__/lib/mcp/apps/views/bundled-views.spec.ts`, `__tests__/lib/mcp/apps/views/palette-contrast.spec.ts`, `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts`, `__tests__/lib/mcp/apps/app-results.spec.ts`.
+`src/mcp/apps/lib/registry.ts`, `src/mcp/apps/lib/format-summary.ts`, `src/mcp/apps/lib/helpers.ts`, `src/mcp/apps/lib/app-form-helpers.ts`, `src/mcp/apps/lib/app-view.ts`, `src/mcp/apps/app-payloads.ts`, `src/mcp/apps/tsconfig.json`, `src/mcp/apps/scripts/build-all.mjs`, `src/mcp/apps/shared/app-init.ts`, `src/mcp/apps/shared/kind-renderers.ts`, `src/mcp/apps/shared/base.css`, `src/mcp/apps/shared/apps-client.ts`; `__tests__/lib/mcp/apps/kind-renderers.spec.ts`, `__tests__/lib/mcp/apps/views/bundled-views.spec.ts`, `__tests__/lib/mcp/apps/views/palette-contrast.spec.ts`, `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts`, `__tests__/lib/mcp/apps/app-results.spec.ts`, `__tests__/lib/mcp/apps/views/view-sources.spec.ts`, `__tests__/lint/app-names.spec.ts`.

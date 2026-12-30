@@ -31,4 +31,4 @@ Do not weaken a spec and do not change a view's behaviour to make it pass. Add t
 
 ## The mutation check
 
-A new spec is done when breaking the behaviour it covers turns it red: break the view (drop a listener, an accessible name, a declared origin), rebuild that view with `npm run build:apps:<app>`, run the spec, see it fail for that reason, then restore the source and rebuild.
+A new spec is done when breaking the behaviour it covers turns it red: break the view (drop a listener, an accessible name, a declared origin), rebuild that view with `npm run build:all-apps -- <app>`, run the spec, see it fail for that reason, then restore the source and rebuild.

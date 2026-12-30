@@ -123,7 +123,7 @@ The `App` class from `@modelcontextprotocol/ext-apps` provides the communication
 
 These seven are the default set assembled by `createDefaultAppRegistry` (the `ui://bookshelf/…` namespace comes from its `namespace` option; use `exclude` to trim the list). An eighth factory, `createWorkflowPanelApp`, is opt-in: it returns the `workflow_panel_app` panel plus its `visibility: ['app']` data tool (see [section 15](#15-tool-response-pattern-ui-data-vs-llm-context)).
 
-Note: `new_model_app` and `edit_model_app` each build their own bundle, but both wrap the same shared client module at `src/mcp/apps/shared/model-form/main.js` — the rendered DOM is identical, and the mode (`'create'` vs `'update'`) is set from the server's tool result.
+Note: `new_model_app` and `edit_model_app` each build their own bundle, but both wrap the same shared client module at `src/mcp/apps/shared/model-form/main.ts` — the rendered DOM is identical, and the mode (`'create'` vs `'update'`) is set from the server's tool result.
 
 > **Projection-layer rule.** App handlers consume only the `DataLayer` interface — `context.dataLayer` is the only data-access seam exposed. The handler signature never receives `searchClient`, `apiClient`, or any concrete adapter. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule) for the full contract.
 
@@ -548,7 +548,7 @@ const ctx = app.getHostContext()
 if (ctx?.theme) applyDocumentTheme(ctx.theme)
 ```
 
-The framework centralizes this bootstrap in `src/mcp/apps/shared/app-init.js`: `initApp(app)` wires `onerror`, `onteardown`, `ontoolcancelled`, and `onhostcontextchanged`, and `connectApp(app)` connects and then applies the initial host context (theme, style variables, fonts, safe-area insets), so per-app entry points don't repeat the handlers above.
+The framework centralizes this bootstrap in `src/mcp/apps/shared/app-init.ts`: `initApp(app)` wires `onerror`, `onteardown`, `ontoolcancelled`, and `onhostcontextchanged`, and `connectApp(app)` connects and then applies the initial host context (theme, style variables, fonts, safe-area insets), so per-app entry points don't repeat the handlers above.
 
 ### State Management
 
@@ -556,7 +556,7 @@ Each app maintains minimal client-side state:
 
 | App | State Variables |
 | --- | --- |
-| New/Edit model form (`shared/model-form/main.js`) | `formSchema`, `modelName`, `formMode`, `submitMode`, `recordId`, `hiddenValues`, `parentContext` |
+| New/Edit model form (`shared/model-form/main.ts`) | `formSchema`, `modelName`, `formMode`, `submitMode`, `recordId`, `hiddenValues`, `parentContext` |
 | `find_model_app` | `listSchema`, `currentRecords`, `currentPage`, `currentPagination`, `modelName`, `currentQuery`, `activeFilters`, `filterDefinitions` |
 | `show_model_app` | none — renders directly from each tool result |
 | `view_selection_app` | `currentModel`, `currentSchema`, `currentRecords`, `currentFilters`, `filterDefinitions`, `currentView` (`ids` / `filter` / `summary`), `currentTotal` |
@@ -662,11 +662,12 @@ This build is framework-contributor-only: deployers never run it. The built HTML
 
 ### Build Configuration
 
-There is no per-app config map. `src/mcp/apps/vite.config.js` maps `BUILD_TARGET` directly to a sibling app directory — every app ships its iframe entry at `<app>/ui/index.html` and bundles to `dist/<app>.html`:
+There is no per-app config map. `src/mcp/apps/vite.config.js` builds the one view `BUILD_TARGET` names, which only the build entry below sets, and maps it directly to a sibling app directory — every app ships its iframe entry at `<app>/ui/index.html` and bundles to `dist/<app>.html`:
 
 ```js file=src/configs.js
 // src/mcp/apps/vite.config.js — no per-app config map
-const target = process.env.BUILD_TARGET || 'new-model-app'
+const target = process.env.BUILD_TARGET
+// fails fast if BUILD_TARGET is not set: the views are built through build:all-apps
 const targetRoot = path.resolve(import.meta.dirname, target, 'ui')
 // fails fast if <target>/ui/index.html does not exist
 const outFile = `${target}.html`
@@ -674,13 +675,16 @@ const outFile = `${target}.html`
 
 ```ts file=src/configs.ts
 // src/mcp/apps/vite.config.js — no per-app config map
-const target = process.env.BUILD_TARGET || 'new-model-app'
+const target = process.env.BUILD_TARGET
+// fails fast if BUILD_TARGET is not set: the views are built through build:all-apps
 const targetRoot = path.resolve(import.meta.dirname, target, 'ui')
 // fails fast if <target>/ui/index.html does not exist
 const outFile = `${target}.html`
 ```
 
-Adding a new app to the build is a filesystem-only change: drop in `src/mcp/apps/<new-app>/ui/index.html` and it joins.
+Adding a new app to the build is a filesystem-only change: drop in `src/mcp/apps/<new-app>/ui/index.html` and it joins. Its name is then written in two more places, and a test holds them to the directory: `APP_VIEW_NAMES` in `src/mcp/apps/lib/app-view.ts`, and the one `appView('<new-app>')` call of its factory, which gives the factory both the bundle's loader and the `ui://` resource URI.
+
+The views are TypeScript with no framework. Each `ui/index.html` names its `app.ts`, which Vite compiles as it bundles; type-checking is not the bundler's job but `npm run build:check`'s, which runs `tsc` over the views with `src/mcp/apps/tsconfig.json` (`strict`, `noEmit`, the DOM library and no Node types) after the server's own check. A view reads its tool result under the payload type its tool's `outputSchema` is declared with, in `src/mcp/apps/app-payloads.ts`.
 
 ### Build Command
 
@@ -688,13 +692,13 @@ Adding a new app to the build is a filesystem-only change: drop in `src/mcp/apps
 npm run build:all-apps
 ```
 
-This runs `src/mcp/apps/scripts/build-all.mjs`, which discovers every `src/mcp/apps/<name>/ui/index.html` and runs `BUILD_TARGET=<name> vite build -c src/mcp/apps/vite.config.js` for each (the first build cleans `dist/`, the rest run in parallel with `SKIP_CLEAN=1`). Per-app scripts exist for iterating on a single bundle, e.g. `npm run build:apps:find-model-app`.
+This runs `src/mcp/apps/scripts/build-all.mjs`, which discovers every `src/mcp/apps/<name>/ui/index.html` and runs `BUILD_TARGET=<name> vite build -c src/mcp/apps/vite.config.js` for each (the first build cleans `dist/`, the rest run in parallel with `SKIP_CLEAN=1`). It is the one build entry. To iterate on a single bundle, name it after `--`: `npm run build:all-apps -- find-model-app` builds that view and leaves the other bundles as they are.
 
 Output goes to `src/mcp/apps/dist/<app>.html` (git-tracked); `npm run build:full` copies the bundles into the published `dist/` tree.
 
 ### HTML Caching
 
-At runtime, each app factory gets its `getHtml` from `createHtmlLoader(appName)` (`src/mcp/apps/lib/html-loader.ts`), which reads `dist/<appName>.html` once from disk and caches it:
+At runtime, each app factory gets its `getHtml` from `appView(name)` (`src/mcp/apps/lib/app-view.ts`), which also gives it the view's resource URI, so the two cannot name different views. The loader is `createHtmlLoader(appName)` (`src/mcp/apps/lib/html-loader.ts`), which reads `dist/<appName>.html` once from disk and caches it:
 
 ```js file=src/get-html.js
 export function createHtmlLoader(appName) {
@@ -737,6 +741,7 @@ src/mcp/apps/
 │   ├── detail-schema.ts               # generateDetailSchema() — pure function
 │   ├── base-app-form.ts               # BaseAppForm — deployer form base class
 │   ├── synthesize-form-class.ts       # Default form when formClasses omits a model
+│   ├── app-view.ts                    # appView(name) — a view's bundle loader and resource URI
 │   ├── html-loader.ts                 # createHtmlLoader() — cached dist/<app>.html reads
 │   ├── selection-store.ts / selection-tools.ts
 │   └── …                              # validators, data stores, formatters, entities
@@ -744,7 +749,7 @@ src/mcp/apps/
 ├── new-model-app/                     # New-record form (no index.ts — built by
 │   └── ui/                            #   lib/create-model-form-app.ts)
 │       ├── index.html
-│       └── app.js                     # Thin shim → shared/model-form/main.js
+│       └── app.ts                     # Thin shim → shared/model-form/main.ts
 │
 ├── edit-model-app/                    # Edit-record form (same shim pattern)
 │   └── ui/
@@ -773,17 +778,23 @@ src/mcp/apps/
 │   ├── index.ts
 │   └── ui/
 │
-├── shared/                            # Cross-app iframe code
-│   ├── app-init.js                    # connect + host-context bootstrap
+├── shared/                            # Cross-app iframe code, TypeScript with no framework
+│   ├── apps-client.ts                 # The one import of the Apps client; createApp()
+│   ├── app-init.ts                    # connect + host-context bootstrap, readToolResult()
 │   ├── base.css                       # Tokenized light/dark theme
-│   ├── helpers.js
-│   ├── kind-renderers.ts / .runtime.js
-│   ├── filter-chips.js / filter-popover.js
+│   ├── helpers.ts
+│   ├── kind-renderers.ts / .runtime.ts
+│   ├── filter-chips.ts / filter-popover.ts
+│   ├── selection.ts                   # Table selection + storing a selection
+│   ├── record-table.ts                # The table of find + view-selection
+│   ├── result-list.ts / .css          # The result rows of pick + multi-pick
 │   └── model-form/                    # Shared form UI consumed by new + edit
-│       ├── main.js                    # initModelFormApp() — bulk of form code
+│       ├── main.ts                    # initModelFormApp() — bulk of form code
 │       └── styles.css
 │
-├── scripts/build-all.mjs              # Discovers every <app>/ui/index.html
+├── app-payloads.ts                    # What each app result carries: schema + view type
+├── tsconfig.json                      # The views' own type-check (strict, DOM, noEmit)
+├── scripts/build-all.mjs              # The one build entry: every <app>/ui/index.html
 ├── vite.config.js                     # BUILD_TARGET=<app> → dist/<app>.html
 └── dist/                              # Built single-file HTML (git-tracked)
     ├── new-model-app.html
@@ -1033,7 +1044,7 @@ That's it — the seven generic apps ship prebuilt in the npm package, so all of
 
 | Package | Purpose |
 | --- | --- |
-| `@modelcontextprotocol/ext-apps` | MCP Apps protocol: the `App` class in the views, created through `createApp` in `src/mcp/apps/shared/apps-client.js`; the app tool and resource registration on the server, through `src/mcp/protocol/index.ts` |
+| `@modelcontextprotocol/ext-apps` | MCP Apps protocol: the `App` class in the views, created through `createApp` in `src/mcp/apps/shared/apps-client.ts`; the app tool and resource registration on the server, through `src/mcp/protocol/index.ts` |
 | `@modelcontextprotocol/server`, `@modelcontextprotocol/node` | Core MCP protocol (the server, its transports, the wire types), imported only through `src/mcp/protocol/index.ts` |
 | `vite` | Build tool for single-file HTML (framework build only) |
 | `vite-plugin-singlefile` | Inlines CSS/JS into single HTML (framework build only) |
@@ -1102,7 +1113,7 @@ return {
 
 The `summary` is declared in the output schema by `withSummary` (`format-summary.ts`). A find result carries the schema and filter definitions once per result, so again on every page the view fetches, and the view sends the columns it was opened with on each of those calls.
 
-A view reads `structuredContent`, and the JSON in the first text block when there is none, as a stored conversation or a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.js`. The reverse does not hold: a host's cached copy of an earlier view cannot read a new result until the host fetches the view again.
+A view reads `structuredContent`, and the JSON in the first text block when there is none, as a stored conversation or a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.ts`. The reverse does not hold: a host's cached copy of an earlier view cannot read a new result until the host fetches the view again.
 
 ```js file=src/data.js
 const data =

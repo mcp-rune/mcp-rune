@@ -3,7 +3,7 @@
  *
  * The two apps share ~70% of their setup: eligibility filter, schema
  * generation, defaults composition, association-options resolution, and
- * the iframe HTML bundle (src/mcp/apps/shared/model-form/main.js). This
+ * the iframe HTML bundle (src/mcp/apps/shared/model-form/main.ts). This
  * factory parameterizes the diverging concerns by mode:
  *
  *   create  — `new_model_app` tool; requires mode: "form" arg; runs the
