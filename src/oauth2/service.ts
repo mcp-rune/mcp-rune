@@ -240,7 +240,7 @@ export class OAuthService {
     if (isHttpUrl && isProduction) {
       throw new Error(
         `Security Error: HTTPS is required for authorization server in production. ` +
-          `Got: ${this.authServerUrl}. Set AUTH_SERVER_URL to an https:// URL.`
+          `Got: ${this.authServerUrl}. Pass an https:// authServerUrl.`
       )
     }
 

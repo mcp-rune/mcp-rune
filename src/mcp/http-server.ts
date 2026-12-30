@@ -35,7 +35,12 @@
  *   Construction throws unless exactly one of them is set, and a backend
  *   token equal to the client's is refused (see ADR 0019).
  *   With `isProduction`, construction also throws unless `oauth` reaches its
- *   authorization server over HTTPS.
+ *   authorization server over HTTPS, or `allowPlainHttpAuthorizationServer`
+ *   says a plain-HTTP one is meant (one on a private network, behind the
+ *   deployer's own TLS); production stays production otherwise. The OAuth
+ *   proxies forward only to endpoints the authorization server advertises
+ *   as absolute `https:` URLs, or `http:` ones where a plain-HTTP
+ *   authorization server is allowed: outside production, or with that option.
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
@@ -137,6 +142,15 @@ interface HttpServerConfig {
   backendToken?: (request: BackendTokenRequest) => Promise<string>
   mcp: McpConfig
   isProduction?: boolean
+  /**
+   * OAuth mode with `isProduction` only: allow `oauth` to reach its
+   * authorization server over plain HTTP, and the OAuth proxies to forward
+   * to `http:` endpoints it advertises, which production otherwise refuses.
+   * For an authorization server on a private network behind the deployer's
+   * own TLS. Everything else production does (origin check, security
+   * headers, error redaction) stays on. Off by default.
+   */
+  allowPlainHttpAuthorizationServer?: boolean
   corsOrigins?: string
   /**
    * Opt-in HTTP-layer extensions. Keys are user-chosen identifiers (the same
@@ -185,6 +199,8 @@ export class HttpServer {
   private mcpHandler: HttpRequestHandler
   private _isProduction: boolean
   private _isDevelopment: boolean
+  /** Whether a plain-HTTP authorization server is allowed: outside production, or by `allowPlainHttpAuthorizationServer`. */
+  private _plainHttpAuthorizationServer: boolean
   private _corsOrigins: string | undefined
   private _extensions: HttpExtensionMap
   private _scopes: ScopeEnforcement | undefined
@@ -200,6 +216,7 @@ export class HttpServer {
     backendToken,
     mcp,
     isProduction,
+    allowPlainHttpAuthorizationServer = false,
     corsOrigins,
     extensions,
     scopes,
@@ -229,10 +246,17 @@ export class HttpServer {
     if (oauth?.backend && backendToken) {
       throw new Error('HttpServer takes either oauth.backend or backendToken, not both')
     }
-    if (oauth && isProduction && new URL(oauth.authServerUrl).protocol !== 'https:') {
+    if (
+      oauth &&
+      isProduction &&
+      !allowPlainHttpAuthorizationServer &&
+      new URL(oauth.authServerUrl).protocol !== 'https:'
+    ) {
       throw new Error(
-        `Security Error: HTTPS is required for authorization server in production. ` +
-          `Got: ${oauth.authServerUrl}. Set AUTH_SERVER_URL to an https:// URL.`
+        `Security Error: HTTPS is required for the authorization server in production; ` +
+          `got ${oauth.authServerUrl}. Give oauth an https:// authServerUrl, or, for a ` +
+          `plain-HTTP authorization server you mean to use, set ` +
+          `allowPlainHttpAuthorizationServer: true on HttpServer.`
       )
     }
 
@@ -283,6 +307,7 @@ export class HttpServer {
     // Environment flags -- injected, no process.env reads
     this._isProduction = isProduction ?? false
     this._isDevelopment = !this._isProduction
+    this._plainHttpAuthorizationServer = !this._isProduction || allowPlainHttpAuthorizationServer
     this._corsOrigins = corsOrigins
     this._extensions = extensions ?? {}
     this._scopes = scopes

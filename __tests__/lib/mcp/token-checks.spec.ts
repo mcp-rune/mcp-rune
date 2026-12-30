@@ -63,23 +63,48 @@ describe('token checks on the HTTP transport', () => {
     expect(absent.headers.get('www-authenticate')).not.toMatch(/error=/)
   })
 
-  it('in production an authorization server reached over plain HTTP is refused', () => {
-    const construct = (authServerUrl: string): HttpServer =>
-      new HttpServer({
-        port: 0,
-        baseUrl: 'https://mcp.bookshelf.example',
-        isProduction: true,
-        oauth: new OAuthService({
-          authServerUrl,
-          clientId: 'bookshelf-server',
-          clientSecret: 'secret',
-          redirectUri: 'https://mcp.bookshelf.example/oauth/callback',
-          backend: { audience: 'bookshelf-api' }
-        }),
-        mcp: { name: 'bookshelf', createServer: vi.fn() }
-      })
+  const construct = (
+    authServerUrl: string,
+    options: { allowPlainHttpAuthorizationServer?: boolean } = {}
+  ): HttpServer =>
+    new HttpServer({
+      port: 0,
+      baseUrl: 'https://mcp.bookshelf.example',
+      isProduction: true,
+      ...options,
+      oauth: new OAuthService({
+        authServerUrl,
+        clientId: 'bookshelf-server',
+        clientSecret: 'secret',
+        redirectUri: 'https://mcp.bookshelf.example/oauth/callback',
+        backend: { audience: 'bookshelf-api' }
+      }),
+      mcp: { name: 'bookshelf', createServer: vi.fn() }
+    })
 
+  it('in production an authorization server reached over plain HTTP is refused', () => {
     expect(() => construct('http://auth.bookshelf.example')).toThrow(/HTTPS/)
     expect(() => construct('https://auth.bookshelf.example')).not.toThrow()
+  })
+
+  it('the refusal of a plain-HTTP authorization server names the option that allows it and no environment variable', () => {
+    expect(() => construct('http://auth.bookshelf.example')).toThrow(
+      /https:\/\/ authServerUrl.*allowPlainHttpAuthorizationServer/
+    )
+    expect(() => construct('http://auth.bookshelf.example')).not.toThrow(/AUTH_SERVER_URL/)
+  })
+
+  it('in production a deployer that allows a plain-HTTP authorization server keeps the production defaults', async () => {
+    const server = construct('http://auth.bookshelf.example', {
+      allowPlainHttpAuthorizationServer: true
+    })
+    const listener = server.app.listen(0, '127.0.0.1')
+    await new Promise((resolve) => listener.once('listening', resolve))
+    const { port } = listener.address() as { port: number }
+
+    const reply = await fetch(`http://127.0.0.1:${port}/health`)
+
+    expect(reply.headers.get('strict-transport-security')).toMatch(/max-age/)
+    await new Promise((resolve) => listener.close(resolve))
   })
 })
