@@ -34,6 +34,8 @@
  *   returned by the deployer's `backendToken` function for any other grant.
  *   Construction throws unless exactly one of them is set, and a backend
  *   token equal to the client's is refused (see ADR 0019).
+ *   With `isProduction`, construction also throws unless `oauth` reaches its
+ *   authorization server over HTTPS.
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
@@ -218,6 +220,12 @@ export class HttpServer {
     }
     if (oauth?.backend && backendToken) {
       throw new Error('HttpServer takes either oauth.backend or backendToken, not both')
+    }
+    if (oauth && isProduction && new URL(oauth.authServerUrl).protocol !== 'https:') {
+      throw new Error(
+        `Security Error: HTTPS is required for authorization server in production. ` +
+          `Got: ${oauth.authServerUrl}. Set AUTH_SERVER_URL to an https:// URL.`
+      )
     }
 
     this.port = port

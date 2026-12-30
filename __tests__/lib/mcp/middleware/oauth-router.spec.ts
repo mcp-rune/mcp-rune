@@ -70,9 +70,13 @@ describe('lib/mcp/middleware/oauth-router', () => {
       expect(extractBearerToken(req)).toBeNull()
     })
 
-    it('should return null for lowercase bearer', () => {
-      const req = { headers: { authorization: 'bearer abc123' } }
-      expect(extractBearerToken(req)).toBeNull()
+    // RFC 9110 §11.1: the authentication scheme is case-insensitive.
+    it('should extract the token whatever the case of the Bearer scheme', () => {
+      for (const scheme of ['bearer', 'BEARER', 'bEaReR']) {
+        expect(extractBearerToken({ headers: { authorization: `${scheme} abc123` } })).toBe(
+          'abc123'
+        )
+      }
     })
 
     it('should handle token with special characters', () => {

@@ -15,10 +15,11 @@
  * - `createMcpAuthMiddleware` answers what authentication found.
  *   - **OAuth mode**: a request without an active token is refused with a
  *     401 carrying `WWW-Authenticate` (via `sendUnauthorized` from
- *     oauth-router). With `scopes` set, it also judges the token's scopes
- *     against those the requested operation declares and refuses a
- *     shortfall with `403 insufficient_scope`; the 401 challenge names the
- *     operation's scopes, or the basic set when it declares none. With
+ *     oauth-router), with `error="invalid_token"` when it presented one.
+ *     With `scopes` set, it also judges the token's scopes against those
+ *     the requested operation declares and refuses a shortfall with
+ *     `403 insufficient_scope`; the 401 challenge names the operation's
+ *     scopes, or the basic set when it declares none. With
  *     `scopes.filterLists`, it attaches the scopes the token grants, and an
  *     operation they would not list needs none here, so an unauthenticated
  *     request is challenged with the basic set whatever it names. A kept
@@ -158,7 +159,7 @@ export function createMcpAuthMiddleware({
         method: req.method,
         requestId: authReq.requestId
       })
-      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      sendUnauthorized(req, res, baseUrl, challengeScopes, { invalidToken: true })
       return
     }
 

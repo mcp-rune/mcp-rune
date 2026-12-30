@@ -52,13 +52,16 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;')
 }
 
-/** Extract Bearer token from Authorization header */
+/**
+ * Extract the Bearer token from the Authorization header. The scheme is
+ * matched without regard to case (RFC 9110 §11.1), so `bearer` is `Bearer`.
+ */
 export function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers['authorization']
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (!authHeader || !/^bearer /i.test(authHeader)) {
     return null
   }
-  return authHeader.slice(7) // Remove 'Bearer ' prefix
+  return authHeader.slice('Bearer '.length)
 }
 
 /**
@@ -94,22 +97,35 @@ function scopeParam(scopes: readonly string[]): string {
  * Per RFC 9728 and the MCP authorization spec, the WWW-Authenticate header
  * carries `resource_metadata`, pointing to the protected resource metadata
  * endpoint, and `scope` (RFC 6750 §3), the scopes to request for the operation.
+ * A request that presented a token the authorization server does not vouch
+ * for is answered with `error="invalid_token"` (RFC 6750 §3.1); one that
+ * presented none carries no error code (RFC 6750 §3).
  */
 export function sendUnauthorized(
   req: Request,
   res: Response,
   baseUrl: string,
-  scopes: readonly string[] = []
+  scopes: readonly string[] = [],
+  { invalidToken = false }: { invalidToken?: boolean } = {}
 ): void {
   res.setHeader(
     'WWW-Authenticate',
-    `Bearer resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"${scopeParam(scopes)}`
+    `Bearer ${invalidToken ? 'error="invalid_token", ' : ''}` +
+      `resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"${scopeParam(scopes)}`
   )
-  res.status(401).json({
-    error: 'unauthorized',
-    error_description:
-      'Authentication required. See WWW-Authenticate header for authorization server details.'
-  })
+  res.status(401).json(
+    invalidToken
+      ? {
+          error: 'invalid_token',
+          error_description:
+            'The access token is not active. See WWW-Authenticate header for authorization server details.'
+        }
+      : {
+          error: 'unauthorized',
+          error_description:
+            'Authentication required. See WWW-Authenticate header for authorization server details.'
+        }
+  )
 }
 
 /**

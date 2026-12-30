@@ -413,7 +413,9 @@ export class OAuthService {
    * Note: The OAuth client must be confidential to introspect tokens.
    * Public clients cannot use introspection per RFC 7662.
    *
-   * A result whose `aud` does not name `resourceUri` (RFC 8707), or whose
+   * A result whose `aud` does not name `resourceUri` (RFC 8707), compared
+   * after normalisation (scheme and host case, default port, trailing
+   * slash), or whose
    * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
    * result without `iss` is judged by its audience alone (ADR 0019).
    *
@@ -460,7 +462,11 @@ export class OAuthService {
         const aud = (result as Record<string, unknown>).aud as string | string[] | undefined
         const audList = Array.isArray(aud) ? aud : aud ? [aud] : []
 
-        if (!audList.includes(this.resourceUri)) {
+        // Compared in the form two spellings of one resource share, so an
+        // audience differing only in the case of its scheme or host, a default
+        // port or a trailing slash is this resource (RFC 3986 §6.2.2–6.2.3).
+        const ownResource = normalizedResource(this.resourceUri)
+        if (!audList.some((value) => normalizedResource(value) === ownResource)) {
           const actualAud = Array.isArray(aud) ? aud.join(', ') : aud
           const error = new AudienceMismatchError(this.resourceUri, actualAud)
 
