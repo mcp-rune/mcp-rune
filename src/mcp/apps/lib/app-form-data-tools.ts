@@ -34,10 +34,17 @@ interface AppToolDefinition {
   needsAuth: boolean
   visibility: string[]
   name: string
+  title: string
   description: string
   toolDescription: string
   listedWithoutViews?: boolean
   toolInputSchema: Record<string, z.ZodTypeAny>
+  annotations: {
+    readOnlyHint: boolean
+    destructiveHint?: boolean
+    idempotentHint: boolean
+    openWorldHint: boolean
+  }
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
 }
@@ -64,6 +71,14 @@ export function createAppFormDataTools(
     visibility: ['app'],
     name: 'Collect Form Data',
     description: 'Store form data collected by the interactive form',
+    title: 'Collect Form Data',
+    // It writes: each call stores the fields under a new formDataId, and only adds.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Save form field values collected by the interactive form UI, and answer their formDataId. ' +
@@ -116,6 +131,8 @@ export function createAppFormDataTools(
     listedWithoutViews: false,
     name: 'Get Form Data',
     description: 'Retrieve form data collected by the interactive form',
+    title: 'Get Form Data',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 
     toolDescription:
       'Retrieve field values collected by the interactive form. ' +

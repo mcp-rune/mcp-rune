@@ -63,8 +63,24 @@ interface AppToolDefinition {
   toolDescription: string
   toolDescriptionWithoutViews?: string
   toolInputSchema: Record<string, z.ZodTypeAny>
+  annotations: ToolHints
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
+}
+
+/** What a tool promises a host about its effects, so the host knows what it approves. */
+interface ToolHints {
+  readOnlyHint: boolean
+  destructiveHint?: boolean
+  idempotentHint: boolean
+  openWorldHint: boolean
+}
+
+/** A tool that only reads the caller's stored selections. */
+const READS_SELECTIONS: ToolHints = {
+  readOnlyHint: true,
+  idempotentHint: true,
+  openWorldHint: false
 }
 
 function noSelectionStore(): ToolResult {
@@ -145,6 +161,14 @@ export function createSelectionTools(
     visibility: ['app'],
     name: 'Record Selection',
     description: 'Store record selection server-side',
+    title: 'Store Selection',
+    // It writes: it stores a selection, and replaces the one selectionId names.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Save the current record selection (specific IDs or filter-based) for use in follow-up tool calls, ' +
@@ -218,6 +242,7 @@ export function createSharedSelectionTools(
     name: 'Record Selection',
     title: 'Get Selection',
     description: 'Retrieve stored record selections',
+    annotations: READS_SELECTIONS,
 
     toolDescription:
       'Retrieve record IDs from a stored selection. ' +
@@ -276,6 +301,14 @@ export function createSharedSelectionTools(
     visibility: ['model'],
     name: 'Add to Selection',
     description: 'Append record IDs to an existing selection',
+    title: 'Add to Selection',
+    // It writes, and only adds: the union keeps every ID already stored.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Add record IDs to the selection selectionId names, unioning with the IDs already stored, ' +
@@ -316,6 +349,13 @@ export function createSharedSelectionTools(
     visibility: ['model', 'app'],
     name: 'Remove from Selection',
     description: 'Drop record IDs from an existing selection',
+    title: 'Remove from Selection',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Remove record IDs from the ids-mode selection selectionId names. ' +
@@ -355,6 +395,13 @@ export function createSharedSelectionTools(
     visibility: ['model', 'app'],
     name: 'Clear Selection',
     description: 'Clear stored record selections',
+    title: 'Clear Selection',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Delete the selection selectionId names, or omit selectionId to delete every selection of this caller.',
@@ -396,6 +443,14 @@ export function createSharedSelectionTools(
     visibility: ['model', 'app'],
     name: 'Materialize Selection',
     description: 'Resolve a filter-mode selection into explicit record IDs',
+    title: 'Materialize Selection',
+    // It writes: the filter it stored is replaced by the IDs the backend answers.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true
+    },
 
     toolDescription:
       'For a filter-mode selection (e.g. "all records matching these filters"), ' +

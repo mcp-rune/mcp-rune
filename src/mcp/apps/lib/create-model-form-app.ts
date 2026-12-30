@@ -97,6 +97,9 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
     needsAuth: true,
     name: 'New Record',
     description: 'Interactive form for creating a new record',
+    // It reads: it opens a form, and the write is the create_model, update_model
+    // or collect_form_data call the form makes, each with its own hints.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
     ui: { prefersBorder: true },
 
@@ -249,6 +252,9 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
     needsAuth: true,
     name: 'Edit Record',
     description: 'Interactive form for editing an existing record',
+    // It reads: it opens a form, and the write is the create_model, update_model
+    // or collect_form_data call the form makes, each with its own hints.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
     ui: { prefersBorder: true },
 

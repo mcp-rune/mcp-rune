@@ -63,6 +63,8 @@ export function createMultiPickModelApp({
     needsAuth: true,
     name: 'Multi-Pick Records',
     description: 'Browse and select records from a complete list',
+    // It reads: what the user picks is stored by its select tool, which writes.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
     ui: { prefersBorder: true },
 

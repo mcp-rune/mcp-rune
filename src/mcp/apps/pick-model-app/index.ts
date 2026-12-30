@@ -157,6 +157,8 @@ export function createPickModelApp({
     searchGroups: groupNames,
     name: 'Pick Record',
     description: 'Type-ahead search to find and select records',
+    // It reads: what the user picks is stored by its select tool, which writes.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
     ui: { prefersBorder: true },
 

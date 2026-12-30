@@ -141,10 +141,13 @@ export interface AppDefinition {
    */
   outputSchema?: JsonSchema
   /**
-   * Tool annotations forwarded to registerAppTool. Read-only apps should
-   * advertise `readOnlyHint: true` so hosts can offer them in lower-risk
-   * permission tiers and so the model's tool-selection heuristics align
-   * with MCP / OpenAI Apps SDK guidance.
+   * Tool annotations forwarded to registerAppTool. An app that changes
+   * nothing advertises `readOnlyHint: true`, so a host may offer it in a
+   * lower-risk permission tier; one that stores, selects, collects or
+   * changes anything sets `readOnlyHint: false`, and `destructiveHint: false`
+   * only when it merely adds. A hint left out is listed with the value MCP
+   * gives it by default, `readOnlyHint: false` and `destructiveHint: true`,
+   * so a host never approves an unhinted app as a read.
    */
   annotations?: {
     readOnlyHint?: boolean
@@ -463,7 +466,7 @@ export class AppRegistry {
               : app.toolDescription,
           inputSchema: app.toolInputSchema,
           ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
-          ...(app.annotations ? { annotations: app.annotations } : {}),
+          annotations: declaredHints(app.annotations),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility },
           ...(!listed && { listed: false })
         },
@@ -666,6 +669,21 @@ function refuseResourceUri(app: AppDefinition): void {
     `AppRegistry: app "${app.toolName ?? app.name}" names the resource ${JSON.stringify(app.resourceUri)}; ` +
       'a view is served from a ui:// resource, such as ui://bookshelf/booking-calendar.'
   )
+}
+
+/**
+ * An app's hints with the two MCP defaults written out where it leaves them
+ * out: not read-only, and, when it writes, destructive.
+ */
+function declaredHints(
+  annotations: AppDefinition['annotations'] = {}
+): NonNullable<AppDefinition['annotations']> {
+  const readOnlyHint = annotations.readOnlyHint ?? false
+  return {
+    ...annotations,
+    readOnlyHint,
+    ...(!readOnlyHint && { destructiveHint: annotations.destructiveHint ?? true })
+  }
 }
 
 function granted(app: AppDefinition, grantedScopes: readonly string[] | undefined): boolean {
