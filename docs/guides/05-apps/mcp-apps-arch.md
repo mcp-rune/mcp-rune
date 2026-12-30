@@ -188,7 +188,8 @@ Returns: { schema, records, pagination, activeFilters, filterDefinitions }
 App renders table + Filters button → User edits filters in popover →
    callServerTool('find_model_app', { filters: <new> })
                                   → Paginate → callServerTool('find_model_app', { page })
-                                  → Row click → callServerTool('edit_model_app')
+                                  → Open a row → sendMessage(…show_model_app…), on a host that takes messages
+                                  ← a stale or failed page leaves what was shown
                                   → Send (Replace|Add) → callServerTool('select_find_records')
 ```
 
@@ -222,9 +223,10 @@ Server (handler):
   ↓
 Returns: { view: 'ids', schema, records, ids, total }
   ↓
-App renders table with per-row × → User clicks ×:
+App renders table with a Remove per row → User removes one:
   → callServerTool('remove_from_selection', { selectionId, ids: [<id>] })
   → callServerTool('view_selection_app', { selectionId })   // refresh
+  → focus moves to the next row's Remove, the previous one's, or the heading
 ```
 
 For filter-mode selections (built via the "Select all N results" escalation in `find_model_app`), the app renders the filter chips + a "Materialize as IDs" button that calls `materialize_selection`.
@@ -548,7 +550,7 @@ const ctx = app.getHostContext()
 if (ctx?.theme) applyDocumentTheme(ctx.theme)
 ```
 
-The framework centralizes this bootstrap in `src/mcp/apps/shared/app-init.ts`: `initApp(app)` wires `onerror`, `onteardown`, `ontoolcancelled`, and `onhostcontextchanged`, and `connectApp(app)` connects and then applies the initial host context (theme, style variables, fonts, safe-area insets), so per-app entry points don't repeat the handlers above.
+The framework centralizes this bootstrap in `src/mcp/apps/shared/app-init.ts`: `initApp(app)` wires `onerror`, `onteardown`, `ontoolcancelled`, and `onhostcontextchanged`, and `connectApp(app)` connects and then applies the initial host context (theme, style variables, fonts, safe-area insets added to the view's own gutter, container dimensions, and the locale and time zone dates are shown in), so per-app entry points don't repeat the handlers above. A cancelled call, and a host that refuses or cannot answer `ui/initialize`, each replace the loading skeleton with a line saying so; every change the host sends is applied from the whole context the App has merged.
 
 ### State Management
 
