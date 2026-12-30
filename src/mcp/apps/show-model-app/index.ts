@@ -14,12 +14,13 @@
 
 import { z } from 'zod'
 
+import { SHOW_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type {
@@ -31,21 +32,6 @@ import { createHtmlLoader } from '../lib/html-loader.js'
 
 const MAX_RECORDS = 20
 const getHtml = createHtmlLoader('show-model-app')
-
-/** The detail cards the show view renders: each record read, or why it could not be. */
-const SHOW_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    schema: { type: 'object', description: 'The fields each card shows' },
-    records: {
-      type: 'array',
-      items: { type: 'object' },
-      description: 'Each record as `{ data }`, or `{ id, error }` when it could not be read'
-    },
-    cappedMessage: { type: 'string' }
-  },
-  required: ['schema', 'records']
-}
 
 /**
  * Resolve association field IDs to human-readable labels across multiple records.

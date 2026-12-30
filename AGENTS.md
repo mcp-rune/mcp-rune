@@ -71,7 +71,7 @@ Every folder of `src` belongs to one layer, and a module imports only from its o
 
 1. **foundation** — `src/core`, `src/mcp/protocol`.
 2. **runtime** — `src/runtime`, `src/db`, `src/oauth2`, `src/oauth2-ref`.
-3. **vocabulary** — what things are: `src/mcp/models`, `src/mcp/domain`, `src/mcp/schema`, `src/mcp/data-layer/api-conventions`, and the definitions files the layers above read (the DataLayer's list envelope, the search config a model declares and its readers, `prompt-definitions.ts`).
+3. **vocabulary** — what things are: `src/mcp/models`, `src/mcp/domain`, `src/mcp/schema`, `src/mcp/data-layer/api-conventions`, and the definitions files the layers above read (the DataLayer's list envelope, the search config a model declares and its readers, `prompt-definitions.ts`, and `src/mcp/apps/app-payloads.ts`, what each app result carries, which the app tools and their views both read).
 4. **layers** — the three peer seams: `src/mcp/data-layer`, `src/mcp/model-layer`, `src/mcp/analysis-layer`.
 5. **projection** — `src/mcp/prompts`, `src/mcp/tools`, `src/mcp/apps`, `src/mcp/data-layer/api-extensions`, and the boot gate `validateRegistries`, which runs the app, prompt and model validators.
 6. **server** — the files directly in `src/mcp` (servers, server factory, scope enforcement), `src/mcp/middleware`, `src/mcp/extensions`, `src/extensions`.

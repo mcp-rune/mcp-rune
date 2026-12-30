@@ -15,48 +15,17 @@
  * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
+import type { WorkflowPanelEntry } from '#src/mcp/apps/app-payloads.js'
+import { WORKFLOW_PANEL_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import { createHtmlLoader } from '../lib/html-loader.js'
 import type { AppDefinition } from '../lib/registry.js'
 
 const getHtml = createHtmlLoader('workflow-panel-app')
 
-/** The workflows the panel renders as cards. */
-const WORKFLOW_PANEL_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    workflows: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          title: { type: 'string' },
-          description: { type: 'string' },
-          tags: { type: 'array', items: { type: 'string' } },
-          draftRequired: { type: 'boolean' }
-        },
-        required: ['name', 'title']
-      }
-    }
-  },
-  required: ['workflows']
-}
-
-export interface WorkflowPanelEntry {
-  /** Stable identifier passed back to `suggest_workflow` on click. */
-  name: string
-  /** Human-readable card title. */
-  title: string
-  /** Card body text — truncated client-side at ~120 chars. */
-  description: string
-  /** Tag list — drives both the visible chips and the category bucket. */
-  tags: string[]
-  /** When true, render the amber "draft" badge on the card. */
-  draftRequired?: boolean
-}
+export type { WorkflowPanelEntry }
 
 export interface WorkflowPanelOptions {
   workflows: WorkflowPanelEntry[]

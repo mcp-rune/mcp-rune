@@ -13,6 +13,7 @@
 
 import { z } from 'zod'
 
+import { PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
   extractIds,
@@ -24,7 +25,7 @@ import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -38,27 +39,6 @@ const getHtml = createHtmlLoader('pick-model-app')
  */
 const MAX_LIMIT = 50
 const DEFAULT_LIMIT = 10
-
-/** What the picker shows: one model's or one search group's results for the query. */
-const PICK_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    model: { type: 'string' },
-    searchFields: { type: 'array', items: { type: 'string' } },
-    group: { type: 'string' },
-    groupLabel: { type: 'string' },
-    typeField: { type: 'string' },
-    typeToModel: { type: 'object' },
-    results: {
-      type: 'array',
-      items: { type: 'object' },
-      description: "Each result's id and the text it is shown by"
-    },
-    query: { type: 'string' },
-    limit: { type: 'number' }
-  },
-  required: ['results', 'query', 'limit']
-}
 
 const PICK_VIEW_CONTEXT =
   'The user picks records and sends them; when they refer to what they picked, call get_selection to read the stored IDs.'

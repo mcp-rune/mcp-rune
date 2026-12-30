@@ -17,6 +17,7 @@
 
 import { z } from 'zod'
 
+import { FORM_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   buildAssociationInstructions,
   resolveFormAssociations
@@ -26,7 +27,7 @@ import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { AppFormClass } from './app-form-entities.js'
@@ -65,21 +66,6 @@ interface BuildContext {
 
 const getNewAppHtml = createHtmlLoader('new-model-app')
 const getEditAppHtml = createHtmlLoader('edit-model-app')
-
-/** The form a form view renders, the values it opens with, and how it submits. */
-const FORM_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    schema: { type: 'object', description: 'The fields and fieldsets the form renders' },
-    defaults: { type: 'object', description: 'The value each field opens with' },
-    mode: { type: 'string', enum: ['create', 'update'] },
-    submitMode: { type: 'string', enum: ['direct', 'collect'] },
-    recordId: { type: 'string' },
-    hiddenValues: { type: 'object' },
-    parentContext: { type: 'object' }
-  },
-  required: ['schema', 'defaults', 'mode', 'submitMode']
-}
 
 export function createModelFormApp(options: CreateModelFormAppOptions): AppDefinition {
   const { mode, modelClasses, formClasses, promptClasses = {}, namespace } = options

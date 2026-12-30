@@ -97,6 +97,11 @@ export const LAYERS = [
       {
         path: 'src/mcp/prompts/prompt-definitions.ts',
         reason: 'what a prompt is, read by the model layer as model-definitions.ts is'
+      },
+      {
+        path: 'src/mcp/apps/app-payloads.ts',
+        reason:
+          'what each app result carries: the schema the tool declares and the type its view reads, from one declaration'
       }
     ]
   },
