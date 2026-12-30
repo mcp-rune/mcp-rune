@@ -11,6 +11,7 @@
 
 import { z } from 'zod'
 
+import type { Built, PickPayload } from '#src/mcp/apps/app-payloads.js'
 import { PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
@@ -271,7 +272,7 @@ export function createPickModelApp({
 
 /** The picker's result: what it shows, and the shared summary of it. */
 function pickResult(
-  payload: { results: Array<Record<string, unknown>>; query: string } & Record<string, unknown>,
+  payload: Omit<PickPayload, 'results'> & { results: Array<Record<string, unknown>> },
   searched: string,
   rendersViews: boolean | undefined
 ): ToolResult {
@@ -287,7 +288,7 @@ function pickResult(
   })
   return {
     content: [{ type: 'text', text: summary }],
-    structuredContent: { ...payload, summary },
+    structuredContent: { ...payload, summary } satisfies Built<PickPayload, 'results'>,
     ...appResponseMeta(summary, rendersViews)
   }
 }

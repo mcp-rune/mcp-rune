@@ -8,7 +8,7 @@
  * tool, then nudges the host conversation to execute the workflow.
  */
 
-import type { WorkflowPanelEntry, WorkflowPanelPayload } from '#src/mcp/apps/app-payloads.js'
+import type { WorkflowCardPayload, WorkflowPanelPayload } from '#src/mcp/apps/app-payloads.js'
 
 import {
   clearStatus,
@@ -77,17 +77,17 @@ async function loadFromDataTool(): Promise<void> {
 
 interface WorkflowGroup {
   name: string
-  workflows: WorkflowPanelEntry[]
+  workflows: WorkflowCardPayload[]
 }
 
-function categorizeWorkflows(workflows: WorkflowPanelEntry[]): WorkflowGroup[] {
-  const groups = new Map<string, WorkflowPanelEntry[]>()
-  const uncategorized: WorkflowPanelEntry[] = []
+function categorizeWorkflows(workflows: WorkflowCardPayload[]): WorkflowGroup[] {
+  const groups = new Map<string, WorkflowCardPayload[]>()
+  const uncategorized: WorkflowCardPayload[] = []
 
   for (const workflow of workflows) {
     let matched = false
     for (const category of CATEGORIES) {
-      if (category.matchTags.some((tag) => workflow.tags.includes(tag))) {
+      if (category.matchTags.some((tag) => workflow.tags?.includes(tag))) {
         if (!groups.has(category.name)) groups.set(category.name, [])
         groups.get(category.name)!.push(workflow)
         matched = true
@@ -114,7 +114,7 @@ function truncate(text: string | undefined, maxLength = 160): string {
   return text.slice(0, maxLength).trimEnd() + '…'
 }
 
-function renderWorkflows(workflows: WorkflowPanelEntry[]): void {
+function renderWorkflows(workflows: WorkflowCardPayload[]): void {
   let describedCards = 0
   panel.innerHTML = ''
   countEl.innerHTML = `<span class="dash">—</span>${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`

@@ -12,6 +12,7 @@
 
 import { z } from 'zod'
 
+import type { Built, ShowPayload } from '#src/mcp/apps/app-payloads.js'
 import { SHOW_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
@@ -209,7 +210,7 @@ export function createShowModelApp({
         await resolveAssociationLabelsBatch(schema.fields, successfulRecords, dataLayer)
       }
 
-      const response: Record<string, unknown> = { schema, records }
+      const response: ShowPayload = { schema, records }
       if (cappedMessage) response.cappedMessage = cappedMessage
 
       const successIds = records
@@ -229,7 +230,7 @@ export function createShowModelApp({
 
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { ...response, summary },
+        structuredContent: { ...response, summary } satisfies Built<ShowPayload>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

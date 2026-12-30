@@ -14,6 +14,7 @@
 
 import { z } from 'zod'
 
+import type { Built, FindPayload } from '#src/mcp/apps/app-payloads.js'
 import { FIND_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
@@ -231,7 +232,7 @@ export function createFindModelApp({
           activeFilters: filters,
           filterDefinitions,
           summary
-        },
+        } satisfies Built<FindPayload, 'filterDefinitions'>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

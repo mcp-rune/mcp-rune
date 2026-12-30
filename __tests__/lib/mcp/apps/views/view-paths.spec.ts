@@ -746,3 +746,26 @@ describe('picking across a group of models', () => {
     )
   })
 })
+
+describe('a workflow panel whose result states only what its schema requires', () => {
+  it('lists a workflow that has a name and a title, and no tags or description, under Other', async () => {
+    const { view, screen } = await render('workflow-panel-app', {
+      workflows: [
+        { name: 'triage_inbox', title: 'Triage the inbox' },
+        {
+          name: 'plan_week',
+          title: 'Plan the week',
+          description: 'Pick the tasks',
+          tags: ['planning']
+        }
+      ]
+    })
+
+    const card = await screen.findByRole('button', { name: 'Run Triage the inbox' })
+
+    expect(card.closest('.mr-wf-group')!.querySelector('.lbl')!.textContent).toBe('Other')
+    expect(card.querySelector('.mr-wf-desc')!.textContent).toBe('')
+    expect(card.querySelector('.mr-wf-tags')).toBeNull()
+    expect(view.document.querySelectorAll('.mr-wf-card')).toHaveLength(2)
+  })
+})

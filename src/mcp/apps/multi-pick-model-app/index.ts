@@ -10,6 +10,7 @@
 
 import { z } from 'zod'
 
+import type { Built, MultiPickPayload } from '#src/mcp/apps/app-payloads.js'
 import { MULTI_PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
@@ -123,7 +124,7 @@ export function createMultiPickModelApp({
       })
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { model, records, total, summary },
+        structuredContent: { model, records, total, summary } satisfies Built<MultiPickPayload>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

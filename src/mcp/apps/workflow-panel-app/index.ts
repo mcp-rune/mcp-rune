@@ -15,7 +15,7 @@
  * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
-import type { WorkflowPanelEntry } from '#src/mcp/apps/app-payloads.js'
+import type { Built, WorkflowPanelPayload } from '#src/mcp/apps/app-payloads.js'
 import { WORKFLOW_PANEL_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -26,7 +26,23 @@ import type { AppDefinition } from '../lib/registry.js'
 const view = appView('workflow-panel-app')
 const getHtml = view.getHtml
 
-export type { WorkflowPanelEntry }
+/**
+ * A workflow a deployer gives the panel. The panel's result carries each as
+ * given, and its `outputSchema` promises a host only the `name` and `title`
+ * of one, so the view reads the rest as optional (`WorkflowCardPayload`).
+ */
+export interface WorkflowPanelEntry {
+  /** Stable identifier passed back to `suggest_workflow` on click. */
+  name: string
+  /** Human-readable card title. */
+  title: string
+  /** Card body text — truncated client-side at ~120 chars. */
+  description: string
+  /** Tag list — drives both the visible chips and the category bucket. */
+  tags: string[]
+  /** When true, render the amber "draft" badge on the card. */
+  draftRequired?: boolean
+}
 
 export interface WorkflowPanelOptions {
   workflows: WorkflowPanelEntry[]
@@ -86,7 +102,7 @@ export function createWorkflowPanelApp({
             `${workflows.map((w) => `${w.title} (${w.name})`).join('; ') || 'none'}.`
       return Promise.resolve({
         content: [{ type: 'text', text }],
-        structuredContent: { workflows, summary: text }
+        structuredContent: { workflows, summary: text } satisfies Built<WorkflowPanelPayload>
       })
     },
 

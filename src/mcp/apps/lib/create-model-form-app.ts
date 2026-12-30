@@ -17,6 +17,7 @@
 
 import { z } from 'zod'
 
+import type { Built, FormPayload } from '#src/mcp/apps/app-payloads.js'
 import { FORM_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   buildAssociationInstructions,
@@ -231,7 +232,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           ...(Object.keys(hiddenValues).length > 0 && { hiddenValues }),
           ...(parentContext && { parentContext }),
           summary
-        }
+        } satisfies Built<FormPayload>
       }
     },
 
@@ -325,7 +326,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
           submitMode: formSubmitMode,
           ...(record_id ? { recordId: String(record_id) } : {}),
           summary
-        }
+        } satisfies Built<FormPayload>
       }
     },
 

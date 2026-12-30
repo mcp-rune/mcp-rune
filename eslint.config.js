@@ -390,9 +390,11 @@ export default [
       '@typescript-eslint/explicit-module-boundary-types': 'error'
     }
   },
-  // The views of the MCP Apps run in a host's iframe: they get the browser's
-  // globals and none of Node's. `src/mcp/apps/tsconfig.json` type-checks them
-  // against the DOM library, with no Node types.
+  // The views of the MCP Apps run in a host's iframe. This block declares the
+  // browser's globals for them, for any rule that reads globals; it refuses
+  // nothing, since `no-undef` is off for TypeScript. What refuses a Node
+  // global in a view is `src/mcp/apps/tsconfig.json`, which type-checks the
+  // views against the DOM library with no Node types (TS2591).
   {
     files: ['**/apps/*/ui/**/*.{ts,js}', '**/apps/shared/**/*.{ts,js}'],
     languageOptions: {

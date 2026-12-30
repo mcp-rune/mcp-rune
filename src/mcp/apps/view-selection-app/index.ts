@@ -20,6 +20,7 @@
 
 import { z } from 'zod'
 
+import type { Built, ViewSelectionPayload } from '#src/mcp/apps/app-payloads.js'
 import { VIEW_SELECTION_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
@@ -129,7 +130,11 @@ export function createViewSelectionApp({
         }.`
         return {
           content: [{ type: 'text', text: summaryText }],
-          structuredContent: { view: 'summary', selections: summary, summary: summaryText },
+          structuredContent: {
+            view: 'summary',
+            selections: summary,
+            summary: summaryText
+          } satisfies Built<ViewSelectionPayload>,
           ...appResponseMeta(summaryText, rendersViews)
         }
       }
@@ -139,7 +144,11 @@ export function createViewSelectionApp({
         const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
         return {
           content: [{ type: 'text', text }],
-          structuredContent: { view: 'empty', selectionId, summary: text },
+          structuredContent: {
+            view: 'empty',
+            selectionId,
+            summary: text
+          } satisfies Built<ViewSelectionPayload>,
           ...appResponseMeta(text, rendersViews)
         }
       }
@@ -179,7 +188,7 @@ export function createViewSelectionApp({
             total: entry.total,
             createdAt: entry.createdAt,
             summary
-          },
+          } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
           ...appResponseMeta(summary, rendersViews)
         }
       }
@@ -235,7 +244,7 @@ export function createViewSelectionApp({
           total: entry.total,
           createdAt: entry.createdAt,
           summary
-        },
+        } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

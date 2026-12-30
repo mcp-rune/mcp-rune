@@ -1,15 +1,29 @@
 /**
- * What each app tool's result carries, declared once for the two sides that
- * must agree on it: the server, which declares the schema as the tool's
- * `outputSchema` and returns the payload in `structuredContent`, and the
- * view, which reads the payload under the type derived from that schema.
+ * What each app tool's result carries: the schema the server declares as the
+ * tool's `outputSchema`, and the type the view reads `structuredContent`
+ * under. How far the two are one declaration, exactly:
  *
- * Each `*_OUTPUT_SCHEMA` is the JSON Schema the tool declares; `Payload`
- * derives the view's type from it, so a property added to or dropped from a
- * schema changes the type the view compiles against. Where the schema says
- * only "an object" or "an array", `shaped` gives the node the interface its
- * value has, such as the `ListSchema` a table renders from, without adding
- * anything to the schema the tool declares.
+ * - **What a schema states is the view's type.** `Payload` derives the type
+ *   from each `*_OUTPUT_SCHEMA`: a property's name, its type and whether it
+ *   is required, and for an object the schema spells out, such as a workflow
+ *   of the panel, the same of each property inside it. A property added to,
+ *   dropped from or retyped in a schema changes the type the view compiles
+ *   against, so the two cannot differ.
+ * - **What a schema states only as "an object" or "an array" has its
+ *   interface beside it**, given to the node by `shaped`: the `ListSchema` a
+ *   table renders from, the records of a picker. The schema says nothing of
+ *   such a node's properties, so nothing of it can differ from the
+ *   interface but its kind, and `shaped` refuses an array interface on an
+ *   object node and the reverse. The interface is TypeScript's alone: no
+ *   host is promised it, and nothing checks a result against it at run time.
+ * - **A handler is held to the type its view reads** by writing its payload
+ *   `satisfies Built<...>`: a property the schema does not state, or a value
+ *   that is not of the interface, does not compile. Two properties are
+ *   outside that check, named where the handler writes `Built<P, '...'>`:
+ *   `filterDefinitions`, which is the deployer's search config as declared,
+ *   and a pick's `results`, whose entity type is whatever the backend
+ *   holds. For those the interface is the view's reading, and the view
+ *   journeys of `bundled-views.spec.ts` are what hold it.
  *
  * This file sits in the vocabulary layer (`LAYERS` in `eslint.config.js`),
  * below the apps that build these results and the views that render them, so
@@ -153,7 +167,7 @@ export interface ShowRecordPayload {
  * search the type of entity it is, and the lookup fields shown beside it.
  */
 export interface PickResultPayload {
-  id: string | number
+  id: unknown
   display: string
   entityType?: string
   [field: string]: unknown
@@ -175,20 +189,6 @@ export interface ParentContextPayload {
   label: string
 }
 
-/** A workflow the panel renders as a card. */
-export interface WorkflowPanelEntry {
-  /** Stable identifier passed back to `suggest_workflow` on click. */
-  name: string
-  /** Human-readable card title. */
-  title: string
-  /** Card body text — truncated client-side at ~120 chars. */
-  description: string
-  /** Tag list — drives both the visible chips and the category bucket. */
-  tags: string[]
-  /** When true, render the amber "draft" badge on the card. */
-  draftRequired?: boolean
-}
-
 // ─── From a schema to the type of its payload ───────────────────────────────
 
 declare const SHAPE: unique symbol
@@ -201,9 +201,12 @@ type Shaped<T> = JsonSchema & { readonly [SHAPE]: T }
  * an object or an array, whose interface the view needs. Returns `schema`
  * itself, so the tool declares exactly what is written.
  */
-function shaped<T>(schema: JsonSchema): Shaped<T> {
+function shaped<T>(schema: JsonSchema & { type: NodeTypeOf<T> }): Shaped<T> {
   return schema as Shaped<T>
 }
+
+/** The `type` a schema node states for a `T`: a list is an array, anything else `shaped` is used for an object. */
+type NodeTypeOf<T> = T extends readonly unknown[] ? 'array' : 'object'
 
 type TypeNamed<Name> = Name extends 'string'
   ? string
@@ -223,11 +226,13 @@ type ValueOf<S> = S extends { readonly [SHAPE]: infer T }
     ? Member
     : S extends { type: 'array'; items: infer Item }
       ? ValueOf<Item>[]
-      : S extends { type: readonly (infer Name)[] }
-        ? TypeNamed<Name>
-        : S extends { type: infer Name }
+      : S extends { type: 'object'; properties: object; required: readonly string[] }
+        ? Payload<S>
+        : S extends { type: readonly (infer Name)[] }
           ? TypeNamed<Name>
-          : unknown
+          : S extends { type: infer Name }
+            ? TypeNamed<Name>
+            : unknown
 
 /**
  * The payload an output schema describes: each property under the type its
@@ -246,6 +251,18 @@ export type Payload<S extends { properties: object; required: readonly string[] 
  * opens with, which `withSummary` declares on the schema.
  */
 export type WithSummary<P> = P & { summary: string }
+
+/**
+ * A payload as its handler builds it: what the handler writes `satisfies`
+ * against, so the compiler holds the result it returns to the type its view
+ * reads. `Loose` names the properties the handler passes on as the
+ * deployer's configuration or the backend holds them, typed `unknown`
+ * there, which the compiler therefore cannot hold: the view's interface for
+ * one of those is the view's reading of it, and the view journeys hold it.
+ */
+export type Built<P, Loose extends keyof P = never> = WithSummary<
+  Omit<P, Loose> & { [K in keyof Pick<P, Loose>]: unknown }
+>
 
 // ─── The result of each app tool ────────────────────────────────────────────
 
@@ -354,7 +371,7 @@ export type ViewSelectionPayload = Payload<typeof VIEW_SELECTION_OUTPUT_SCHEMA>
 export const WORKFLOW_PANEL_OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
-    workflows: shaped<WorkflowPanelEntry[]>({
+    workflows: {
       type: 'array',
       items: {
         type: 'object',
@@ -367,11 +384,13 @@ export const WORKFLOW_PANEL_OUTPUT_SCHEMA = {
         },
         required: ['name', 'title']
       }
-    })
+    }
   },
   required: ['workflows']
 } as const satisfies JsonSchema
 export type WorkflowPanelPayload = Payload<typeof WORKFLOW_PANEL_OUTPUT_SCHEMA>
+/** A workflow as the panel's result carries it: what the schema states of it, and no more. */
+export type WorkflowCardPayload = WorkflowPanelPayload['workflows'][number]
 
 /** The form a form view renders, the values it opens with, and how it submits. */
 export const FORM_OUTPUT_SCHEMA = {
