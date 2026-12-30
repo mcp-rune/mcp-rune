@@ -47,7 +47,6 @@ app.addEventListener('toolresult', (result) => {
 
   renderHeader(data.model)
   renderResults()
-  byId('filter-input').focus()
 })
 
 initApp(app)

@@ -268,3 +268,16 @@ test('an error after a good result disables the actions that depended on it', as
   ).toBe('true')
   expect(screen.queryByRole('checkbox')).toBeNull()
 })
+
+test.each([
+  [
+    'pick-model-app',
+    { model: 'book', searchFields: ['title'], results: [], limit: 5 },
+    'Search Books'
+  ],
+  ['multi-pick-model-app', { model: 'book', records: books('Dune'), total: 1 }, 'Select Books']
+])('%s leaves focus where it was when its result arrives', async (app, payload, heading) => {
+  const { view, screen } = await render(app, payload)
+  await screen.findByRole('heading', { name: heading })
+  expect(view.document.activeElement).toBe(view.document.body)
+})

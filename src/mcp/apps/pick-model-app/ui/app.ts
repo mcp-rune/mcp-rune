@@ -107,10 +107,14 @@ function failLoading(message: string): void {
   })
 }
 
+/**
+ * Put the query the result was searched with in the search input. The input
+ * is not focused: a result arrives without a gesture of the person's, and a
+ * focus taken then would take it from the host.
+ */
 function fillSearchInput(query: string | undefined): void {
   const input = byId<HTMLInputElement>('search-input')
   if (query) input.value = query
-  input.focus()
 }
 
 initApp(app, { onTeardown: () => clearTimeout(debounceTimer) })

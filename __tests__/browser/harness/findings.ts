@@ -22,33 +22,6 @@ export interface KnownFinding {
 }
 
 /**
- * The pickers: the pick view focuses its search input, and the multi-pick view
- * its filter input, on every tool result, without a user gesture. In a
- * cross-origin frame the browser refuses a focus the user did not cause (the
- * `focus-without-user-activation` permissions policy) and logs a console
- * error; a host that allowed it would have its own focus taken. Evidence:
- * `fillSearchInput` in `pick-model-app/ui/app.js` and the `focus()` in the
- * multi-pick view's `ontoolresult`. Recorded already in #482 under 6b as
- * "focusing the search input on every tool result may steal focus from the host".
- * Intermittent: Chrome refuses it in some runs of the policy spec, which opens
- * every view in turn, and not in others, and in no run of a picker's own
- * journey. An assertion that it happens would fail the runs where Chrome
- * allows the focus, and one that it does not would fail the others, so no
- * spec asserts it; the entry only keeps a run where it happens from failing,
- * and only in the pick and multi-pick views, where the defect is.
- */
-export const FOCUS_WITHOUT_ACTIVATION: KnownFinding = {
-  views: 'pick, multi-pick',
-  rule: 'focus-without-user-activation: a cross-origin frame takes focus only from a user gesture',
-  owner: 'axis 6b of #482 (lists and pickers)',
-  matches: (failure) =>
-    failure.kind === 'console error' &&
-    (failure.view === 'pick-model-app' || failure.view === 'multi-pick-model-app') &&
-    failure.message ===
-      'Permissions policy violation: focus-without-user-activation is not allowed in this document.'
-}
-
-/**
  * The workflow panel: each card is a button named "Run <title>" by its
  * `aria-label`, while its visible text reads "<title> run workflow → …", so
  * the name does not contain the visible label (axe `label-content-name-mismatch`,
@@ -64,7 +37,7 @@ export const WORKFLOW_CARD_NAME: KnownFinding = {
   matches: () => false
 }
 
-export const KNOWN_FINDINGS: KnownFinding[] = [WORKFLOW_CARD_NAME, FOCUS_WITHOUT_ACTIVATION]
+export const KNOWN_FINDINGS: KnownFinding[] = [WORKFLOW_CARD_NAME]
 
 /** An axe result a person must judge, with the axis of #482 that owns the view. */
 export interface ManualCheck {
