@@ -1087,18 +1087,22 @@ An MCP App tool's result has two channels ([the apps record](../../adr/apps.md))
 ```js file=examples/mcp-apps-architecture-14.js
 return {
   content: [{ type: 'text', text: summary }],
-  structuredContent: { schema, records, pagination }
+  // The summary again, for a host that shows the model structuredContent in place of content
+  structuredContent: { schema, records, pagination, summary }
 }
 ```
 
 ```ts file=examples/mcp-apps-architecture-14.ts
 return {
   content: [{ type: 'text', text: summary }],
-  structuredContent: { schema, records, pagination }
+  // The summary again, for a host that shows the model structuredContent in place of content
+  structuredContent: { schema, records, pagination, summary }
 }
 ```
 
-A view reads `structuredContent`, and the JSON in the first text block when there is none, as a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.js`:
+The `summary` is declared in the output schema by `withSummary` (`format-summary.ts`). A find result carries the schema and filter definitions once per result, so again on every page the view fetches, and the view sends the columns it was opened with on each of those calls.
+
+A view reads `structuredContent`, and the JSON in the first text block when there is none, as a stored conversation or a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.js`. The reverse does not hold: a host's cached copy of an earlier view cannot read a new result until the host fetches the view again.
 
 ```js file=src/data.js
 const data =
@@ -1110,7 +1114,7 @@ const data =
   result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
 ```
 
-A host known not to render views has no view to hand `structuredContent` to, and may not show it to the model: the registry lists it each such tool without its `outputSchema`, and returns the payload as JSON text first in `content`, then the summary, so the model reads the records itself. A host that renders views, or whose support is unknown, gets the two channels.
+A host known not to render views has no view to hand `structuredContent` to, and may not show it to the model: the registry lists it each such tool without its `outputSchema`, and returns the payload as JSON text first in `content`, then the summary, so the model reads the records itself, whole unless `columns` were asked for. A host that renders views, or whose support is unknown, gets the two channels, with records narrowed to the columns the view shows.
 
 Every error path of an app tool returns `isError: true`: the SDK checks a complete result against the declared `outputSchema`, and answers one without the structured content it declares with its own validation error, not the app's reason.
 
@@ -1166,7 +1170,7 @@ const panelApp = {
 | --- | --- |
 | `find_model_app` | record count, filter and query summary, the ids |
 | `show_model_app` | record count and the ids |
-| `view_selection_app` | selection state and a management hint |
+| `view_selection_app` | how many of how many records it lists, the first 20 ids, `get_selection` for every id, and why any record could not be read |
 | `pick_model_app` / `multi_pick_model_app` | what was searched, and that the user picks in the view |
 | `new_model_app` / `edit_model_app` | that the form is open and the user submits it there |
 | `workflow_panel_app` | the workflow count |
