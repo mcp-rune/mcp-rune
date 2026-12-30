@@ -388,23 +388,25 @@ input[type='checkbox']:not(.mr-check) {
   font-family: var(--font-mono);
   font-size: 11.5px;
   letter-spacing: 0.005em;
-  display: none;
   border: var(--border-width) solid transparent;
 }
+/* Empty, it takes no room, and stays in the page as the live region it is. */
+.mr-statusbar:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .mr-statusbar.error {
-  display: block;
   color: var(--rose);
   border-color: var(--rose-line);
   background: var(--rose-tint);
 }
 .mr-statusbar.success {
-  display: block;
   color: var(--mint);
   border-color: var(--mint-line);
   background: var(--mint-tint);
 }
 .mr-statusbar.info {
-  display: block;
   color: var(--ink-3);
   border-color: var(--line-2);
   background: var(--surface);
@@ -443,6 +445,12 @@ input[type='checkbox']:not(.mr-check) {
   .mr-skeleton {
     animation: none;
   }
+}
+
+/* A list whose next page, search or refresh is in flight. */
+[aria-busy='true']:not(.mr-skeleton-block) {
+  opacity: 0.6;
+  transition: opacity 0.15s;
 }
 
 /* ── empty state ─────────────────────────────────────────────── */

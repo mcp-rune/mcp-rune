@@ -111,3 +111,21 @@ test.describe('a picker over a group of two models whose records share an id', (
     await expect.poll(async () => (await view.record()).modelContext.length).toBe(2)
   })
 })
+
+test('a status change is announced', async ({ openApp, page }) => {
+  const view = await openApp('pick_model_app', { model: 'book', query: 'dune' })
+  const { frame } = view
+  const choose = frame.getByRole('checkbox', { name: 'Select Dune' })
+  await view.tabTo(choose)
+  await page.keyboard.press('Space')
+
+  // The status bar is a live region in the accessibility tree before its text
+  // changes, as a screen reader needs to announce the change.
+  const statusBar = frame.getByRole('status').and(frame.locator('#status-bar'))
+  await expect(statusBar).toHaveCount(1)
+  await expect(statusBar).toHaveText('')
+
+  await view.tabTo(frame.getByRole('button', { name: /Send selection/ }), { backward: true })
+  await page.keyboard.press('Enter')
+  await expect(statusBar).toHaveText('1 Book selected')
+})

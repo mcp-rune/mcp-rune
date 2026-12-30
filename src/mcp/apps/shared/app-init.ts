@@ -88,6 +88,9 @@ export function initApp(
   })
   app.addEventListener('hostcontextchanged', () => applyHostContext(app.getHostContext(), rootEl))
   showHeaderIcon()
+  // A live region is announced only when it is in the page before its text
+  // changes: the status bar is one from the start, empty and taking no room.
+  document.getElementById('status-bar')?.setAttribute('role', 'status')
 }
 
 /**
@@ -138,8 +141,8 @@ function showHeaderIcon(): void {
 }
 
 /**
- * Show a message in the status bar. An error is announced as an alert; any
- * other message as a polite status.
+ * Show a message in the status bar, the live region `initApp` made of it. An
+ * error is announced as an alert; any other message as a polite status.
  */
 export function showStatus(
   statusBar: HTMLElement,
@@ -161,8 +164,9 @@ export function announce(message: string): void {
   if (region) region.textContent = message
 }
 
+/** Empty the status bar, which stays a polite live region for the next message. */
 export function clearStatus(statusBar: HTMLElement): void {
-  statusBar.removeAttribute('role')
+  statusBar.setAttribute('role', 'status')
   statusBar.className = 'mr-statusbar'
   statusBar.textContent = ''
 }
