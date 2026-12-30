@@ -22,7 +22,7 @@ server:
   # Sampling is deprecated by SEP-2577 and not adopted, so no tool asks the
   # client for a sampled message (`sampling/createMessage`).
   - tools-call-sampling
-  # The endpoint serves 2025-11-25 statelessly over HTTP (ADR 0021), so it
+  # The endpoint serves 2025-11-25 statelessly over HTTP (the protocol record), so it
   # has no channel to send the client the `elicitation/create` request a tool
   # asking for input needs: such a tool answers this client an error result
   # naming the capability, and the server builds none of the fixture tools
@@ -39,8 +39,8 @@ server:
   - resources-templates-read
   - resources-subscribe
   - resources-unsubscribe
-  # The endpoint serves 2025-11-25 statelessly and issues no session id (ADR
-  # 0021), which the revision allows; the scenario opens its streams on a
+  # The endpoint serves 2025-11-25 statelessly and issues no session id (the
+  # protocol record), which the revision allows; the scenario opens its streams on a
   # session and reports nothing it can judge without one.
   - server-sse-multiple-streams
 not_scored:
@@ -51,5 +51,5 @@ not_scored:
   - json-schema-2020-12
   # Warnings on what a sessionful SSE stream recommends for resumability: a
   # priming event and a retry field. The endpoint serves 2025-11-25 statelessly
-  # with no session and no resumption (ADR 0021). Pending in the suite.
+  # with no session and no resumption (the protocol record). Pending in the suite.
   - server-sse-polling

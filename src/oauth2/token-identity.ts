@@ -14,7 +14,7 @@ export function tokenDigest(token: string): string {
 /**
  * The principal an active introspection result names: its subject, else the
  * client it was issued to, else the token's digest when the authorization
- * server names neither. One issuer is trusted (ADR 0019), so a subject
+ * server names neither. One issuer is trusted (the authorization record), so a subject
  * identifies a principal without the issuer.
  */
 export function principalOf(

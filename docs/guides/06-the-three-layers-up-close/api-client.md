@@ -116,9 +116,9 @@ interface ApiClient {
 
 Five methods, all returning `Promise<Record<string, unknown>>`. The framework treats payloads as opaque — response normalization is the [convention's](./api-convention.md) job, not the client's.
 
-Errors, though, have a declared contract: `ApiClientHttpError` (import it from `@mcp-rune/mcp-rune/core`). A client that fails an HTTP call must throw an `Error` carrying an optional `response` property shaped `{ status?: number; data?: unknown }`. That shape is what `ModelService` translates at the adapter boundary into the typed DataLayer taxonomy ([ADR 0014](../../architecture/decisions/0014-seam-error-taxonomy.md)): a 404 on a record-scoped call becomes `RecordNotFoundError`, and every other HTTP failure becomes `ApiRequestError` with the body parsed through the failing model's convention — both classes, plus `translateApiError` itself, export from `@mcp-rune/mcp-rune/data-layer`. An error with no `response` (a network failure, a timeout, or a client that throws some other shape) forfeits typed errors, and does so visibly: it surfaces to projection code as-is rather than as a typed domain error.
+Errors, though, have a declared contract: `ApiClientHttpError` (import it from `@mcp-rune/mcp-rune/core`). A client that fails an HTTP call must throw an `Error` carrying an optional `response` property shaped `{ status?: number; data?: unknown }`. That shape is what `ModelService` translates at the adapter boundary into the typed DataLayer taxonomy ([the data access record](../../adr/data-access.md)): a 404 on a record-scoped call becomes `RecordNotFoundError`, and every other HTTP failure becomes `ApiRequestError` with the body parsed through the failing model's convention — both classes, plus `translateApiError` itself, export from `@mcp-rune/mcp-rune/data-layer`. An error with no `response` (a network failure, a timeout, or a client that throws some other shape) forfeits typed errors, and does so visibly: it surfaces to projection code as-is rather than as a typed domain error.
 
-`RequestOptions` is intentionally open. mcp-rune sets no key of its own; a custom tool or app can pass any, and your client can pluck what it needs.
+`RequestOptions` is intentionally open: a custom tool or app can pass any key, and your client can pluck what it needs. mcp-rune sets one key of its own, `signal`, on reads: an `AbortSignal` aborted when the MCP client cancels its call or disconnects. Hand it to your HTTP library, as the fetch client below does, and a cancelled call stops its backend read; a client that ignores it reads to the end. No write carries it, so a write once sent completes.
 
 ## The `createApiClient` Factory
 
@@ -212,7 +212,9 @@ export function createFetchClient(token: string, opts: FetchClientOpts): ApiClie
     const res = await fetch(url, {
       method,
       headers: headers(options),
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? undefined : JSON.stringify(body),
+      // Aborted when the MCP client cancels the call; set on reads only.
+      signal: options?.signal
     })
     if (!res.ok) {
       const data = await res.json().catch(() => undefined)
@@ -267,7 +269,9 @@ export function createFetchClient(token, opts) {
     const res = await fetch(url, {
       method,
       headers: headers(options),
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? undefined : JSON.stringify(body),
+      // Aborted when the MCP client cancels the call; set on reads only.
+      signal: options?.signal
     })
     if (!res.ok) {
       const data = await res.json().catch(() => undefined)

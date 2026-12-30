@@ -466,7 +466,7 @@ describe('lib/mcp/tools/tool-registry', () => {
 
     it('gates analysis-storage tools on analysisStorageEnabled, independent of vector storage', () => {
       // Core vector storage on, analysis storage off: the analysis-storage tool
-      // must NOT register — the decoupling this split exists for (ADR 0016).
+      // must NOT register — the decoupling this split exists for (the analysis record).
       const coreOnly = new ToolRegistry({
         toolClasses: {
           analysis_tool: AnalysisTool as any,

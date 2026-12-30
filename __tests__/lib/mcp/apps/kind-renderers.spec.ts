@@ -76,7 +76,7 @@ describe('lib/mcp/apps/shared/kind-renderers', () => {
       expect(getKindRenderer('base64').render('aGVsbG8=').textContent).toBe('(binary)')
     })
 
-    it('degrades to string semantics for an unregistered kind (ADR 0010)', () => {
+    it('degrades to string semantics for an unregistered kind', () => {
       // The server-side getKind throws for unknown kinds (validateRegistries
       // catches model-driven cases at boot), but the iframe registry is baked
       // at build time and cannot see server-registered deployer kinds — the
@@ -136,7 +136,7 @@ describe('lib/mcp/apps/shared/kind-renderers', () => {
     })
   })
 
-  describe('unknown kinds degrade instead of crashing (ADR 0010)', () => {
+  describe('unknown kinds degrade instead of crashing', () => {
     it('renders cells with string semantics and warns once', () => {
       const warns: string[] = []
       const original = console.warn

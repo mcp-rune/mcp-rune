@@ -5,7 +5,7 @@
  * `aud` (RFC 8707) and, when it names an issuer, the issuer discovered at
  * `oauth.authServerUrl`, which Protected Resource Metadata advertises. An
  * introspection response without `iss`, which RFC 7662 allows, is judged by
- * its audience alone (ADR 0019). Without the issuer check, a token another
+ * its audience alone (the authorization record). Without the issuer check, a token another
  * authorization server issued for this resource was accepted whenever the
  * configured one vouched for it.
  *

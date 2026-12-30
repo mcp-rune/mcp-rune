@@ -193,8 +193,8 @@ describe(`a client on ${LEGACY_REVISION} over HTTP`, () => {
       const read = await backendReceives(READ)
       cancel.abort()
       await call
-      // Its `notifications/cancelled` is a request of its own, which a
-      // stateless endpoint cannot tie to the call (ADR 0021): the read stops
+      // Its `notifications/cancelled` is a request of its own, which a stateless endpoint
+      // cannot tie to the call (the protocol record): the read stops
       // when the call's connection does.
       await delay(200)
       expect(read.aborted).toBe(false)

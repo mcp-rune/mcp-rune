@@ -5,7 +5,7 @@
  * declares the scopes it requires; a token satisfies it when every required
  * scope is granted, either directly or through a scope implication: a broader
  * scope names the narrower ones it implies, e.g. `{ 'tasks:write': ['tasks:read'] }`,
- * and implications are followed transitively. See ADR 0019.
+ * and implications are followed transitively. See the authorization record.
  *
  * `offline_access` governs whether the authorization server issues a refresh
  * token; it grants nothing on this resource, so it is never required and

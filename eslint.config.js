@@ -113,7 +113,7 @@ export const LAYERS = [
       'src/mcp/data-layer/api-extensions',
       {
         path: 'src/mcp/schema/validate-registries.ts',
-        reason: 'the boot gate runs the app, prompt and model validators (ADR 0012)'
+        reason: 'the boot gate runs the app, prompt and model validators (the models record)'
       },
       {
         path: 'src/mcp/schema/index.ts',

@@ -362,7 +362,7 @@ export interface ClientIdentity {
    * Whether the host renders MCP App views: `true` when the capabilities the
    * request declares include the Apps extension, `false` when they omit it,
    * and absent when the request declares none, as a 2025-11-25 request over
-   * HTTP does after its `initialize` (ADR 0022).
+   * HTTP does after its `initialize` (the apps record).
    */
   rendersViews?: boolean
 }

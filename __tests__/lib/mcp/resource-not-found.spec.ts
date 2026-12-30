@@ -3,7 +3,7 @@
  *
  * The SDK's `resources/read` handler answers `-32602` with `Resource not
  * found` on both revisions. Revision 2026-07-28 asks for that; revision
- * 2025-11-25 names `-32002`, a gap recorded as left open in ADR 0021, which
+ * 2025-11-25 names `-32002`, a gap recorded as left open in the protocol record, which
  * this test holds until the SDK answers by revision.
  */
 

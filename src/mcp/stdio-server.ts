@@ -12,7 +12,7 @@
  * opening message: a client that negotiates 2026-07-28 is served on the
  * modern path, and a 2025-11-25 client's `initialize` as before. `start()`
  * builds one server before it serves the connection, so a configuration boot
- * validation refuses rejects `start()` (ADR 0021).
+ * validation refuses rejects `start()` (the protocol record).
  *
  * Authentication:
  *   Per MCP spec, STDIO transport SHOULD NOT use OAuth. Instead, credentials
