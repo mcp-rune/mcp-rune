@@ -322,7 +322,7 @@ describe('scope enforcement on the HTTP transport', () => {
     const client = await connectWithToken(baseUrl, authServer.issueToken('books:read'))
     const served = await client.callTool(call)
     expect(served.isError).toBeFalsy()
-    expect(served.structuredContent).toEqual({
+    expect(served.structuredContent).toMatchObject({
       view: 'summary',
       selections: []
     })

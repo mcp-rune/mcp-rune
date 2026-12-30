@@ -627,14 +627,19 @@ function canonicalJson(value: unknown): string {
 
 /**
  * A result for a host that renders no views: the structured content a view
- * would have rendered, as JSON text first, then the result's own text.
+ * would have rendered, as JSON text first, then the result's own text. The
+ * `summary` the structured content repeats from that text is left out.
  */
 function asText(result: ToolResult): ToolResult {
   const { structuredContent, ...rest } = result
   if (result.isError || structuredContent === undefined) return result
+  // The summary the structured content repeats is in `content` already.
+  const first = result.content[0]
+  const { summary, ...data } = structuredContent as Record<string, unknown>
+  const payload = first?.type === 'text' && summary === first.text ? data : structuredContent
   return {
     ...rest,
-    content: [{ type: 'text', text: JSON.stringify(structuredContent) }, ...result.content]
+    content: [{ type: 'text', text: JSON.stringify(payload) }, ...result.content]
   }
 }
 

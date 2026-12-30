@@ -13,7 +13,34 @@
  *
  * `formatAppSummary` speaks of records a view shows; `formatFormSummary` of a
  * form a view opens, in the same three cases.
+ *
+ * The same summary is also the `summary` of the result's `structuredContent`,
+ * declared by `withSummary`, for a host that hands the model the structured
+ * content in place of `content`: either way the model reads the next step.
  */
+
+import type { JsonSchema } from '#src/mcp/tools/tool-result.js'
+
+/**
+ * `schema`, an app's output schema, declaring the `summary` its structured
+ * content carries: the text `content` opens with.
+ */
+export function withSummary(schema: JsonSchema): JsonSchema {
+  const properties = (schema.properties ?? {}) as Record<string, unknown>
+  const required = (schema.required ?? []) as string[]
+  return {
+    ...schema,
+    properties: {
+      ...properties,
+      summary: {
+        type: 'string',
+        description:
+          'What the result tells the model: the text its content opens with, for a host that shows the model this structured content instead.'
+      }
+    },
+    required: [...required, 'summary']
+  }
+}
 
 export interface AppSummaryInput {
   toolName: string
@@ -60,7 +87,8 @@ export function formatAppSummary({
     .map((part) => ` ${part}`)
     .join('')
   const records = `${count}${totalSuffix} records`
-  const details = `${ctx} ids: [${idPreview}${idEllipsis}]. `
+  const idsLabel = ids.length > 20 ? `the first 20 of ${ids.length} ids` : 'ids'
+  const details = `${ctx} ${idsLabel}: [${idPreview}${idEllipsis}]. `
 
   if (rendersViews === true) {
     return (

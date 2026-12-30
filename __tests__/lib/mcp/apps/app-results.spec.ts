@@ -258,69 +258,84 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
     if (knowsAHostWithoutViews) expect(textOf(found)).toMatch(/user can see these records/)
   })
 
-  it('a host known not to render views gets the records as text and no output schema', async () => {
-    if (!knowsAHostWithoutViews) {
-      // A 2025-11-25 request over HTTP declares no capabilities: its host is unknown.
+  it.runIf(!knowsAHostWithoutViews)(
+    'a host that declares no Apps extension is unknown on this class, and is told the records may not have been shown',
+    async () => {
+      // A 2025-11-25 request over HTTP carries no capabilities after initialize.
       const found = await call(withoutViews, 'find_model_app', { model: 'book' })
       expect(textOf(found)).toMatch(/may not have been shown/)
-      return
+      expect(typeof found.structuredContent).toBe('object')
     }
-    const declared = await outputSchemas(withoutViews)
+  )
 
-    for (const [tool, args] of RECORD_TOOLS) {
-      expect({ tool, listed: declared.has(tool), outputSchema: declared.get(tool) }).toEqual({
-        tool,
-        listed: true,
-        outputSchema: undefined
-      })
-      const result = await call(withoutViews, tool, args)
+  it.runIf(knowsAHostWithoutViews)(
+    'a host known not to render views gets the records as text and no output schema',
+    async () => {
+      const declared = await outputSchemas(withoutViews)
 
-      expect({ tool, structured: result.structuredContent }).toEqual({
-        tool,
-        structured: undefined
-      })
-      const text = textOf(result)
-      expect({
-        tool,
-        dune: text.includes('Dune'),
-        herbert: text.includes('Frank Herbert')
-      }).toEqual({ tool, dune: true, herbert: true })
-      expect(text).toMatch(/present these records to the user/i)
-    }
-    expect(declared.get('view_selection_app')).toBeUndefined()
-  })
+      for (const [tool, args] of RECORD_TOOLS) {
+        expect({ tool, listed: declared.has(tool), outputSchema: declared.get(tool) }).toEqual({
+          tool,
+          listed: true,
+          outputSchema: undefined
+        })
+        const result = await call(withoutViews, tool, args)
 
-  it("an unknown host's text names the count and the ids", async () => {
-    // Only a 2025-11-25 request over HTTP leaves the host unknown; on the
-    // other classes a host declares its capabilities and is known.
-    const unknown = knowsAHostWithoutViews ? null : renders
-    if (!unknown) {
-      const found = await call(renders, 'find_model_app', { model: 'book' })
-      expect(textOf(found)).not.toMatch(/may not have been shown/)
-      return
+        expect({ tool, structured: result.structuredContent }).toEqual({
+          tool,
+          structured: undefined
+        })
+        const text = textOf(result)
+        expect({
+          tool,
+          dune: text.includes('Dune'),
+          herbert: text.includes('Frank Herbert')
+        }).toEqual({ tool, dune: true, herbert: true })
+        expect(text).toMatch(/present these records to the user/i)
+      }
+      expect(declared.get('view_selection_app')).toBeUndefined()
     }
-    const selectionId = await selectionOf(unknown, ['1', '2'])
-    const results = {
-      find_model_app: await call(unknown, 'find_model_app', { model: 'book' }),
-      show_model_app: await call(unknown, 'show_model_app', { model: 'book', ids: ['1', '2'] }),
-      view_selection_app: await call(unknown, 'view_selection_app', { selectionId })
-    }
+  )
 
-    for (const [tool, result] of Object.entries(results)) {
-      const text = textOf(result)
-      expect({ tool, text }).toEqual({
-        tool,
-        text: expect.stringMatching(
-          /\b2 records\b[\s\S]*ids: \[1, 2\][\s\S]*may not have been shown/
-        )
-      })
-      expect({ tool, fields: text.includes('Frank Herbert') }).toEqual({ tool, fields: false })
-      expect({ tool, structured: typeof result.structuredContent }).toEqual({
-        tool,
-        structured: 'object'
-      })
+  it.runIf(knowsAHostWithoutViews)(
+    'a host that declares its capabilities is known, and never told the records may not have been shown',
+    async () => {
+      for (const connection of [renders, withoutViews]) {
+        const found = await call(connection, 'find_model_app', { model: 'book' })
+        expect(textOf(found)).not.toMatch(/may not have been shown/)
+      }
     }
-  })
+  )
+
+  // Only a 2025-11-25 request over HTTP leaves the host unknown; on the
+  // other classes a host declares its capabilities and is known.
+  it.runIf(!knowsAHostWithoutViews)(
+    "an unknown host's text names the count and the ids",
+    async () => {
+      const unknown = renders
+      const selectionId = await selectionOf(unknown, ['1', '2'])
+      const results = {
+        find_model_app: await call(unknown, 'find_model_app', { model: 'book' }),
+        show_model_app: await call(unknown, 'show_model_app', { model: 'book', ids: ['1', '2'] }),
+        view_selection_app: await call(unknown, 'view_selection_app', { selectionId })
+      }
+
+      for (const [tool, result] of Object.entries(results)) {
+        const text = textOf(result)
+        expect({ tool, text }).toEqual({
+          tool,
+          text: expect.stringMatching(
+            /\b2 records\b[\s\S]*ids: \[1, 2\][\s\S]*may not have been shown/
+          )
+        })
+        expect({ tool, fields: text.includes('Frank Herbert') }).toEqual({ tool, fields: false })
+        expect({ tool, structured: typeof result.structuredContent }).toEqual({
+          tool,
+          structured: 'object'
+        })
+      }
+    }
+  )
 
   it('a result that fails its declared schema is returned as an error result', async () => {
     const misdeclared = await call(renders, 'show_shelf_app', {})
@@ -355,6 +370,11 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
         /Selection gone holds no book IDs/
       ],
       ['new_model_app', { model: 'book' }, /without mode: "form"/],
+      [
+        'new_model_app',
+        { model: 'review', mode: 'form' },
+        /Resolve required associations[\s\S]*associations_needed[\s\S]*Select a book/
+      ],
       ['edit_model_app', { model: 'book', record_id: 'missing' }, /edit_model_app failed/],
       ['find_model_app', { model: 'book', filters: { shelf: 'fiction' } }, /shelf/],
       ['get_selection', { selectionId: 'gone' }, /Selection gone was not found/],
@@ -396,6 +416,53 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
     for (const [tool, args] of unreachable) {
       const result = await appRegistry.getApp(tool)!.handleToolCall!(args, {})
       expect({ tool, isError: result.isError }).toEqual({ tool, isError: true })
+    }
+  })
+
+  it("every app tool's structuredContent carries the summary its content opens with", async () => {
+    const declared = await outputSchemas(renders)
+    for (const [tool, args] of VIEW_TOOLS) {
+      const result = await call(renders, tool, args)
+      expect({ tool, summary: result.structuredContent?.summary }).toEqual({
+        tool,
+        summary: result.content[0]!.text
+      })
+      const properties = (declared.get(tool) as { properties?: Record<string, unknown> }).properties
+      expect({ tool, declared: properties?.summary }).toEqual({
+        tool,
+        declared: expect.objectContaining({ type: 'string' })
+      })
+    }
+  })
+
+  it('each summary names the next step, and the count or the ids', async () => {
+    const summaryOf = async (tool: string, args: Record<string, unknown>) =>
+      (await call(renders, tool, args)).content[0]!.text!
+
+    const picked = await summaryOf('pick_model_app', { model: 'book', query: 'Dune' })
+    const offered = await summaryOf('multi_pick_model_app', { model: 'book' })
+    for (const summary of [picked, offered]) {
+      expect(summary).toMatch(/\b2 records\b/)
+      expect(summary).toContain('ids: [1, 2]')
+      expect(summary).toContain('get_selection')
+    }
+    expect(picked).toContain('Search for "Dune" in book')
+
+    const created = await summaryOf('new_model_app', { model: 'book', mode: 'form' })
+    const edited = await summaryOf('edit_model_app', { model: 'book', record_id: '1' })
+    expect(created).toMatch(/creating a book/)
+    expect(edited).toMatch(/editing book 1/)
+    if (knowsAHostWithoutViews) {
+      // This server collects a form's values for the model (center of control).
+      expect(created).toMatch(
+        /do NOT list its fields[\s\S]*read the values they submitted with get_form_data/
+      )
+      expect(edited).toMatch(
+        /do NOT list its fields[\s\S]*read the values they submitted with get_form_data/
+      )
+    } else {
+      expect(created).toMatch(/ask for the values and call create_model yourself/)
+      expect(edited).toMatch(/ask for the values and call update_model yourself/)
     }
   })
 
@@ -468,7 +535,10 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
 
   it('the workflow panel renders from its tool result without a second call', async () => {
     const result = await call(renders, 'workflow_panel_app', {})
-    expect(result.structuredContent).toEqual({ workflows: WORKFLOWS })
+    expect(result.structuredContent).toEqual({
+      workflows: WORKFLOWS,
+      summary: result.content[0]!.text
+    })
 
     const view = await openApp(renders.client, 'workflow_panel_app', {})
     try {

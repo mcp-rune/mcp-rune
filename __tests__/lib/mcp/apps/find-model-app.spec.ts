@@ -146,6 +146,29 @@ describe('find_model_app', () => {
     expect(hint.text).toMatch(/ids: \[/)
   })
 
+  it('a host known not to render views gets whole records unless columns are asked for', async () => {
+    const record = { id: '1', title: 'Dune', author: 'Frank Herbert', notes: 'Spice' }
+    const dataLayer = fakeDataLayer([record])
+    const whole = await findTool.handleToolCall(
+      { model: 'book' },
+      { dataLayer, rendersViews: false }
+    )
+    expect(whole.structuredContent.records).toEqual([record])
+
+    const asked = await findTool.handleToolCall(
+      { model: 'book', columns: ['title'] },
+      { dataLayer, rendersViews: false }
+    )
+    expect(asked.structuredContent.records).toEqual([{ id: '1', title: 'Dune' }])
+
+    for (const rendersViews of [true, undefined]) {
+      const shown = await findTool.handleToolCall({ model: 'book' }, { dataLayer, rendersViews })
+      expect(shown.structuredContent.records).toEqual([
+        { id: '1', title: 'Dune', author: 'Frank Herbert' }
+      ])
+    }
+  })
+
   it('tags the payload transient via _meta for a host that renders views', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall(

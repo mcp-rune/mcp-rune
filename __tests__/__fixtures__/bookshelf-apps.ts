@@ -20,6 +20,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 
 import type { ApiClient } from '#src/core/api-client.js'
 import { centerOfControlExtension } from '#src/extensions/center-of-control.js'
+import type { AppFormClass } from '#src/mcp/apps/lib/app-form-entities.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
 import type { AppDefinition, AppRegistry, ThemeOverrides } from '#src/mcp/apps/lib/registry.js'
 import {
@@ -133,6 +134,8 @@ export interface BookshelfAppsOptions {
   centerOfControl?: boolean
   /** Apps registered beside the default ones. */
   apps?: AppDefinition[]
+  /** The forms of the new and edit apps, by model; synthesized from each model otherwise. */
+  formClasses?: Record<string, AppFormClass>
 }
 
 export interface BookshelfApps {
@@ -155,7 +158,8 @@ export function bookshelfApps({
   wrapDataLayer,
   domain,
   centerOfControl = false,
-  apps = []
+  apps = [],
+  formClasses
 }: BookshelfAppsOptions = {}): BookshelfApps {
   const dataLayer = createInMemoryDataLayer({ fixtures: structuredClone(fixtures) })
   const inMemory = dataLayer({ models })
@@ -173,7 +177,8 @@ export function bookshelfApps({
   const appRegistry = createDefaultAppRegistry({
     modelClasses: models,
     namespace: 'bookshelf',
-    themeOverrides
+    themeOverrides,
+    ...(formClasses && { formClasses })
   })
   if (workflowPanel) {
     for (const app of createWorkflowPanelApp({ workflows, namespace: 'bookshelf' })) {

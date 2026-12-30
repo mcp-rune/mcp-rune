@@ -56,7 +56,7 @@ describe('view_selection_app', () => {
       { selectionStore, dataLayer: fakeDataLayer(), principal: 'grace' }
     )
     const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
-    expect(payload).toEqual({ view: 'empty', selectionId })
+    expect(payload).toEqual({ view: 'empty', selectionId, summary: result.content[0].text })
     expect(result.content[0].text).toMatch(/was not found/)
   })
 
@@ -114,6 +114,57 @@ describe('view_selection_app', () => {
     const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload).toMatchObject({ total: 300 })
     expect(payload).not.toHaveProperty('ids')
+  })
+
+  it('sends the values of the columns its table shows, not the whole record', async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const selectionId = await storedIn(selectionStore, { model: 'book', mode: 'ids', ids: ['1'] })
+    const record = { id: '1', title: 'Dune', author: 'Frank Herbert', notes: 'x'.repeat(10_000) }
+    for (const rendersViews of [true, undefined]) {
+      const result = await viewTool.handleToolCall(
+        { selectionId },
+        { selectionStore, dataLayer: fakeDataLayer([record]), principal, rendersViews }
+      )
+      expect(result.structuredContent.records).toEqual([
+        { id: '1', title: 'Dune', author: 'Frank Herbert' }
+      ])
+    }
+
+    const withoutViews = await viewTool.handleToolCall(
+      { selectionId },
+      { selectionStore, dataLayer: fakeDataLayer([record]), principal, rendersViews: false }
+    )
+    expect(withoutViews.structuredContent.records).toEqual([record])
+    const asked = await viewTool.handleToolCall(
+      { selectionId, columns: ['title'] },
+      { selectionStore, dataLayer: fakeDataLayer([record]), principal, rendersViews: false }
+    )
+    expect(asked.structuredContent.records).toEqual([{ id: '1', title: 'Dune' }])
+  })
+
+  it('says how many of the selection it lists, and where the rest are', async () => {
+    const selectionStore = new InMemorySelectionStore()
+    const ids = Array.from({ length: 300 }, (_, i) => String(i))
+    const selectionId = await storedIn(selectionStore, {
+      model: 'book',
+      mode: 'ids',
+      ids,
+      total: 300
+    })
+    const dataLayer = fakeDataLayer(ids.slice(1).map((id) => ({ id, title: `Book ${id}` })))
+    for (const rendersViews of [true, false, undefined]) {
+      const result = await viewTool.handleToolCall(
+        { selectionId },
+        { selectionStore, dataLayer, principal, rendersViews }
+      )
+      const text = result.content[0].text
+      expect(text).toMatch(/50 of 300 records/)
+      expect(text).toMatch(/first 20 of 300 ids/)
+      expect(text).toContain(`get_selection with selectionId ${selectionId}`)
+      // The reason a record could not be read is in the text, where every host shows it.
+      expect(text).toContain('0: No book found with id "0"')
+      expect(text).not.toMatch(/`errors`/)
+    }
   })
 
   it('returns filter-mode view without fetching records', async () => {

@@ -5,9 +5,10 @@
  * selections. Without a `selectionId` it lists every live selection; with
  * one, it shows that selection in one of two modes:
  *
- *   - ids-mode selection → resolve the records via DataLayer and render
- *     them in a compact table with a per-row × that calls
- *     `remove_from_selection`.
+ *   - ids-mode selection → resolve its first 50 records via DataLayer and
+ *     render them in a compact table with a per-row × that calls
+ *     `remove_from_selection`; the view has no pager, and the summary says
+ *     how many of how many it lists and where the rest are.
  *   - filter-mode selection → render the active filter chips + total
  *     count, with a "Materialize as IDs" action that calls
  *     `materialize_selection`.
@@ -22,12 +23,13 @@
 import { z } from 'zod'
 
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
-import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
-  getAvailableColumnNames
+  getAvailableColumnNames,
+  recordsForList
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
@@ -39,6 +41,9 @@ import { createHtmlLoader } from '../lib/html-loader.js'
 
 /** The records of a selection the view reads and shows, at most. */
 const ROWS = 50
+
+/** The reasons a record could not be read the summary names, at most. */
+const REASONS = 5
 
 /**
  * What the selection view renders: every live selection (`summary`), a
@@ -106,7 +111,7 @@ export function createViewSelectionApp({
       `Available models: ${modelNames.join(', ')}. ` +
       `Available columns — ${columnInfo}.`,
 
-    outputSchema: VIEW_SELECTION_OUTPUT_SCHEMA,
+    outputSchema: withSummary(VIEW_SELECTION_OUTPUT_SCHEMA),
 
     toolInputSchema: {
       selectionId: z
@@ -148,7 +153,7 @@ export function createViewSelectionApp({
         }.`
         return {
           content: [{ type: 'text', text: summaryText }],
-          structuredContent: { view: 'summary', selections: summary },
+          structuredContent: { view: 'summary', selections: summary, summary: summaryText },
           ...appResponseMeta(summaryText, rendersViews)
         }
       }
@@ -158,7 +163,7 @@ export function createViewSelectionApp({
         const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
         return {
           content: [{ type: 'text', text }],
-          structuredContent: { view: 'empty', selectionId },
+          structuredContent: { view: 'empty', selectionId, summary: text },
           ...appResponseMeta(text, rendersViews)
         }
       }
@@ -196,7 +201,8 @@ export function createViewSelectionApp({
             filters: entry.filters,
             query: entry.query ?? null,
             total: entry.total,
-            createdAt: entry.createdAt
+            createdAt: entry.createdAt,
+            summary
           },
           ...appResponseMeta(summary, rendersViews)
         }
@@ -217,7 +223,11 @@ export function createViewSelectionApp({
       )
       modelLayer?.(model).resolveDerivedFields(records)
 
-      const failed = Object.keys(errors).length
+      const failures = Object.entries(errors)
+      const reasons = failures
+        .slice(0, REASONS)
+        .map(([id, reason]) => `${id}: ${reason}`)
+        .join('; ')
       const summary = formatAppSummary({
         toolName: 'view_selection_app',
         count: records.length,
@@ -225,9 +235,13 @@ export function createViewSelectionApp({
         totalRecords: entry.total,
         rendersViews,
         context:
-          (failed > 0
-            ? `${failed} of them could not be read, for the reasons in \`errors\`. `
-            : '') + 'Use bulk_action_models with these IDs to act on them.',
+          (records.length < entry.ids.length
+            ? `These are the first ${records.length}; call get_selection with selectionId ${selectionId} for every id. `
+            : '') +
+          (failures.length > 0
+            ? `${failures.length} of them could not be read (${reasons}${failures.length > REASONS ? '; …' : ''}). `
+            : '') +
+          `Act on the selection with bulk_action_models, passing its ids.`,
         viewContext:
           'Each row has an × to remove it from the selection; "Clear selection" empties the entry.'
       })
@@ -240,10 +254,11 @@ export function createViewSelectionApp({
           model,
           schema,
           filterDefinitions,
-          records,
+          records: recordsForList(records, schema, { rendersViews, columns: args.columns }),
           errors,
           total: entry.total,
-          createdAt: entry.createdAt
+          createdAt: entry.createdAt,
+          summary
         },
         ...appResponseMeta(summary, rendersViews)
       }

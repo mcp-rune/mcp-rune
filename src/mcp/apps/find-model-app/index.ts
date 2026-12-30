@@ -16,12 +16,18 @@
 
 import { z } from 'zod'
 
-import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import {
+  appResponseMeta,
+  extractIds,
+  formatAppSummary,
+  withSummary
+} from '#src/mcp/apps/lib/format-summary.js'
 import { appError } from '#src/mcp/apps/lib/helpers.js'
 import {
   applyColumnSelection,
   generateListSchema,
-  getAvailableColumnNames
+  getAvailableColumnNames,
+  recordsForList
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import {
@@ -112,7 +118,7 @@ export function createFindModelApp({
       `The result carries the page of records and tells you to present them to the user. ` +
       findDetails,
 
-    outputSchema: FIND_OUTPUT_SCHEMA,
+    outputSchema: withSummary(FIND_OUTPUT_SCHEMA),
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to browse'),
@@ -211,7 +217,7 @@ export function createFindModelApp({
       records = records.map((record) => ({ ...record }))
       modelLayer?.(model).resolveDerivedFields(records)
       // The view shows the columns asked for, and opens or selects a row by its id.
-      records = records.map((record) => pickColumns(record, schema))
+      records = recordsForList(records, schema, { rendersViews, columns: args.columns })
       const totalRecords = pagination.total || records.length
 
       const parts: string[] = []
@@ -241,7 +247,8 @@ export function createFindModelApp({
           pagination,
           query: query ?? null,
           activeFilters: filters,
-          filterDefinitions
+          filterDefinitions,
+          summary
         },
         ...appResponseMeta(summary, rendersViews)
       }
@@ -256,13 +263,4 @@ export function createFindModelApp({
   })
 
   return [findTool, ...selectionTools]
-}
-
-/** `record` narrowed to its id and the values of the columns `schema` shows. */
-function pickColumns(record: Record<string, unknown>, schema: ListSchema): Record<string, unknown> {
-  const picked: Record<string, unknown> = { id: record.id }
-  for (const { name } of schema.columns) {
-    if (name in record) picked[name] = record[name]
-  }
-  return picked
 }

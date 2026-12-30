@@ -16,7 +16,7 @@ import { z } from 'zod'
 
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
-import { appResponseMeta, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -147,7 +147,7 @@ export function createShowModelApp({
       `For raw JSON suitable for programmatic processing, use find_records instead. ` +
       `Available models: ${modelNames.join(', ')}.`,
 
-    outputSchema: SHOW_OUTPUT_SCHEMA,
+    outputSchema: withSummary(SHOW_OUTPUT_SCHEMA),
 
     toolInputSchema: {
       model: z.enum(modelNames).describe('Model to view'),
@@ -245,7 +245,7 @@ export function createShowModelApp({
 
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: response,
+        structuredContent: { ...response, summary },
         ...appResponseMeta(summary, rendersViews)
       }
     },

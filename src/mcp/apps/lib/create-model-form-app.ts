@@ -23,7 +23,7 @@ import {
 } from '#src/mcp/apps/lib/app-form-associations.js'
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
 import { findRecord } from '#src/mcp/apps/lib/find-record.js'
-import { formatFormSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
@@ -136,7 +136,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           'Pre-filled values for association fields (e.g., { platform_link: "...", content_id: "123" })'
         )
     },
-    outputSchema: FORM_OUTPUT_SCHEMA,
+    outputSchema: withSummary(FORM_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -243,7 +243,8 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           mode: 'create',
           submitMode: formSubmitMode,
           ...(Object.keys(hiddenValues).length > 0 && { hiddenValues }),
-          ...(parentContext && { parentContext })
+          ...(parentContext && { parentContext }),
+          summary
         }
       }
     },
@@ -274,7 +275,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       model: z.enum(modelNames).describe('Model to edit'),
       record_id: z.string().describe('ID of the record to edit')
     },
-    outputSchema: FORM_OUTPUT_SCHEMA,
+    outputSchema: withSummary(FORM_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -336,7 +337,8 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
           defaults,
           mode: 'update',
           submitMode: formSubmitMode,
-          ...(record_id ? { recordId: String(record_id) } : {})
+          ...(record_id ? { recordId: String(record_id) } : {}),
+          summary
         }
       }
     },

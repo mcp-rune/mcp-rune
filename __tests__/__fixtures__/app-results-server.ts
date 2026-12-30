@@ -11,10 +11,11 @@
  */
 
 import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
+import { BaseModel } from '#src/mcp/models/base-model.js'
 import type { McpServerRequest } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
 
-import { bookshelfApps } from './bookshelf-apps.js'
+import { Book, bookshelfApps } from './bookshelf-apps.js'
 
 export const APP_RESULTS_SERVER_NAME = 'bookshelf-apps'
 
@@ -55,8 +56,24 @@ export const MISDECLARED_APP: AppDefinition = {
   getHtml: () => '<!doctype html><html><head></head><body>Shelf</body></html>'
 }
 
+/** A review of a book: its form opens only once the model has said which book. */
+export class Review extends BaseModel {
+  static override api = { endpoint: 'reviews' }
+  static override associations = {
+    belongsTo: { book: { target_model: 'book', required: true } }
+  }
+  static override attributes = {
+    rating: { type: 'integer', label: 'Rating', required: true },
+    book_id: { type: 'string', label: 'Book' }
+  }
+}
+
 /** The registries the server is built from, for a test that calls an app's handler directly. */
 export const registries = bookshelfApps({
+  models: { book: Book, review: Review },
+  formClasses: {
+    review: { fields: ['rating', 'book_id'], associations: ['book'] }
+  } as unknown as NonNullable<Parameters<typeof bookshelfApps>[0]>['formClasses'],
   workflowPanel: true,
   workflows: WORKFLOWS,
   domain: {},

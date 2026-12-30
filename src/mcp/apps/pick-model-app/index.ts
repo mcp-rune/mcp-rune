@@ -13,7 +13,12 @@
 
 import { z } from 'zod'
 
-import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import {
+  appResponseMeta,
+  extractIds,
+  formatAppSummary,
+  withSummary
+} from '#src/mcp/apps/lib/format-summary.js'
 import { appError } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
@@ -178,7 +183,7 @@ export function createPickModelApp({
     toolDescription: toolDesc,
 
     toolInputSchema,
-    outputSchema: PICK_OUTPUT_SCHEMA,
+    outputSchema: withSummary(PICK_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -303,7 +308,7 @@ function pickResult(
   })
   return {
     content: [{ type: 'text', text: summary }],
-    structuredContent: payload,
+    structuredContent: { ...payload, summary },
     ...appResponseMeta(summary, rendersViews)
   }
 }

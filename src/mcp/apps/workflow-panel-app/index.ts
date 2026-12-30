@@ -15,6 +15,7 @@
  * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
+import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import { createHtmlLoader } from '../lib/html-loader.js'
@@ -101,7 +102,7 @@ export function createWorkflowPanelApp({
       `Use this when the user wants to browse or launch workflows.`,
 
     toolInputSchema: {},
-    outputSchema: WORKFLOW_PANEL_OUTPUT_SCHEMA,
+    outputSchema: withSummary(WORKFLOW_PANEL_OUTPUT_SCHEMA),
 
     handleToolCall(_args, context): Promise<ToolResult> {
       const count = `${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
@@ -115,7 +116,7 @@ export function createWorkflowPanelApp({
             `${workflows.map((w) => `${w.title} (${w.name})`).join('; ') || 'none'}.`
       return Promise.resolve({
         content: [{ type: 'text', text }],
-        structuredContent: { workflows }
+        structuredContent: { workflows, summary: text }
       })
     },
 

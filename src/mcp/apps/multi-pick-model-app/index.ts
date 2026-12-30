@@ -12,7 +12,12 @@
 
 import { z } from 'zod'
 
-import { appResponseMeta, extractIds, formatAppSummary } from '#src/mcp/apps/lib/format-summary.js'
+import {
+  appResponseMeta,
+  extractIds,
+  formatAppSummary,
+  withSummary
+} from '#src/mcp/apps/lib/format-summary.js'
 import { appError } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import {
@@ -86,7 +91,7 @@ export function createMultiPickModelApp({
     toolInputSchema: {
       model: z.enum(modelNames as [string, ...string[]]).describe('Model to browse and select from')
     },
-    outputSchema: MULTI_PICK_OUTPUT_SCHEMA,
+    outputSchema: withSummary(MULTI_PICK_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -133,7 +138,7 @@ export function createMultiPickModelApp({
       })
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { model, records, total },
+        structuredContent: { model, records, total, summary },
         ...appResponseMeta(summary, rendersViews)
       }
     },
