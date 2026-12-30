@@ -1,0 +1,187 @@
+/**
+ * What an app registry derives once per process, and what it never shares
+ *
+ * A server is built per request, and its app tools and views were derived
+ * again on every build: each tool's registration, the schemas a call
+ * derives from its model, and the view's HTML with the deployment's theme
+ * injected on every `resources/read`. They are now derived once and kept, by
+ * a key that holds everything the value depends on: whether the host
+ * renders views, the scopes the caller is granted, and the cache scope its
+ * views are served under. A request that differs in any of them gets its own
+ * value, so no caller is handed tools, schemas or views derived for another;
+ * an identical request reuses what the first derived.
+ *
+ * The protocol seam's registrations are recorded, as registered, through a
+ * mock that passes each one on to the real seam.
+ */
+
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+
+import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
+import type * as ListSchemaModule from '#src/mcp/apps/lib/list-schema.js'
+import { generateListSchema } from '#src/mcp/apps/lib/list-schema.js'
+import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
+import type * as ProtocolModule from '#src/mcp/protocol/index.js'
+import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import { createServer } from '#src/mcp/server-factory.js'
+import { configureLogging } from '#src/runtime/logger.js'
+
+import { Book, bookshelfApps } from '../../../__fixtures__/bookshelf-apps.js'
+
+const seen = vi.hoisted(() => ({
+  tools: [] as Array<{ server: unknown; name: string; registration: Record<string, unknown> }>,
+  resources: [] as Array<{
+    server: unknown
+    uri: string
+    registration: { cache: { scope: string } }
+  }>
+}))
+
+vi.mock('#src/mcp/protocol/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ProtocolModule>()
+  return {
+    ...actual,
+    registerAppTool: ((server, name, registration, handler) => {
+      seen.tools.push({ server, name, registration: registration as Record<string, unknown> })
+      actual.registerAppTool(server, name, registration, handler)
+    }) satisfies typeof actual.registerAppTool,
+    registerAppResource: ((server, name, uri, registration, read) => {
+      seen.resources.push({ server, uri, registration })
+      actual.registerAppResource(server, name, uri, registration, read)
+    }) satisfies typeof actual.registerAppResource
+  }
+})
+
+vi.mock('#src/mcp/apps/lib/list-schema.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof ListSchemaModule>()
+  return { ...actual, generateListSchema: vi.fn(actual.generateListSchema) }
+})
+
+configureLogging({ level: 'error' })
+
+const { toolRegistry } = bookshelfApps()
+
+function appRegistry() {
+  return createDefaultAppRegistry({
+    modelClasses: { book: Book },
+    namespace: 'bookshelf',
+    themeOverrides: { cssVariables: { '--acc': '#0a84ff' } },
+    requiredScopes: { 'find-model-app': ['books:read'] }
+  })
+}
+
+interface Facets {
+  rendersViews?: boolean
+  grantedScopes?: string[]
+}
+
+function build(registry: ReturnType<typeof appRegistry>, { rendersViews, grantedScopes }: Facets) {
+  return createServer({
+    name: 'bookshelf',
+    version: '1.0.0',
+    transport: 'in-memory',
+    client: { name: 'host', ...(rendersViews !== undefined && { rendersViews }) },
+    toolRegistry,
+    appRegistry: registry,
+    getAccessToken: async () => 'token',
+    ...(grantedScopes && { grantedScopes })
+  })
+}
+
+function toolsOf(server: McpServerHandle) {
+  return new Map(seen.tools.filter((t) => t.server === server).map((t) => [t.name, t]))
+}
+
+function resourcesOf(server: McpServerHandle) {
+  return new Map(seen.resources.filter((r) => r.server === server).map((r) => [r.uri, r]))
+}
+
+async function connect(server: McpServerHandle): Promise<Client> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  await server.connect(serverTransport)
+  const client = new Client({ name: 'host', version: '1.0.0' })
+  await client.connect(clientTransport)
+  return client
+}
+
+const FIND_VIEW = 'ui://bookshelf/find-model-app'
+
+beforeEach(() => {
+  seen.tools.length = 0
+  seen.resources.length = 0
+  vi.mocked(generateListSchema).mockClear()
+})
+
+it('two requests that differ in view support, granted scopes or cache scope never share a derived schema or view', async () => {
+  const registry = appRegistry()
+
+  // View support: the tool a host without views is listed carries no output schema.
+  const renders = toolsOf(build(registry, { rendersViews: true }))
+  const withoutViews = toolsOf(build(registry, { rendersViews: false }))
+  expect(renders.get('find_model_app')!.registration.outputSchema).toBeDefined()
+  expect(withoutViews.get('find_model_app')!.registration.outputSchema).toBeUndefined()
+  expect(withoutViews.get('find_model_app')!.registration).not.toBe(
+    renders.get('find_model_app')!.registration
+  )
+  expect(withoutViews.get('select_find_records')!.registration.listed).toBe(false)
+  expect(renders.get('select_find_records')!.registration.listed).not.toBe(false)
+
+  // Granted scopes: a caller is registered only what its scopes grant, whoever came first.
+  const reader = build(registry, { rendersViews: true, grantedScopes: ['books:read'] })
+  const stranger = build(registry, { rendersViews: true, grantedScopes: [] })
+  expect(toolsOf(reader).has('find_model_app')).toBe(true)
+  expect(toolsOf(stranger).has('find_model_app')).toBe(false)
+  expect(toolsOf(stranger).has('select_find_records')).toBe(false)
+  expect(resourcesOf(reader).has(FIND_VIEW)).toBe(true)
+  expect(resourcesOf(stranger).has(FIND_VIEW)).toBe(false)
+
+  // Cache scope: a view filtered by scopes is read `private`, an unfiltered one `public`.
+  const unfiltered = build(registry, { rendersViews: true })
+  expect(resourcesOf(reader).get(FIND_VIEW)!.registration.cache.scope).toBe('private')
+  expect(resourcesOf(unfiltered).get(FIND_VIEW)!.registration.cache.scope).toBe('public')
+
+  // A schema a call derives is the caller's own: what one call does to it reaches no other.
+  const find = registry.getApp('find_model_app') as AppDefinition
+  const first = await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
+  const schema = first.structuredContent!.schema as { columns: Array<{ label: string }> }
+  schema.columns[0]!.label = 'Changed by the first caller'
+  const second = await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
+  const again = second.structuredContent!.schema as { columns: Array<{ label: string }> }
+  expect(again).not.toBe(schema)
+  expect(again.columns[0]!.label).not.toBe('Changed by the first caller')
+})
+
+it('a schema derived for one request is reused by the next identical one', async () => {
+  const registry = appRegistry()
+  const injected = vi.spyOn(registry, 'injectIntoHead')
+
+  const first = build(registry, { rendersViews: true, grantedScopes: ['books:read'] })
+  const second = build(registry, { rendersViews: true, grantedScopes: ['books:read'] })
+  const firstTools = toolsOf(first)
+  const secondTools = toolsOf(second)
+  expect([...secondTools.keys()]).toEqual([...firstTools.keys()])
+  for (const [name, { registration }] of firstTools) {
+    expect({ name, same: secondTools.get(name)!.registration === registration }).toEqual({
+      name,
+      same: true
+    })
+  }
+
+  // The view's HTML is injected once, then served as it was.
+  const reads: string[] = []
+  for (const server of [first, second]) {
+    const client = await connect(server)
+    const { contents } = await client.readResource({ uri: FIND_VIEW })
+    reads.push((contents[0] as { text: string }).text)
+    await client.close()
+  }
+  expect(reads[1]).toBe(reads[0])
+  expect(reads[0]).toContain('--acc:#0a84ff')
+  expect(injected).toHaveBeenCalledTimes(1)
+
+  // A call's list schema is derived from its model once.
+  const find = registry.getApp('find_model_app') as AppDefinition
+  await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
+  await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
+  expect(generateListSchema).toHaveBeenCalledTimes(1)
+})
