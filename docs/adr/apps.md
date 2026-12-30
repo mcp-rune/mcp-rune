@@ -26,7 +26,7 @@ The find and selection views' records carry `id` and their table's columns, for 
 
 ### A view's first paint is a skeleton.
 
-Each bundled view's HTML paints grey bars, `.mr-skeleton` in a `role="status"` container marked `aria-busy="true"` that says "Loading" to a screen reader only, where its content will be, and its own name as its title, until its tool result, or an error result, replaces them; no view shows "Loading…" text. The bars hold still under `prefers-reduced-motion`. Their contrast against the light host background, 1.04:1, is listed for a person to judge with each view's accessibility checks.
+Each bundled view's HTML paints grey bars, `.mr-skeleton` in a `role="status"` container marked `aria-busy="true"` that says "Loading" to a screen reader only, where its content will be, and its own name as its title, until its tool result, or an error result, replaces them; no view shows "Loading…" text. The bars hold still under `prefers-reduced-motion`. Their contrast against the light host background, 1.04:1, is checked by no tool: a note at their style rule leaves it to a person, with the accessibility axes of #482 that own the views.
 
 ### A view declares what it loads, and the bundled views load nothing.
 

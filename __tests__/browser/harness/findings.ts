@@ -127,20 +127,5 @@ export const MANUAL_CHECKS: ManualCheck[] = [
     'label-content-name-mismatch (WCAG 2.5.3)',
     LISTS,
     /^view-selection-app: label-content-name-mismatch at \["iframe","tr\[data-id=.*\.btn-remove/
-  ),
-  // The skeleton's bars are 1.04:1 against the light host background; axe
-  // checks text only, so a person judges them against WCAG 1.4.11, which a
-  // bar that carries no information may not need to meet.
-  check(
-    "new and edit: the first paint's skeleton bars (`.mr-skeleton`)",
-    'non-text contrast (WCAG 1.4.11): 1.04:1 against the light host background',
-    FORMS,
-    /^(new|edit)-model-app: .* at \["iframe",".*\.mr-skeleton/
-  ),
-  check(
-    "find, show, pick, multi-pick, view-selection and the workflow panel: the first paint's skeleton bars (`.mr-skeleton`)",
-    'non-text contrast (WCAG 1.4.11): 1.04:1 against the light host background',
-    LISTS,
-    /^(find|show|pick|multi-pick|view-selection|workflow-panel)-(model-)?app: .* at \["iframe",".*\.mr-skeleton/
   )
 ]
