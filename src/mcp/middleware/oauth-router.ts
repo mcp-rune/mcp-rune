@@ -19,9 +19,10 @@
  *
  * Under a path prefix the two metadata routes are not registered; instead
  * `createProtectedResourceMetadataRouter`, mounted at the origin root, serves
- * the metadata of each endpoint the server answers there, `${baseUrl}/mcp`
- * and `${baseUrl}` itself, each naming its own URL as `resource`, the URL a
- * client connected to and was challenged from (RFC 9728 §3.3).
+ * the metadata of each resource the server accepts there: `oauth.resourceUri`,
+ * and `${baseUrl}` when `HttpServer`'s `basePathResource` declares the base
+ * path one. Each document names its own URL as `resource`, and each
+ * endpoint's challenge points at one of them (RFC 9728 §3.3).
  *
  * No metadata advertises `/oauth/authorize`, `/oauth/token` or `/oauth/register`:
  * they serve clients configured with them by hand. Each forwards to the

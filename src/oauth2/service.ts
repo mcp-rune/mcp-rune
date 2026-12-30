@@ -272,7 +272,7 @@ export class OAuthService {
   /**
    * Accept, besides `resourceUri`, a token whose audience names `uri`: another
    * URL this server answers on as a resource of its own. `HttpServer` calls it
-   * for the base path it answers under a path prefix. Validated as
+   * for the base path under a path prefix when `basePathResource` declares it one. Validated as
    * `resourceUri` is, and refused when the backend option names it.
    */
   acceptResourceUri(uri: string): void {

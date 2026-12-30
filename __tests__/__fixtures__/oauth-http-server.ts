@@ -55,7 +55,9 @@ export async function serveOAuthHttpServer({
   served,
   backend = { resource: BACKEND_RESOURCE },
   backendToken,
-  authorizationServer = {}
+  authorizationServer = {},
+  resourceUri,
+  basePathResource
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -78,6 +80,10 @@ export async function serveOAuthHttpServer({
   backendToken?: (request: { token: string; principal: string }) => Promise<string>
   /** How the authorization server stub is started; its backends are always the two above. */
   authorizationServer?: Omit<AuthorizationServerStubOptions, 'backends'>
+  /** `oauth`'s explicit `resourceUri`, built from the base URL; `${baseUrl}/mcp` by default. */
+  resourceUri?: (baseUrl: string) => string
+  /** `HttpServer`'s `basePathResource` option. */
+  basePathResource?: boolean
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -103,8 +109,10 @@ export async function serveOAuthHttpServer({
       clientSecret: MCP_CLIENT_SECRET,
       redirectUri: `${baseUrl}/oauth/callback`,
       scopes: 'books:read',
+      ...(resourceUri && { resourceUri: resourceUri(baseUrl) }),
       ...(backend && !backendToken && { backend })
     }),
+    ...(basePathResource !== undefined && { basePathResource }),
     ...(backendToken && { backendToken }),
     mcp: {
       name: 'bookshelf',

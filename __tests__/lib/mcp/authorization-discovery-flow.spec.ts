@@ -2,9 +2,13 @@
  * A client discovering where to authorize, from the 401 to a tool call
  *
  * Every MCP endpoint challenges an unauthenticated request with the URL of
- * its own Protected Resource Metadata, and the document there names as
- * `resource` the URL the client connected to (RFC 9728 §3.3): at the root,
- * and under a path prefix for both `${baseUrl}/mcp` and the base path itself.
+ * Protected Resource Metadata the server serves, naming a resource whose
+ * tokens it accepts. `${baseUrl}/mcp` is named as the URL the client
+ * connected to (RFC 9728 §3.3), at the root and under a path prefix. Under a
+ * prefix the base path is a resource of its own only when `basePathResource`
+ * declares it one; otherwise its challenge points at the one resource the
+ * server accepts, and a token bound to the bare prefix URL, which may well be
+ * a sibling API's, is refused.
  * A client then reaches the authorization server through that metadata, even
  * one that publishes only RFC 8414 metadata, obtains a token bound to that
  * resource and calls a tool.
@@ -21,10 +25,12 @@ import {
   UnauthorizedError
 } from '@modelcontextprotocol/client'
 
+import { HttpServer } from '#src/mcp/http-server.js'
 import { BaseTool } from '#src/mcp/tools/base-tool.js'
 import { ToolRegistry } from '#src/mcp/tools/tool-registry.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import { textResult } from '#src/mcp/tools/tool-result.js'
+import { OAuthService } from '#src/oauth2/service.js'
 
 import {
   postRpc,
@@ -106,43 +112,127 @@ describe('authorization discovery from the 401', () => {
     server = null
   })
 
+  /** Follow the 401 an unauthenticated request to `endpoint` gets, to the metadata it points at. */
+  async function followChallenge(
+    endpoint: string
+  ): Promise<{ status: number; resource: string | undefined }> {
+    const challenge = await postRpc(endpoint, 'initialize', initializeParams)
+    const resourceMetadata = /resource_metadata="([^"]+)"/.exec(
+      challenge.headers.get('www-authenticate') ?? ''
+    )![1]!
+    const reply = await fetch(resourceMetadata)
+    return { status: reply.status, resource: reply.ok ? (await reply.json()).resource : undefined }
+  }
+
   it('under a path prefix the advertised resource is the URL the client connected to', async () => {
     // A prefix that itself ends in `/mcp` names its base path `…/mcp` too.
     for (const pathPrefix of ['/bookshelf', '/mcp']) {
-      server = await serveOAuthHttpServer({ pathPrefix })
-      const endpoints = [`${server.baseUrl}/mcp`, server.baseUrl]
+      for (const basePathResource of [false, true]) {
+        server = await serveOAuthHttpServer({ pathPrefix, basePathResource })
+        // The base path is a resource of its own only when declared one.
+        const endpoints = [`${server.baseUrl}/mcp`, ...(basePathResource ? [server.baseUrl] : [])]
 
-      const advertised = []
-      for (const endpoint of endpoints) {
-        const challenge = await postRpc(endpoint, 'initialize', initializeParams)
-        const resourceMetadata = /resource_metadata="([^"]+)"/.exec(
-          challenge.headers.get('www-authenticate') ?? ''
-        )![1]!
-        const reply = await fetch(resourceMetadata)
-        advertised.push({
-          endpoint,
-          status: reply.status,
-          resource: reply.ok ? (await reply.json()).resource : undefined
-        })
+        const advertised = []
+        for (const endpoint of endpoints) {
+          advertised.push({ endpoint, ...(await followChallenge(endpoint)) })
+        }
+
+        expect(advertised).toEqual(
+          endpoints.map((endpoint) => ({ endpoint, status: 200, resource: endpoint }))
+        )
+        await server.close()
+        server = null
       }
-
-      expect(advertised).toEqual(
-        endpoints.map((endpoint) => ({ endpoint, status: 200, resource: endpoint }))
-      )
-      await server.close()
-      server = null
     }
   })
 
+  it("by default the base path's challenge points at the metadata of the one resource the server accepts", async () => {
+    server = await serveOAuthHttpServer({ pathPrefix: '/bookshelf' })
+
+    expect(await followChallenge(server.baseUrl)).toEqual({
+      status: 200,
+      resource: `${server.baseUrl}/mcp`
+    })
+    expect(
+      (await fetch(`${server.origin}/.well-known/oauth-protected-resource/bookshelf`)).status
+    ).toBe(404)
+  })
+
+  it('a token bound to the base path is refused unless the base path is declared a resource', async () => {
+    const statuses = []
+    for (const basePathResource of [false, true]) {
+      server = await serveOAuthHttpServer({ pathPrefix: '/bookshelf', basePathResource })
+      const token = server.authServer.issueToken('books:read', { aud: server.baseUrl })
+      const reply = await postRpc(`${server.baseUrl}/mcp`, 'initialize', initializeParams, {
+        authorization: `Bearer ${token}`
+      })
+      statuses.push({ basePathResource, status: reply.status })
+      await server.close()
+      server = null
+    }
+
+    expect(statuses).toEqual([
+      { basePathResource: false, status: 401 },
+      { basePathResource: true, status: 200 }
+    ])
+  })
+
+  it('with an explicit resourceUri under a path prefix the challenge points at the document naming it', async () => {
+    server = await serveOAuthHttpServer({
+      pathPrefix: '/bookshelf',
+      resourceUri: (baseUrl) => `${baseUrl}/v2/mcp`
+    })
+
+    expect(await followChallenge(`${server.baseUrl}/mcp`)).toEqual({
+      status: 200,
+      resource: `${server.baseUrl}/v2/mcp`
+    })
+    expect(await followChallenge(server.baseUrl)).toEqual({
+      status: 200,
+      resource: `${server.baseUrl}/v2/mcp`
+    })
+  })
+
+  it('a deployment whose backend resource is the prefix URL starts as before', () => {
+    const construct = (backendResource: string, basePathResource?: boolean): HttpServer =>
+      new HttpServer({
+        port: 0,
+        baseUrl: 'https://example.com/api',
+        pathPrefix: '/api',
+        ...(basePathResource !== undefined && { basePathResource }),
+        oauth: new OAuthService({
+          authServerUrl: 'https://auth.example.com',
+          clientId: 'bookshelf-server',
+          clientSecret: 'secret',
+          redirectUri: 'https://example.com/api/oauth/callback',
+          backend: { resource: backendResource }
+        }),
+        mcp: { name: 'bookshelf', createServer: vi.fn() }
+      })
+
+    for (const backendResource of [
+      'https://example.com/api',
+      'https://example.com/api/',
+      'https://EXAMPLE.com/api'
+    ]) {
+      expect(() => construct(backendResource)).not.toThrow()
+    }
+    // Declaring the base path a resource makes that backend this server.
+    expect(() => construct('https://example.com/api', true)).toThrow(
+      /basePathResource.*backend|backend.*basePathResource/
+    )
+  })
+
   it.each([
-    { pathPrefix: '', endpoint: '/mcp' },
-    { pathPrefix: '/bookshelf', endpoint: '/mcp' },
-    { pathPrefix: '/bookshelf', endpoint: '' }
+    { pathPrefix: '', endpoint: '/mcp', basePathResource: false },
+    { pathPrefix: '/bookshelf', endpoint: '/mcp', basePathResource: false },
+    { pathPrefix: '/bookshelf', endpoint: '', basePathResource: true }
   ])(
     'a client discovers an authorization server that publishes only RFC 8414 metadata, obtains a token and calls a tool (path prefix $pathPrefix, endpoint $endpoint)',
-    async ({ pathPrefix, endpoint }) => {
+    async ({ pathPrefix, endpoint, basePathResource }) => {
       server = await serveOAuthHttpServer({
         pathPrefix,
+        basePathResource,
         toolRegistry: tools,
         authorizationServer: { metadataDocuments: ['oauth-authorization-server'] }
       })

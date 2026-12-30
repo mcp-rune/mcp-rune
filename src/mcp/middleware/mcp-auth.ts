@@ -65,10 +65,15 @@ export interface McpAuthOptions {
   baseUrl: string
   /**
    * The path prefix the endpoints are mounted under; empty by default. Under
-   * one, a request to the prefix itself is challenged as the resource
-   * `baseUrl`, and one to `${pathPrefix}/mcp` as `${baseUrl}/mcp`.
+   * one, a request to the prefix itself is the base-path endpoint.
    */
   pathPrefix?: string
+  /**
+   * The resource each endpoint's challenge names, whose Protected Resource
+   * Metadata the server serves: `mcp` for `${pathPrefix}/mcp`, `basePath` for
+   * the prefix itself. `${baseUrl}/mcp` for both by default.
+   */
+  challengeResources?: { mcp: string; basePath: string }
   serviceName: string
   /** Scope enforcement (OAuth mode only); see `src/mcp/scope-enforcement.ts`. */
   scopes?: ScopeEnforcement
@@ -133,13 +138,16 @@ export function createMcpAuthMiddleware({
   accessToken,
   baseUrl,
   pathPrefix = '',
+  challengeResources = { mcp: `${baseUrl}/mcp`, basePath: `${baseUrl}/mcp` },
   serviceName,
   scopes = {}
 }: McpAuthOptions): RequestHandler {
   const basicScopes = resourceScopes(parseScope(oauth?.scopes))
-  /** The URL the client connected to: the base path under a prefix, or `/mcp`. */
+  /** The resource the endpoint a request reached is challenged as. */
   const resourceOf = (req: Request): string =>
-    pathPrefix !== '' && req.path.replace(/\/$/, '') === pathPrefix ? baseUrl : `${baseUrl}/mcp`
+    pathPrefix !== '' && req.path.replace(/\/$/, '') === pathPrefix
+      ? challengeResources.basePath
+      : challengeResources.mcp
 
   return (req: Request, res: Response, next: NextFunction): void => {
     if (req.query.access_token) {
