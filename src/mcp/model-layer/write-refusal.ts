@@ -3,15 +3,20 @@
  * `modelLayer(name).writeRefusal(attributes)`, which the tools that write
  * attributes ask before they send anything.
  *
- * Today that is a `url` attribute whose scheme is not one of
- * `LINK_SCHEMES` (http, https, mailto), the schemes a view renders as a
- * link: the `url` kind's own `validate`, applied to the attributes the write
- * supplies and to no other.
+ * Today that is a link a view would refuse to follow: a value of an
+ * attribute of the `url` kind (resolved as `getKind` resolves it, so
+ * `{ type: 'string', format: 'url' }` and a deployer's `url:<format>`
+ * narrowing count) that parses as an absolute URL, as a browser parses it,
+ * whose scheme is not one of `LINK_SCHEMES` (http, https, mailto). A value
+ * that is not an absolute URL (`example.com/a`, `/uploads/cover.png`) is
+ * written as before, and the view shows it as text. Only the attributes the
+ * write supplies are checked. `validate_form` keeps the kind's own, stricter
+ * `validate`.
  */
 
 import '#src/mcp/models/kinds/index.js'
 
-import { getKind, kindOptsFrom } from '#src/mcp/models/kinds/index.js'
+import { kindKey, LINK_SCHEMES } from '#src/mcp/models/kinds/index.js'
 import type { AttributeDefinition } from '#src/mcp/models/model-definitions.js'
 import type { ModelClassLike } from '#src/mcp/schema/types.js'
 
@@ -21,19 +26,35 @@ export interface WriteRefusal {
   message: string
 }
 
+function isUrlKind({ type, format }: AttributeDefinition): boolean {
+  const key = kindKey(type as string | undefined, format)
+  return key !== undefined && key.split(':')[0] === 'url'
+}
+
+/** The scheme of `value` when it parses as an absolute URL; `undefined` otherwise. */
+function schemeOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    return new URL(value).protocol
+  } catch {
+    return undefined
+  }
+}
+
 /** The first of `attributes` a write of `model` must not carry; `undefined` when none. */
 export function writeRefusal(
   model: ModelClassLike,
   attributes: Record<string, unknown>
 ): WriteRefusal | undefined {
-  const declared = (model.attributes ?? {}) as Record<string, AttributeDefinition | unknown>
+  const declared = (model.attributes ?? {}) as Record<string, unknown>
   for (const [name, value] of Object.entries(attributes ?? {})) {
     const definition = declared[name]
     if (definition === null || typeof definition !== 'object') continue
-    const { type } = definition as AttributeDefinition
-    if (typeof type !== 'string' || type.toLowerCase() !== 'url') continue
-    const error = getKind('url').validate(value, kindOptsFrom(definition as AttributeDefinition))
-    if (error) return { attribute: name, message: `${name} ${error}` }
+    if (!isUrlKind(definition as AttributeDefinition)) continue
+    const scheme = schemeOf(value)
+    if (scheme !== undefined && !LINK_SCHEMES.has(scheme)) {
+      return { attribute: name, message: `${name} must be an http, https or mailto URL` }
+    }
   }
   return undefined
 }

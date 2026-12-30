@@ -7,6 +7,7 @@
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
+import { registerKind } from '#src/mcp/models/kinds/index.js'
 import { BulkActionModelsTool } from '#src/mcp/tools/data/bulk-action-models-tool.js'
 import { CreateModelTool } from '#src/mcp/tools/data/create-model-tool.js'
 import { UpdateModelTool } from '#src/mcp/tools/data/update-model-tool.js'
@@ -19,11 +20,27 @@ class Author extends BaseModel {
   static override api = { endpoint: 'authors' }
   static override attributes = {
     name: { type: 'string', label: 'Name' },
-    website: { type: 'url', label: 'Website' }
+    website: { type: 'url', label: 'Website' },
+    photo: { type: 'string', format: 'url', label: 'Photo' },
+    homepage: { type: 'url', format: 'homepage', label: 'Homepage' }
   }
 }
+registerKind('url', { label: 'Homepage' }, { format: 'homepage' })
 const models = { author: Author }
-const REFUSED = ['javascript:alert(1)', 'data:text/html,<p>x</p>', 'vbscript:x']
+const REFUSED = [
+  'javascript:alert(1)',
+  ' JaVaScript:alert(1)',
+  'java\tscript:alert(1)',
+  'data:text/html,<p>x</p>',
+  'vbscript:x'
+]
+const WRITTEN = [
+  'example.com/a',
+  '/uploads/cover.png',
+  'www.example.com',
+  'mailto:a@b.c',
+  'https://example.com'
+]
 
 function setUp() {
   const dataLayer: DataLayer = createInMemoryDataLayer({
@@ -58,6 +75,53 @@ describe('a write of a url attribute', () => {
       attributes: { name: 'Ada', website: 'mailto:ada@example.com' }
     })
     expect(accepted.isError).toBeFalsy()
+  })
+
+  it('a value that is not an absolute URL is written as before', async () => {
+    const { create } = setUp()
+    for (const website of WRITTEN) {
+      const result = await create.execute({ model: 'author', attributes: { name: 'X', website } })
+      expect(result.isError, website).toBeFalsy()
+    }
+  })
+
+  it('create_model refuses a scheme outside http, https and mailto in an attribute of the url kind by its format', async () => {
+    const { create, dataLayer } = setUp()
+    for (const attributes of [
+      { name: 'X', photo: 'javascript:alert(1)' },
+      { name: 'X', homepage: 'javascript:alert(1)' }
+    ]) {
+      const result = await create.execute({ model: 'author', attributes })
+      expect(result.isError, JSON.stringify(attributes)).toBe(true)
+      expect(text(result)).toMatch(/must be an http, https or mailto URL/)
+    }
+    expect((await dataLayer.list('author')).records).toHaveLength(1)
+    const accepted = await create.execute({
+      model: 'author',
+      attributes: { name: 'Ada', photo: '/uploads/ada.png', homepage: 'https://ada.example' }
+    })
+    expect(accepted.isError).toBeFalsy()
+  })
+
+  it('bulk_action_models refuses the url kind by its format in a per-record update', async () => {
+    const { bulk, dataLayer } = setUp()
+    const dispatch = vi.spyOn(dataLayer, 'dispatch')
+
+    const result = await bulk.execute({
+      model: 'author',
+      action: 'update',
+      records: [
+        { record_id: '7', photo: 'javascript:alert(1)' },
+        { record_id: '7', homepage: 'data:text/html,x' }
+      ]
+    })
+
+    const { results } = JSON.parse(text(result))
+    expect(results.map((r: { status: string }) => r.status)).toEqual([
+      'validation_error',
+      'validation_error'
+    ])
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('update_model refuses a url attribute whose scheme is not http, https or mailto', async () => {

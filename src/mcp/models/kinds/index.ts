@@ -93,6 +93,7 @@ export type KnownKind = keyof typeof BUILT_IN_KINDS
 export type { KindDescriptor, KindOpts, KindOptsSource, KindRenderHint } from './registry.js'
 export {
   getKind,
+  kindKey,
   kindOptsFrom,
   registerKind,
   resolveInputType,
