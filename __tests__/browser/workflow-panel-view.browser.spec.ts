@@ -18,11 +18,11 @@ test('a person launches a workflow from the panel with the keyboard alone', asyn
   const view = await openApp('workflow_panel_app', {})
   const { frame } = view
   await expect(frame.getByRole('heading', { name: 'Workflow Panel' })).toBeVisible()
-  await expect(frame.getByRole('button', { name: 'Run Reading review' })).toBeVisible()
+  await expect(frame.getByRole('button', { name: 'Reading review run workflow →' })).toBeVisible()
   // The cards come from the panel's own result: the view asks the server nothing more.
   expect((await view.record()).toolCalls).toEqual([])
 
-  await view.tabTo(frame.getByRole('button', { name: 'Run Reading review' }))
+  await view.tabTo(frame.getByRole('button', { name: 'Reading review run workflow →' }))
   await page.keyboard.press('Enter')
 
   expect((await view.waitForToolCall('suggest_workflow')).arguments).toEqual({

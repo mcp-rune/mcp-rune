@@ -234,11 +234,14 @@ body {
 }
 
 /* ── buttons ─────────────────────────────────────────────────── */
+/* Every control is at least 44 by 44, the target Claude asks of a view. */
 .mr-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  height: 36px;
+  height: 44px;
+  min-width: 44px;
   padding: 0 16px;
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--line-2);
@@ -343,38 +346,58 @@ body {
 }
 
 /* ── checkbox ────────────────────────────────────────────────── */
+/* A 44 by 44 target, with its 17px box drawn inside it: the box is ::before,
+   the tick of a checked one and the bar of an indeterminate one ::after. */
 .mr-check {
   appearance: none;
   -webkit-appearance: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.mr-check::before {
+  content: '';
+  grid-area: 1 / 1;
   width: 17px;
   height: 17px;
+  box-sizing: border-box;
   border: 1.5px solid var(--line-3);
   border-radius: var(--radius-sm);
   background: var(--app-bg);
-  cursor: pointer;
-  display: inline-grid;
-  place-content: center;
-  vertical-align: middle;
   transition:
     border-color 0.12s,
     background 0.12s;
-  flex-shrink: 0;
 }
-.mr-check:hover {
+.mr-check:hover::before {
   border-color: var(--acc);
 }
-.mr-check:checked {
+.mr-check:checked::before,
+.mr-check:indeterminate::before {
   background: var(--acc);
   border-color: var(--acc);
 }
 .mr-check:checked::after {
   content: '';
+  grid-area: 1 / 1;
   width: 9px;
   height: 5px;
-  border: 2px solid #fff;
+  border: 2px solid var(--on-acc);
   border-top: 0;
   border-right: 0;
   transform: rotate(-45deg) translateY(-1px);
+}
+.mr-check:indeterminate::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 9px;
+  border-top: 2px solid var(--on-acc);
 }
 input[type='checkbox']:not(.mr-check) {
   accent-color: var(--acc);
@@ -414,9 +437,12 @@ input[type='checkbox']:not(.mr-check) {
 
 /* ── skeleton: a view's first paint, until its tool result arrives ── */
 /* The bars are 1.04:1 against the light host background. No tool checks
-   them (axe checks text, and runs after the result has replaced them): a
-   person judges them against WCAG 1.4.11, for the forms under axis 6a of
-   #482 and for the lists, pickers and workflow panel under axis 6b. */
+   them (axe checks text, and runs after the result has replaced them). For
+   the lists, pickers and workflow panel (axis 6b of #482) they were judged
+   outside WCAG 1.4.11: they are hidden from assistive technology, and what
+   they stand for, that the view is loading, is the text of the live region
+   around them, so no information depends on seeing them. The forms are
+   axis 6a's to judge. */
 .mr-skeleton-block {
   display: flex;
   flex-direction: column;
@@ -481,9 +507,8 @@ input[type='checkbox']:not(.mr-check) {
 }
 .mr-table thead th.check,
 .mr-table tbody td.check {
-  width: 40px;
-  padding-left: 4px;
-  padding-right: 0;
+  width: 48px;
+  padding: 0 0 0 4px;
 }
 .mr-table tbody td {
   padding: 13px 14px;
@@ -528,7 +553,7 @@ input[type='checkbox']:not(.mr-check) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
+  height: 44px;
   padding: 0 13px;
   border-radius: var(--radius-md);
   border: var(--border-width) solid var(--line-2);
@@ -556,6 +581,8 @@ input[type='checkbox']:not(.mr-check) {
 
 /* "Select all N results" inline link (sits next to .mr-selcount). */
 .mr-selall a {
+  display: inline-block;
+  line-height: 44px;
   color: var(--acc-2);
   text-decoration: underline;
   cursor: pointer;

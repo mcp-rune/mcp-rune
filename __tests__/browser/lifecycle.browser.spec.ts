@@ -73,7 +73,7 @@ test.describe('after the host has torn a view down', () => {
     await expect(frame.getByRole('heading', { name: 'Workflow Panel' })).toBeVisible()
     const release = await view.holdToolCall('suggest_workflow')
 
-    await view.tabTo(frame.getByRole('button', { name: 'Run Reading review' }))
+    await view.tabTo(frame.getByRole('button', { name: 'Reading review run workflow →' }))
     await page.keyboard.press('Enter')
     await view.waitForToolCall('suggest_workflow')
     expect(await view.teardown()).toEqual({})

@@ -846,11 +846,11 @@ describe('a workflow panel whose result states only what its schema requires', (
       ]
     })
 
-    const card = await screen.findByRole('button', { name: 'Run Triage the inbox' })
+    const card = await screen.findByRole('button', { name: 'Triage the inbox run workflow →' })
 
     expect(card.closest('.mr-wf-group')!.querySelector('.lbl')!.textContent).toBe('Other')
-    expect(card.querySelector('.mr-wf-desc')!.textContent).toBe('')
-    expect(card.querySelector('.mr-wf-tags')).toBeNull()
+    expect(card.closest('.mr-wf-card')!.querySelector('.mr-wf-desc')!.textContent).toBe('')
+    expect(card.closest('.mr-wf-card')!.querySelector('.mr-wf-tags')).toBeNull()
     expect(view.document.querySelectorAll('.mr-wf-card')).toHaveLength(2)
   })
 })

@@ -1478,7 +1478,7 @@ describe('keyboard', () => {
     const server = await startServer({ workflowPanel: true, workflows: [READING_REVIEW] })
     const { view, screen } = await open(server, 'workflow_panel_app', {})
 
-    pressEnter(await screen.findByRole('button', { name: 'Run Reading review' }))
+    pressEnter(await screen.findByRole('button', { name: 'Reading review run workflow →' }))
 
     await waitFor(
       () => expect(view.messages.join('\n')).toMatch(/"Reading review" workflow.*reading_review/),
@@ -1545,7 +1545,7 @@ describe('accessible names', () => {
     [
       'workflow_panel_app',
       {},
-      (screen) => screen.findByRole('button', { name: 'Run Reading review' })
+      (screen) => screen.findByRole('button', { name: 'Reading review run workflow →' })
     ]
   ]
 

@@ -21,23 +21,8 @@ export interface KnownFinding {
   matches(failure: HarnessFailure): boolean
 }
 
-/**
- * The workflow panel: each card is a button named "Run <title>" by its
- * `aria-label`, while its visible text reads "<title> run workflow → …", so
- * the name does not contain the visible label (axe `label-content-name-mismatch`,
- * WCAG 2.5.3 Label in Name) and a person using speech input who says what
- * they see does not reach it. Evidence: `card.setAttribute('aria-label', …)`
- * in `workflow-panel-app/ui/app.js`, reported in light and dark, with and
- * without host style variables. Raises no failure the harness catches.
- */
-export const WORKFLOW_CARD_NAME: KnownFinding = {
-  views: 'workflow panel',
-  rule: 'WCAG 2.5.3 Label in Name (axe label-content-name-mismatch)',
-  owner: 'axis 6b of #482 (lists and pickers)',
-  matches: () => false
-}
-
-export const KNOWN_FINDINGS: KnownFinding[] = [WORKFLOW_CARD_NAME]
+/** None is open: the last two, the workflow cards' names and the pickers' focus, were fixed by axis 6b. */
+export const KNOWN_FINDINGS: KnownFinding[] = []
 
 /** An axe result a person must judge, with the axis of #482 that owns the view. */
 export interface ManualCheck {
@@ -84,21 +69,10 @@ export const MANUAL_CHECKS: ManualCheck[] = [
     /^(new|edit)-model-app: form-field-multiple-labels at \["iframe","#available"\]$/
   ),
   check(
-    'find: each row\'s "Open" arrow button',
-    'label-content-name-mismatch (WCAG 2.5.3) and color-contrast (WCAG 1.4.3) of the "→" glyph',
-    LISTS,
-    /^find-model-app: (label-content-name-mismatch|color-contrast) at \["iframe","button\[aria-label=\\"Open /
-  ),
-  check(
-    'show: the rating (`.mr-rating`)',
-    'color-contrast (WCAG 1.4.3)',
+    'show: the rating (`.mr-rating`), an image named "<n> of <max>"; axe cannot judge the star glyphs. ' +
+      'Measured from the palette: 5.3:1 or more on the light hosts, 9.4:1 or more on the dark',
+    'color-contrast (WCAG 1.4.3, 1.4.11)',
     LISTS,
     /^show-model-app: color-contrast at \["iframe","\.mr-rating"\]$/
-  ),
-  check(
-    'view-selection, showing a selection: each row\'s "×" Remove button',
-    'label-content-name-mismatch (WCAG 2.5.3)',
-    LISTS,
-    /^view-selection-app: label-content-name-mismatch at \["iframe","tr\[data-id=.*\.btn-remove/
   )
 ]

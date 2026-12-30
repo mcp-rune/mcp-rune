@@ -95,10 +95,13 @@ export const helpers: FormatHelpers = {
     }
     return container
   },
+  /** Stars drawn as an image named by the rating, "4 of 5", which a screen reader reads in place of the glyphs. */
   rating(value, max = 5) {
     const span = document.createElement('span')
     span.className = 'mr-rating'
     const n = Math.max(0, Math.min(max, Number(value) || 0))
+    span.setAttribute('role', 'img')
+    span.setAttribute('aria-label', `${n} of ${max}`)
     span.textContent = '★'.repeat(n) + '☆'.repeat(max - n)
     return span
   },
