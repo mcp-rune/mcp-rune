@@ -17,10 +17,12 @@ const OPTIONS_PER_FIELD = 200
 
 /**
  * The options a form offers in all, at most: its association fields share
- * them evenly, each up to `OPTIONS_PER_FIELD`, so a form with many
- * associations stays a payload a host renders (the apps record).
+ * them evenly, each up to `OPTIONS_PER_FIELD`, so a form with up to five
+ * associations offers each its 200 and a form with more stays a payload a
+ * host renders (the apps record). A field whose backend holds more says so
+ * (`optionsTotal`).
  */
-const OPTIONS_PER_FORM = 400
+const OPTIONS_PER_FORM = 1000
 
 /**
  * Fetch association options from the API for fields that declare associations,
