@@ -91,7 +91,21 @@ function render(data) {
     clearBtn.style.display = ''
     materializeBtn.style.display = ''
     chipsEl.style.display = 'flex'
-    renderFilterChips(chipsEl, currentFilters, filterDefinitions)
+    chipsEl.innerHTML = ''
+    if (data.query) {
+      const chip = document.createElement('span')
+      chip.className = 'mr-badge acc'
+      const key = document.createElement('span')
+      key.className = 'pk'
+      key.textContent = 'Search'
+      const value = document.createElement('span')
+      value.className = 'v'
+      value.textContent = data.query
+      chip.append(key, ' ', value)
+      chipsEl.appendChild(chip)
+    }
+    renderFilterChips(chipsEl, currentFilters, filterDefinitions, { append: true })
+    if (!chipsEl.hasChildNodes()) chipsEl.style.display = 'none'
     metaEl.style.display = 'block'
     metaEl.textContent = `${currentTotal} record(s) match. Materialize to prune individual rows.`
     document.getElementById('table-container').innerHTML = ''

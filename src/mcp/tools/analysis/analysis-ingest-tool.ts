@@ -2,6 +2,7 @@ import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
 import { pickFields } from '#src/core/helpers.js'
+import { encodeIdPath } from '#src/core/id-path.js'
 import type { HopFollow } from '#src/mcp/analysis-layer/analysis-layer.js'
 import type { SummaryEdge, SummaryInput } from '#src/mcp/analysis-layer/summary-strategies/index.js'
 import { defaultSummaryStrategyRegistry } from '#src/mcp/analysis-layer/summary-strategies/index.js'
@@ -651,7 +652,7 @@ When NOT to use: For quick lookups of specific records by ID or small result set
       try {
         const endpoint = dataLayer.endpointResolver.applyNamespace(
           parentConfig,
-          `${parentConfig.api.endpoint}/${parentId}/${childPath}`
+          `${parentConfig.api.endpoint}/${encodeIdPath(parentId)}/${childPath}`
         )
         const data = (await dataLayer.dispatch('GET', endpoint)) as Record<string, unknown>
         const rawRecords = convention.extractNestedRecords(

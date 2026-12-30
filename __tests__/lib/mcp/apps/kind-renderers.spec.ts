@@ -56,6 +56,26 @@ describe('lib/mcp/apps/shared/kind-renderers', () => {
       expect(out.rel).toBe('noopener noreferrer')
     })
 
+    it('a link renders only for http, https and mailto; another scheme renders as text', () => {
+      for (const value of [
+        'javascript:alert(1)',
+        'JavaScript:alert(1)',
+        ' data:text/html,x',
+        'vbscript:x',
+        '/relative/path'
+      ]) {
+        const out = getKindRenderer('url').render(value)
+        expect(out.getAttribute('href'), value).toBeNull()
+        expect(out.textContent, value).toBe(value)
+      }
+      expect(getKindRenderer('url').render('http://example.com').getAttribute('href')).toBe(
+        'http://example.com'
+      )
+      expect(
+        getKindRenderer('email').render('javascript:alert(1)//@x.com').getAttribute('href')
+      ).toBe('mailto:javascript:alert(1)//@x.com')
+    })
+
     it('email renders a mailto link', () => {
       const out = getKindRenderer('email').render('a@b.com')
       expect(out.tagName).toBe('A')

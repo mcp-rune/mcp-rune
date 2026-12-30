@@ -10,6 +10,39 @@
  *
  * Data access needs no option here: `createServer` gives the apps the
  * `DataLayer` configured on its `ToolRegistry` (see `registry.ts`).
+ *
+ * Access is the `requiredScopes` option: the OAuth scopes a token must hold
+ * to call each bundled app, keyed by app name, the way a data tool declares
+ * `static requiredScopes` on its class. Each app's tool, and every helper
+ * tool it registers (its select tool and the shared selection tools), gets
+ * them as its `AppDefinition.requiredScopes`; a helper several apps share
+ * needs the scopes of each. `HttpServer` enforces them when its `scopes`
+ * option names this registry (`scopes: { appRegistry }`, see
+ * `src/mcp/scope-enforcement.ts`):
+ *
+ *   const appRegistry = createDefaultAppRegistry({
+ *     modelClasses: MODEL_CLASSES,
+ *     namespace: 'bookshelf',
+ *     requiredScopes: {
+ *       'find-model-app': ['books:read'],
+ *       'new-model-app': ['books:write'],
+ *       'edit-model-app': ['books:write']
+ *     }
+ *   })
+ *   new HttpServer({ oauth, mcp, scopes: { toolRegistry, appRegistry } })
+ *
+ * Without the option no bundled app or helper tool requires a scope. A key
+ * that names no bundled app throws, listing the valid names.
+ *
+ * Because a shared helper needs the scopes of each app that registers it,
+ * scoping one selection app also gates the selection helpers the other
+ * three use.
+ *
+ * Two routes carry these scopes to tools this registry does not build:
+ * `centerOfControlExtension` (`src/extensions/center-of-control.ts`) gives
+ * its `collect_form_data` and `get_form_data` every scope 'new-model-app'
+ * and 'edit-model-app' require here, and `createWorkflowPanelApp` takes its
+ * own `requiredScopes` for `workflow_panel_app` and its data tool.
  */
 
 import type { AppFormClassLike } from '#src/mcp/apps/lib/app-form-validator.js'
@@ -35,14 +68,18 @@ import type { SelectionStore } from './selection-store.js'
 import { synthesizeDefaultFormClass } from './synthesize-form-class.js'
 import { refuseToolRegistryOptions } from './tool-registry-options.js'
 
-export type DefaultAppName =
-  | 'pick-model-app'
-  | 'find-model-app'
-  | 'multi-pick-model-app'
-  | 'show-model-app'
-  | 'view-selection-app'
-  | 'new-model-app'
-  | 'edit-model-app'
+/** The name of each bundled app, as `exclude` and `requiredScopes` take it. */
+export const DEFAULT_APP_NAMES = [
+  'pick-model-app',
+  'find-model-app',
+  'multi-pick-model-app',
+  'show-model-app',
+  'view-selection-app',
+  'new-model-app',
+  'edit-model-app'
+] as const
+
+export type DefaultAppName = (typeof DEFAULT_APP_NAMES)[number]
 
 export interface DefaultAppRegistryOptions {
   modelClasses: Record<string, AppModelClass>
@@ -61,6 +98,18 @@ export interface DefaultAppRegistryOptions {
 
   /** Apps to skip. Useful for trimming the surface when a deployment doesn't need an app. */
   exclude?: DefaultAppName[]
+
+  /**
+   * OAuth scopes a token must hold to call each bundled app, keyed by app
+   * name, e.g. `{ 'find-model-app': ['books:read'] }`. The app's tool and
+   * every helper tool it registers require them (a helper several apps share
+   * requires the scopes of each), enforced by `HttpServer` when its `scopes`
+   * option is given this registry. An app absent here requires none.
+   * Because a shared helper takes the union, scoping one app also gates the
+   * selection helpers the other three selection apps use. A key that names
+   * no bundled app is refused, naming the valid ones. Default: none.
+   */
+  requiredScopes?: Partial<Record<DefaultAppName, readonly string[]>>
 
   /**
    * The presentation half of each search group (`label`, `description`,
@@ -107,6 +156,7 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     promptClasses,
     namespace,
     exclude = [],
+    requiredScopes = {},
     searchGroups,
     headerIcon,
     themeOverrides,
@@ -115,17 +165,32 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     validate = 'throw'
   } = opts
 
+  const unknownApps = Object.keys(requiredScopes).filter(
+    (name) => !DEFAULT_APP_NAMES.includes(name as DefaultAppName)
+  )
+  if (unknownApps.length > 0) {
+    throw new Error(
+      `createDefaultAppRegistry: requiredScopes names ${unknownApps.map((n) => `"${n}"`).join(', ')}, ` +
+        `which is no bundled app. The bundled apps are ${DEFAULT_APP_NAMES.join(', ')}.`
+    )
+  }
+
   const excludedSet = new Set<DefaultAppName>(exclude)
   const apps: AppDefinition[] = []
+  // Every scope each tool needs, across the apps that register it.
+  const scopesByTool = new Map<string, Set<string>>()
 
   function add(name: DefaultAppName, produced: unknown) {
     if (excludedSet.has(name)) return
-    if (Array.isArray(produced)) {
-      for (const entry of produced) {
-        if (entry) apps.push(entry as AppDefinition)
-      }
-    } else if (produced) {
-      apps.push(produced as AppDefinition)
+    const entries = (Array.isArray(produced) ? produced : [produced]).filter(
+      Boolean
+    ) as AppDefinition[]
+    for (const entry of entries) {
+      apps.push(entry)
+      if (!entry.toolName) continue
+      const scopes = scopesByTool.get(entry.toolName) ?? new Set<string>()
+      for (const scope of requiredScopes[name] ?? []) scopes.add(scope)
+      scopesByTool.set(entry.toolName, scopes)
     }
   }
 
@@ -180,7 +245,12 @@ export function createDefaultAppRegistry(opts: DefaultAppRegistryOptions): AppRe
     })
   )
 
-  const registry = new AppRegistry(apps, {
+  const scopedApps = apps.map((app) => {
+    const scopes = app.toolName ? scopesByTool.get(app.toolName) : undefined
+    return scopes?.size ? { ...app, requiredScopes: [...scopes] } : app
+  })
+
+  const registry = new AppRegistry(scopedApps, {
     models: modelClasses,
     ...(headerIcon !== undefined && { headerIcon }),
     ...(themeOverrides && { themeOverrides }),

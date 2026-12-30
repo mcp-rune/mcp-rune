@@ -5,7 +5,9 @@
  *
  * - a tool: `static requiredScopes = ['tasks:write']` on its `BaseTool` subclass;
  * - a prompt: `static requiredScopes = ['books:read']` on its `BasePrompt` subclass;
- * - an app: `requiredScopes: ['books:read']` on its `AppDefinition`.
+ * - an app: `requiredScopes: ['books:read']` on its `AppDefinition`; for the
+ *   bundled apps, the `requiredScopes` option of `createDefaultAppRegistry`,
+ *   keyed by app name, which their helper tools inherit.
  *
  * A deployer turns enforcement on by handing the registries that hold those
  * definitions to `HttpServer` (OAuth mode), with the implications its

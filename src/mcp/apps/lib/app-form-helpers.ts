@@ -7,6 +7,7 @@
  * fetch for edit) stay in each factory.
  */
 
+import { encodeIdPath } from '#src/core/id-path.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 
 import type { AppFormFieldDefinition, AppModelClass } from './app-shared-entities.js'
@@ -71,7 +72,7 @@ async function resolveOptions(
     if (!parentValue) throw new Error(`${nested.parentModel}_id has no value`)
     endpoint = dataLayer.endpointResolver.applyNamespace(
       parent,
-      `${endpoint}/${String(parentValue)}/${nested.childEndpoint}`
+      `${endpoint}/${encodeIdPath(String(parentValue))}/${nested.childEndpoint}`
     )
   } else if (target) {
     endpoint = dataLayer.endpointResolver.resolveCollection({

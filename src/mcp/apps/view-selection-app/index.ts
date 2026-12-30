@@ -176,9 +176,12 @@ export function createViewSelectionApp({
       const filterDefinitions = getSearchConfig(ModelClass)?.filters ?? {}
 
       if (entry.mode === 'filter') {
-        const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${
-          Object.keys(entry.filters).length
-        } filter(s). Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
+        const filterCount = Object.keys(entry.filters).length
+        const criteria = [
+          ...(entry.query ? [`the text query "${entry.query}"`] : []),
+          ...(filterCount > 0 || !entry.query ? [`${filterCount} filter(s)`] : [])
+        ].join(' and ')
+        const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${criteria}. Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
         return {
           content: [
             {
@@ -190,6 +193,7 @@ export function createViewSelectionApp({
                 schema,
                 filterDefinitions,
                 filters: entry.filters,
+                query: entry.query ?? null,
                 total: entry.total,
                 createdAt: entry.createdAt
               })

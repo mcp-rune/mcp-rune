@@ -146,6 +146,33 @@ describe('lib/mcp/services/endpoint-resolver', () => {
       expect(result).toBe('books')
     })
 
+    it('an id with ? or # adds no query or fragment to a record path', () => {
+      const resolver = new EndpointResolver()
+      const record = (recordId: string, config = {}) =>
+        resolver.resolveRecord(
+          { model: 'book', modelConfig: makeConfig(config), recordId },
+          'update'
+        )
+
+      expect(record('1?admin=true#x')).toBe('books/1%3Fadmin%3Dtrue%23x')
+      expect(record('a%20b')).toBe('books/a%20b')
+      expect(record('authors/4?x/books/7')).toBe('authors/4%3Fx/books/7')
+      expect(record('7?x', { api: { endpoints: { update: 'books/:id/revise' } } })).toBe(
+        'books/7%3Fx/revise'
+      )
+      expect(record('7?x', { api: { endpoints: { record: 'books/:id' } } })).toBe('books/7%3Fx')
+      expect(() => record('../../users')).toThrow(/"\.\."/)
+    })
+
+    it('a parent path with ? or # adds no query or fragment to a collection path', () => {
+      const resolver = new EndpointResolver()
+      const collection = (parentPath: string) =>
+        resolver.resolveCollection({ model: 'book', modelConfig: makeConfig(), parentPath })
+
+      expect(collection('authors/4?x#y/books')).toBe('authors/4%3Fx%23y/books')
+      expect(() => collection('authors/../users')).toThrow(/"\.\."/)
+    })
+
     describe('compound ID support', () => {
       it('uses compound ID as full path', () => {
         const resolver = new EndpointResolver()

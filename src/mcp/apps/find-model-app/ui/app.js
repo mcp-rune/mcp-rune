@@ -50,7 +50,7 @@ app.ontoolresult = (result) => {
   listSchema = data.schema
   modelName = data.schema.model
   currentRecords = data.records || []
-  currentPage = data.pagination?.page || 1
+  currentPage = count(data.pagination?.page, 0) || 1
   currentQuery = data.query || null
   activeFilters = data.activeFilters || {}
   filterDefinitions = data.filterDefinitions || {}
@@ -212,18 +212,31 @@ function renderPagination(pagination) {
   const container = document.getElementById('pagination')
   container.style.display = 'flex'
 
-  const total = pagination.total || 0
-  const perPage = pagination.per_page || 20
+  // The backend's values are coerced to counts and set as text.
+  const total = count(pagination.total, 0)
+  const perPage = count(pagination.per_page, 0) || 20
   const totalPages = Math.ceil(total / perPage) || 1
 
   const pageInfo = document.getElementById('page-info')
-  pageInfo.innerHTML =
-    total > 0
-      ? `Page <b>${currentPage}</b> of <b>${totalPages}</b> · ${total} records`
-      : `Page <b>${currentPage}</b>`
+  const bold = (value) => {
+    const b = document.createElement('b')
+    b.textContent = String(value)
+    return b
+  }
+  pageInfo.replaceChildren(
+    ...(total > 0
+      ? ['Page ', bold(currentPage), ' of ', bold(totalPages), ` · ${total} records`]
+      : ['Page ', bold(currentPage)])
+  )
 
   document.getElementById('btn-prev').disabled = currentPage <= 1
   document.getElementById('btn-next').disabled = currentPage >= totalPages
+}
+
+/** `value` as a whole number of at least zero, or `fallback` when it is none. */
+function count(value, fallback) {
+  const n = Math.floor(Number(value))
+  return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
 async function fetchPage(page, overrides = {}) {
@@ -252,7 +265,7 @@ async function fetchPage(page, overrides = {}) {
     }
 
     currentRecords = data.records || []
-    currentPage = data.pagination?.page || page
+    currentPage = count(data.pagination?.page, 0) || page
     currentPagination = data.pagination || null
     currentQuery = data.query ?? nextQuery
     activeFilters = data.activeFilters ?? nextFilters
@@ -303,7 +316,7 @@ const selection = createTableSelection({
   app,
   statusBar,
   selectToolName: 'select_find_records',
-  getState: () => ({ modelName, currentRecords, currentPagination, activeFilters })
+  getState: () => ({ modelName, currentRecords, currentPagination, activeFilters, currentQuery })
 })
 
 const popover = createFilterPopover({
@@ -315,10 +328,9 @@ const popover = createFilterPopover({
   applyBtn: document.getElementById('btn-apply-filters'),
   getDefinitions: () => filterDefinitions,
   getCurrentFilters: () => activeFilters,
-  onApply: (filters) => {
-    activeFilters = filters
-    fetchPage(1, { filters })
-  }
+  // The active filters change only when the read made with them succeeds
+  // (fetchPage), so a failed read leaves "Select all" storing what is shown.
+  onApply: (filters) => fetchPage(1, { filters })
 })
 
 document.getElementById('btn-prev').addEventListener('click', () => {

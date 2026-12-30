@@ -30,6 +30,11 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * Any other refusal, such as adding IDs to a filter-mode selection, is shown
  * as the error it is.
  *
+ * One send at a time: while a send is in flight, the buttons marked
+ * `data-sends-selection` are disabled and another call answers null without
+ * calling the server, so a second click cannot store a second selection
+ * before the first one's handle is known.
+ *
  * @param {Object} app - MCP App instance
  * @param {HTMLElement} statusBar - Status bar element
  * @param {string} selectToolName - Server-side select tool name
@@ -37,6 +42,26 @@ import { showStatus, readToolResult, handResultToModel } from './app-init.js'
  * @returns {Promise<Object|null>} The stored selection, with its `selectionId`; null on failure
  */
 export async function storeSelection(app, statusBar, selectToolName, args) {
+  if (sending) return null
+  sending = true
+  setSendButtonsDisabled(true)
+  try {
+    return await sendSelection(app, statusBar, selectToolName, args)
+  } finally {
+    sending = false
+    setSendButtonsDisabled(false)
+  }
+}
+
+let sending = false
+
+function setSendButtonsDisabled(disabled) {
+  for (const button of document.querySelectorAll('[data-sends-selection]')) {
+    button.disabled = disabled
+  }
+}
+
+async function sendSelection(app, statusBar, selectToolName, args) {
   let stored
   try {
     stored = await callSelectTool(app, statusBar, selectToolName, args)
@@ -84,7 +109,7 @@ async function callSelectTool(app, statusBar, selectToolName, args) {
  * @param {Object} options.app - MCP App instance
  * @param {HTMLElement} options.statusBar - Status bar element
  * @param {string} options.selectToolName - Server-side select tool name
- * @param {Function} options.getState - Returns { modelName, currentRecords, currentPagination, activeFilters }
+ * @param {Function} options.getState - Returns { modelName, currentRecords, currentPagination, activeFilters, currentQuery }
  */
 export function createTableSelection({ app, statusBar, selectToolName, getState }) {
   const selectedIds = new Set()
@@ -192,12 +217,14 @@ export function createTableSelection({ app, statusBar, selectToolName, getState 
   async function send(strategy = 'replace') {
     if (selectedIds.size === 0 && !allResultsSelected) return
 
-    const { modelName, activeFilters, currentPagination } = getState()
+    const { modelName, activeFilters, currentPagination, currentQuery } = getState()
     const args = { model: modelName, strategy }
     if (sent?.model === modelName) args.selectionId = sent.selectionId
     if (allResultsSelected) {
+      // The query and the filters together name the results the user saw.
       args.mode = 'filter'
       args.filters = { ...activeFilters }
+      if (currentQuery) args.query = currentQuery
       args.total = currentPagination?.total || selectedIds.size
     } else {
       args.mode = 'ids'

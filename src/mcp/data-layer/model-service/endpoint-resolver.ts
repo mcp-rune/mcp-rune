@@ -13,11 +13,16 @@
  *
  * Supports compound IDs (e.g., 'titles/42/assets/7') that encode the full
  * resource hierarchy, eliminating the need for separate nested routing logic.
+ * A record id and a parent path enter the path through `encodeIdPath`
+ * (`src/core/id-path.ts`), so they are always path segments: never a query,
+ * a fragment or a `..` segment.
  *
  * Custom-action URL resolution lives in the `custom-actions` ApiExtension
  * (@mcp-rune/mcp-rune/api-extensions/custom-actions), which composes
  * `pathForType()` and `applyNamespace()` from this class.
  */
+
+import { encodeIdPath } from '#src/core/id-path.js'
 
 import type { EndpointOverrides, ModelConfig } from '../../models/model-definitions.js'
 
@@ -109,7 +114,7 @@ export class EndpointResolver {
 
     // 3. Parent path (replaces both parentResource and pathTemplate routing)
     if (ctx.parentPath) {
-      return ctx.parentPath
+      return encodeIdPath(ctx.parentPath)
     }
 
     // 4. Validate nested-only models have parent context
@@ -134,7 +139,7 @@ export class EndpointResolver {
    */
   resolveRecord(ctx: EndpointContext, action?: CrudAction): string {
     const overrides = this._getOverrides(ctx.modelConfig)
-    const recordId = ctx.recordId
+    const recordId = ctx.recordId ? encodeIdPath(ctx.recordId) : ctx.recordId
 
     // 1. Per-action override with :id substitution
     if (action && overrides?.[action as keyof EndpointOverrides]) {

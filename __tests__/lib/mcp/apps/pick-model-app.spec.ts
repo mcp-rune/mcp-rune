@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { createPickModelApp } from '../../../../src/mcp/apps/pick-model-app/index.js'
 
 class FakeModel {
@@ -195,6 +197,29 @@ describe('pick_model_app', () => {
       )
     }
   )
+
+  it('the pick tool never asks the backend for more records than its stated maximum', async () => {
+    const [modelPick] = createPickModelApp({ modelClasses: { fake: FakeModel }, namespace })
+    const [groupPick] = createPickModelApp({
+      modelClasses: { title: TitleModel },
+      searchGroups: { catalogue: { name: 'Catalogue' } },
+      namespace
+    })
+    const listed = z.toJSONSchema(z.object(modelPick.toolInputSchema)) as {
+      properties: { limit: { description: string } }
+    }
+    const stated = Number(listed.properties.limit.description.match(/max: (\d+)/)?.[1])
+    expect(stated).toBeGreaterThan(0)
+
+    for (const limit of [stated + 1, 10_000, Infinity]) {
+      const dataLayer = fakeDataLayer()
+      await modelPick.handleToolCall({ model: 'fake', query: 'x', limit }, { dataLayer })
+      await groupPick.handleToolCall({ group: 'catalogue', query: 'x', limit }, { dataLayer })
+
+      expect(dataLayer.lookupCalls[0].options.perPage, String(limit)).toBe(stated)
+      expect(dataLayer.groupCalls[0].options.perPage, String(limit)).toBe(stated)
+    }
+  })
 
   describe('handler context contract', () => {
     const tools = createPickModelApp({ modelClasses: { fake: FakeModel }, namespace })

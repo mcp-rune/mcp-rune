@@ -72,6 +72,22 @@ describe('api-extensions/custom-actions — ActionResolver', () => {
     expect(result).toEqual({ url: 'books/bulk-publish', method: 'POST' })
   })
 
+  it('an id or path param with ? or # adds no query or fragment to the action path', () => {
+    const resolve = (recordId: string, chapterId = '5') =>
+      makeResolver().resolveAction({
+        model: 'book',
+        modelConfig: makeActionConfig({ approve: { path: ':id/chapters/:chapter_id/approve' } }),
+        action: 'approve',
+        recordId,
+        pathParams: { chapter_id: chapterId }
+      }).url
+
+    expect(resolve('42?x=1')).toBe('books/42%3Fx%3D1/chapters/5/approve')
+    expect(resolve('42', '5#y')).toBe('books/42/chapters/5%23y/approve')
+    expect(resolve('titles/4?x/books/7')).toBe('titles/4%3Fx/books/7/chapters/5/approve')
+    expect(() => resolve('../../users')).toThrow(/"\.\."/)
+  })
+
   describe('compound ID support', () => {
     it('uses compound ID as full path (skips base prepend)', () => {
       const result = makeResolver().resolveAction({

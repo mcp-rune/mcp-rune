@@ -16,7 +16,7 @@
  */
 
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
-import { getKind, UnknownKindError } from '#src/mcp/models/kinds/index.js'
+import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
 
 function humanize(str: string): string {
   return str.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -34,6 +34,14 @@ export interface FormatHelpers {
     opts?: { locale?: string; dateStyle?: string; timeStyle?: string }
   ): string
   intlDate(date: Date, opts?: { locale?: string; dateStyle?: string }): string
+}
+
+function linkable(href: string): boolean {
+  try {
+    return LINK_SCHEMES.has(new URL(href).protocol)
+  } catch {
+    return false
+  }
 }
 
 export const helpers: FormatHelpers = {
@@ -54,13 +62,15 @@ export const helpers: FormatHelpers = {
     span.textContent = icon ? `${icon} ${label}` : label
     return span
   },
+  /** A link to `href` when its scheme is http, https or mailto; otherwise an anchor with no `href`, which reads as text. */
   link(href, label) {
     const a = document.createElement('a')
+    a.textContent = label ?? href
+    if (!linkable(href)) return a
     a.className = 'mr-detail-link'
     a.href = href
     a.target = '_blank'
     a.rel = 'noopener noreferrer'
-    a.textContent = label ?? href
     return a
   },
   tagList(items, { humanizeItems = true } = {}) {

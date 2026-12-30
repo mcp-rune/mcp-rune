@@ -78,6 +78,7 @@ export class UpdateModelTool extends SaveModelBaseTool {
         }
       }
 
+      this.refuseUnwritableAttributes(model, attributes)
       const data = await service.update(model, record_id, attributes)
 
       this.storeToolMemory({

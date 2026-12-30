@@ -37,6 +37,8 @@ export async function initModelFormApp() {
   let hiddenValues = {} // server-side prefill not rendered as fields
   let parentContext = null // { parentModel, parentId, label } when nested
   let baseline = null // the stored record an edit diffs against, as field values
+  let submitting = false // a submit call is in flight
+  let created = false // a create succeeded: the record exists, Done stays off
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -553,10 +555,16 @@ export async function initModelFormApp() {
    * Toggle the `[disabled]` attribute on the Done button based on whether all
    * required fields currently hold a non-empty value. Cheap to call from any
    * change handler — there's no full form serialization in the hot path.
+   * Done is also off while a submit is in flight, and for good once a create
+   * has succeeded, so a second click never sends the record again.
    */
   function updateSubmitGate() {
     const btn = document.getElementById('btn-done')
     if (!btn) return
+    if (submitting || created) {
+      btn.disabled = true
+      return
+    }
     if (!formSchema) {
       btn.disabled = false
       return
@@ -763,6 +771,18 @@ export async function initModelFormApp() {
   // ─── Button Handlers ─────────────────────────────────────────────────────
 
   document.getElementById('btn-done').addEventListener('click', async () => {
+    if (submitting || created) return
+    submitting = true
+    updateSubmitGate()
+    try {
+      await submit()
+    } finally {
+      submitting = false
+      updateSubmitGate()
+    }
+  })
+
+  async function submit() {
     clearFieldErrors()
     clearStatus(statusBar)
 
@@ -842,13 +862,14 @@ export async function initModelFormApp() {
 
       // update_model's result carries no record, only its id.
       if (isUpdate) baseline = { ...baseline, ...fields }
+      else created = true
       const summary = isUpdate ? `${label} updated` : `${label} created`
       showStatus(statusBar, summary, 'success')
       app.sendLog({ level: 'info', data: { type: 'completed', summary } })
     } catch (err) {
       showStatus(statusBar, 'Error: ' + err.message, 'error')
     }
-  })
+  }
 
   /**
    * Extract field-level errors from a tool result. The server returns errors as

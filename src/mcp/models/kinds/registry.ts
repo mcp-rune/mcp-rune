@@ -142,21 +142,25 @@ export class UnknownKindError extends Error {
  * loudly instead of degrading to a silent text input.
  */
 export function getKind(kind: string | undefined, format?: string): KindDescriptor {
+  const key = kindKey(kind, format)
+  if (key === undefined) throw new UnknownKindError(kind, format)
+  return KIND_REGISTRY.get(key)!
+}
+
+/**
+ * The registry key `getKind(kind, format)` resolves to, by the same three
+ * steps: `kind:format` (a narrowing of `kind`), `format`, or `kind`;
+ * `undefined` when none is registered. Its part before ':' names the kind
+ * the attribute is, e.g. `'url'` for `{ type: 'string', format: 'url' }`
+ * and for a deployer's `url:<format>` narrowing.
+ */
+export function kindKey(kind: string | undefined, format?: string): string | undefined {
   const k = kind?.toLowerCase()
   const f = format?.toLowerCase()
-  if (k && f) {
-    const narrowed = KIND_REGISTRY.get(`${k}:${f}`)
-    if (narrowed) return narrowed
-  }
-  if (f) {
-    const byFormat = KIND_REGISTRY.get(f)
-    if (byFormat) return byFormat
-  }
-  if (k) {
-    const base = KIND_REGISTRY.get(k)
-    if (base) return base
-  }
-  throw new UnknownKindError(kind, format)
+  if (k && f && KIND_REGISTRY.has(`${k}:${f}`)) return `${k}:${f}`
+  if (f && KIND_REGISTRY.has(f)) return f
+  if (k && KIND_REGISTRY.has(k)) return k
+  return undefined
 }
 
 /**

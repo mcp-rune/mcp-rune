@@ -408,6 +408,17 @@ export class BaseTool {
     }
   }
 
+  /**
+   * Throw, naming the attribute, when `attributes` hold a value a write of
+   * `modelName` must not carry (`ModelLayer.writeRefusal`), such as a `url`
+   * whose scheme is not http, https or mailto. Only the attributes given are
+   * checked; a tool that writes calls it before it sends anything.
+   */
+  refuseUnwritableAttributes(modelName: string, attributes: Record<string, unknown>): void {
+    const refusal = this.modelLayer?.(modelName).writeRefusal(attributes)
+    if (refusal) throw new Error(`The ${modelName} was not written: ${refusal.message}.`)
+  }
+
   /** Get model configuration */
   getModelConfig(modelName: string): ModelConfig | undefined {
     return this.models[modelName]

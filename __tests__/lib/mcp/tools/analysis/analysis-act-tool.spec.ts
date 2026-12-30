@@ -251,6 +251,55 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     })
   })
 
+  it('an id with ? or # adds no query or fragment to the path analysis_act writes to', async () => {
+    ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(2)
+    ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      'd-1?x=1',
+      'd-2#y'
+    ])
+    mockApiClient.delete.mockResolvedValue({})
+    const tool = new AnalysisActTool({
+      dataLayer: new ModelService({
+        apiClient: mockApiClient,
+        models: mockModels,
+        logger: mockLogger
+      }),
+      models: mockModels,
+      logger: mockLogger
+    })
+
+    await tool.execute({ analysis_id: 'audit-2026', model: 'deal', action: 'delete' })
+
+    expect(mockApiClient.delete.mock.calls.map(([path]) => path).sort()).toEqual([
+      'deals/d-1%3Fx%3D1',
+      'deals/d-2%23y'
+    ])
+  })
+
+  it('analysis_act refuses a url attribute whose scheme is not http, https or mailto', async () => {
+    const models = {
+      author: { api: { endpoint: 'authors' }, attributes: { website: { type: 'url' } } }
+    }
+    ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(1)
+    ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce(['a-1'])
+    const tool = new AnalysisActTool({
+      dataLayer: new ModelService({ apiClient: mockApiClient, models, logger: mockLogger }),
+      models,
+      logger: mockLogger
+    })
+
+    const result = await tool.execute({
+      analysis_id: 'audit-2026',
+      model: 'author',
+      action: 'update',
+      attributes: { website: 'javascript:alert(1)' }
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toMatch(/website must be an http, https or mailto URL/)
+    expect(mockApiClient.patch).not.toHaveBeenCalled()
+  })
+
   describe('partial failure', () => {
     it('caps sample_errors at 5 and reports accurate counts', async () => {
       ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(10)

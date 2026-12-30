@@ -425,6 +425,73 @@ describe('saving a new record', () => {
   })
 })
 
+describe('submitting a form once', () => {
+  async function openNewBook(server: Server) {
+    const opened = await open(server, 'new_model_app', { model: 'book', mode: 'form' })
+    expect(await opened.screen.findByRole('heading', { name: 'Create Books' })).toBeTruthy()
+    fireEvent.input(opened.screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Neuromancer' }
+    })
+    return opened
+  }
+
+  async function created(view: MountedView, screen: ReturnType<typeof within>) {
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book created'), {
+      container: view.document.body
+    })
+    // Long enough for a second call, had one been sent, to reach the server.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+
+  it('a second click on Done does not create the record twice', async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await openNewBook(server)
+    const done = screen.getByRole('button', { name: /Done/ })
+
+    fireEvent.click(done)
+    fireEvent.click(done)
+    await created(view, screen)
+
+    expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
+    const { records } = (await server.store.list('book')) as { records: unknown[] }
+    expect(records).toHaveLength(1)
+  })
+
+  it('Done stays disabled after a successful create', async () => {
+    const server = await startServer({ fixtures: { book: {} } })
+    const { view, screen } = await openNewBook(server)
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+
+    fireEvent.click(done)
+    await created(view, screen)
+    expect(done.disabled).toBe(true)
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Count Zero' }
+    })
+    expect(done.disabled).toBe(true)
+    fireEvent.click(done)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
+  })
+
+  it('an edit can be saved again once its save returns', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'edit_model_app', { model: 'book', record_id: '1' })
+    const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+    await waitFor(() => expect(title.value).toBe('Dune'), { container: view.document.body })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+
+    fireEvent.input(title, { target: { value: 'Dune Messiah' } })
+    fireEvent.click(done)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Book updated'), {
+      container: view.document.body
+    })
+
+    expect(done.disabled).toBe(false)
+  })
+})
+
 describe('data access for the default apps', () => {
   it('a server configured with models and a data layer shows records in the list view', async () => {
     const server = await startServer()
@@ -798,6 +865,27 @@ describe('handing a selection to the model', () => {
     expect(selections).toEqual([expect.objectContaining({ mode: 'filter', total: 2 })])
   })
 
+  it('a second click on Send in a picker stores one selection', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+    const sendButton = screen.getByRole('button', { name: /Send selection/ })
+
+    fireEvent.click(sendButton)
+    fireEvent.click(sendButton)
+    await waitFor(() => expect(view.modelContext.length).toBeGreaterThan(0), {
+      container: view.document.body
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(view.toolCalls.filter((call) => call.name === 'select_multi_records')).toHaveLength(1)
+    const listed = (await server.client.callTool({
+      name: 'get_selection',
+      arguments: {}
+    })) as CallToolResult
+    expect(JSON.parse((listed.content[0] as { text: string }).text).selections).toHaveLength(1)
+  })
+
   it("the selection view lists the caller's live selections and opens one by its handle", async () => {
     const server = await startServer()
     await selectBooks(server, ['1'])
@@ -811,6 +899,226 @@ describe('handing a selection to the model', () => {
 
     expect(await screen.findByRole('cell', { name: 'Hyperion' })).toBeTruthy()
     expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull()
+  })
+})
+
+describe('selecting every result', () => {
+  const DUNES: StubFixtures = {
+    book: {
+      '1': { id: '1', title: 'Dune' },
+      '2': { id: '2', title: 'Hyperion' },
+      '3': { id: '3', title: 'Dune Messiah' }
+    }
+  }
+
+  /** A book whose text search posts `{ q }` to `books/search`. */
+  class SearchableBook extends Book {
+    static override extensions = {
+      search: { ...Book.extensions.search, query: { endpoint: 'books/search' } }
+    }
+  }
+
+  /** A backend whose search endpoint answers the books whose title holds `q`. */
+  function searchingTitles(inner: DataLayer): DataLayer {
+    return Object.assign(Object.create(inner) as DataLayer, {
+      async dispatch(
+        method: string,
+        url: string,
+        body?: Record<string, unknown>,
+        params?: Record<string, unknown>
+      ) {
+        if (method !== 'POST' || url !== 'books/search') {
+          return inner.dispatch(method, url, body, params)
+        }
+        const {
+          q = '',
+          page = 1,
+          per_page: perPage = 20
+        } = body as {
+          q?: string
+          page?: number
+          per_page?: number
+        }
+        const { records } = await inner.listNormalized('book', undefined, {
+          page: 1,
+          perPage: 1000
+        })
+        const matched = records.filter((r) =>
+          String(r.title).toLowerCase().includes(q.toLowerCase())
+        )
+        return {
+          data: matched.slice((page - 1) * perPage, page * perPage),
+          meta: { page, per_page: perPage, total: matched.length }
+        }
+      }
+    })
+  }
+
+  it('Select all after a text search selects only the records the search matched', async () => {
+    const server = await startServer({
+      fixtures: DUNES,
+      models: { book: SearchableBook },
+      wrapDataLayer: searchingTitles
+    })
+    const { view, screen } = await open(server, 'find_model_app', {
+      model: 'book',
+      query: 'dune',
+      per_page: 1
+    })
+    const [header] = await screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('link', { name: /Select all 2 results/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+    await view.waitForToolCall('select_find_records')
+    await waitFor(() => expect(view.modelContext).toHaveLength(1), {
+      container: view.document.body
+    })
+    const selectionId = handedSelectionId(view)
+
+    expect(await getSelection(server, selectionId)).toMatchObject({
+      mode: 'filter',
+      query: 'dune',
+      total: 2
+    })
+    const materialized = (await server.client.callTool({
+      name: 'materialize_selection',
+      arguments: { selectionId }
+    })) as CallToolResult
+    expect(materialized.isError).toBeFalsy()
+    expect((await getSelection(server, selectionId)).ids.sort()).toEqual(['1', '3'])
+  })
+  it('the selection view names the text query a filter selection was made under', async () => {
+    const server = await startServer({
+      fixtures: DUNES,
+      models: { book: SearchableBook },
+      wrapDataLayer: searchingTitles
+    })
+    const found = await open(server, 'find_model_app', {
+      model: 'book',
+      query: 'dune',
+      per_page: 1
+    })
+    const [header] = await found.screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(found.screen.getByRole('link', { name: /Select all 2 results/ }))
+    fireEvent.click(found.screen.getByRole('button', { name: /Replace/ }))
+    await waitFor(() => expect(found.view.modelContext).toHaveLength(1), {
+      container: found.view.document.body
+    })
+
+    const { screen } = await open(server, 'view_selection_app', {
+      selectionId: handedSelectionId(found.view)
+    })
+
+    expect(await screen.findByText('dune')).toBeTruthy()
+    expect(screen.getByText('Search')).toBeTruthy()
+  })
+})
+
+describe('a failed read', () => {
+  it('a filter whose read failed is not what Select all stores', async () => {
+    const server = await startServer({
+      fixtures: {
+        book: {
+          '1': { id: '1', title: 'Dune', status: 'reading' },
+          '2': { id: '2', title: 'Hyperion', status: 'unread' },
+          '3': { id: '3', title: 'Dune Messiah', status: 'reading' }
+        }
+      }
+    })
+    let readsFail = false
+    const view = await mountView(bundleHtml('find-model-app'), async (call) =>
+      readsFail && call.name === 'find_model_app'
+        ? { isError: true, content: [{ type: 'text', text: 'Backend down' }] }
+        : (server.client.callTool(call) as Promise<CallToolResult>)
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    const args = { model: 'book', filters: { status: 'reading' }, per_page: 1 }
+    await view.sendToolInput(args)
+    await view.sendToolResult(
+      (await server.client.callTool({ name: 'find_model_app', arguments: args })) as CallToolResult
+    )
+    const [header] = await screen.findAllByRole('row')
+    fireEvent.click(within(header).getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('link', { name: /Select all 2 results/ }))
+    expect(screen.getByText('All 2 selected')).toBeTruthy()
+
+    readsFail = true
+    const filters = screen.getByRole('button', { name: /Filters/ })
+    fireEvent.click(filters)
+    const popover = within(controlledBy(filters))
+    fireEvent.change(popover.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'unread' }
+    })
+    fireEvent.click(popover.getByRole('button', { name: 'Apply' }))
+    await view.waitForToolCall('find_model_app')
+    expect((await screen.findByRole('alert')).textContent).toContain('Backend down')
+
+    fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+    await view.waitForToolCall('select_find_records')
+    await waitFor(() => expect(view.modelContext).toHaveLength(1), {
+      container: view.document.body
+    })
+
+    expect(await getSelection(server, handedSelectionId(view))).toMatchObject({
+      mode: 'filter',
+      filters: { status: 'reading' },
+      total: 2
+    })
+  })
+})
+
+describe('the pager', () => {
+  it('pager values from the backend are shown as numbers, never as markup', async () => {
+    const server = await startServer()
+    const view = await mountView(
+      bundleHtml('find-model-app'),
+      (call) => server.client.callTool(call) as Promise<CallToolResult>
+    )
+    views.push(view)
+    const screen = within(view.document.body)
+    await view.sendToolInput({ model: 'book' })
+    const result = (await server.client.callTool({
+      name: 'find_model_app',
+      arguments: { model: 'book' }
+    })) as CallToolResult
+    const [first, ...rest] = result.content as Array<{ type: 'text'; text: string }>
+    const payload = JSON.parse(first.text)
+    payload.pagination = {
+      page: '2<img id="page-markup">',
+      per_page: '<img id="per-page-markup">',
+      total: '45<img id="total-markup">'
+    }
+    await view.sendToolResult({
+      ...result,
+      content: [{ type: 'text', text: JSON.stringify(payload) }, ...rest]
+    })
+
+    expect(await screen.findByRole('cell', { name: 'Dune' })).toBeTruthy()
+    expect(view.document.querySelector('#pagination img')).toBeNull()
+    expect(view.document.getElementById('page-info')!.textContent).toMatch(
+      /^Page \d+( of \d+ · \d+ records)?$/
+    )
+  })
+})
+
+describe('the multi-pick view', () => {
+  it('the multi-pick view says how many of the total it shows', async () => {
+    const books = Object.fromEntries(
+      Array.from({ length: 450 }, (_, i) => [String(i), { id: String(i), title: `Book ${i}` }])
+    )
+    const server = await startServer({ fixtures: { book: books } })
+    const { screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+
+    expect(await screen.findByText('Showing 200 of 450')).toBeTruthy()
+  })
+
+  it('a multi-pick holding every record says how many there are', async () => {
+    const server = await startServer()
+    const { screen } = await open(server, 'multi_pick_model_app', { model: 'book' })
+
+    expect(await screen.findByText('2 records available')).toBeTruthy()
   })
 })
 
