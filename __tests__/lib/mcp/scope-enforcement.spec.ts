@@ -314,8 +314,9 @@ describe('scope enforcement on the HTTP transport', () => {
 
     const refused = await postRpc(baseUrl, 'tools/call', call, authServer.issueToken('tasks:read'))
     expect(refused.status).toBe(403)
+    // A 2025-11-25 client's challenge names the scope it needs and the ones it holds.
     expect(refused.headers.get('www-authenticate')).toContain(
-      'Bearer error="insufficient_scope", scope="books:read"'
+      'Bearer error="insufficient_scope", scope="books:read tasks:read"'
     )
 
     const client = await connectWithToken(baseUrl, authServer.issueToken('books:read'))
