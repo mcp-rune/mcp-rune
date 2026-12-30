@@ -276,6 +276,35 @@ describe('authorization server discovery on the HTTP transport', () => {
     ])
   })
 
+  it('an advertised endpoint that is not an absolute URL is treated as not advertised, never forwarded to', async () => {
+    const { baseUrl, authServer } = await serve({
+      metadataFields: {
+        authorization_endpoint: 'javascript:alert(1)',
+        token_endpoint: '/token',
+        registration_endpoint: 'register'
+      }
+    })
+    authServer.registerClient('nightly-sync', 'sync-secret', 'books:read')
+
+    const authorize = await fetch(`${baseUrl}/oauth/authorize?response_type=code`, {
+      redirect: 'manual'
+    })
+    const token = await fetch(`${baseUrl}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'client_credentials' }).toString()
+    })
+    const register = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'bookshelf-client' })
+    })
+
+    expect([authorize.status, token.status, register.status]).toEqual([404, 404, 404])
+    expect(authorize.headers.get('location')).toBeNull()
+    expect(authServer.tokensIssued).toBe(0)
+  })
+
   it('the authorize, token and register routes forward to the endpoints the authorization server advertises', async () => {
     const { baseUrl, authServer } = await serve()
     authServer.registerClient('nightly-sync', 'sync-secret', 'books:read')

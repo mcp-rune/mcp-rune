@@ -27,7 +27,9 @@
  * they serve clients configured with them by hand. Each forwards to the
  * endpoint the discovered authorization server's metadata advertises
  * (`authorization_endpoint`, `token_endpoint`, `registration_endpoint`),
- * answers 404 when it advertises none, and 503 while it cannot be discovered. A Client ID Metadata
+ * answers 404 when it advertises none it may be sent to (an absolute
+ * `https:` URL, or `http:` where a plain-HTTP authorization server is
+ * allowed), and 503 while it cannot be discovered. A Client ID Metadata
  * Document for a client hosted on this server's origin is the opt-in `cimd`
  * extension (`src/extensions/cimd.ts`).
  *
@@ -274,6 +276,13 @@ interface OAuthRouterConfig {
    * via `buildResourceMetadataUrl()` regardless of this flag.
    */
   serveProtectedResourceMetadata?: boolean
+  /**
+   * Whether the proxies may forward to an `http:` endpoint the authorization
+   * server advertises; otherwise only `https:` ones. `HttpServer` sets it
+   * outside production, or with `allowPlainHttpAuthorizationServer`. Off by
+   * default.
+   */
+  allowPlainHttpEndpoints?: boolean
 }
 
 /**
@@ -288,7 +297,8 @@ interface OAuthRouterConfig {
 export function createOAuthRouter({
   oauth,
   mcpName,
-  serveProtectedResourceMetadata = true
+  serveProtectedResourceMetadata = true,
+  allowPlainHttpEndpoints = false
 }: OAuthRouterConfig): Router {
   if (!oauth.resourceUri) {
     throw new Error(
@@ -367,15 +377,21 @@ export function createOAuthRouter({
 
   /**
    * The endpoint the discovered authorization server's metadata advertises
-   * under `field`, or `undefined` when it advertises none. Discovery that
-   * fails throws `AuthorizationServerUnavailableError`, which the error
+   * under `field`, or `undefined` when it advertises none it may be sent to:
+   * only an absolute `https:` URL, or an `http:` one with
+   * `allowPlainHttpEndpoints`. Anything else (a relative URL, another scheme)
+   * is not forwarded to, nor redirected to. No origin check: an
+   * authorization server may serve its endpoints on other hosts. Discovery
+   * that fails throws `AuthorizationServerUnavailableError`, which the error
    * middleware answers with 503.
    */
+  const allowedProtocols = allowPlainHttpEndpoints ? ['https:', 'http:'] : ['https:']
   const advertisedEndpoint = async (
     field: 'authorization_endpoint' | 'token_endpoint' | 'registration_endpoint'
   ): Promise<string | undefined> => {
     const endpoint = (await oauth.getConfig()).serverMetadata()[field]
-    return typeof endpoint === 'string' ? endpoint : undefined
+    if (typeof endpoint !== 'string' || !URL.canParse(endpoint)) return undefined
+    return allowedProtocols.includes(new URL(endpoint).protocol) ? endpoint : undefined
   }
 
   /** Answer a route whose endpoint the authorization server does not advertise. */

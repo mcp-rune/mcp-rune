@@ -657,6 +657,59 @@ describe('lib/mcp/middleware/oauth-router', () => {
       })
     })
 
+    describe('advertised endpoints over plain HTTP', () => {
+      const plainHttpRouter = (allowPlainHttpEndpoints?: boolean) =>
+        createOAuthRouter({
+          oauth: {
+            ...mockOauth,
+            getConfig: vi.fn().mockResolvedValue({
+              serverMetadata: () => ({
+                issuer: 'https://identity.example.com',
+                authorization_endpoint: 'http://identity.example.com/oauth/authorize',
+                token_endpoint: 'http://identity.example.com/oauth/token',
+                registration_endpoint: 'http://identity.example.com/oauth/register'
+              })
+            })
+          },
+          mcpName: 'test-mcp',
+          ...(allowPlainHttpEndpoints !== undefined && { allowPlainHttpEndpoints })
+        })
+
+      it('a plain-HTTP advertised endpoint is not forwarded to where a plain-HTTP authorization server is not allowed', async () => {
+        const router = plainHttpRouter()
+        const request = {
+          body: {},
+          query: {},
+          headers: { authorization: 'Basic Y2xpZW50OnNlY3JldA==' }
+        }
+
+        await findRouteHandler(router, 'get', '/oauth/authorize')(request, mockRes, mockNext)
+        await findRouteHandler(router, 'post', '/oauth/token')(request, mockRes, mockNext)
+        await findRouteHandler(router, 'post', '/oauth/register')(request, mockRes, mockNext)
+
+        expect(mockRes.status.mock.calls).toEqual([[404], [404], [404]])
+        expect(mockRes.redirect).not.toHaveBeenCalled()
+        expect(mockAxios.post).not.toHaveBeenCalled()
+      })
+
+      it('a plain-HTTP advertised endpoint is forwarded to where a plain-HTTP authorization server is allowed', async () => {
+        mockAxios.post.mockResolvedValue({ status: 200, data: {} })
+        const router = plainHttpRouter(true)
+
+        await findRouteHandler(router, 'post', '/oauth/token')(
+          { body: {}, headers: {} },
+          mockRes,
+          mockNext
+        )
+
+        expect(mockAxios.post).toHaveBeenCalledWith(
+          'http://identity.example.com/oauth/token',
+          expect.anything(),
+          expect.anything()
+        )
+      })
+    })
+
     describe('POST /oauth/register', () => {
       it('answers 404 and forwards nothing when the authorization server advertises no registration endpoint', async () => {
         const withoutRegistration = createOAuthRouter({

@@ -414,7 +414,8 @@ export class HttpServer {
       const oauthRouter = createOAuthRouter({
         oauth: this.oauth,
         mcpName: this.mcp.name,
-        serveProtectedResourceMetadata: this.pathPrefix === ''
+        serveProtectedResourceMetadata: this.pathPrefix === '',
+        allowPlainHttpEndpoints: this._plainHttpAuthorizationServer
       })
       if (this.pathPrefix) {
         this.app.use(

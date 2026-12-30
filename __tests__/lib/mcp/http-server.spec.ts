@@ -188,7 +188,9 @@ describe('lib/mcp/http-server', () => {
       expect(createOAuthRouter).toHaveBeenCalledWith({
         oauth: mockOauth,
         mcpName: 'test-mcp',
-        serveProtectedResourceMetadata: true
+        serveProtectedResourceMetadata: true,
+        // Outside production a plain-HTTP authorization server is allowed.
+        allowPlainHttpEndpoints: true
       })
     })
 
