@@ -499,7 +499,9 @@ import {
 const app = new App({ name: 'App Name', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const data = JSON.parse(result.content.find((c) => c.type === 'text').text)
+  // The view's data is in structuredContent; a server that sends none puts it as JSON in content
+  const data =
+    result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
   // Render from data (schema, records, etc.)
 }
 
@@ -527,7 +529,9 @@ import {
 const app = new App({ name: 'App Name', version: '1.0.0' })
 
 app.ontoolresult = (result) => {
-  const data = JSON.parse(result.content.find((c) => c.type === 'text').text)
+  // The view's data is in structuredContent; a server that sends none puts it as JSON in content
+  const data =
+    result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
   // Render from data (schema, records, etc.)
 }
 
@@ -1073,83 +1077,61 @@ A single `find_model_app` handles every browseable scenario — plain list, text
 
 ## 15. Tool Response Pattern: UI Data vs LLM Context
 
-When an MCP App tool returns `{ content: [...] }`, the host delivers **all** content blocks to the LLM conversation context. If the tool returns full JSON (records, schemas, workflow definitions), that entire payload ends up in the LLM context — even though the user already sees the data rendered in the app UI.
+An MCP App tool's result has two channels ([the apps record](../../adr/apps.md)): `content` is what the host shows the model, and `structuredContent` is what it hands the view. Every app tool whose result a view renders declares an `outputSchema` and puts the view's data in `structuredContent`, with a short summary first in `content`, so the model is not handed the records, the schema and the form options the user already sees.
 
-### Two Strategies
-
-#### Strategy A: Two-Block Response (data tools)
-
-For tools where the LLM needs the data for follow-up (e.g., record lists, search results), return two blocks:
-
-| Block            | Audience         | Content                                           |
-| ---------------- | ---------------- | ------------------------------------------------- |
-| 1st `text` block | UI app + LLM     | Full JSON payload: schema, records, metadata      |
-| 2nd `text` block | LLM context only | Minimal summary: count, status, interaction hints |
+| Channel             | Audience  | Content                                           |
+| ------------------- | --------- | ------------------------------------------------- |
+| `content`           | the model | the summary: count, status, interaction hints     |
+| `structuredContent` | the view  | the payload: schema, records, pagination, options |
 
 ```js file=examples/mcp-apps-architecture-14.js
 return {
-  content: [
-    { type: 'text', text: JSON.stringify({ schema, records, pagination }) },
-    {
-      type: 'text',
-      text: `${totalRecords} records displayed. Do not repeat or summarize the data.`
-    }
-  ]
+  content: [{ type: 'text', text: summary }],
+  structuredContent: { schema, records, pagination }
 }
 ```
 
 ```ts file=examples/mcp-apps-architecture-14.ts
 return {
-  content: [
-    { type: 'text', text: JSON.stringify({ schema, records, pagination }) },
-    {
-      type: 'text',
-      text: `${totalRecords} records displayed. Do not repeat or summarize the data.`
-    }
-  ]
+  content: [{ type: 'text', text: summary }],
+  structuredContent: { schema, records, pagination }
 }
 ```
 
-The client-side app reads only the first text block via `.find()`:
+A view reads `structuredContent`, and the JSON in the first text block when there is none, as a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.js`:
 
 ```js file=src/data.js
-const data = JSON.parse(result.content.find((c) => c.type === 'text').text)
+const data =
+  result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
 ```
 
 ```ts file=src/data.ts
-const data = JSON.parse(result.content.find((c) => c.type === 'text').text)
+const data =
+  result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
 ```
 
-#### Strategy B: Paired Data Tool (display-only tools)
+A host known not to render views has no view to hand `structuredContent` to, and may not show it to the model: the registry lists it each such tool without its `outputSchema`, and returns the payload as JSON text first in `content`, then the summary, so the model reads the records itself. A host that renders views, or whose support is unknown, gets the two channels.
 
-For tools where the LLM does NOT need the data (e.g., workflow panel, dashboards), the framework pairs two tools: an LLM-visible app tool that returns only a summary, and a `visibility: ['app']` data tool the iframe calls for the full payload. App-initiated `callServerTool` results do **not** enter the LLM context, and the `['app']` visibility keeps the data tool out of the LLM's tool list entirely.
+Every error path of an app tool returns `isError: true`: the SDK checks a complete result against the declared `outputSchema`, and answers one without the structured content it declares with its own validation error, not the app's reason.
 
-**Server-side** — `createWorkflowPanelApp` returns the `[panelApp, dataApp]` pair:
+### The workflow panel
+
+`workflow_panel_app` returns its workflows in `structuredContent`, so the panel renders its cards from the result the host hands it, with no call back to the server. Its data tool, `workflow_panel_app_data` (`visibility: ['app']`), stays for one release: a host that cached the earlier view calls it at connect time, and the panel calls it when a result carries no workflows.
 
 ```js file=examples/mcp-apps-architecture-16.js
 const panelApp = {
   toolName: 'workflow_panel_app',
   resourceUri: `ui://${namespace}/workflow-panel-app`,
-  // LLM-initiated: minimal summary only
+  outputSchema: { type: 'object', properties: { workflows: { type: 'array' } } },
   handleToolCall() {
     return Promise.resolve({
       content: [
         { type: 'text', text: `Workflow panel displayed with ${workflows.length} workflows.` }
-      ]
+      ],
+      structuredContent: { workflows }
     })
   },
   getHtml
-}
-
-const dataApp = {
-  toolName: 'workflow_panel_app_data',
-  visibility: ['app'], // never offered to the LLM; no resourceUri — tool only
-  // App-initiated: full data, invisible to the LLM
-  handleToolCall() {
-    return Promise.resolve({
-      content: [{ type: 'text', text: JSON.stringify({ workflows }) }]
-    })
-  }
 }
 ```
 
@@ -1157,47 +1139,17 @@ const dataApp = {
 const panelApp = {
   toolName: 'workflow_panel_app',
   resourceUri: `ui://${namespace}/workflow-panel-app`,
-  // LLM-initiated: minimal summary only
+  outputSchema: { type: 'object', properties: { workflows: { type: 'array' } } },
   handleToolCall() {
     return Promise.resolve({
       content: [
         { type: 'text', text: `Workflow panel displayed with ${workflows.length} workflows.` }
-      ]
+      ],
+      structuredContent: { workflows }
     })
   },
   getHtml
 }
-
-const dataApp = {
-  toolName: 'workflow_panel_app_data',
-  visibility: ['app'], // never offered to the LLM; no resourceUri — tool only
-  // App-initiated: full data, invisible to the LLM
-  handleToolCall() {
-    return Promise.resolve({
-      content: [{ type: 'text', text: JSON.stringify({ workflows }) }]
-    })
-  }
-}
-```
-
-**Client-side** — the iframe fetches from the data tool at connect time:
-
-```js file=src/response.js
-const response = await app.callServerTool({
-  name: 'workflow_panel_app_data',
-  arguments: {}
-})
-const data = JSON.parse(response.content.find((c) => c.type === 'text').text)
-renderWorkflows(data.workflows)
-```
-
-```ts file=src/response.ts
-const response = await app.callServerTool({
-  name: 'workflow_panel_app_data',
-  arguments: {}
-})
-const data = JSON.parse(response.content.find((c) => c.type === 'text').text)
-renderWorkflows(data.workflows)
 ```
 
 ### Summary Block Guidelines
@@ -1208,10 +1160,13 @@ renderWorkflows(data.workflows)
 - Mention interactive capabilities (selection, card clicks, pagination)
 - Keep to 1-3 sentences — the goal is minimal LLM context overhead
 
-### Apps by Strategy
+### What each app tells the model
 
-| Strategy | App | LLM Context |
-| --- | --- | --- |
-| A (two-block) | `find_model_app` | JSON + record count + filter/query summary |
-| A (two-block) | `view_selection_app` | JSON + selection state + management hint |
-| B (paired data tool) | `workflow_panel_app` | Summary only; data via `workflow_panel_app_data` (`visibility: ['app']`) |
+| App | `content`, for a host that renders views or may |
+| --- | --- |
+| `find_model_app` | record count, filter and query summary, the ids |
+| `show_model_app` | record count and the ids |
+| `view_selection_app` | selection state and a management hint |
+| `pick_model_app` / `multi_pick_model_app` | what was searched, and that the user picks in the view |
+| `new_model_app` / `edit_model_app` | that the form is open and the user submits it there |
+| `workflow_panel_app` | the workflow count |

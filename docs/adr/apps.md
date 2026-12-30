@@ -16,6 +16,18 @@ A deployer's kind registers its behaviour on the server, and its functions never
 
 `ClientIdentity.rendersViews` is `true` when the capabilities include the extension with the app MIME type, `false` when they were declared without it, and absent when none were seen, as for a 2025-11-25 request over HTTP; `createServer` hands it to the `AppRegistry`, and every handler's context carries it. A host known to render gets every app tool, the view, and a result saying the user sees the records, its payload marked `transient`. A host known not to render gets no tool whose visibility lacks `model` and no app marked `listedWithoutViews: false` (the pickers, the forms and the workflow panel, whose outcome `find_records`, `create_model`, `update_model` and `suggest_workflow` reach), and a result telling the model to present the records, nothing `transient`. An unknown host gets every tool and the view, and a result saying the records may not have been shown, so the model gives the count and the ids; nothing is `transient`. App-only tools stay listed to an unknown host, since hiding them would take the pickers and forms from hosts that render them, VS Code over HTTP among them.
 
+### An app result carries the view's data in `structuredContent` and a summary for the model in `content`.
+
+Every app tool whose result a view renders declares an `outputSchema` (`AppDefinition.outputSchema`, passed through `AppToolRegistration` to the SDK) and returns the view's data in `structuredContent`, with the summary of `format-summary.ts` first in `content`; the forms word theirs with `formatFormSummary`, so the model is told not to list the fields and to wait for the user. A host known not to render views is listed the tool without the schema and gets the data as JSON text first in `content`, then the summary, since it has no view to hand `structuredContent` to and may not show it to the model. Every error path is an `isError` result through `appError`, since the SDK answers a complete result without the declared structured content with its own validation error; `new_model_app` with unresolved required associations is one, and opens no form. `readToolResult` reads `structuredContent` and falls back to the JSON in `content`, for a view a host cached before this shape and a server older than it. The workflow panel's workflows ride in its own result, so it renders without a second call; `workflow_panel_app_data` stays for one release, for a cached panel. Helper tools a view calls (the selection and form-data tools) keep their JSON text, and the `transient` mark stays where the host renders views.
+
+### An app result carries only what its view shows.
+
+The find view's records carry `id` and its columns, the edit form's defaults the fields it renders and `id`, an ids-mode selection its count and not its ids, and a form reads at most 400 association options in all, shared evenly between its association fields and at most 200 for one. A view that needs more asks for it through its own calls, as the pickers search and the selection view pages.
+
+### A view's first paint is a skeleton.
+
+Each bundled view's HTML paints grey bars, `.mr-skeleton` in a container marked `aria-busy="true"`, where its content will be, and its own name as its title, until its tool result replaces them; no view shows "Loading…" text. The bars hold still under `prefers-reduced-motion`.
+
 ### A view declares what it loads, and the bundled views load nothing.
 
 `AppDefinition.ui` (`AppResourcePolicy`, after the dated revision's `UIResourceMeta`) declares CSP domains, permissions, a border preference and a dedicated origin, served as `_meta.ui` on the `resources/read` content item; `domain` passes through as given, since each host sets its format. Every bundled view declares no CSP domains and `prefersBorder: true`, and a test over the built bundles fails on an origin a view's policy does not cover. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
@@ -45,7 +57,17 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 - One `light-dark()` declaration per token: the light and dark blocks give the same result under the `data-theme` and `color-scheme` that `applyDocumentTheme` sets, and the test DOM evaluates them but not `light-dark()`.
 - Bundling a font, declaring a font service in each policy, or loading the runtime from a CDN: blocked by the default policy, or a third-party request per view a host may block.
 
+- The payload in both channels, JSON in `content` and `structuredContent`: the model is handed again what the user sees, which the channel split exists to stop.
+- The payload in `_meta` or a resource the view reads: neither is the channel the dated revision gives a view's data, and a host may drop `_meta`.
+- Leaving the error paths without `isError`: the SDK replaces their reason with its schema validation error.
+- `structuredContent` for a host known not to render views: it has no view to read it, and a host may not show it to the model.
+- Removing `workflow_panel_app_data` with this change: a host's cached panel calls it at connect time.
+- A per-field option cap without a form total: a form with many associations multiplies it.
+- A spinner or "Loading…" text as first paint: a skeleton shows the shape of what is coming and changes the layout least when it arrives.
+
 ## Left open
+
+- Removing `workflow_panel_app_data`: in the release after the panel's result carries its workflows.
 
 - View-provided tools (`appCapabilities.tools`), in the dated revision: reopen when a view has state the model should change, the find view's filters first.
 - View state persistence, entrypoints, metadata on the `resources/list` entry, file download, the teardown request and sampling from a view: draft only, each reopens when a dated revision includes it and a view needs it.
@@ -56,4 +78,4 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.js`) and 
 
 ## References
 
-`src/mcp/apps/lib/registry.ts`, `src/mcp/apps/lib/format-summary.ts`, `src/mcp/apps/shared/kind-renderers.ts`, `src/mcp/apps/shared/base.css`, `src/mcp/apps/shared/apps-client.js`; `__tests__/lib/mcp/apps/kind-renderers.spec.ts`, `__tests__/lib/mcp/apps/views/bundled-views.spec.ts`, `__tests__/lib/mcp/apps/views/palette-contrast.spec.ts`, `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts`.
+`src/mcp/apps/lib/registry.ts`, `src/mcp/apps/lib/format-summary.ts`, `src/mcp/apps/lib/helpers.ts`, `src/mcp/apps/lib/app-form-helpers.ts`, `src/mcp/apps/shared/app-init.js`, `src/mcp/apps/shared/kind-renderers.ts`, `src/mcp/apps/shared/base.css`, `src/mcp/apps/shared/apps-client.js`; `__tests__/lib/mcp/apps/kind-renderers.spec.ts`, `__tests__/lib/mcp/apps/views/bundled-views.spec.ts`, `__tests__/lib/mcp/apps/views/palette-contrast.spec.ts`, `__tests__/lib/mcp/apps/views/bundle-budget.spec.ts`, `__tests__/lib/mcp/apps/app-results.spec.ts`.
