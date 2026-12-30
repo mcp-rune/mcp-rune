@@ -161,7 +161,14 @@ describe('authorization discovery from the 401', () => {
       const result = await client.callTool({ name: 'list_books', arguments: {} })
 
       expect(result.content).toEqual([{ type: 'text', text: 'Dune' }])
-      expect(server.authServer.metadataRequests).not.toContain('/.well-known/openid-configuration')
+      // The OpenID Connect URL was asked and found nothing; the RFC 8414 document answered.
+      const answered = (document: string) =>
+        server!.authServer.metadataRequests
+          .filter(({ path }) => path === `/.well-known/${document}`)
+          .map(({ status }) => status)
+      expect(answered('openid-configuration')).toContain(404)
+      expect(answered('openid-configuration')).not.toContain(200)
+      expect(answered('oauth-authorization-server')).toContain(200)
       await client.close()
     }
   )

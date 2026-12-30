@@ -63,10 +63,19 @@ export interface RecordedExchange {
 /** A well-known metadata document an authorization server may publish. */
 export type MetadataDocument = 'openid-configuration' | 'oauth-authorization-server'
 
+/** How the OpenID Connect URL answers in place of its document. */
+export type UnusableDocument = 'redirect' | 'html' | 'not-metadata' | 'no-content' | 'server-error'
+
+/** One request for a well-known metadata URL, and the status it was answered with. */
+export interface MetadataRequest {
+  path: string
+  status: number
+}
+
 export interface AuthorizationServerStub {
   url: string
-  /** The path of every well-known metadata document requested, oldest first. */
-  readonly metadataRequests: readonly string[]
+  /** Every request for a well-known metadata URL, served or not, oldest first. */
+  readonly metadataRequests: readonly MetadataRequest[]
   /** The `issuer` its metadata carries. */
   issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
@@ -95,6 +104,10 @@ export interface AuthorizationServerStubOptions {
   backends?: readonly string[]
   /** The metadata documents it publishes; both by default. */
   metadataDocuments?: readonly MetadataDocument[]
+  /** How the OpenID Connect URL answers instead of serving its document; it serves it by default. */
+  openidConfiguration?: UnusableDocument
+  /** Fields its metadata carries over the defaults, such as an endpoint advertised elsewhere. */
+  metadataFields?: Record<string, unknown>
 }
 
 export async function startAuthorizationServerStub(
@@ -102,7 +115,9 @@ export async function startAuthorizationServerStub(
   {
     issuer = (url) => url,
     backends = [],
-    metadataDocuments = ['openid-configuration', 'oauth-authorization-server']
+    metadataDocuments = ['openid-configuration', 'oauth-authorization-server'],
+    openidConfiguration,
+    metadataFields = {}
   }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<
@@ -138,7 +153,8 @@ export async function startAuthorizationServerStub(
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'client_credentials', TOKEN_EXCHANGE_GRANT],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+    ...metadataFields
   }
 
   const issueToken = (scope?: string, claims: TokenClaims = {}): string => {
@@ -156,10 +172,33 @@ export async function startAuthorizationServerStub(
     return token
   }
 
-  const metadataRequests: string[] = []
+  const metadataRequests: MetadataRequest[] = []
+  app.use('/.well-known', (req, res, next) => {
+    res.on('finish', () => metadataRequests.push({ path: req.originalUrl, status: res.statusCode }))
+    next()
+  })
+  if (openidConfiguration) {
+    app.get('/.well-known/openid-configuration', (_req, res) => {
+      switch (openidConfiguration) {
+        case 'redirect':
+          res.redirect(`${url}/.well-known/oauth-authorization-server`)
+          return
+        case 'html':
+          res.type('html').send('<!DOCTYPE html><html><body>Sign in</body></html>')
+          return
+        case 'not-metadata':
+          res.json({ status: 'ok' })
+          return
+        case 'no-content':
+          res.status(204).end()
+          return
+        case 'server-error':
+          res.status(500).json({ error: 'server_error' })
+      }
+    })
+  }
   for (const document of metadataDocuments) {
-    app.get(`/.well-known/${document}`, (req, res) => {
-      metadataRequests.push(req.path)
+    app.get(`/.well-known/${document}`, (_req, res) => {
       res.json(metadata)
     })
   }

@@ -119,14 +119,17 @@ export class IssuerMismatchError extends Error {
 }
 
 /**
- * Whether a discovery failed because the authorization server has no such
- * document: it answered the well-known URL with a 4xx status. A server error,
- * a network failure or a timeout is not an absent document, and is not
- * retried at another URL.
+ * Whether a discovery failed because the authorization server answered
+ * without a usable document: any answer the discovery library refuses
+ * (another status such as a 4xx, a redirect, which it does not follow, or
+ * 204; a body that is not JSON; JSON that is not metadata), except a server
+ * error. A server error, a timeout or a network failure means the server is
+ * unavailable, and is not retried at another URL.
  */
 function isAbsentDocument(err: unknown): boolean {
-  const cause = err instanceof Error && err.name === 'ClientError' ? err.cause : undefined
-  return cause instanceof Response && cause.status >= 400 && cause.status < 500
+  if (!(err instanceof Error) || err.name !== 'ClientError') return false
+  if ((err as { code?: unknown }).code === 'OAUTH_TIMEOUT') return false
+  return !(err.cause instanceof Response && err.cause.status >= 500)
 }
 
 function hasExpired({ exp }: client.IntrospectionResponse): boolean {

@@ -239,13 +239,41 @@ describe('authorization server discovery on the HTTP transport', () => {
     })
   })
 
+  it.each(['redirect', 'html', 'not-metadata', 'no-content'] as const)(
+    'an authorization server whose OpenID Connect URL answers with no usable document (%s) is discovered from its RFC 8414 metadata',
+    async (openidConfiguration) => {
+      const { baseUrl, authServer } = await serve({ openidConfiguration })
+
+      const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+      expect(reply.status).toBe(200)
+      expect((await reply.json()).authorization_servers).toEqual([authServer.issuer])
+      expect(authServer.metadataRequests.map(({ path }) => path)).toContain(
+        '/.well-known/oauth-authorization-server'
+      )
+    }
+  )
+
+  it('an authorization server whose OpenID Connect URL answers a server error is not asked for RFC 8414 metadata', async () => {
+    const { baseUrl, authServer } = await serve({ openidConfiguration: 'server-error' })
+
+    const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+    expect(reply.status).toBe(503)
+    expect(authServer.metadataRequests).toEqual([
+      { path: '/.well-known/openid-configuration', status: 500 }
+    ])
+  })
+
   it('an authorization server that publishes both forms is discovered from the OpenID Connect document', async () => {
     const { baseUrl, authServer } = await serve()
 
     const { authorization_servers } = await discoverProtectedResource(baseUrl)
 
     expect(authorization_servers).toEqual([authServer.issuer])
-    expect(authServer.metadataRequests).toEqual(['/.well-known/openid-configuration'])
+    expect(authServer.metadataRequests).toEqual([
+      { path: '/.well-known/openid-configuration', status: 200 }
+    ])
   })
 
   it('the authorize, token and register routes forward to the endpoints the authorization server advertises', async () => {
