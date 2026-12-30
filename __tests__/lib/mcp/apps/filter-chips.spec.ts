@@ -16,7 +16,7 @@ import {
   formatRangeValue,
   renderFilterChips
 } from '#src/mcp/apps/shared/filter-chips.js'
-import { pluralize, shownSummary } from '#src/mcp/apps/shared/helpers.js'
+import { pluralize, required, shownSummary } from '#src/mcp/apps/shared/helpers.js'
 
 describe('formatFilterValue', () => {
   it('humanizes an enum value, and each value of a list', () => {
@@ -100,5 +100,18 @@ describe('the words of a list summary', () => {
     expect(shownSummary({ shown: 1, total: 1, model: 'reading_list' })).toBe(
       'Showing 1 of 1 reading list'
     )
+  })
+})
+
+describe('required', () => {
+  it('answers a value that is there, an empty one included', () => {
+    expect(required('book', 'model')).toBe('book')
+    expect(required('', 'model')).toBe('')
+    expect(required(0, 'total')).toBe(0)
+  })
+
+  it('throws, naming what is missing, for a value a result did not carry', () => {
+    expect(() => required(null, 'model')).toThrow(new TypeError('The view has no model'))
+    expect(() => required(undefined, 'options')).toThrow(new TypeError('The view has no options'))
   })
 })

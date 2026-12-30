@@ -14,7 +14,7 @@ import {
   showLoadError
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
-import { byId, humanize, shownSummary } from '../../shared/helpers.js'
+import { byId, humanize, required, shownSummary } from '../../shared/helpers.js'
 import { buildResultRow, updateSelectionBar } from '../../shared/result-list.js'
 import type { SelectionArgs, StoredSelection } from '../../shared/selection.js'
 import { storeSelection } from '../../shared/selection.js'
@@ -45,7 +45,7 @@ app.addEventListener('toolresult', (result) => {
   allRecords = data.records || []
   total = Math.max(Number(data.total) || 0, allRecords.length)
 
-  renderHeader()
+  renderHeader(data.model)
   renderResults()
   byId('filter-input').focus()
 })
@@ -55,8 +55,8 @@ await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-function renderHeader() {
-  const label = humanize(modelName!)
+function renderHeader(model: string): void {
+  const label = humanize(model)
   byId('title').textContent = `Select ${label}s`
   byId('subtitle').textContent =
     total > allRecords.length
@@ -165,7 +165,12 @@ function applyFilter(query: string): void {
 
   updateSelectAllCheckbox()
   announce(
-    shownSummary({ shown: getVisibleItems().length, total: allRecords.length, model: modelName! })
+    shownSummary({
+      shown: getVisibleItems().length,
+      total: allRecords.length,
+      // Typed into before any result arrived: there is no model to count records of.
+      model: required(modelName, 'model')
+    })
   )
 }
 

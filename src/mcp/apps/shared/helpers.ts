@@ -41,6 +41,18 @@ export function shownSummary({
   return page ? `${records}, page ${page}` : records
 }
 
+/**
+ * `value`, which a view cannot go on without: the model a result names, say.
+ * A view's types do not assert that a host sent it; where it is absent this
+ * throws, naming what is missing, and the listener it was read in stops
+ * there, as it did when the missing value was read as if present. The Apps
+ * client hands the error to `app.onerror`, which logs it.
+ */
+export function required<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new TypeError(`The view has no ${what}`)
+  return value
+}
+
 export function escapeHtml(str: string): string {
   const div = document.createElement('div')
   div.textContent = str

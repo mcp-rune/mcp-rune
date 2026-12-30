@@ -821,3 +821,39 @@ describe('a workflow panel whose result states only what its schema requires', (
     expect(view.document.querySelectorAll('.mr-wf-card')).toHaveLength(2)
   })
 })
+
+/**
+ * What a view does with a result that lacks a key the tool always sends.
+ * It is not a path the framework's server takes; it is stated here so that
+ * the view's types need not assert the key is there. Where a view cannot go
+ * on without the key (a selection that names no model, a form submitted
+ * before its schema arrived), it throws from its listener, which the Apps
+ * client reports to the console; happy-dom cannot hold that, since its
+ * console fails on the report.
+ */
+describe('a result that lacks what its tool always sends', () => {
+  it('a group result with no entity type is stored under no model', async () => {
+    const stored: Array<Record<string, unknown>> = []
+    const { view, screen } = await render(
+      'pick-model-app',
+      {
+        group: 'library',
+        typeToModel: { Novel: 'book' },
+        limit: 5,
+        query: 'du',
+        results: [{ id: 3, display: 'Dune Messiah' }]
+      },
+      async (call) => {
+        stored.push(call.arguments)
+        return failure('model is required')
+      }
+    )
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune Messiah' }))
+    fireEvent.click(screen.getByRole('button', { name: /Send selection/ }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('model is required')
+    expect(stored).toEqual([{ mode: 'ids', ids: ['3'], total: 1 }])
+    expect(view.modelContext).toEqual([])
+  })
+})

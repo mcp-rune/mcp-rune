@@ -29,7 +29,7 @@ let searchFields: string[] = []
 let currentResults: PickResultPayload[] = []
 let maxLimit = 10
 const selectedIds = new Map<string, PickResultPayload>() // id → { display, entityType?, ...fields }
-const sentSelections = new Map<string | null, string>() // model → the selectionId its last send stored
+const sentSelections = new Map<string | null | undefined, string>() // model → the selectionId its last send stored
 let requestCounter = 0
 let debounceTimer: number | undefined
 
@@ -68,7 +68,7 @@ app.addEventListener('toolresult', (result) => {
     maxLimit = data.limit || 10
     currentResults = data.results || []
 
-    renderHeader()
+    renderHeader(`Search ${groupLabel || humanize(groupName)}`, 'Search across all entity types')
     fillSearchInput(data.query)
     renderResults(currentResults)
     return
@@ -84,7 +84,10 @@ app.addEventListener('toolresult', (result) => {
     maxLimit = data.limit || 10
     currentResults = data.results || []
 
-    renderHeader()
+    renderHeader(
+      `Search ${pluralize(humanize(modelName))}`,
+      `Search by ${searchFields.join(', ') || 'text'}`
+    )
     fillSearchInput(data.query)
     renderResults(currentResults)
     return
@@ -111,15 +114,10 @@ await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-function renderHeader() {
-  const title = groupName
-    ? `Search ${groupLabel || humanize(groupName)}`
-    : `Search ${pluralize(humanize(modelName!))}`
+function renderHeader(title: string, subtitle: string): void {
   byId('title').textContent = title
   byId('search-label').textContent = title
-  byId('subtitle').textContent = groupName
-    ? 'Search across all entity types'
-    : `Search by ${searchFields.join(', ') || 'text'}`
+  byId('subtitle').textContent = subtitle
 }
 
 function renderResults(results: PickResultPayload[]): void {
@@ -167,10 +165,11 @@ async function sendSelection(): Promise<void> {
 
   if (groupName && typeToModel) {
     // Group mode: group selected IDs by entity type, send one selection per model key
-    const byModel = new Map<string, string[]>()
+    // A result the search gave no entity type goes under no model, which the select tool refuses.
+    const byModel = new Map<string | undefined, string[]>()
     for (const [id, result] of selectedIds) {
-      const entityType = result.entityType!
-      const modelKey = typeToModel[entityType] || entityType
+      const entityType = result.entityType
+      const modelKey = entityType === undefined ? undefined : typeToModel[entityType] || entityType
       if (!byModel.has(modelKey)) {
         byModel.set(modelKey, [])
       }
@@ -186,7 +185,7 @@ async function sendSelection(): Promise<void> {
   }
 }
 
-async function sendIds(model: string | null, ids: string[]): Promise<void> {
+async function sendIds(model: string | null | undefined, ids: string[]): Promise<void> {
   const args: SelectionArgs = { model, mode: 'ids', ids, total: ids.length }
   const sent = sentSelections.get(model)
   if (sent !== undefined) args.selectionId = sent

@@ -21,7 +21,8 @@ export type SelectionStrategy = 'replace' | 'add'
 export type SelectionArgs = {
   /** The selection this send replaces or adds to; absent, a new one is stored. */
   selectionId?: string
-  model: string | null
+  /** The model the records are of. The select tool refuses a send without one, which a view makes only when it was given none. */
+  model: string | null | undefined
   mode?: 'ids' | 'filter'
   ids?: string[]
   filters?: FilterValues

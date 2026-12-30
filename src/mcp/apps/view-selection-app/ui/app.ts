@@ -33,7 +33,7 @@ import {
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
-import { byId, humanize, shownSummary } from '../../shared/helpers.js'
+import { byId, humanize, required, shownSummary } from '../../shared/helpers.js'
 import { buildRecordTable } from '../../shared/record-table.js'
 
 let currentSelectionId: string | null = null
@@ -97,7 +97,7 @@ function render(data: ViewSelectionPayload): void {
   if (currentView === 'filter') {
     currentFilters = data.filters || {}
     currentTotal = data.total || 0
-    titleEl.textContent = `${humanize(currentModel!)} selection (filter-mode)`
+    titleEl.textContent = `${humanize(required(currentModel, 'model'))} selection (filter-mode)`
     clearBtn.style.display = ''
     materializeBtn.style.display = ''
     chipsEl.style.display = 'flex'
@@ -125,7 +125,7 @@ function render(data: ViewSelectionPayload): void {
   if (currentView === 'ids') {
     currentRecords = data.records || []
     currentTotal = data.total || currentRecords.length
-    titleEl.textContent = `${humanize(currentModel!)} selection`
+    titleEl.textContent = `${humanize(required(currentModel, 'model'))} selection`
     clearBtn.style.display = ''
     metaEl.style.display = 'block'
     metaEl.textContent =
@@ -256,7 +256,7 @@ function shownNow(data: ViewSelectionPayload): string {
   if (data.view === 'filter') return `${data.total || 0} record(s) match the selection's filters`
   if (data.view === 'ids') {
     const shown = (data.records || []).length
-    return shownSummary({ shown, total: data.total || shown, model: data.model! })
+    return shownSummary({ shown, total: data.total || shown, model: required(data.model, 'model') })
   }
   return 'This selection has expired or was cleared'
 }

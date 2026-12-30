@@ -27,7 +27,7 @@ import {
   showStatus
 } from '../app-init.js'
 import { createApp } from '../apps-client.js'
-import { byId, humanize } from '../helpers.js'
+import { byId, humanize, required } from '../helpers.js'
 import { getKindRenderer } from '../kind-renderers.js'
 
 /** The value of each field, by field name. */
@@ -276,7 +276,7 @@ export async function initModelFormApp(): Promise<void> {
       hint.className = 'mr-fhint'
       hint.textContent = field.optionsError
         ? `The options could not be read: ${field.optionsError}`
-        : `Showing ${field.options!.length} of ${field.optionsTotal}`
+        : `Showing ${required(field.options, 'options').length} of ${field.optionsTotal}`
       container.appendChild(hint)
     }
 
@@ -832,7 +832,7 @@ export async function initModelFormApp(): Promise<void> {
       }
     }
 
-    const label = humanize(modelName!)
+    const label = humanize(required(modelName, 'model'))
 
     if (submitMode === 'collect') {
       // Center-of-Control flow: the form stages the data into FormDataStore
