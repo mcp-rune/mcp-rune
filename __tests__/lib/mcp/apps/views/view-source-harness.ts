@@ -37,13 +37,18 @@ import { waitFor } from '@testing-library/dom'
 import { type Event as HappyDOMEvent, Window } from 'happy-dom'
 import { vi } from 'vitest'
 
-import {
-  type CallTool,
-  DEFAULT_HOST_CAPABILITIES,
-  type MountedView,
-  type MountOptions,
-  type ToolCall
+// Types only: `view-sources.spec.ts` mocks `view-harness.js` with a factory
+// that imports this module, so a value imported from it would never resolve.
+import type {
+  CallTool,
+  HostCapabilities,
+  MountedView,
+  MountOptions,
+  ToolCall
 } from './view-harness.js'
+
+/** As `DEFAULT_HOST_CAPABILITIES` of `view-harness.ts`: context updates, and no messages. */
+const DEFAULT_HOST_CAPABILITIES: HostCapabilities = { updateModelContext: { text: {} } }
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../..')
 const APPS_DIR = path.join(REPO_ROOT, 'src/mcp/apps')
