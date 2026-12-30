@@ -164,7 +164,7 @@ function parseToolResult(result: ToolResult | undefined): ParsedResult {
     const payload = errorPayloadOf(text)
     return {
       error: errorMessageOf(text, payload) || 'The tool call failed',
-      code: errorCodeOf(payload),
+      code: typeof payload?.code === 'string' ? payload.code : undefined,
       failed: true
     }
   }
@@ -187,43 +187,43 @@ function parseToolResult(result: ToolResult | undefined): ParsedResult {
   return { data }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
 // ─── The error a result carries ─────────────────────────────────────────────
 //
 // One reading of a failed result's text, for every view: the status bar's
 // message (`readToolResult`) and the form's per-field messages
 // (`parseToolError`) come from the same payload, read the same way.
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
+/**
+ * The JSON an error's text carries, read loosely: each field is whatever the
+ * tool put there, and a payload that is not an object has none of them.
+ */
+type ErrorPayload =
+  { error?: unknown; message?: unknown; code?: unknown; errors?: unknown } | null | undefined
 
-/** The JSON an error's text carries; undefined for plain text and for no text. */
-function errorPayloadOf(text: string | undefined): unknown {
-  if (!text) return undefined
+/** Undefined for plain text and for no text. */
+function errorPayloadOf(text: string | undefined): ErrorPayload {
   try {
-    return JSON.parse(text)
+    return JSON.parse(text ?? '')
   } catch {
     return undefined
   }
 }
 
 /** The message a payload states: its `error` when that is text, or the `message` of its `error` or of the payload itself. */
-function statedMessageOf(payload: unknown): string | undefined {
-  const error = (isRecord(payload) ? payload.error : undefined) ?? payload
+function statedMessageOf(payload: ErrorPayload): string | undefined {
+  const error = payload?.error ?? payload
   if (typeof error === 'string') return error
-  if (isRecord(error) && typeof error.message === 'string') return error.message
-  return undefined
-}
-
-function errorCodeOf(payload: unknown): string | undefined {
-  const code = isRecord(payload) ? payload.code : undefined
-  return typeof code === 'string' ? code : undefined
+  const message = (error as ErrorPayload)?.message
+  return typeof message === 'string' ? message : undefined
 }
 
 /** The message of an error's text: the one its payload states, or the text itself. */
 function errorMessageOf(text: string | undefined, payload = errorPayloadOf(text)): string | null {
-  if (!text) return null
-  return statedMessageOf(payload) ?? text
+  return text ? (statedMessageOf(payload) ?? text) : null
 }
 
 /** What a failed tool call says: the message to show, and the message of each field it names. */
@@ -244,16 +244,15 @@ export function parseToolError(result: ToolResult | undefined): ToolError | null
   if (!result?.isError) return null
   const text = textOf(result)
   const payload = errorPayloadOf(text)
-  const fieldErrors: Record<string, string> = {}
-  const nested = isRecord(payload) && isRecord(payload.error) ? payload.error : {}
-  const errors = (isRecord(payload) && payload.errors) || nested.errors
-  if (isRecord(errors)) {
-    for (const [name, value] of Object.entries(errors)) {
-      fieldErrors[name] = Array.isArray(value) ? value.join('; ') : String(value)
-    }
-    return { fieldErrors, message: statedMessageOf(payload) }
+  const errors = payload?.errors || (payload?.error as ErrorPayload)?.errors
+  if (!isRecord(errors)) {
+    return { fieldErrors: {}, message: errorMessageOf(text, payload) ?? undefined }
   }
-  return { fieldErrors, message: errorMessageOf(text, payload) ?? undefined }
+  const fieldErrors: Record<string, string> = {}
+  for (const [name, value] of Object.entries(errors)) {
+    fieldErrors[name] = Array.isArray(value) ? value.join('; ') : String(value)
+  }
+  return { fieldErrors, message: statedMessageOf(payload) }
 }
 
 /**

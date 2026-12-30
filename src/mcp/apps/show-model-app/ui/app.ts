@@ -5,22 +5,30 @@
  * received via the MCP Apps protocol.
  */
 
-import { createApp } from '../../shared/apps-client.js'
-import { pluralize } from '../../shared/helpers.js'
-import { initApp, connectApp, showLoadError, readToolResult } from '../../shared/app-init.js'
-import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
+
+import type {
+  DetailFieldDefinition,
+  DetailSchema,
+  ShowPayload,
+  ShowRecordPayload
+} from '#src/mcp/apps/app-payloads.js'
+
+import { connectApp, initApp, readToolResult, showLoadError } from '../../shared/app-init.js'
+import { createApp } from '../../shared/apps-client.js'
+import { byId, pluralize } from '../../shared/helpers.js'
+import { renderCellValue } from '../../shared/kind-renderers.js'
 
 // ─── MCP App Connection ─────────────────────────────────────────────────────
 
 const app = createApp({ name: 'Show Record', version: '1.0.0' })
 
 app.addEventListener('toolresult', (result) => {
-  const { data, error } = readToolResult(result, statusBar)
-  if (error || !data.schema || !data.records) {
+  const { data, error } = readToolResult<ShowPayload>(result, statusBar)
+  if (!data?.schema || !data.records) {
     showLoadError(statusBar, error || 'The tool returned no records to show', {
-      title: document.getElementById('detail-title'),
-      container: document.getElementById('detail-container')
+      title: byId('detail-title'),
+      container: byId('detail-container')
     })
     return
   }
@@ -33,12 +41,16 @@ await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-function renderRecords(schema, records, cappedMessage) {
+function renderRecords(
+  schema: DetailSchema,
+  records: ShowRecordPayload[],
+  cappedMessage: string | undefined
+): void {
   const isMulti = records.length > 1
-  const titleEl = document.getElementById('detail-title')
+  const titleEl = byId('detail-title')
   titleEl.textContent = isMulti ? pluralize(schema.title) + ' Details' : schema.title + ' Detail'
 
-  const container = document.getElementById('detail-container')
+  const container = byId('detail-container')
   container.innerHTML = ''
 
   if (cappedMessage) {
@@ -90,9 +102,9 @@ function renderRecords(schema, records, cappedMessage) {
  * Derive a human-readable title for a record.
  * Checks title, name, first string field, falls back to #id.
  */
-function getRecordTitle(schema, record) {
-  if (record.title) return record.title
-  if (record.name) return record.name
+function getRecordTitle(schema: DetailSchema, record: Record<string, unknown>): string {
+  if (record.title) return String(record.title)
+  if (record.name) return String(record.name)
 
   // First non-empty string field
   for (const field of schema.fields) {
@@ -103,7 +115,7 @@ function getRecordTitle(schema, record) {
   return record.id ? `#${record.id}` : 'Record'
 }
 
-function buildCard(fields, record) {
+function buildCard(fields: DetailFieldDefinition[], record: Record<string, unknown>): HTMLElement {
   const card = document.createElement('div')
   card.className = 'mr-detail'
 
@@ -135,4 +147,4 @@ function buildCard(fields, record) {
 
 // ─── Status ─────────────────────────────────────────────────────────────────
 
-const statusBar = document.getElementById('status-bar')
+const statusBar = byId('status-bar')

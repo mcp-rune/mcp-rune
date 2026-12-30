@@ -8,15 +8,18 @@
  * tool, then nudges the host conversation to execute the workflow.
  */
 
-import { createApp } from '../../shared/apps-client.js'
+import type { WorkflowPanelEntry, WorkflowPanelPayload } from '#src/mcp/apps/app-payloads.js'
+
 import {
-  initApp,
-  connectApp,
-  showStatus,
   clearStatus,
+  connectApp,
+  initApp,
+  readToolResult,
   showLoadError,
-  readToolResult
+  showStatus
 } from '../../shared/app-init.js'
+import { createApp } from '../../shared/apps-client.js'
+import { byId, escapeHtml } from '../../shared/helpers.js'
 
 // ─── Category configuration ─────────────────────────────────────────────────
 // Workflows are bucketed by the first matching category. Ordering here is the
@@ -32,13 +35,13 @@ const CATEGORIES = [
 
 const app = createApp({ name: 'Workflow Panel', version: '1.0.0' })
 
-const statusBar = document.getElementById('status-bar')
-const panel = document.getElementById('wf-panel')
-const countEl = document.getElementById('wf-count')
+const statusBar = byId('status-bar')
+const panel = byId('wf-panel')
+const countEl = byId('wf-count')
 
 app.addEventListener('toolinput', () => {})
 app.addEventListener('toolresult', (result) => {
-  const { data, error, failed } = readToolResult(result, statusBar)
+  const { data, error, failed } = readToolResult<WorkflowPanelPayload>(result, statusBar)
   if (Array.isArray(data?.workflows)) renderWorkflows(data.workflows)
   // A failed call is shown; only a result from a server too old to carry the workflows asks for them.
   else if (failed) showLoadError(statusBar, error, { container: panel })
@@ -51,35 +54,42 @@ await connectApp(app)
 // ─── Data fetch ─────────────────────────────────────────────────────────────
 
 /** Read the workflows from the data tool, for a result that does not carry them. */
-async function loadFromDataTool() {
+async function loadFromDataTool(): Promise<void> {
   try {
     const response = await app.callServerTool({
       name: 'workflow_panel_app_data',
       arguments: {}
     })
-    const { data, error } = readToolResult(response, statusBar)
-    if (error || !data.workflows) {
+    const { data, error } = readToolResult<WorkflowPanelPayload>(response, statusBar)
+    if (!data?.workflows) {
       showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
     } else {
       renderWorkflows(data.workflows)
     }
   } catch (err) {
-    showLoadError(statusBar, 'Failed to load workflows: ' + err.message, { container: panel })
+    showLoadError(statusBar, 'Failed to load workflows: ' + (err as Error).message, {
+      container: panel
+    })
   }
 }
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-function categorizeWorkflows(workflows) {
-  const groups = new Map()
-  const uncategorized = []
+interface WorkflowGroup {
+  name: string
+  workflows: WorkflowPanelEntry[]
+}
+
+function categorizeWorkflows(workflows: WorkflowPanelEntry[]): WorkflowGroup[] {
+  const groups = new Map<string, WorkflowPanelEntry[]>()
+  const uncategorized: WorkflowPanelEntry[] = []
 
   for (const workflow of workflows) {
     let matched = false
     for (const category of CATEGORIES) {
       if (category.matchTags.some((tag) => workflow.tags.includes(tag))) {
         if (!groups.has(category.name)) groups.set(category.name, [])
-        groups.get(category.name).push(workflow)
+        groups.get(category.name)!.push(workflow)
         matched = true
         break
       }
@@ -87,11 +97,10 @@ function categorizeWorkflows(workflows) {
     if (!matched) uncategorized.push(workflow)
   }
 
-  const ordered = []
+  const ordered: WorkflowGroup[] = []
   for (const category of CATEGORIES) {
-    if (groups.has(category.name)) {
-      ordered.push({ name: category.name, workflows: groups.get(category.name) })
-    }
+    const grouped = groups.get(category.name)
+    if (grouped) ordered.push({ name: category.name, workflows: grouped })
   }
   if (uncategorized.length > 0) {
     ordered.push({ name: 'Other', workflows: uncategorized })
@@ -99,13 +108,13 @@ function categorizeWorkflows(workflows) {
   return ordered
 }
 
-function truncate(text, maxLength = 160) {
+function truncate(text: string | undefined, maxLength = 160): string {
   if (!text) return ''
   if (text.length <= maxLength) return text
   return text.slice(0, maxLength).trimEnd() + '…'
 }
 
-function renderWorkflows(workflows) {
+function renderWorkflows(workflows: WorkflowPanelEntry[]): void {
   let describedCards = 0
   panel.innerHTML = ''
   countEl.innerHTML = `<span class="dash">—</span>${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
@@ -185,16 +194,9 @@ function renderWorkflows(workflows) {
   }
 }
 
-function escapeHtml(s) {
-  return String(s).replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-  )
-}
-
 // ─── Launch ─────────────────────────────────────────────────────────────────
 
-async function launchWorkflow(name, title) {
+async function launchWorkflow(name: string, title: string): Promise<void> {
   clearStatus(statusBar)
   showStatus(statusBar, 'Launching ' + title + '…', 'info')
 
@@ -241,6 +243,6 @@ async function launchWorkflow(name, title) {
       }
     }
   } catch (err) {
-    showStatus(statusBar, 'Failed to launch: ' + err.message, 'error')
+    showStatus(statusBar, 'Failed to launch: ' + (err as Error).message, 'error')
   }
 }
