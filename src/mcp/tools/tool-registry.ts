@@ -520,7 +520,13 @@ export class ToolRegistry {
         extra?: ToolHandlerExtra
       ): Promise<ToolCallResult> => {
         const completed = this._completeArgs(ToolCls, args ?? {}, extra, served)
-        return tracing.traceToolCall(toolName, completed, () => wrappedHandler(completed, extra))
+        // A client that traces its own work sends a W3C `traceparent` in `_meta`:
+        // the tool's span becomes a child of the client's.
+        const traceContext = tracing.extractTraceContext(extra?._meta)
+        const run = (): Promise<ToolCallResult> => wrappedHandler(completed, extra)
+        return traceContext
+          ? tracing.traceToolCall(toolName, completed, run, { traceContext })
+          : tracing.traceToolCall(toolName, completed, run)
       }
 
       registerTool(
