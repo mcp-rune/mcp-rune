@@ -5,6 +5,7 @@
  * and shows in detail is the happy-dom suite's; this proves a person can do it.
  */
 
+import { Book } from '../__fixtures__/bookshelf-apps.js'
 import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 const book = (id: string, title: string, status: string) => ({ id, title, status })
@@ -84,4 +85,42 @@ test('a person filters, pages and selects in the find view with the keyboard alo
   await expect(frame.getByRole('status').first()).toHaveText('1 Book selected')
   await expect.poll(async () => (await view.record()).modelContext.length).toBe(1)
   await expectRenderedFromStructuredContent(view, 'find_model_app')
+})
+
+/** The bookshelf's book, whose table shows only its title unless asked for more. */
+class TitledBook extends Book {
+  static override defaultColumns = ['title']
+}
+
+test.describe('a find view opened with the columns the model asked for', () => {
+  test.use({
+    apps: {
+      models: { book: TitledBook },
+      fixtures: {
+        book: {
+          '1': { id: '1', title: 'Dune', author: 'Frank Herbert' },
+          '2': { id: '2', title: 'Hyperion', author: 'Dan Simmons' }
+        }
+      }
+    }
+  })
+
+  test('keeps those columns on every page it fetches', async ({ openApp, page }) => {
+    const view = await openApp('find_model_app', {
+      model: 'book',
+      columns: ['title', 'author'],
+      per_page: 1
+    })
+    const { frame } = view
+    await expect(frame.getByRole('cell', { name: 'Frank Herbert', exact: true })).toBeVisible()
+
+    await view.tabTo(frame.getByRole('button', { name: /Next/ }))
+    await page.keyboard.press('Enter')
+
+    expect((await view.waitForToolCall('find_model_app')).arguments).toMatchObject({
+      page: 2,
+      columns: ['title', 'author']
+    })
+    await expect(frame.getByRole('cell', { name: 'Dan Simmons', exact: true })).toBeVisible()
+  })
 })
