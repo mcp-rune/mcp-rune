@@ -775,7 +775,7 @@ function asText(result: ToolResult): ToolResult {
  * never render, with nothing said at start-up.
  */
 function refuseResourceUri(app: AppDefinition): void {
-  if (app.resourceUri === undefined || app.resourceUri.startsWith('ui://')) return
+  if (app.resourceUri === undefined || /^ui:\/\//.test(app.resourceUri)) return
   throw new Error(
     `AppRegistry: app "${app.toolName ?? app.name}" names the resource ${JSON.stringify(app.resourceUri)}; ` +
       'a view is served from a ui:// resource, such as ui://bookshelf/booking-calendar.'
