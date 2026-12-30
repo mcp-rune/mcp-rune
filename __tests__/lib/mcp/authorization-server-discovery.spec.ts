@@ -265,6 +265,17 @@ describe('authorization server discovery on the HTTP transport', () => {
     ])
   })
 
+  it('an OpenID Connect document whose body is cut off by the network is not replaced by RFC 8414 metadata', async () => {
+    const { baseUrl, authServer } = await serve({ openidConfiguration: 'connection-reset' })
+
+    const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+    expect(reply.status).toBe(503)
+    expect(authServer.metadataRequests.map(({ path }) => path)).toEqual([
+      '/.well-known/openid-configuration'
+    ])
+  })
+
   it('an OpenID Connect document naming another issuer fails discovery and is not replaced by RFC 8414 metadata', async () => {
     const { baseUrl, authServer } = await serve({ openidConfiguration: 'other-issuer' })
 

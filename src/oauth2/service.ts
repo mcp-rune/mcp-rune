@@ -131,14 +131,30 @@ const NOT_ABSENT_CODES = new Set(['OAUTH_TIMEOUT', 'OAUTH_JSON_ATTRIBUTE_COMPARI
  * without a metadata document: any answer the discovery library refuses
  * (another status such as a 4xx, a redirect, which it does not follow, or
  * 204; a body that is not JSON; JSON with no `issuer`), except a server
- * error. A server error, a timeout or a network failure means the server is
- * unavailable, and a document naming another issuer is a mismatch; neither
- * is retried at another URL.
+ * error. A server error, a timeout or a network failure, a body cut off
+ * mid-way included, means the server is unavailable, and a document naming
+ * another issuer is a mismatch; neither is retried at another URL.
  */
 function isAbsentDocument(err: unknown): boolean {
   if (!(err instanceof Error) || err.name !== 'ClientError') return false
-  if (NOT_ABSENT_CODES.has(String((err as { code?: unknown }).code))) return false
+  const code = String((err as { code?: unknown }).code)
+  if (NOT_ABSENT_CODES.has(code)) return false
+  if (code === 'OAUTH_PARSE_ERROR') return isMalformedBody(err)
   return !(err.cause instanceof Response && err.cause.status >= 500)
+}
+
+/**
+ * Whether a body that failed to parse arrived whole but was not JSON
+ * (`SyntaxError`), rather than failing to arrive: a connection reset
+ * mid-body is a network failure, not an absent document.
+ */
+function isMalformedBody(err: Error): boolean {
+  let cause: unknown = err.cause
+  while (cause instanceof Error) {
+    if (cause instanceof SyntaxError) return true
+    cause = cause.cause
+  }
+  return false
 }
 
 function hasExpired({ exp }: client.IntrospectionResponse): boolean {

@@ -63,7 +63,11 @@ export interface RecordedExchange {
 /** A well-known metadata document an authorization server may publish. */
 export type MetadataDocument = 'openid-configuration' | 'oauth-authorization-server'
 
-/** How the OpenID Connect URL answers in place of its document; `other-issuer` serves metadata naming another issuer. */
+/**
+ * How the OpenID Connect URL answers in place of its document; `other-issuer`
+ * serves metadata naming another issuer, and `connection-reset` sends the
+ * 200 headers and part of the body, then destroys the connection.
+ */
 export type UnusableDocument =
   'redirect' | 'html' | 'not-metadata' | 'no-content' | 'server-error' | 'other-issuer'
 
@@ -175,7 +179,7 @@ export async function startAuthorizationServerStub(
 
   const metadataRequests: MetadataRequest[] = []
   app.use('/.well-known', (req, res, next) => {
-    res.on('finish', () => metadataRequests.push({ path: req.originalUrl, status: res.statusCode }))
+    res.on('close', () => metadataRequests.push({ path: req.originalUrl, status: res.statusCode }))
     next()
   })
   if (openidConfiguration) {
@@ -198,6 +202,15 @@ export async function startAuthorizationServerStub(
           return
         case 'other-issuer':
           res.json({ ...metadata, issuer: 'https://other.example' })
+          return
+        case 'connection-reset': {
+          const body = JSON.stringify(metadata)
+          res.writeHead(200, {
+            'content-type': 'application/json',
+            'content-length': String(body.length)
+          })
+          res.write(body.slice(0, 20), () => res.socket?.destroy())
+        }
       }
     })
   }
