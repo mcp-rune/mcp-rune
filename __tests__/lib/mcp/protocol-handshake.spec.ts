@@ -751,7 +751,7 @@ function introspectingToolRegistry(authServer: AuthorizationServerStub): ToolReg
     dataLayer: ({ apiClient }) =>
       ({
         find: async () => {
-          const reply = await fetch(`${authServer.url}/oauth/introspect`, {
+          const reply = await fetch(`${authServer.url}/introspect`, {
             method: 'POST',
             body: new URLSearchParams({ token: (apiClient as unknown as { token: string }).token })
           })

@@ -200,8 +200,14 @@ describe('lib/mcp/middleware/oauth-router', () => {
         // directly so they must set it themselves. See the
         // `requires oauth.resourceUri` describe block below.
         resourceUri: 'https://mcp.example.com/mcp',
+        // The proxies forward to the endpoints the discovered metadata advertises.
         getConfig: vi.fn().mockResolvedValue({
-          serverMetadata: () => ({ issuer: 'https://identity.example.com' })
+          serverMetadata: () => ({
+            issuer: 'https://identity.example.com',
+            authorization_endpoint: 'https://identity.example.com/oauth/authorize',
+            token_endpoint: 'https://identity.example.com/oauth/token',
+            registration_endpoint: 'https://identity.example.com/oauth/register'
+          })
         })
       }
 
@@ -368,7 +374,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
     })
 
     describe('GET /oauth/authorize', () => {
-      it('should redirect to authorization server with query params', () => {
+      it('should redirect to authorization server with query params', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: {
@@ -379,7 +385,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
           }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.redirect).toHaveBeenCalledWith(
           expect.stringContaining('https://identity.example.com/oauth/authorize')
@@ -397,20 +403,20 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // RFC 8707 §2: the proxy injects the canonical resource URI so AS-issued
       // tokens are audience-bound to this resource. Without this, tokens carry
       // no `aud` and fail the audience check at introspection.
-      it('should inject RFC 8707 resource parameter pointing at the resource URI', () => {
+      it('should inject RFC 8707 resource parameter pointing at the resource URI', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: { client_id: 'my-client', response_type: 'code' }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         const redirectedTo = mockRes.redirect.mock.calls[0][0] as string
         const params = new URL(redirectedTo).searchParams
         expect(params.get('resource')).toBe('https://mcp.example.com/mcp')
       })
 
-      it('should overwrite a client-supplied resource with the canonical one', () => {
+      it('should overwrite a client-supplied resource with the canonical one', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: {
@@ -420,7 +426,7 @@ describe('lib/mcp/middleware/oauth-router', () => {
           }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         const redirectedTo = mockRes.redirect.mock.calls[0][0] as string
         const params = new URL(redirectedTo).searchParams
@@ -432,14 +438,14 @@ describe('lib/mcp/middleware/oauth-router', () => {
       // matches the value injected on /authorize and /token. Without this
       // single source of truth the proxy could inject an audience the server
       // then silently refuses.
-      it('should use oauth.resourceUri verbatim when set to a non-default value', () => {
+      it('should use oauth.resourceUri verbatim when set to a non-default value', async () => {
         const customRouter = createOAuthRouter({
           oauth: { ...mockOauth, resourceUri: 'https://mcp.example.com/api/v2/mcp' },
           mcpName: 'test-mcp'
         })
         const handler = findRouteHandler(customRouter, 'get', '/oauth/authorize')
 
-        handler({ query: { client_id: 'c', response_type: 'code' } }, mockRes)
+        await handler({ query: { client_id: 'c', response_type: 'code' } }, mockRes, mockNext)
 
         const redirectedTo = mockRes.redirect.mock.calls[0][0] as string
         expect(new URL(redirectedTo).searchParams.get('resource')).toBe(
@@ -447,13 +453,13 @@ describe('lib/mcp/middleware/oauth-router', () => {
         )
       })
 
-      it('should reject response_type=token (OAuth 2.1 implicit grant removed)', () => {
+      it('should reject response_type=token (OAuth 2.1 implicit grant removed)', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: { response_type: 'token', client_id: 'my-client' }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.status).toHaveBeenCalledWith(400)
         expect(mockRes.json).toHaveBeenCalledWith({
@@ -463,13 +469,13 @@ describe('lib/mcp/middleware/oauth-router', () => {
         expect(mockRes.redirect).not.toHaveBeenCalled()
       })
 
-      it('should reject hybrid response types (OAuth 2.1)', () => {
+      it('should reject hybrid response types (OAuth 2.1)', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: { response_type: 'code id_token', client_id: 'my-client' }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.status).toHaveBeenCalledWith(400)
         expect(mockRes.json).toHaveBeenCalledWith(
@@ -477,13 +483,13 @@ describe('lib/mcp/middleware/oauth-router', () => {
         )
       })
 
-      it('should pass through when response_type is absent', () => {
+      it('should pass through when response_type is absent', async () => {
         const handler = findRouteHandler(router, 'get', '/oauth/authorize')
         mockReq = {
           query: { client_id: 'my-client', scope: 'read' }
         }
 
-        handler(mockReq, mockRes)
+        await handler(mockReq, mockRes, mockNext)
 
         expect(mockRes.redirect).toHaveBeenCalledWith(
           expect.stringContaining('https://identity.example.com/oauth/authorize')
@@ -649,6 +655,24 @@ describe('lib/mcp/middleware/oauth-router', () => {
     })
 
     describe('POST /oauth/register', () => {
+      it('answers 404 and forwards nothing when the authorization server advertises no registration endpoint', async () => {
+        const withoutRegistration = createOAuthRouter({
+          oauth: {
+            ...mockOauth,
+            getConfig: vi.fn().mockResolvedValue({
+              serverMetadata: () => ({ issuer: 'https://identity.example.com' })
+            })
+          },
+          mcpName: 'test-mcp'
+        })
+        const handler = findRouteHandler(withoutRegistration, 'post', '/oauth/register')
+
+        await handler({ body: { client_name: 'My App' }, headers: {} }, mockRes, mockNext)
+
+        expect(mockRes.status).toHaveBeenCalledWith(404)
+        expect(mockAxios.post).not.toHaveBeenCalled()
+      })
+
       it('should proxy DCR request to authorization server', async () => {
         mockAxios.post.mockResolvedValue({
           status: 201,
@@ -743,7 +767,11 @@ function findRouteHandler(router, method, path) {
     throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
   }
 
-  // Return the handler (may be wrapped in asyncHandler)
+  // The handler may be wrapped in asyncHandler, which returns before the
+  // route has answered: settle pending work before the caller's assertions.
   const routeHandler = layer.route.stack[0].handle
-  return routeHandler
+  return async (...args) => {
+    routeHandler(...args)
+    await new Promise((resolve) => setImmediate(resolve))
+  }
 }

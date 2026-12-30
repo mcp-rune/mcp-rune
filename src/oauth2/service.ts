@@ -118,6 +118,17 @@ export class IssuerMismatchError extends Error {
   }
 }
 
+/**
+ * Whether a discovery failed because the authorization server has no such
+ * document: it answered the well-known URL with a 4xx status. A server error,
+ * a network failure or a timeout is not an absent document, and is not
+ * retried at another URL.
+ */
+function isAbsentDocument(err: unknown): boolean {
+  const cause = err instanceof Error && err.name === 'ClientError' ? err.cause : undefined
+  return cause instanceof Response && cause.status >= 400 && cause.status < 500
+}
+
 function hasExpired({ exp }: client.IntrospectionResponse): boolean {
   return typeof exp === 'number' && exp * 1000 <= Date.now()
 }
@@ -308,23 +319,24 @@ export class OAuthService {
   }
 
   private async _discover(): Promise<client.Configuration> {
-    logger.info('Discovering OpenID Connect configuration', {
+    logger.info('Discovering authorization server metadata', {
       service: 'oauth2',
       issuer: this.authServerUrl,
       allowInsecure: this._isInsecure
     })
 
     try {
-      this.config = await client.discovery(
-        new URL(this.authServerUrl),
-        this.clientId,
-        this.clientSecret,
-        undefined, // Use default client authentication method
-        { execute: this._getExecuteOptions(), timeout: DISCOVERY_REQUEST_TIMEOUT_S }
-      )
+      this.config = await this._discoverWith('oidc').catch(async (err: unknown) => {
+        if (!isAbsentDocument(err)) throw err
+        logger.info('No OpenID Connect configuration; reading RFC 8414 metadata', {
+          service: 'oauth2',
+          issuer: this.authServerUrl
+        })
+        return this._discoverWith('oauth2')
+      })
       this._discoveryRetryAt = null
 
-      logger.info('OpenID Connect configuration discovered', {
+      logger.info('Authorization server metadata discovered', {
         service: 'oauth2',
         issuer: this.authServerUrl
       })
@@ -332,12 +344,26 @@ export class OAuthService {
       return this.config
     } catch (err) {
       this._discoveryRetryAt = Date.now() + DISCOVERY_RETRY_AFTER_MS
-      logger.error('Failed to discover OpenID Connect configuration', {
+      logger.error('Failed to discover authorization server metadata', {
         service: 'oauth2',
         error: (err as Error).message
       })
       throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
     }
+  }
+
+  /**
+   * Read the authorization server's metadata from the OpenID Connect
+   * document (`oidc`) or the RFC 8414 one (`oauth2`) at `authServerUrl`.
+   */
+  private _discoverWith(algorithm: 'oidc' | 'oauth2'): Promise<client.Configuration> {
+    return client.discovery(
+      new URL(this.authServerUrl),
+      this.clientId,
+      this.clientSecret,
+      undefined, // Use default client authentication method
+      { execute: this._getExecuteOptions(), timeout: DISCOVERY_REQUEST_TIMEOUT_S, algorithm }
+    )
   }
 
   /**

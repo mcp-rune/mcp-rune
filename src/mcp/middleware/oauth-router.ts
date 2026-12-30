@@ -18,7 +18,10 @@
  * - POST /oauth/register                            - Proxy Dynamic Client Registration (RFC 7591), deprecated
  *
  * No metadata advertises `/oauth/authorize`, `/oauth/token` or `/oauth/register`:
- * they serve clients configured with them by hand. A Client ID Metadata
+ * they serve clients configured with them by hand. Each forwards to the
+ * endpoint the discovered authorization server's metadata advertises
+ * (`authorization_endpoint`, `token_endpoint`, `registration_endpoint`),
+ * answers 404 when it advertises none, and 503 while it cannot be discovered. A Client ID Metadata
  * Document for a client hosted on this server's origin is the opt-in `cimd`
  * extension (`src/extensions/cimd.ts`).
  *
@@ -287,41 +290,70 @@ export function createOAuthRouter({
     })
   )
 
-  /** OAuth2 Authorization Endpoint - Redirect to authorization server */
-  router.get('/oauth/authorize', (req: Request, res: Response) => {
-    // OAuth 2.1 §4.1.1: Only response_type=code is permitted (implicit grant removed)
-    const responseType = req.query.response_type as string | undefined
-    if (responseType && responseType !== 'code') {
-      res.status(400).json({
-        error: 'unsupported_response_type',
-        error_description: 'Only response_type=code is supported (OAuth 2.1)'
+  /**
+   * The endpoint the discovered authorization server's metadata advertises
+   * under `field`, or `undefined` when it advertises none. Discovery that
+   * fails throws `AuthorizationServerUnavailableError`, which the error
+   * middleware answers with 503.
+   */
+  const advertisedEndpoint = async (
+    field: 'authorization_endpoint' | 'token_endpoint' | 'registration_endpoint'
+  ): Promise<string | undefined> => {
+    const endpoint = (await oauth.getConfig()).serverMetadata()[field]
+    return typeof endpoint === 'string' ? endpoint : undefined
+  }
+
+  /** Answer a route whose endpoint the authorization server does not advertise. */
+  const sendNotAdvertised = (res: Response, field: string): void => {
+    res.status(404).json({
+      error: 'invalid_request',
+      error_description: `The authorization server advertises no ${field}.`
+    })
+  }
+
+  /** OAuth2 Authorization Endpoint - Redirect to the authorization server's advertised one */
+  router.get(
+    '/oauth/authorize',
+    asyncHandler(async (req: Request, res: Response) => {
+      // OAuth 2.1 §4.1.1: Only response_type=code is permitted (implicit grant removed)
+      const responseType = req.query.response_type as string | undefined
+      if (responseType && responseType !== 'code') {
+        res.status(400).json({
+          error: 'unsupported_response_type',
+          error_description: 'Only response_type=code is supported (OAuth 2.1)'
+        })
+        return
+      }
+
+      const authorizationEndpoint = await advertisedEndpoint('authorization_endpoint')
+      if (!authorizationEndpoint) {
+        sendNotAdvertised(res, 'authorization_endpoint')
+        return
+      }
+      const targetUrl = new URL(authorizationEndpoint)
+
+      // Forward all query parameters to the authorization server
+      Object.entries(req.query).forEach(([key, value]) => {
+        targetUrl.searchParams.set(key, value as string)
       })
-      return
-    }
 
-    const targetUrl = new URL(`${oauth.authServerUrl}/oauth/authorize`)
+      // RFC 8707 §2: bind the resulting authorization grant — and the access
+      // token issued from it — to this resource server. The client hitting
+      // THIS proxy is by definition trying to access THIS resource, so we
+      // overwrite any client-supplied `resource` rather than appending.
+      // Without this, AS-issued tokens carry no `aud` claim and fail the
+      // audience check at introspection.
+      targetUrl.searchParams.set('resource', canonicalResourceUri)
 
-    // Forward all query parameters to the authorization server
-    Object.entries(req.query).forEach(([key, value]) => {
-      targetUrl.searchParams.set(key, value as string)
+      logger.info('Redirecting OAuth authorize to authorization server', {
+        service: mcpName,
+        clientId: req.query.client_id,
+        resource: canonicalResourceUri
+      })
+
+      res.redirect(targetUrl.toString())
     })
-
-    // RFC 8707 §2: bind the resulting authorization grant — and the access
-    // token issued from it — to this resource server. The client hitting
-    // THIS proxy is by definition trying to access THIS resource, so we
-    // overwrite any client-supplied `resource` rather than appending.
-    // Without this, AS-issued tokens carry no `aud` claim and fail the
-    // audience check at introspection.
-    targetUrl.searchParams.set('resource', canonicalResourceUri)
-
-    logger.info('Redirecting OAuth authorize to authorization server', {
-      service: mcpName,
-      clientId: req.query.client_id,
-      resource: canonicalResourceUri
-    })
-
-    res.redirect(targetUrl.toString())
-  })
+  )
 
   /** OAuth2 Token Endpoint - Proxy to authorization server */
   router.post(
@@ -334,9 +366,14 @@ export function createOAuthRouter({
       // refresh-token's resource set may be a superset of what we want
       // here). Overwrite rather than append — same reasoning as /authorize.
       const tokenBody = { ...(req.body as Record<string, unknown>), resource: canonicalResourceUri }
+      const tokenEndpoint = await advertisedEndpoint('token_endpoint')
+      if (!tokenEndpoint) {
+        sendNotAdvertised(res, 'token_endpoint')
+        return
+      }
 
       try {
-        const response = await axios.post(`${oauth.authServerUrl}/oauth/token`, tokenBody, {
+        const response = await axios.post(tokenEndpoint, tokenBody, {
           headers: {
             'Content-Type': req.headers['content-type'] || 'application/x-www-form-urlencoded',
             ...(req.headers.authorization && {
@@ -386,8 +423,13 @@ export function createOAuthRouter({
           'register the client with the authorization server, or use a Client ID Metadata Document',
         { service: mcpName, clientName: (req.body as Record<string, unknown>)?.client_name }
       )
+      const registrationEndpoint = await advertisedEndpoint('registration_endpoint')
+      if (!registrationEndpoint) {
+        sendNotAdvertised(res, 'registration_endpoint')
+        return
+      }
       try {
-        const response = await axios.post(`${oauth.authServerUrl}/oauth/register`, req.body, {
+        const response = await axios.post(registrationEndpoint, req.body, {
           headers: {
             'Content-Type': 'application/json',
             ...(req.headers.authorization && {

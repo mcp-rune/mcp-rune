@@ -160,8 +160,8 @@ describe('authorization server discovery on the HTTP transport', () => {
 
     expect(authorization_servers).toEqual([authServer.url])
     expect(metadata.issuer).toBe(authorization_servers[0])
-    expect(metadata.authorization_endpoint).toBe(`${authServer.url}/oauth/authorize`)
-    expect(metadata.token_endpoint).toBe(`${authServer.url}/oauth/token`)
+    expect(metadata.authorization_endpoint).toBe(`${authServer.url}/authorize`)
+    expect(metadata.token_endpoint).toBe(`${authServer.url}/token`)
     expect(metadata.code_challenge_methods_supported).toContain('S256')
   })
 
@@ -223,5 +223,62 @@ describe('authorization server discovery on the HTTP transport', () => {
     expect(registered).toMatchObject({ client_name: 'bookshelf-client' })
     expect(registered.client_id).toEqual(expect.any(String))
     expect(logged.filter((line) => /WARN/i.test(line) && /deprecated/i.test(line))).toHaveLength(1)
+  })
+
+  it('a server whose authorization server publishes only RFC 8414 metadata serves its protected-resource metadata', async () => {
+    const { baseUrl, authServer } = await serve({
+      metadataDocuments: ['oauth-authorization-server']
+    })
+
+    const reply = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
+
+    expect(reply.status).toBe(200)
+    expect(await reply.json()).toMatchObject({
+      resource: `${baseUrl}/mcp`,
+      authorization_servers: [authServer.issuer]
+    })
+  })
+
+  it('an authorization server that publishes both forms is discovered from the OpenID Connect document', async () => {
+    const { baseUrl, authServer } = await serve()
+
+    const { authorization_servers } = await discoverProtectedResource(baseUrl)
+
+    expect(authorization_servers).toEqual([authServer.issuer])
+    expect(authServer.metadataRequests).toEqual(['/.well-known/openid-configuration'])
+  })
+
+  it('the authorize, token and register routes forward to the endpoints the authorization server advertises', async () => {
+    const { baseUrl, authServer } = await serve()
+    authServer.registerClient('nightly-sync', 'sync-secret', 'books:read')
+
+    const authorize = await fetch(
+      `${baseUrl}/oauth/authorize?response_type=code&client_id=bookshelf-client` +
+        `&redirect_uri=${encodeURIComponent('http://127.0.0.1:1/callback')}`,
+      { redirect: 'manual' }
+    )
+    const token = await fetch(`${baseUrl}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: 'nightly-sync',
+        client_secret: 'sync-secret'
+      }).toString()
+    })
+    const register = await fetch(`${baseUrl}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'bookshelf-client', redirect_uris: [] })
+    })
+
+    expect(authorize.status).toBe(302)
+    const location = new URL(authorize.headers.get('location')!)
+    expect(`${location.origin}${location.pathname}`).toBe(`${authServer.url}/authorize`)
+    expect(location.searchParams.get('resource')).toBe(`${baseUrl}/mcp`)
+    expect(token.status).toBe(200)
+    expect(await token.json()).toMatchObject({ access_token: expect.any(String) })
+    expect(register.status).toBe(201)
+    expect(authServer.tokensIssued).toBe(1)
   })
 })
