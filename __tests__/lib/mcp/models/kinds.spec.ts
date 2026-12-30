@@ -308,6 +308,23 @@ describe('lib/mcp/models/kinds', () => {
       expect(k.validate('https://example.com')).toBe(null)
       expect(k.validate('not-a-url')).toBe('must be a valid URL')
     })
+    it('the url kind accepts only web and mail links', () => {
+      for (const ok of [
+        'http://example.com',
+        'https://example.com/a?b=c',
+        'mailto:ada@example.com'
+      ]) {
+        expect(k.validate(ok), ok).toBe(null)
+      }
+      for (const refused of [
+        'javascript:alert(1)',
+        'data:text/html,<p>x</p>',
+        'vbscript:x',
+        'file:///etc/hosts'
+      ]) {
+        expect(k.validate(refused), refused).toBe('must be an http, https or mailto URL')
+      }
+    })
   })
 
   describe('base64', () => {
