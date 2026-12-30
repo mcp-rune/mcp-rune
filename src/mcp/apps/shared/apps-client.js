@@ -17,10 +17,17 @@
  * See docs/adr/protocol.md.
  */
 
+// This import stays first, and the two below stay after it. Zod decides once
+// whether it may compile validators by calling `Function('')`, which a view's
+// policy blocks (it has no `'unsafe-eval'`), and the Apps client builds its
+// schemas, which makes that decision, as its module evaluates. The client sets
+// `jitless` in the `App` constructor, after the probe has run, so the setting
+// has to be made here, before the client's module evaluates.
+import './zod-jitless.js'
+
 import { App } from '@modelcontextprotocol/ext-apps'
 
 export {
-  App,
   applyDocumentTheme,
   applyHostFonts,
   applyHostStyleVariables
@@ -45,9 +52,62 @@ export {
  *   a WebMCP draft that has since changed shape; no view registers a tool.
  */
 export function createApp(info) {
-  return new App(
+  const app = new App(
     info,
     { availableDisplayModes: ['inline'] },
     { autoResize: true, strict: true, webMcpBridge: false }
   )
+  silenceAfterTeardown(app)
+  return app
+}
+
+/** The Apps whose host has torn them down, which send it nothing more. */
+const tornDown = new WeakSet()
+
+/**
+ * What an App sends the host, and what it answers a call with after teardown:
+ * a request the view awaits never settles, so a chain of calls the view was
+ * in the middle of stops at its next step; a notification nobody awaits for
+ * its result settles at once.
+ */
+const OUTGOING_REQUESTS = [
+  'callServerTool',
+  'readServerResource',
+  'listServerResources',
+  'createSamplingMessage',
+  'sendMessage',
+  'updateModelContext',
+  'setViewState',
+  'openLink',
+  'sendOpenLink',
+  'downloadFile',
+  'requestDisplayMode'
+]
+const OUTGOING_NOTIFICATIONS = [
+  'sendLog',
+  'sendSizeChanged',
+  'requestTeardown',
+  'sendToolListChanged'
+]
+
+function silenceAfterTeardown(app) {
+  for (const name of OUTGOING_REQUESTS) {
+    const send = app[name]
+    app[name] = (...args) => (tornDown.has(app) ? new Promise(() => {}) : send.apply(app, args))
+  }
+  for (const name of OUTGOING_NOTIFICATIONS) {
+    const send = app[name]
+    app[name] = (...args) => (tornDown.has(app) ? Promise.resolve() : send.apply(app, args))
+  }
+}
+
+/**
+ * Stop `app` sending the host anything: tool calls, messages, model-context
+ * updates, logs, links and the rest. `initApp` calls it once the host's
+ * teardown request is answered, because the host unmounts the view and a view
+ * that goes on writing to it, with a result that arrives late or an input
+ * typed after, acts on a conversation it is no longer part of.
+ */
+export function stopSending(app) {
+  tornDown.add(app)
 }

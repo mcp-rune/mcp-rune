@@ -4,7 +4,12 @@
  * Imported by app.js files and inlined by Vite at build time.
  */
 
-import { applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from './apps-client.js'
+import {
+  applyDocumentTheme,
+  applyHostStyleVariables,
+  applyHostFonts,
+  stopSending
+} from './apps-client.js'
 
 export function applyHostContext(ctx, rootEl) {
   if (ctx?.theme) applyDocumentTheme(ctx.theme)
@@ -26,12 +31,14 @@ export function applyHostContext(ctx, rootEl) {
  * listener added after `connect()` throws.
  *
  * `onTeardown` is where a view stops the work it has pending, such as a timer
- * it armed; the host unmounts the view once the teardown is answered.
+ * it armed; the host unmounts the view once the teardown is answered. Once it
+ * is, the App sends the host nothing more (`stopSending`).
  */
 export function initApp(app, { rootEl = document.body, onTeardown } = {}) {
   app.onerror = console.error
   app.onteardown = async () => {
     await onTeardown?.()
+    stopSending(app)
     return {}
   }
   app.addEventListener('toolcancelled', (params) =>
