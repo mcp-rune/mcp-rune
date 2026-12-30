@@ -25,6 +25,14 @@ import { createHtmlLoader } from '../lib/html-loader.js'
 const getHtml = createHtmlLoader('pick-model-app')
 
 /**
+ * The most results one search asks the backend for. A type-ahead list is
+ * read at a glance and refined by typing, and its results reach the model's
+ * context, so a larger `limit` is clamped to this.
+ */
+const MAX_LIMIT = 50
+const DEFAULT_LIMIT = 10
+
+/**
  * Build a typeToModel mapping from modelClasses.
  *
  * Inverts each model's `search.query.modelName` to map entity type -> model registry key.
@@ -83,7 +91,12 @@ export function createPickModelApp({
   // Build tool input schema -- model is optional when groups exist
   const toolInputSchema: Record<string, z.ZodTypeAny> = {
     query: z.string().describe('Initial search query (optional)').optional(),
-    limit: z.number().describe('Max results per search (default: 10)').optional()
+    limit: z
+      .number()
+      .describe(
+        `Max results per search (default: ${DEFAULT_LIMIT}, max: ${MAX_LIMIT}; a larger value is clamped to the max)`
+      )
+      .optional()
   }
 
   if (hasGroups) {
@@ -148,13 +161,14 @@ export function createPickModelApp({
         model,
         group,
         query,
-        limit = 10
+        limit: askedLimit = DEFAULT_LIMIT
       } = args as {
         model?: string
         group?: string
         query?: string
         limit?: number
       }
+      const limit = Math.min(Math.max(1, Math.floor(askedLimit) || DEFAULT_LIMIT), MAX_LIMIT)
 
       // Validate: exactly one of model or group
       if (hasGroups && model && group) {
