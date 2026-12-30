@@ -10,10 +10,11 @@
  * find_model_app tool call whenever filters change.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import { escapeHtml, shownSummary } from '../../shared/helpers.js'
 import {
   initApp,
+  connectApp,
   showStatus,
   clearStatus,
   showLoadError,
@@ -35,9 +36,9 @@ let activeFilters = {}
 let filterDefinitions = {}
 let currentPagination = null
 
-const app = new App({ name: 'Find Records', version: '1.0.0' })
+const app = createApp({ name: 'Find Records', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.addEventListener('toolresult', (result) => {
   const { data, error } = readToolResult(result, statusBar)
   if (error || !data.schema) {
     showLoadError(statusBar, error || 'The tool returned no list to show', {
@@ -61,10 +62,10 @@ app.ontoolresult = (result) => {
   updateFilterButton()
   renderTable(data.schema, currentRecords)
   renderPagination(data.pagination)
-}
+})
 
-await app.connect()
 initApp(app)
+await connectApp(app)
 
 function renderHeader(schema) {
   document.getElementById('list-title').textContent = schema.title

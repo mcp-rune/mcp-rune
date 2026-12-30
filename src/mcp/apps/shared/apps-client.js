@@ -17,9 +17,37 @@
  * See docs/adr/protocol.md.
  */
 
+import { App } from '@modelcontextprotocol/ext-apps'
+
 export {
   App,
   applyDocumentTheme,
   applyHostFonts,
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps'
+
+/**
+ * Create a view's App with the options every view shares, so no view sets
+ * them and none can differ:
+ *
+ * - `availableDisplayModes: ['inline']` declares how a view renders, as the
+ *   2026-01-26 revision of the Apps specification asks of a view. From 2.2.0
+ *   the package prefers the same list on the UI resource and reads this field
+ *   as the fallback; hosts that follow the revision read this one.
+ * - `autoResize: true` is passed explicitly: any options object replaces the
+ *   package's defaults, and without it a view's height would freeze at its
+ *   first paint.
+ * - `strict: true` makes a listener registered after `connect()` throw, where
+ *   it only logged a warning, because the host may have sent the notification
+ *   it listens for before the listener existed.
+ * - `webMcpBridge: false` keeps the package from mirroring tools into
+ *   `document.modelContext`. The bridge is on by default from 2.1.0 and targets
+ *   a WebMCP draft that has since changed shape; no view registers a tool.
+ */
+export function createApp(info) {
+  return new App(
+    info,
+    { availableDisplayModes: ['inline'] },
+    { autoResize: true, strict: true, webMcpBridge: false }
+  )
+}

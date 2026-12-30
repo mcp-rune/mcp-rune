@@ -5,10 +5,11 @@
  * Supports single-model search and cross-model group search.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import { humanize, pluralize } from '../../shared/helpers.js'
 import {
   initApp,
+  connectApp,
   showStatus,
   clearStatus,
   showLoadError,
@@ -36,9 +37,9 @@ let currentContext = null // tracks model or group to detect context changes
 
 // ─── MCP App Connection ─────────────────────────────────────────────────────
 
-const app = new App({ name: 'Pick Record', version: '1.0.0' })
+const app = createApp({ name: 'Pick Record', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.addEventListener('toolresult', (result) => {
   const { data, error } = readToolResult(result, statusBar)
   if (error) {
     failLoading(error)
@@ -86,7 +87,7 @@ app.ontoolresult = (result) => {
   }
 
   failLoading('The tool returned nothing to search')
-}
+})
 
 function failLoading(message) {
   showLoadError(statusBar, message, {
@@ -101,8 +102,8 @@ function fillSearchInput(query) {
   input.focus()
 }
 
-await app.connect()
-initApp(app)
+initApp(app, { onTeardown: () => clearTimeout(debounceTimer) })
+await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 

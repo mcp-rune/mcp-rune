@@ -52,12 +52,7 @@ test('a view stops its work when the host tears it down', async ({ openApp, page
   expect(await view.teardown()).toEqual({})
   const calls = (await view.record()).toolCalls.length
 
-  // Expected failure, owned by axis 3 of #482 (the view client, whose
-  // teardown handler in shared/app-init.js answers and does nothing): the
-  // search the view had pending is still sent after it answered the teardown
-  // (TEARDOWN_KEEPS_WORKING in harness/findings.ts). Red the day it is fixed:
-  // then wait past the view's 300 ms debounce and assert no call was made.
-  await expect
-    .poll(async () => (await view.record()).toolCalls.slice(calls).map((call) => call.name))
-    .toEqual(['pick_model_app'])
+  // The debounce is 300 ms: wait past it, then nothing was sent.
+  await page.waitForTimeout(600)
+  expect((await view.record()).toolCalls).toHaveLength(calls)
 })

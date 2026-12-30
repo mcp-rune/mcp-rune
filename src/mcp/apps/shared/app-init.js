@@ -19,13 +19,31 @@ export function applyHostContext(ctx, rootEl) {
   }
 }
 
-export function initApp(app, { rootEl = document.body } = {}) {
+/**
+ * Register the listeners every view shares: errors, teardown, a cancelled tool
+ * call and a changed host context. Call it before `connectApp`, with every
+ * listener the view registers itself: the App is created `strict`, so a
+ * listener added after `connect()` throws.
+ *
+ * `onTeardown` is where a view stops the work it has pending, such as a timer
+ * it armed; the host unmounts the view once the teardown is answered.
+ */
+export function initApp(app, { rootEl = document.body, onTeardown } = {}) {
   app.onerror = console.error
-  app.onteardown = async () => ({})
-  app.ontoolcancelled = (params) => console.info('Tool call cancelled:', params?.reason)
-  app.onhostcontextchanged = (params) => applyHostContext(params, rootEl)
-  const hostContext = app.getHostContext()
-  applyHostContext(hostContext, rootEl)
+  app.onteardown = async () => {
+    await onTeardown?.()
+    return {}
+  }
+  app.addEventListener('toolcancelled', (params) =>
+    console.info('Tool call cancelled:', params?.reason)
+  )
+  app.addEventListener('hostcontextchanged', (params) => applyHostContext(params, rootEl))
+}
+
+/** Connect to the host, then apply the host context it answered `ui/initialize` with. */
+export async function connectApp(app, { rootEl = document.body } = {}) {
+  await app.connect()
+  applyHostContext(app.getHostContext(), rootEl)
 }
 
 /**
