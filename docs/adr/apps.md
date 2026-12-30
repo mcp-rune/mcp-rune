@@ -50,7 +50,7 @@ Every file under `src/mcp/apps/*/ui` and `src/mcp/apps/shared` is TypeScript tha
 
 ### What two views share is written once.
 
-The result row and selection bar of the pick and multi-pick views, the record table of the find and selection views, `humanize` (the kinds' own), `escapeHtml` and the reading of a failed tool call each have one definition under `shared/`. The form reads a failed submit through the parser every view's status bar uses, so one error reads the same wherever it is shown.
+The result row and selection bar of the pick and multi-pick views, the record table of the find and selection views, `humanize` (the kinds' own) and `escapeHtml` each have one definition under `shared/`. A failed tool call's text is read in one module, `shared/app-init.ts`, and in two ways, since the views show two things: a status bar shows the payload's `error` when that is text, otherwise the `message` of its `error` or of the payload, otherwise the text; a form that sends its own record marks the fields the payload names and shows a top-level `message` before `error`, never an object or a list, for which it shows the text.
 
 ### The views have one build entry, and an app's name one source.
 
@@ -78,6 +78,7 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.ts`) and 
 - A form total of 400 options: five associations of 300 records each offered 80 per field where they had offered 200.
 - Versioned view resource URIs, so a host fetches the new view with the new result: a host that cached the tool listing holds the old URIs with it, so the cached view is what it opens either way.
 - A spinner or "Loading…" text as first paint: a skeleton shows the shape of what is coming and changes the layout least when it arrives.
+- One reading of a failed tool call for the status bar and the form: they order `error` and `message` differently, so either order changes what one of them shows its user.
 - A UI framework in the views: the reference example does without one, and a framework's runtime would grow every bundle.
 - The Apps package's `app-with-deps` entry: it is built for loading from a CDN, which a view's policy forbids, and is about a quarter larger than the plain entry.
 - One npm script per app: eight scripts that differed only in `BUILD_TARGET`, and one more place for an app's name to be wrong.

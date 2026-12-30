@@ -193,9 +193,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // ─── The error a result carries ─────────────────────────────────────────────
 //
-// One reading of a failed result's text, for every view: the status bar's
-// message (`readToolResult`) and the form's per-field messages
-// (`parseToolError`) come from the same payload, read the same way.
+// A failed result's text is read here and nowhere else, in the two ways the
+// views have always read it. A status bar (`readToolResult`) shows the
+// payload's `error` when that is text, otherwise the `message` of its `error`
+// or of the payload, otherwise the text. A form that sends its own record
+// (`parseToolError`) reads the fields the payload names, and for its message
+// a top-level `message` before `error`. The two agree on plain text and on a
+// payload with one of `error` and `message`; they differ on one with both.
 
 /**
  * The JSON an error's text carries, read loosely: each field is whatever the
@@ -233,26 +237,42 @@ export interface ToolError {
   message?: string
 }
 
+/** A value a form may print as a message: never an object or a list, which read as `[object Object]` or as items run together. */
+function printable(value: unknown): unknown {
+  return isRecord(value) ? undefined : value
+}
+
 /**
  * Read a failed tool call for a form: the per-field messages its payload
  * carries under `errors`, or under the `errors` of its `error`, and the
- * message to show with them. A payload that names fields and states no
- * message answers none, and so does a result with no text. Returns null for
- * a result that did not fail.
+ * message to show with them, which is the first of these the payload has:
+ * its `message`, the `message` of its `error`, its `error`. With fields, an
+ * `error` is the message only when it is text. Without them, the text of
+ * the result is the message when the payload states none that can be
+ * printed, and a text that is one JSON string is that string. A payload
+ * that names fields and states no message answers none, and so does a
+ * result with no text. Returns null for a result that did not fail.
  */
 export function parseToolError(result: ToolResult | undefined): ToolError | null {
   if (!result?.isError) return null
   const text = textOf(result)
-  const payload = errorPayloadOf(text)
-  const errors = payload?.errors || (payload?.error as ErrorPayload)?.errors
-  if (!isRecord(errors)) {
-    return { fieldErrors: {}, message: errorMessageOf(text, payload) ?? undefined }
+  const payload: unknown = errorPayloadOf(text)
+  if (!isRecord(payload)) {
+    return { fieldErrors: {}, message: (typeof payload === 'string' && payload) || text }
   }
+  const { error } = payload
+  const nested = isRecord(error) ? error : undefined
+  const message = printable(payload.message) || printable(nested?.message)
+  const errors = payload.errors || nested?.errors
   const fieldErrors: Record<string, string> = {}
+  if (!isRecord(errors)) {
+    return { fieldErrors, message: String(message || printable(error) || text) }
+  }
   for (const [name, value] of Object.entries(errors)) {
     fieldErrors[name] = Array.isArray(value) ? value.join('; ') : String(value)
   }
-  return { fieldErrors, message: statedMessageOf(payload) }
+  const stated = message || (typeof error === 'string' && error)
+  return { fieldErrors, message: stated ? String(stated) : undefined }
 }
 
 /**

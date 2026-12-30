@@ -322,18 +322,6 @@ describe('submitting a form with every kind of field', () => {
     expect(view.document.querySelectorAll('.mr-field__err')).toHaveLength(2)
   })
 
-  it.each([
-    ['plain text', failure('The project is archived'), 'The project is archived'],
-    ['nothing', failure(), 'Submission failed'],
-    ['fields and no message', failure({ errors: { title: ['is taken'] } }), 'Submission failed']
-  ])('a refusal that carries %s shows a message', async (_, refused, message) => {
-    const { screen } = await filled(taskForm(), async () => refused)
-
-    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
-
-    expect((await screen.findByRole('alert')).textContent).toBe(message)
-  })
-
   it('a form that stages its data for review hands the model what the tool answered', async () => {
     const { view, screen } = await filled(taskForm({ submitMode: 'collect' }), async () =>
       jsonResult({ staged: true, model: 'task' })
@@ -362,6 +350,185 @@ describe('submitting a form with every kind of field', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('The form store is full')
     expect(view.modelContext).toEqual([])
+  })
+})
+
+/**
+ * What a form shows for each text a failed submit can carry. A form that
+ * sends its record itself (`create_model`, `update_model`) reads the text
+ * for the fields it names and a message; a form that stages its data
+ * (`collect_form_data`) shows what every view's status bar shows.
+ *
+ * The form's reading is the one it has always had: a top-level `message`
+ * first, then `error`, then the text. Three kinds of row differ from it,
+ * each where the form showed something no one could read: an `error` that is
+ * text beside per-field `errors` (it said "Submission failed"); a `message`
+ * or `error` that is an object or a list (it printed `[object Object]` or the
+ * list's items: now an `error` object's own `message`, or the text); and a
+ * text that is one JSON string (it showed the quotes and escapes of the
+ * encoding).
+ */
+describe('what a form shows when its submit fails', () => {
+  const TITLE = { title: 'bad' }
+  /** [the failed result's text, what a sending form shows, the fields it marks, what a staging form shows] */
+  const TEXTS: [string | undefined, string, Record<string, string>, string][] = [
+    [undefined, 'Submission failed', {}, 'The tool call failed'],
+    [
+      'Title has already been taken',
+      'Title has already been taken',
+      {},
+      'Title has already been taken'
+    ],
+    ['{"error":"The task is archived"}', 'The task is archived', {}, 'The task is archived'],
+    ['{"message":"The project is full"}', 'The project is full', {}, 'The project is full'],
+    [
+      '{"message":"Top message","error":"The task is archived"}',
+      'Top message',
+      {},
+      'The task is archived'
+    ],
+    [
+      '{"error":{"message":"Estimate is out of range"}}',
+      'Estimate is out of range',
+      {},
+      'Estimate is out of range'
+    ],
+    [
+      '{"message":"Top message","error":{"message":"Inner message"}}',
+      'Top message',
+      {},
+      'Inner message'
+    ],
+    [
+      '{"message":"Top message","error":{"code":1}}',
+      'Top message',
+      {},
+      '{"message":"Top message","error":{"code":1}}'
+    ],
+    ['{"error":{"code":1}}', '{"error":{"code":1}}', {}, '{"error":{"code":1}}'],
+    ['{"error":[1,2]}', '{"error":[1,2]}', {}, '{"error":[1,2]}'],
+    [
+      '{"message":{"detail":"x"},"error":"The task is archived"}',
+      'The task is archived',
+      {},
+      'The task is archived'
+    ],
+    ['{"error":42}', '42', {}, '{"error":42}'],
+    ['{"message":42}', '42', {}, '{"message":42}'],
+    [
+      '{"errors":{"title":["can\'t be blank","is too short"],"notes":"is not allowed"}}',
+      'Submission failed',
+      { title: "can't be blank; is too short", notes: 'is not allowed' },
+      '{"errors":{"title":["can\'t be blank","is too short"],"notes":"is not allowed"}}'
+    ],
+    ['{"errors":{}}', 'Submission failed', {}, '{"errors":{}}'],
+    ['{"errors":"bad"}', '{"errors":"bad"}', {}, '{"errors":"bad"}'],
+    [
+      '{"errors":{"missing":"is not a field of this form"}}',
+      'Submission failed',
+      {},
+      '{"errors":{"missing":"is not a field of this form"}}'
+    ],
+    ['{"message":"Top message","errors":{"title":"bad"}}', 'Top message', TITLE, 'Top message'],
+    [
+      '{"message":42,"errors":{"title":"bad"}}',
+      '42',
+      TITLE,
+      '{"message":42,"errors":{"title":"bad"}}'
+    ],
+    [
+      '{"error":"Validation failed","errors":{"title":"bad"}}',
+      'Validation failed',
+      TITLE,
+      'Validation failed'
+    ],
+    [
+      '{"error":{"message":"Validation failed","errors":{"title":"bad"}}}',
+      'Validation failed',
+      TITLE,
+      'Validation failed'
+    ],
+    [
+      '{"error":{"errors":{"title":"bad"}}}',
+      'Submission failed',
+      TITLE,
+      '{"error":{"errors":{"title":"bad"}}}'
+    ],
+    [
+      '{"message":"Top message","error":{"errors":{"title":"bad"}}}',
+      'Top message',
+      TITLE,
+      '{"message":"Top message","error":{"errors":{"title":"bad"}}}'
+    ],
+    [
+      '{"message":"Top message","error":{"message":"Inner message","errors":{"title":"bad"}}}',
+      'Top message',
+      TITLE,
+      'Inner message'
+    ],
+    [
+      '{"errors":{"title":"bad"},"error":{"errors":{"notes":"nested"}}}',
+      'Submission failed',
+      TITLE,
+      '{"errors":{"title":"bad"},"error":{"errors":{"notes":"nested"}}}'
+    ],
+    ['"Title can\\u0027t be blank"', "Title can't be blank", {}, "Title can't be blank"],
+    ['null', 'null', {}, 'null'],
+    ['42', '42', {}, '42'],
+    ['[1,2]', '[1,2]', {}, '[1,2]'],
+    ['{}', '{}', {}, '{}']
+  ]
+
+  const FORMS = [
+    { app: 'new-model-app', mode: 'create', tool: 'create_model' },
+    { app: 'edit-model-app', mode: 'update', tool: 'update_model' }
+  ] as const
+
+  async function submitRefused(
+    form: (typeof FORMS)[number],
+    submitMode: 'direct' | 'collect',
+    text: string | undefined
+  ) {
+    const payload = taskForm({
+      mode: form.mode,
+      submitMode,
+      ...(form.mode === 'update' && { recordId: '5', defaults: { title: 'Write the guide' } })
+    })
+    payload.schema = {
+      ...payload.schema,
+      fields: [field('title', 'text', { required: true }), field('notes', 'textarea')]
+    }
+    const { view, screen } = await render(form.app, payload, async () => ({
+      isError: true,
+      content: text === undefined ? [] : [{ type: 'text', text }]
+    }))
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+    await waitFor(() => expect(done.disabled).toBe(false), { container: view.document.body })
+
+    fireEvent.click(done)
+
+    await view.waitForToolCall(submitMode === 'collect' ? 'collect_form_data' : form.tool)
+    const alert = await screen.findByRole('alert')
+    const marked = Object.fromEntries(
+      [...view.document.querySelectorAll<HTMLElement>('.mr-field--error')].map((container) => [
+        container.dataset.field,
+        container.querySelector('.mr-field__err')!.textContent
+      ])
+    )
+    return { shown: alert.textContent, marked }
+  }
+
+  describe.each(FORMS)('$app', (form) => {
+    it.each(TEXTS)('sending its record, for the text %j', async (text, shown, marked) => {
+      expect(await submitRefused(form, 'direct', text)).toEqual({ shown, marked })
+    })
+
+    it.each(TEXTS)('staging its data, for the text %j', async (text, _shown, _marked, staged) => {
+      expect(await submitRefused(form, 'collect', text)).toEqual({ shown: staged, marked: {} })
+    })
   })
 })
 
