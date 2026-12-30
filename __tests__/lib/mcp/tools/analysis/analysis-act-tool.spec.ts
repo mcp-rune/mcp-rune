@@ -276,6 +276,30 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     ])
   })
 
+  it('analysis_act refuses a url attribute whose scheme is not http, https or mailto', async () => {
+    const models = {
+      author: { api: { endpoint: 'authors' }, attributes: { website: { type: 'url' } } }
+    }
+    ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(1)
+    ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce(['a-1'])
+    const tool = new AnalysisActTool({
+      dataLayer: new ModelService({ apiClient: mockApiClient, models, logger: mockLogger }),
+      models,
+      logger: mockLogger
+    })
+
+    const result = await tool.execute({
+      analysis_id: 'audit-2026',
+      model: 'author',
+      action: 'update',
+      attributes: { website: 'javascript:alert(1)' }
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toMatch(/website must be an http, https or mailto URL/)
+    expect(mockApiClient.patch).not.toHaveBeenCalled()
+  })
+
   describe('partial failure', () => {
     it('caps sample_errors at 5 and reports accurate counts', async () => {
       ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(10)

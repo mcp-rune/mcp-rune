@@ -16,6 +16,7 @@
  *   bookModel.recordSchema                     // → the JSON Schema of one book record
  *   bookModel.kindContradiction(record)        // → the first attribute not of its kind
  *   bookModel.formFor(['title', 'status'])     // → the form asking the user for them
+ *   bookModel.writeRefusal({ website: 'javascript:x' }) // → the attribute a write must not carry
  *
  * Every method operates on the model bound at construction; there is no
  * `(modelName, …)` first argument. ModelLayer is purely synchronous — it
@@ -43,8 +44,9 @@ import type { ModelClassLike } from '#src/mcp/schema/types.js'
 import { resolveDerivedFields as resolveDerivedFieldsImpl } from './derived-fields.js'
 import { formOf, type ModelForm } from './form-schema.js'
 import { type KindContradiction, kindContradiction, recordSchemaOf } from './record-schema.js'
+import { type WriteRefusal, writeRefusal } from './write-refusal.js'
 
-export type { KindContradiction, ModelForm }
+export type { KindContradiction, ModelForm, WriteRefusal }
 
 export interface ModelLayer {
   /** The Model class this layer is bound to. */
@@ -78,6 +80,14 @@ export interface ModelLayer {
    * which include every attribute declared `secret`.
    */
   formFor(fields: readonly string[]): ModelForm
+
+  /**
+   * The first of the supplied `attributes` a write of the bound model must
+   * not carry, with a message naming it; `undefined` when the write may go.
+   * Only the attributes given are checked. Today: a `url` attribute whose
+   * scheme is not http, https or mailto (`LINK_SCHEMES`).
+   */
+  writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
 }
 
 /**
@@ -100,6 +110,9 @@ export function createModelLayer(model: ModelClassLike): ModelLayer {
     },
     formFor(fields) {
       return formOf(model, fields)
+    },
+    writeRefusal(attributes) {
+      return writeRefusal(model, attributes)
     }
   }
 }

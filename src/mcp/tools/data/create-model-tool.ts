@@ -107,6 +107,7 @@ export class CreateModelTool extends SaveModelBaseTool {
       }
 
       this.validateModel(model)
+      this.refuseUnwritableAttributes(model, attributes)
       const options = parent_path ? { parentPath: parent_path } : undefined
 
       const asked = askedFields(this.requestState())

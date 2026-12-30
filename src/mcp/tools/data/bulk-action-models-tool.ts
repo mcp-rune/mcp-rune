@@ -122,6 +122,9 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
       }
 
       this._validateArgs(action, args)
+      if (action === 'update' && args.record_ids) {
+        this.refuseUnwritableAttributes(model, args.attributes as Record<string, unknown>)
+      }
 
       let results: BulkResult[]
 
@@ -328,6 +331,12 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
         continue
       }
 
+      const refusal = this.modelLayer?.(model).writeRefusal(attrs)
+      if (refusal) {
+        results[i] = { index: i, status: 'validation_error', errors: [refusal.message] }
+        continue
+      }
+
       validIndices.push(i)
     }
 
@@ -428,6 +437,16 @@ export class BulkActionModelsTool extends SaveModelBaseTool {
     const dataLayer = this.requireDataLayer()
     const tasks = records.map((record, i) => () => {
       const { record_id, ...attrs } = record
+      const refusal = this.modelLayer?.(model).writeRefusal(attrs)
+      if (refusal) {
+        results[i] = {
+          index: i,
+          id: record_id as string,
+          status: 'validation_error',
+          errors: [refusal.message]
+        }
+        return Promise.resolve()
+      }
       return Promise.resolve()
         .then(() =>
           dataLayer.dispatch(

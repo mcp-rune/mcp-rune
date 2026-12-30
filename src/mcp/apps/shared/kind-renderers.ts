@@ -16,7 +16,7 @@
  */
 
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
-import { getKind, UnknownKindError } from '#src/mcp/models/kinds/index.js'
+import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
 
 function humanize(str: string): string {
   return str.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -35,9 +35,6 @@ export interface FormatHelpers {
   ): string
   intlDate(date: Date, opts?: { locale?: string; dateStyle?: string }): string
 }
-
-/** The schemes a rendered value may link to; any other renders as text. */
-const LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:'])
 
 function linkable(href: string): boolean {
   try {

@@ -153,6 +153,7 @@ Failure model: batches are not atomic across the whole set (matches bulk_action_
           "action 'update' requires 'attributes' — pass the fields to apply to every matched record."
         )
       }
+      if (action === 'update') this.refuseUnwritableAttributes(model, attributes!)
 
       const sessionCount = await getIngestedRecordCount(analysis_id, model)
       if (sessionCount === 0) {
