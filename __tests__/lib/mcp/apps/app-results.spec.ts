@@ -48,7 +48,8 @@ import { configureLogging } from '#src/runtime/logger.js'
 import {
   APP_RESULTS_SERVER_NAME,
   createAppResultsServer,
-  registries
+  registries,
+  WORKFLOWS
 } from '../../../__fixtures__/app-results-server.js'
 import { MODERN_REVISION } from '../../../__fixtures__/oauth-http-server.js'
 import {
@@ -80,7 +81,8 @@ const VIEW_TOOLS: Array<[string, Record<string, unknown>]> = [
   ['pick_model_app', { model: 'book', query: 'Dune' }],
   ['multi_pick_model_app', { model: 'book' }],
   ['new_model_app', { model: 'book', mode: 'form' }],
-  ['edit_model_app', { model: 'book', record_id: '1' }]
+  ['edit_model_app', { model: 'book', record_id: '1' }],
+  ['workflow_panel_app', {}]
 ]
 
 /** The tools a host known not to render views is listed, whose results carry records. */
@@ -462,5 +464,29 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
       expect(payload).not.toHaveProperty('ids')
       expect(JSON.stringify(result)).not.toContain('"120"')
     }
+  })
+
+  it('the workflow panel renders from its tool result without a second call', async () => {
+    const result = await call(renders, 'workflow_panel_app', {})
+    expect(result.structuredContent).toEqual({ workflows: WORKFLOWS })
+
+    const view = await openApp(renders.client, 'workflow_panel_app', {})
+    try {
+      await vi.waitFor(() => {
+        expect(view.document.querySelectorAll('.mr-wf-card')).toHaveLength(WORKFLOWS.length)
+      })
+      expect(view.toolCalls.map((toolCall) => toolCall.name)).not.toContain(
+        'workflow_panel_app_data'
+      )
+    } finally {
+      await view.close()
+    }
+  })
+
+  it("the workflow panel's data tool still answers a view a host has cached", async () => {
+    const result = await call(renders, 'workflow_panel_app_data', {})
+
+    expect(result.isError ?? false).toBe(false)
+    expect(readToolResult(result, statusBar()).data).toEqual({ workflows: WORKFLOWS })
   })
 })

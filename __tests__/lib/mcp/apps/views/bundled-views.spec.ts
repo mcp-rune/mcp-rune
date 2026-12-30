@@ -1070,6 +1070,10 @@ describe('error and empty states', () => {
     }))
     views.push(view)
     const screen = within(view.document.body)
+    // A server older than the result that carries the workflows.
+    await view.sendToolResult({
+      content: [{ type: 'text', text: 'Workflow panel displayed with 2 workflows.' }]
+    })
 
     expect((await screen.findByRole('alert')).textContent).toBe(message)
     expect(screen.queryByText('Loading workflows…')).toBeNull()

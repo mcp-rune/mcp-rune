@@ -1,9 +1,11 @@
 /**
  * Workflow Panel — client-side.
  *
- * Renders grouped workflow cards. Clicking a card calls the deployer's
- * `suggest_workflow` server tool, then nudges the host conversation to
- * execute the workflow.
+ * Renders grouped workflow cards from the workflows its tool result carries.
+ * A result without them, from a server older than the result that carries
+ * them, is answered by calling `workflow_panel_app_data`, as this view did
+ * before, which shows the data tool's error if that call fails too. Clicking a card calls the deployer's `suggest_workflow` server
+ * tool, then nudges the host conversation to execute the workflow.
  */
 
 import { createApp } from '../../shared/apps-client.js'
@@ -35,8 +37,10 @@ const panel = document.getElementById('wf-panel')
 const countEl = document.getElementById('wf-count')
 
 app.addEventListener('toolinput', () => {})
-app.addEventListener('toolresult', () => {
-  // Tool result is a text summary for the LLM only; data is fetched after connect.
+app.addEventListener('toolresult', (result) => {
+  const { data } = readToolResult(result, statusBar)
+  if (Array.isArray(data?.workflows)) renderWorkflows(data.workflows)
+  else void loadFromDataTool()
 })
 
 initApp(app)
@@ -44,19 +48,22 @@ await connectApp(app)
 
 // ─── Data fetch ─────────────────────────────────────────────────────────────
 
-try {
-  const response = await app.callServerTool({
-    name: 'workflow_panel_app_data',
-    arguments: {}
-  })
-  const { data, error } = readToolResult(response, statusBar)
-  if (error || !data.workflows) {
-    showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
-  } else {
-    renderWorkflows(data.workflows)
+/** Read the workflows from the data tool, for a result that does not carry them. */
+async function loadFromDataTool() {
+  try {
+    const response = await app.callServerTool({
+      name: 'workflow_panel_app_data',
+      arguments: {}
+    })
+    const { data, error } = readToolResult(response, statusBar)
+    if (error || !data.workflows) {
+      showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
+    } else {
+      renderWorkflows(data.workflows)
+    }
+  } catch (err) {
+    showLoadError(statusBar, 'Failed to load workflows: ' + err.message, { container: panel })
   }
-} catch (err) {
-  showLoadError(statusBar, 'Failed to load workflows: ' + err.message, { container: panel })
 }
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
