@@ -167,7 +167,7 @@ describe('lib/runtime/integrations/langfuse/mcp-integration', () => {
       expect(startActiveObservation).toHaveBeenCalledWith(
         'mcp.tool.find_records',
         expect.any(Function),
-        { asType: 'tool', parentSpanContext: traceContext }
+        { asType: 'tool', parentSpanContext: { ...traceContext, isRemote: true } }
       )
     })
 

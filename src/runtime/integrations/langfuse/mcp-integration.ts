@@ -43,6 +43,9 @@ export type TracingApi = Pick<
   'propagateAttributes' | 'startActiveObservation'
 >
 
+/** The W3C `sampled` trace flag. */
+const SAMPLED = 1
+
 let api: TracingApi | null = null
 let configured = false
 let sessionAttributes: SessionAttributes | null = null
@@ -70,17 +73,14 @@ export function setTracingApi(value: TracingApi | null): void {
 export function extractTraceContext(
   meta: Record<string, unknown> | null | undefined
 ): TraceContext | null {
-  if (!(meta as Record<string, unknown> | undefined)?.traceparent) return null
+  const traceparent = (meta as Record<string, unknown> | undefined)?.traceparent
+  if (typeof traceparent !== 'string') return null
 
-  const parts = String((meta as Record<string, unknown>).traceparent).split('-')
-  if (parts.length !== 4) return null
-
-  const [version, traceId, spanId, flags] = parts
-
-  // Validate format
-  if (version !== '00' || traceId!.length !== 32 || spanId!.length !== 16) {
-    return null
-  }
+  // W3C Trace Context: version 00, lowercase hex, neither id all zeros.
+  const match = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/.exec(traceparent)
+  if (!match) return null
+  const [, traceId, spanId, flags] = match
+  if (/^0+$/.test(traceId!) || /^0+$/.test(spanId!)) return null
 
   return {
     traceId: traceId!,
@@ -132,9 +132,12 @@ export async function traceToolCall<T>(
 
   const options: Record<string, unknown> = { asType: 'tool' }
 
-  // Link to parent trace if context provided
+  // Link to the client's trace if it sent one. Its sampled flag is not
+  // obeyed: the parent is marked sampled, so a parent-based sampler records
+  // the call as it records one without the header, and a client cannot turn
+  // the server's tracing off.
   if (ctx.traceContext) {
-    options.parentSpanContext = ctx.traceContext
+    options.parentSpanContext = { ...ctx.traceContext, traceFlags: SAMPLED, isRemote: true }
   }
 
   let handlerCalled = false

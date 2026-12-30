@@ -8,6 +8,13 @@
  * tool's work inside the client's trace. Checked on both revisions over
  * HTTP, with a stand-in for the tracing API that records how each span is
  * started.
+ *
+ * A client does not decide whether the server records its call: a
+ * `traceparent` whose sampled flag is off still parents a span that is
+ * marked sampled, so the server's sampler records it as it would without the
+ * header. A `traceparent` that is not well formed (W3C Trace Context:
+ * lowercase hex, ids not all zero) is ignored and the span starts a trace of
+ * its own.
  */
 
 import http from 'node:http'
@@ -103,4 +110,40 @@ describe.each(revisions)('a tool call at %s', (_revision, post) => {
     expect(span).toBeDefined()
     expect(span?.options).not.toHaveProperty('parentSpanContext')
   })
+
+  it("a client's unsampled flag does not stop the server recording the call", async () => {
+    const reply = await post(mcpUrl, 'tools/call', {
+      name: 'find_book',
+      arguments: { title: 'Dune' },
+      _meta: { traceparent: `00-${TRACE_ID}-${SPAN_ID}-00` }
+    })
+    await rpcMessages(reply)
+
+    const span = started.find((entry) => entry.name === 'mcp.tool.find_book')
+    expect(span?.options).toMatchObject({
+      parentSpanContext: { traceId: TRACE_ID, spanId: SPAN_ID, traceFlags: 1 }
+    })
+  })
+
+  it.each([
+    ['flags that are not hex', `00-${TRACE_ID}-${SPAN_ID}-zz`],
+    ['a trace id that is not hex', `00-${'g'.repeat(32)}-${SPAN_ID}-01`],
+    ['a parent id that is not hex', `00-${TRACE_ID}-${'x'.repeat(16)}-01`],
+    ['an all-zero trace id', `00-${'0'.repeat(32)}-${SPAN_ID}-01`],
+    ['an all-zero parent id', `00-${TRACE_ID}-${'0'.repeat(16)}-01`]
+  ])(
+    'a traceparent with %s is ignored and the span starts a new trace',
+    async (_case, traceparent) => {
+      const reply = await post(mcpUrl, 'tools/call', {
+        name: 'find_book',
+        arguments: { title: 'Dune' },
+        _meta: { traceparent }
+      })
+      await rpcMessages(reply)
+
+      const span = started.find((entry) => entry.name === 'mcp.tool.find_book')
+      expect(span).toBeDefined()
+      expect(span?.options).not.toHaveProperty('parentSpanContext')
+    }
+  )
 })
