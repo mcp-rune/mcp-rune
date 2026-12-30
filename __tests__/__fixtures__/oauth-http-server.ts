@@ -22,6 +22,7 @@ import { type BackendTokenTarget, OAuthService } from '#src/oauth2/service.js'
 
 import {
   type AuthorizationServerStub,
+  type AuthorizationServerStubOptions,
   startAuthorizationServerStub,
   TOKEN_EXCHANGE_GRANT
 } from './authorization-server-stub.js'
@@ -53,7 +54,10 @@ export async function serveOAuthHttpServer({
   requestState,
   served,
   backend = { resource: BACKEND_RESOURCE },
-  backendToken
+  backendToken,
+  authorizationServer = {},
+  resourceUri,
+  basePathResource
 }: {
   pathPrefix?: string
   extensions?: HttpExtensionMap
@@ -74,6 +78,12 @@ export async function serveOAuthHttpServer({
   backend?: BackendTokenTarget | null
   /** The deployer's own way to obtain a backend token, in place of token exchange. */
   backendToken?: (request: { token: string; principal: string }) => Promise<string>
+  /** How the authorization server stub is started; its backends are always the two above. */
+  authorizationServer?: Omit<AuthorizationServerStubOptions, 'backends'>
+  /** `oauth`'s explicit `resourceUri`, built from the base URL; `${baseUrl}/mcp` by default. */
+  resourceUri?: (baseUrl: string) => string
+  /** `HttpServer`'s `basePathResource` option. */
+  basePathResource?: boolean
 } = {}): Promise<ServedOAuthHttpServer> {
   const listener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
@@ -81,6 +91,7 @@ export async function serveOAuthHttpServer({
   const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
   const baseUrl = `${origin}${pathPrefix}`
   const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`, {
+    ...authorizationServer,
     backends: [BACKEND_RESOURCE, BACKEND_AUDIENCE]
   })
   authServer.registerClient(MCP_CLIENT_ID, MCP_CLIENT_SECRET, 'books:read books:write', [
@@ -98,8 +109,10 @@ export async function serveOAuthHttpServer({
       clientSecret: MCP_CLIENT_SECRET,
       redirectUri: `${baseUrl}/oauth/callback`,
       scopes: 'books:read',
+      ...(resourceUri && { resourceUri: resourceUri(baseUrl) }),
       ...(backend && !backendToken && { backend })
     }),
+    ...(basePathResource !== undefined && { basePathResource }),
     ...(backendToken && { backendToken }),
     mcp: {
       name: 'bookshelf',

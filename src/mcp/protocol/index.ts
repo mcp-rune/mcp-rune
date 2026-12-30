@@ -59,6 +59,7 @@ import {
   type AuthInfo,
   type CacheHint as SdkCacheHint,
   type CallToolResult,
+  classifyInboundRequest,
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
   type ClientCapabilities,
@@ -442,6 +443,31 @@ function clientNamedBy(body: unknown): ClientIdentity {
 interface RequestExtra {
   client: ClientIdentity
   auth: RequestAuth
+}
+
+/**
+ * The era the MCP endpoint serves an HTTP request in, judged as
+ * `createHttpRequestHandler` judges it: `modern` for a request carrying the
+ * 2026-07-28 envelope (or one the modern path refuses), `legacy` for a
+ * 2025-11-25 one. For code that answers before the request reaches the
+ * handler, such as an authorization challenge.
+ */
+export function httpRequestEra(req: IncomingMessage, body: unknown): ProtocolEra {
+  const header = (name: string): string | undefined => {
+    const value = req.headers[name]
+    return Array.isArray(value) ? value[0] : value
+  }
+  const protocolVersionHeader = header('mcp-protocol-version')
+  const mcpMethodHeader = header('mcp-method')
+  const mcpNameHeader = header('mcp-name')
+  const outcome = classifyInboundRequest({
+    httpMethod: req.method ?? 'POST',
+    ...(protocolVersionHeader !== undefined && { protocolVersionHeader }),
+    ...(mcpMethodHeader !== undefined && { mcpMethodHeader }),
+    ...(mcpNameHeader !== undefined && { mcpNameHeader }),
+    body
+  })
+  return outcome.kind === 'legacy' ? 'legacy' : 'modern'
 }
 
 /**

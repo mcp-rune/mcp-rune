@@ -55,7 +55,9 @@ describe('token validation on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(401)
-    expect(reply.headers.get('www-authenticate')).toMatch(/^Bearer resource_metadata="/)
+    expect(reply.headers.get('www-authenticate')).toMatch(
+      /^Bearer error="invalid_token", resource_metadata="/
+    )
   })
 
   it('a token issued for another resource is refused', async () => {
@@ -72,7 +74,9 @@ describe('token validation on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(401)
-    expect(reply.headers.get('www-authenticate')).toMatch(/^Bearer resource_metadata="/)
+    expect(reply.headers.get('www-authenticate')).toMatch(
+      /^Bearer error="invalid_token", resource_metadata="/
+    )
   })
 
   it('a token whose introspection names no issuer is judged by its audience alone', async () => {

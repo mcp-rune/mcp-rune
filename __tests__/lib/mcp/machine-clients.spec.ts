@@ -75,7 +75,7 @@ async function clientCredentialsToken(
   secret: string,
   scope: string
 ): Promise<string> {
-  const reply = await fetch(`${authServer.url}/oauth/token`, {
+  const reply = await fetch(`${authServer.url}/token`, {
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',

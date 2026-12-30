@@ -32,7 +32,7 @@ import * as logger from '#src/runtime/logger.js'
 
 import { AudienceMismatchError, OAuthService } from '../../../src/oauth2/service.js'
 
-const RESOURCE_URI = 'https://dsaenz.dev/engineer-mcp/mcp'
+const RESOURCE_URI = 'https://mcp.example.com/bookshelf/mcp'
 const WRONG_RESOURCE = 'https://evil.example.com/mcp'
 
 const baseOptions = {
@@ -80,6 +80,29 @@ describe('RFC 8707 Audience Validation', () => {
 
       expect(result.active).toBe(true)
       expect(captureException).not.toHaveBeenCalled()
+    })
+
+    it('an audience that differs only in case or a trailing slash is accepted', async () => {
+      const spellings = [
+        'HTTPS://MCP.EXAMPLE.COM/bookshelf/mcp',
+        'https://mcp.example.com/bookshelf/mcp/',
+        'https://Mcp.Example.Com:443/bookshelf/mcp/'
+      ]
+      const accepted: boolean[] = []
+      for (const [index, aud] of spellings.entries()) {
+        client.tokenIntrospection.mockResolvedValue({ active: true, sub: 'user-1', aud })
+        accepted.push((await oauth.introspectToken(`token-${index}`)).active)
+      }
+      // The path is case-sensitive (RFC 3986 §6.2.2.1): another path is another resource.
+      client.tokenIntrospection.mockResolvedValue({
+        active: true,
+        sub: 'user-1',
+        aud: 'https://mcp.example.com/Bookshelf/mcp'
+      })
+      const otherPath = await oauth.introspectToken('token-other-path')
+
+      expect(accepted).toEqual([true, true, true])
+      expect(otherPath.active).toBe(false)
     })
 
     it('rejects token with non-matching aud string', async () => {

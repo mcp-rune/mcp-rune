@@ -17,8 +17,20 @@
  * - POST /oauth/token                               - Proxy token requests (RFC 6749), binding `resource` (RFC 8707)
  * - POST /oauth/register                            - Proxy Dynamic Client Registration (RFC 7591), deprecated
  *
+ * Under a path prefix the two metadata routes are not registered; instead
+ * `createProtectedResourceMetadataRouter`, mounted at the origin root, serves
+ * the metadata of each resource the server accepts there: `oauth.resourceUri`,
+ * and `${baseUrl}` when `HttpServer`'s `basePathResource` declares the base
+ * path one. Each document names its own URL as `resource`, and each
+ * endpoint's challenge points at one of them (RFC 9728 §3.3).
+ *
  * No metadata advertises `/oauth/authorize`, `/oauth/token` or `/oauth/register`:
- * they serve clients configured with them by hand. A Client ID Metadata
+ * they serve clients configured with them by hand. Each forwards to the
+ * endpoint the discovered authorization server's metadata advertises
+ * (`authorization_endpoint`, `token_endpoint`, `registration_endpoint`),
+ * answers 404 when it advertises none it may be sent to (an absolute
+ * `https:` URL, or `http:` where a plain-HTTP authorization server is
+ * allowed), and 503 while it cannot be discovered. A Client ID Metadata
  * Document for a client hosted on this server's origin is the opt-in `cimd`
  * extension (`src/extensions/cimd.ts`).
  *
@@ -49,13 +61,16 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;')
 }
 
-/** Extract Bearer token from Authorization header */
+/**
+ * Extract the Bearer token from the Authorization header. The scheme is
+ * matched without regard to case (RFC 9110 §11.1), so `bearer` is `Bearer`.
+ */
 export function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers['authorization']
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (!authHeader || !/^bearer /i.test(authHeader)) {
     return null
   }
-  return authHeader.slice(7) // Remove 'Bearer ' prefix
+  return authHeader.slice('Bearer '.length)
 }
 
 /**
@@ -76,11 +91,6 @@ export function buildResourceMetadataUrl(resourceUrl: string): string {
   return `${origin}/.well-known/oauth-protected-resource${path}`
 }
 
-function resourceMetadataUrlFor(req: Request, baseUrl: string): string {
-  const isMcpEndpoint = req.path.endsWith('/mcp')
-  return buildResourceMetadataUrl(isMcpEndpoint ? `${baseUrl}/mcp` : baseUrl)
-}
-
 function scopeParam(scopes: readonly string[]): string {
   return scopes.length > 0 ? `, scope="${scopes.join(' ')}"` : ''
 }
@@ -91,22 +101,36 @@ function scopeParam(scopes: readonly string[]): string {
  * Per RFC 9728 and the MCP authorization spec, the WWW-Authenticate header
  * carries `resource_metadata`, pointing to the protected resource metadata
  * endpoint, and `scope` (RFC 6750 §3), the scopes to request for the operation.
+ * `resource` is the URL the client connected to, so the metadata the header
+ * points at names it as its `resource` (RFC 9728 §3.3).
+ * A request that presented a token the authorization server does not vouch
+ * for is answered with `error="invalid_token"` (RFC 6750 §3.1); one that
+ * presented none carries no error code (RFC 6750 §3).
  */
 export function sendUnauthorized(
-  req: Request,
   res: Response,
-  baseUrl: string,
-  scopes: readonly string[] = []
+  resource: string,
+  scopes: readonly string[] = [],
+  { invalidToken = false }: { invalidToken?: boolean } = {}
 ): void {
   res.setHeader(
     'WWW-Authenticate',
-    `Bearer resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"${scopeParam(scopes)}`
+    `Bearer ${invalidToken ? 'error="invalid_token", ' : ''}` +
+      `resource_metadata="${buildResourceMetadataUrl(resource)}"${scopeParam(scopes)}`
   )
-  res.status(401).json({
-    error: 'unauthorized',
-    error_description:
-      'Authentication required. See WWW-Authenticate header for authorization server details.'
-  })
+  res.status(401).json(
+    invalidToken
+      ? {
+          error: 'invalid_token',
+          error_description:
+            'The access token is not active. See WWW-Authenticate header for authorization server details.'
+        }
+      : {
+          error: 'unauthorized',
+          error_description:
+            'Authentication required. See WWW-Authenticate header for authorization server details.'
+        }
+  )
 }
 
 /**
@@ -140,24 +164,104 @@ export function authorizationServerUnavailableHandler(
 
 /**
  * Send HTTP 403 Forbidden for a valid token that lacks the operation's scopes
- * (RFC 6750 §3.1 `insufficient_scope`). `scopes` is every scope the operation
- * requires, so a client can request them all in one step-up authorization.
+ * (RFC 6750 §3.1 `insufficient_scope`). `scopes` is every scope the
+ * challenge names, every one the operation requires among them, so a client
+ * can request them all in one step-up authorization. `resource` is the URL
+ * the client connected to, as for `sendUnauthorized`.
  */
 export function sendInsufficientScope(
-  req: Request,
   res: Response,
-  baseUrl: string,
+  resource: string,
   scopes: readonly string[]
 ): void {
   res.setHeader(
     'WWW-Authenticate',
     `Bearer error="insufficient_scope"${scopeParam(scopes)}, ` +
-      `resource_metadata="${resourceMetadataUrlFor(req, baseUrl)}"`
+      `resource_metadata="${buildResourceMetadataUrl(resource)}"`
   )
   res.status(403).json({
     error: 'insufficient_scope',
     error_description: `This operation requires the scopes: ${scopes.join(' ')}.`
   })
+}
+
+interface ProtectedResourceMetadataConfig {
+  oauth: OAuthService
+  mcpName: string
+  /**
+   * The URLs of the resources whose metadata to serve, each at its RFC 9728
+   * §3.1 well-known path (the suffix inserted between the origin and the
+   * URL's path), naming that URL as its `resource`.
+   */
+  resources: readonly string[]
+}
+
+/**
+ * Create a router, to mount at the origin root, serving the RFC 9728
+ * Protected Resource Metadata of each URL in `resources` at its well-known
+ * path, naming that URL as its `resource` (RFC 9728 §3.3). `HttpServer`
+ * mounts it under a path prefix, for the endpoints it answers there: a
+ * reverse proxy that forwards those paths gets the documents, and one that
+ * serves them itself must name the same resources.
+ */
+export function createProtectedResourceMetadataRouter({
+  oauth,
+  mcpName,
+  resources
+}: ProtectedResourceMetadataConfig): Router {
+  const router = Router()
+  servePrmDocuments(
+    router,
+    oauth,
+    mcpName,
+    resources.map((resource) => ({
+      path: new URL(buildResourceMetadataUrl(resource)).pathname,
+      resource
+    }))
+  )
+  return router
+}
+
+/**
+ * Serve a Protected Resource Metadata document at each path, naming its
+ * resource.
+ *
+ * RFC 9728 §2: `scopes_supported` is the list of scope values used in
+ * authorization requests to access THIS resource. A client that has no
+ * `scope` from a challenge requests this list, so it holds the minimal set
+ * basic use needs — `oauth.scopes`, never `offline_access` — and an operation
+ * needing more is reached by step-up after a 403. Leaving the field absent
+ * makes clients fall back to the AS-wide catalog, which may hold scopes that
+ * do not apply to this resource and produce spurious `invalid_scope` errors.
+ * See the authorization record.
+ *
+ * RFC 8414 §3.3: a client compares the metadata's `issuer` with the
+ * identifier it was given character for character, so only the issuer as the
+ * authorization server declares it may be named. Until discovery succeeds
+ * there is no such issuer, and the route answers 503 rather than guess one.
+ */
+function servePrmDocuments(
+  router: Router,
+  oauth: OAuthService,
+  mcpName: string,
+  documents: ReadonlyArray<{ path: string; resource: string }>
+): void {
+  const scopesSupported = resourceScopes(parseScope(oauth.scopes))
+  for (const { path, resource } of documents) {
+    router.get(path, (_req: Request, res: Response, next: NextFunction) => {
+      logger.info('Protected resource metadata requested', { service: mcpName })
+      oauth
+        .getConfig()
+        .then((config) => {
+          res.json({
+            resource,
+            authorization_servers: [config.serverMetadata().issuer],
+            scopes_supported: scopesSupported
+          })
+        })
+        .catch(next)
+    })
+  }
 }
 
 interface OAuthRouterConfig {
@@ -166,12 +270,20 @@ interface OAuthRouterConfig {
   /**
    * Whether this router should serve the RFC 9728 Protected Resource Metadata
    * endpoints itself. Set to `false` when the framework is mounted under a
-   * non-root path prefix: `.well-known` URIs are origin-scoped, so they can
-   * only be served from the origin root by an upstream reverse proxy. The
+   * non-root path prefix: `.well-known` URIs are origin-scoped, so a router
+   * mounted under the prefix cannot serve them; `HttpServer` mounts
+   * `createProtectedResourceMetadataRouter` at the root instead. The
    * `WWW-Authenticate` header still points at the correct origin-rooted URL
    * via `buildResourceMetadataUrl()` regardless of this flag.
    */
   serveProtectedResourceMetadata?: boolean
+  /**
+   * Whether the proxies may forward to an `http:` endpoint the authorization
+   * server advertises; otherwise only `https:` ones. `HttpServer` sets it
+   * outside production, or with `allowPlainHttpAuthorizationServer`. Off by
+   * default.
+   */
+  allowPlainHttpEndpoints?: boolean
 }
 
 /**
@@ -186,7 +298,8 @@ interface OAuthRouterConfig {
 export function createOAuthRouter({
   oauth,
   mcpName,
-  serveProtectedResourceMetadata = true
+  serveProtectedResourceMetadata = true,
+  allowPlainHttpEndpoints = false
 }: OAuthRouterConfig): Router {
   if (!oauth.resourceUri) {
     throw new Error(
@@ -210,45 +323,21 @@ export function createOAuthRouter({
   /**
    * RFC 9728: OAuth 2.0 Protected Resource Metadata
    *
-   * We register BOTH forms with the same handler:
+   * We register BOTH forms with the same document:
    *   1. `/.well-known/oauth-protected-resource`      - origin-only (legacy / MCP Inspector fallback)
    *   2. `/.well-known/oauth-protected-resource/mcp`  - RFC 9728 section 3.1 canonical
    *
    * When `serveProtectedResourceMetadata` is false (path-prefixed deploys),
-   * we skip registration entirely: the framework cannot serve these at the
-   * origin root from inside a sub-path, so the upstream reverse proxy owns
-   * them. See `docs/guides/oauth2-discovery-flow.md` for the deployment
-   * pattern.
+   * this router, mounted under the prefix, registers neither: `HttpServer`
+   * serves the origin-rooted documents of its endpoints with
+   * `createProtectedResourceMetadataRouter`, mounted at the root. See
+   * `docs/guides/07-auth-and-transport/oauth2-discovery.md`.
    */
   if (serveProtectedResourceMetadata) {
-    // RFC 9728 §2: `scopes_supported` is the list of scope values used in
-    // authorization requests to access THIS resource. A client that has no
-    // `scope` from a challenge requests this list, so it holds the minimal
-    // set basic use needs — `oauth.scopes`, never `offline_access` — and an
-    // operation needing more is reached by step-up after a 403. Leaving the
-    // field absent makes clients fall back to the AS-wide catalog, which
-    // may hold scopes that do not apply to this resource and produce
-    // spurious `invalid_scope` errors. See the authorization record.
-    const scopesSupported = resourceScopes(parseScope(oauth.scopes))
-
-    // RFC 8414 §3.3: a client compares the metadata's `issuer` with the
-    // identifier it was given character for character, so only the issuer
-    // as the authorization server declares it may be named. Until discovery
-    // succeeds there is no such issuer, and the route answers 503 rather
-    // than guess one.
-    const protectedResourceHandler = asyncHandler(async (_req: Request, res: Response) => {
-      logger.info('Protected resource metadata requested', {
-        service: mcpName
-      })
-      const issuer = (await oauth.getConfig()).serverMetadata().issuer
-      res.json({
-        resource: canonicalResourceUri,
-        authorization_servers: [issuer],
-        scopes_supported: scopesSupported
-      })
-    })
-    router.get('/.well-known/oauth-protected-resource', protectedResourceHandler)
-    router.get('/.well-known/oauth-protected-resource/mcp', protectedResourceHandler)
+    servePrmDocuments(router, oauth, mcpName, [
+      { path: '/.well-known/oauth-protected-resource', resource: canonicalResourceUri },
+      { path: '/.well-known/oauth-protected-resource/mcp', resource: canonicalResourceUri }
+    ])
   }
 
   /** OAuth2 callback - landing page after authorization server authentication */
@@ -287,41 +376,76 @@ export function createOAuthRouter({
     })
   )
 
-  /** OAuth2 Authorization Endpoint - Redirect to authorization server */
-  router.get('/oauth/authorize', (req: Request, res: Response) => {
-    // OAuth 2.1 §4.1.1: Only response_type=code is permitted (implicit grant removed)
-    const responseType = req.query.response_type as string | undefined
-    if (responseType && responseType !== 'code') {
-      res.status(400).json({
-        error: 'unsupported_response_type',
-        error_description: 'Only response_type=code is supported (OAuth 2.1)'
+  /**
+   * The endpoint the discovered authorization server's metadata advertises
+   * under `field`, or `undefined` when it advertises none it may be sent to:
+   * only an absolute `https:` URL, or an `http:` one with
+   * `allowPlainHttpEndpoints`. Anything else (a relative URL, another scheme)
+   * is not forwarded to, nor redirected to. No origin check: an
+   * authorization server may serve its endpoints on other hosts. Discovery
+   * that fails throws `AuthorizationServerUnavailableError`, which the error
+   * middleware answers with 503.
+   */
+  const allowedProtocols = allowPlainHttpEndpoints ? ['https:', 'http:'] : ['https:']
+  const advertisedEndpoint = async (
+    field: 'authorization_endpoint' | 'token_endpoint' | 'registration_endpoint'
+  ): Promise<string | undefined> => {
+    const endpoint = (await oauth.getConfig()).serverMetadata()[field]
+    if (typeof endpoint !== 'string' || !URL.canParse(endpoint)) return undefined
+    return allowedProtocols.includes(new URL(endpoint).protocol) ? endpoint : undefined
+  }
+
+  /** Answer a route whose endpoint the authorization server does not advertise. */
+  const sendNotAdvertised = (res: Response, field: string): void => {
+    res.status(404).json({
+      error: 'invalid_request',
+      error_description: `The authorization server advertises no ${field}.`
+    })
+  }
+
+  /** OAuth2 Authorization Endpoint - Redirect to the authorization server's advertised one */
+  router.get(
+    '/oauth/authorize',
+    asyncHandler(async (req: Request, res: Response) => {
+      // OAuth 2.1 §4.1.1: Only response_type=code is permitted (implicit grant removed)
+      const responseType = req.query.response_type as string | undefined
+      if (responseType && responseType !== 'code') {
+        res.status(400).json({
+          error: 'unsupported_response_type',
+          error_description: 'Only response_type=code is supported (OAuth 2.1)'
+        })
+        return
+      }
+
+      const authorizationEndpoint = await advertisedEndpoint('authorization_endpoint')
+      if (!authorizationEndpoint) {
+        sendNotAdvertised(res, 'authorization_endpoint')
+        return
+      }
+      const targetUrl = new URL(authorizationEndpoint)
+
+      // Forward all query parameters to the authorization server
+      Object.entries(req.query).forEach(([key, value]) => {
+        targetUrl.searchParams.set(key, value as string)
       })
-      return
-    }
 
-    const targetUrl = new URL(`${oauth.authServerUrl}/oauth/authorize`)
+      // RFC 8707 §2: bind the resulting authorization grant — and the access
+      // token issued from it — to this resource server. The client hitting
+      // THIS proxy is by definition trying to access THIS resource, so we
+      // overwrite any client-supplied `resource` rather than appending.
+      // Without this, AS-issued tokens carry no `aud` claim and fail the
+      // audience check at introspection.
+      targetUrl.searchParams.set('resource', canonicalResourceUri)
 
-    // Forward all query parameters to the authorization server
-    Object.entries(req.query).forEach(([key, value]) => {
-      targetUrl.searchParams.set(key, value as string)
+      logger.info('Redirecting OAuth authorize to authorization server', {
+        service: mcpName,
+        clientId: req.query.client_id,
+        resource: canonicalResourceUri
+      })
+
+      res.redirect(targetUrl.toString())
     })
-
-    // RFC 8707 §2: bind the resulting authorization grant — and the access
-    // token issued from it — to this resource server. The client hitting
-    // THIS proxy is by definition trying to access THIS resource, so we
-    // overwrite any client-supplied `resource` rather than appending.
-    // Without this, AS-issued tokens carry no `aud` claim and fail the
-    // audience check at introspection.
-    targetUrl.searchParams.set('resource', canonicalResourceUri)
-
-    logger.info('Redirecting OAuth authorize to authorization server', {
-      service: mcpName,
-      clientId: req.query.client_id,
-      resource: canonicalResourceUri
-    })
-
-    res.redirect(targetUrl.toString())
-  })
+  )
 
   /** OAuth2 Token Endpoint - Proxy to authorization server */
   router.post(
@@ -334,9 +458,14 @@ export function createOAuthRouter({
       // refresh-token's resource set may be a superset of what we want
       // here). Overwrite rather than append — same reasoning as /authorize.
       const tokenBody = { ...(req.body as Record<string, unknown>), resource: canonicalResourceUri }
+      const tokenEndpoint = await advertisedEndpoint('token_endpoint')
+      if (!tokenEndpoint) {
+        sendNotAdvertised(res, 'token_endpoint')
+        return
+      }
 
       try {
-        const response = await axios.post(`${oauth.authServerUrl}/oauth/token`, tokenBody, {
+        const response = await axios.post(tokenEndpoint, tokenBody, {
           headers: {
             'Content-Type': req.headers['content-type'] || 'application/x-www-form-urlencoded',
             ...(req.headers.authorization && {
@@ -386,8 +515,13 @@ export function createOAuthRouter({
           'register the client with the authorization server, or use a Client ID Metadata Document',
         { service: mcpName, clientName: (req.body as Record<string, unknown>)?.client_name }
       )
+      const registrationEndpoint = await advertisedEndpoint('registration_endpoint')
+      if (!registrationEndpoint) {
+        sendNotAdvertised(res, 'registration_endpoint')
+        return
+      }
       try {
-        const response = await axios.post(`${oauth.authServerUrl}/oauth/register`, req.body, {
+        const response = await axios.post(registrationEndpoint, req.body, {
           headers: {
             'Content-Type': 'application/json',
             ...(req.headers.authorization && {

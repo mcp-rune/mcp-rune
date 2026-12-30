@@ -118,6 +118,45 @@ export class IssuerMismatchError extends Error {
   }
 }
 
+/**
+ * The discovery library's codes for a failure that is not an absent
+ * document: a timeout, and a document naming another issuer, which is a
+ * metadata document whose `issuer` does not match and must fail discovery
+ * rather than be replaced by another URL's.
+ */
+const NOT_ABSENT_CODES = new Set(['OAUTH_TIMEOUT', 'OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED'])
+
+/**
+ * Whether a discovery failed because the authorization server answered
+ * without a metadata document: any answer the discovery library refuses
+ * (another status such as a 4xx, a redirect, which it does not follow, or
+ * 204; a body that is not JSON; JSON with no `issuer`), except a server
+ * error. A server error, a timeout or a network failure, a body cut off
+ * mid-way included, means the server is unavailable, and a document naming
+ * another issuer is a mismatch; neither is retried at another URL.
+ */
+function isAbsentDocument(err: unknown): boolean {
+  if (!(err instanceof Error) || err.name !== 'ClientError') return false
+  const code = String((err as { code?: unknown }).code)
+  if (NOT_ABSENT_CODES.has(code)) return false
+  if (code === 'OAUTH_PARSE_ERROR') return isMalformedBody(err)
+  return !(err.cause instanceof Response && err.cause.status >= 500)
+}
+
+/**
+ * Whether a body that failed to parse arrived whole but was not JSON
+ * (`SyntaxError`), rather than failing to arrive: a connection reset
+ * mid-body is a network failure, not an absent document.
+ */
+function isMalformedBody(err: Error): boolean {
+  let cause: unknown = err.cause
+  while (cause instanceof Error) {
+    if (cause instanceof SyntaxError) return true
+    cause = cause.cause
+  }
+  return false
+}
+
 function hasExpired({ exp }: client.IntrospectionResponse): boolean {
   return typeof exp === 'number' && exp * 1000 <= Date.now()
 }
@@ -198,6 +237,8 @@ export class OAuthService {
   private _introspectionCacheTTL: number
   private _introspectionCacheMaxSize: number
   private _backendTokens = new BackendTokenCache()
+  /** The other resources a token's audience may name, normalised; see `acceptResourceUri`. */
+  private _otherResourceUris = new Set<string>()
 
   constructor(options: OAuthServiceOptions) {
     this.authServerUrl = options.authServerUrl
@@ -224,7 +265,7 @@ export class OAuthService {
     if (isHttpUrl && isProduction) {
       throw new Error(
         `Security Error: HTTPS is required for authorization server in production. ` +
-          `Got: ${this.authServerUrl}. Set AUTH_SERVER_URL to an https:// URL.`
+          `Got: ${this.authServerUrl}. Pass an https:// authServerUrl.`
       )
     }
 
@@ -251,6 +292,27 @@ export class OAuthService {
     validateResourceUri(uri)
     refuseOwnResource(this.backend, uri, this.clientId)
     this.resourceUri = uri
+  }
+
+  /**
+   * Accept, besides `resourceUri`, a token whose audience names `uri`: another
+   * URL this server answers on as a resource of its own. `HttpServer` calls it
+   * for the base path under a path prefix when `basePathResource` declares it one. Validated as
+   * `resourceUri` is, and refused when the backend option names it.
+   */
+  acceptResourceUri(uri: string): void {
+    validateResourceUri(uri)
+    refuseOwnResource(this.backend, uri, this.clientId)
+    this._otherResourceUris.add(normalizedResource(uri))
+  }
+
+  /** Whether `aud` names this server: `resourceUri`, or a URL `acceptResourceUri` added. */
+  private _namesThisResource(aud: string): boolean {
+    const audience = normalizedResource(aud)
+    return (
+      (this.resourceUri !== null && audience === normalizedResource(this.resourceUri)) ||
+      this._otherResourceUris.has(audience)
+    )
   }
 
   /**
@@ -308,23 +370,24 @@ export class OAuthService {
   }
 
   private async _discover(): Promise<client.Configuration> {
-    logger.info('Discovering OpenID Connect configuration', {
+    logger.info('Discovering authorization server metadata', {
       service: 'oauth2',
       issuer: this.authServerUrl,
       allowInsecure: this._isInsecure
     })
 
     try {
-      this.config = await client.discovery(
-        new URL(this.authServerUrl),
-        this.clientId,
-        this.clientSecret,
-        undefined, // Use default client authentication method
-        { execute: this._getExecuteOptions(), timeout: DISCOVERY_REQUEST_TIMEOUT_S }
-      )
+      this.config = await this._discoverWith('oidc').catch(async (err: unknown) => {
+        if (!isAbsentDocument(err)) throw err
+        logger.info('No OpenID Connect configuration; reading RFC 8414 metadata', {
+          service: 'oauth2',
+          issuer: this.authServerUrl
+        })
+        return this._discoverWith('oauth2')
+      })
       this._discoveryRetryAt = null
 
-      logger.info('OpenID Connect configuration discovered', {
+      logger.info('Authorization server metadata discovered', {
         service: 'oauth2',
         issuer: this.authServerUrl
       })
@@ -332,12 +395,26 @@ export class OAuthService {
       return this.config
     } catch (err) {
       this._discoveryRetryAt = Date.now() + DISCOVERY_RETRY_AFTER_MS
-      logger.error('Failed to discover OpenID Connect configuration', {
+      logger.error('Failed to discover authorization server metadata', {
         service: 'oauth2',
         error: (err as Error).message
       })
       throw new AuthorizationServerUnavailableError(DISCOVERY_RETRY_AFTER_MS, err)
     }
+  }
+
+  /**
+   * Read the authorization server's metadata from the OpenID Connect
+   * document (`oidc`) or the RFC 8414 one (`oauth2`) at `authServerUrl`.
+   */
+  private _discoverWith(algorithm: 'oidc' | 'oauth2'): Promise<client.Configuration> {
+    return client.discovery(
+      new URL(this.authServerUrl),
+      this.clientId,
+      this.clientSecret,
+      undefined, // Use default client authentication method
+      { execute: this._getExecuteOptions(), timeout: DISCOVERY_REQUEST_TIMEOUT_S, algorithm }
+    )
   }
 
   /**
@@ -387,7 +464,9 @@ export class OAuthService {
    * Note: The OAuth client must be confidential to introspect tokens.
    * Public clients cannot use introspection per RFC 7662.
    *
-   * A result whose `aud` does not name `resourceUri` (RFC 8707), or whose
+   * A result whose `aud` does not name `resourceUri` (RFC 8707), compared
+   * after normalisation (scheme and host case, default port, trailing
+   * slash), or whose
    * `iss` is not the issuer discovered at `authServerUrl`, is inactive. A
    * result without `iss` is judged by its audience alone (the authorization record).
    *
@@ -434,7 +513,10 @@ export class OAuthService {
         const aud = (result as Record<string, unknown>).aud as string | string[] | undefined
         const audList = Array.isArray(aud) ? aud : aud ? [aud] : []
 
-        if (!audList.includes(this.resourceUri)) {
+        // Compared in the form two spellings of one resource share, so an
+        // audience differing only in the case of its scheme or host, a default
+        // port or a trailing slash is this resource (RFC 3986 §6.2.2–6.2.3).
+        if (!audList.some((value) => this._namesThisResource(value))) {
           const actualAud = Array.isArray(aud) ? aud.join(', ') : aud
           const error = new AudienceMismatchError(this.resourceUri, actualAud)
 
