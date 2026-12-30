@@ -428,5 +428,11 @@ describe('lib/mcp/models/kinds', () => {
         max: undefined
       })
     })
+
+    it('carries no key for a field the definition leaves out', () => {
+      expect(Object.keys(kindOptsFrom({ format: 'rating' }))).toEqual(['format'])
+      expect(Object.keys(kindOptsFrom({ max: 10, format: undefined }))).toEqual(['max'])
+      expect(Object.keys(kindOptsFrom({}))).toEqual([])
+    })
   })
 })
