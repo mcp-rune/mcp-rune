@@ -143,12 +143,14 @@
     "docs:verify": "vitest run -c vitest.docs.config.js",
     "docs:stamp": "node docs/scripts/verified-stamp.mjs",
     "docs:stamp:check": "node docs/scripts/verified-stamp.mjs --check",
-    "verify": "npm run audit && npm run format:check && npm run lint && npm run build:check && npm run docs:stamp:check && npm run build:full && npm run test:coverage && npm run test:conformance",
+    "verify": "npm run audit && npm run format:check && npm run lint && npm run build:check && npm run docs:stamp:check && npm run build:full && npm run test:browser && npm run test:coverage && npm run test:conformance",
     "verify:release": "npm run verify && npm run docs:verify",
     "illustrations:build": "node docs/illustrations/scripts/build-illustrations.mjs",
     "illustrations:check": "node docs/illustrations/scripts/check-illustrations.mjs",
     "prepublishOnly": "npm run build:full",
-    "prepare": "git config core.hooksPath .githooks || exit 0"
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "test:browser": "playwright test",
+    "test:browser:serve": "node --experimental-transform-types --no-warnings=ExperimentalWarning --import ./__tests__/__fixtures__/source-loader.mjs __tests__/browser/harness/serve.ts"
   },
   "engines": {
     "node": ">=24.0.0",
