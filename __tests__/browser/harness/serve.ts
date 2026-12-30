@@ -6,8 +6,9 @@
  *   npm run test:browser:serve            # an ephemeral port
  *   PORT=4173 npm run test:browser:serve  # a port of your choosing
  *
- * It prints the address of the app list. The host page is served on
- * `localhost` and the views on `127.0.0.1`, two origins on the one port, so
+ * It prints the address of the app list. It listens on the loopback interface
+ * only. The host page is served on `localhost` and the views on `127.0.0.1`,
+ * two origins on the one port, so
  * each view runs cross-origin under the policy it declares, as in the suite.
  * `?tool=find_model_app&args={"model":"book"}&theme=dark` opens one app.
  */
@@ -25,7 +26,11 @@ configureLogging({ level: 'error' })
 
 const server = await serveBookshelfApps(EVERY_VIEW_APPS)
 const listener = http.createServer()
-await new Promise<void>((resolve) => listener.listen(Number(process.env.PORT ?? 0), resolve))
+// The loopback interface only: the listener adds the test token to every
+// `/mcp` request it forwards, so nothing off this machine may reach it.
+await new Promise<void>((resolve) =>
+  listener.listen(Number(process.env.PORT ?? 0), '127.0.0.1', resolve)
+)
 const { port } = listener.address() as AddressInfo
 const site = createHostSite({
   mcpUrl: `${server.baseUrl}/mcp`,
