@@ -16,17 +16,45 @@ import {
 /** What a status bar says a message is; its class and its live-region role follow. */
 export type StatusType = 'info' | 'success' | 'error'
 
+/**
+ * Apply what the host context says to the document: the theme, the host's
+ * style variables and fonts, its safe-area insets and its container's
+ * dimensions. `ctx` is the whole context the App holds, which it merges from
+ * every change the host sent, so a change that names one field leaves the
+ * others as they were.
+ *
+ * Safe-area insets are added to the view's own gutter (`--mr-safe-*`, read
+ * by `body` in `base.css`), so a host that sends zeros keeps it. A fixed or
+ * maximum container height bounds the document, which then scrolls inside
+ * it; a fixed or maximum width bounds it the same way.
+ */
 export function applyHostContext(ctx: McpUiHostContext | undefined, rootEl?: HTMLElement): void {
   if (ctx?.theme) applyDocumentTheme(ctx.theme)
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
   if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts)
   if (ctx?.safeAreaInsets && rootEl) {
-    const { top = 0, right = 0, bottom = 0, left = 0 } = ctx.safeAreaInsets
-    rootEl.style.paddingTop = `${top}px`
-    rootEl.style.paddingRight = `${right}px`
-    rootEl.style.paddingBottom = `${bottom}px`
-    rootEl.style.paddingLeft = `${left}px`
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+      const inset = Number(ctx.safeAreaInsets[side])
+      rootEl.style.setProperty(`--mr-safe-${side}`, `${inset > 0 ? inset : 0}px`)
+    }
   }
+  if (ctx?.containerDimensions) applyContainerDimensions(ctx.containerDimensions)
+}
+
+/** The dimensions a host gives the frame it shows the view in. */
+type ContainerDimensions = NonNullable<McpUiHostContext['containerDimensions']>
+
+function applyContainerDimensions(dimensions: ContainerDimensions): void {
+  const root = document.documentElement.style
+  const px = (value: unknown) => (Number(value) > 0 ? `${Number(value)}px` : '')
+  const bounds = dimensions as Partial<
+    Record<'height' | 'maxHeight' | 'width' | 'maxWidth', number>
+  >
+  root.height = px(bounds.height)
+  root.maxHeight = px(bounds.maxHeight)
+  root.width = px(bounds.width)
+  root.maxWidth = px(bounds.maxWidth)
+  root.overflowY = root.height || root.maxHeight ? 'auto' : ''
 }
 
 /**
@@ -52,19 +80,59 @@ export function initApp(
     stopSending(app)
     return {}
   }
-  app.addEventListener('toolcancelled', (params) =>
-    console.info('Tool call cancelled:', params?.reason)
-  )
-  app.addEventListener('hostcontextchanged', (params) => applyHostContext(params, rootEl))
+  app.addEventListener('toolcancelled', (params) => {
+    const reason = typeof params?.reason === 'string' && params.reason ? `: ${params.reason}` : ''
+    endLoading(`The call was cancelled${reason}`, 'status')
+  })
+  app.addEventListener('hostcontextchanged', () => applyHostContext(app.getHostContext(), rootEl))
+  showHeaderIcon()
 }
 
-/** Connect to the host, then apply the host context it answered `ui/initialize` with. */
+/**
+ * Connect to the host, then apply the host context it answered `ui/initialize`
+ * with. A host that refuses the handshake, or that cannot be reached, is said
+ * so in place of the loading skeleton; answers whether the view connected.
+ */
 export async function connectApp(
   app: App,
   { rootEl = document.body }: { rootEl?: HTMLElement } = {}
-): Promise<void> {
-  await app.connect()
+): Promise<boolean> {
+  try {
+    await app.connect()
+  } catch (err) {
+    endLoading(`This view could not connect to the host: ${(err as Error).message}`, 'alert')
+    return false
+  }
   applyHostContext(app.getHostContext(), rootEl)
+  return true
+}
+
+/**
+ * End a view's loading state that no result will end: the skeleton's live
+ * region, already announced as loading, says `message` in its place, as a
+ * status or, for a failure, an alert. A view that has rendered its result
+ * has no skeleton left, and nothing changes.
+ */
+function endLoading(message: string, role: 'status' | 'alert'): void {
+  for (const block of document.querySelectorAll<HTMLElement>('.mr-skeleton-block')) {
+    block.removeAttribute('aria-busy')
+    block.setAttribute('role', role)
+    block.className = 'mr-empty'
+    block.textContent = message
+  }
+}
+
+/**
+ * Show the header icon a deployer set (`--header-icon`, from the registry's
+ * `headerIcon` or its theme overrides): the title draws it only when it
+ * carries `data-with-icon`, since a stylesheet cannot test whether a
+ * variable is set.
+ */
+function showHeaderIcon(): void {
+  const icon = getComputedStyle(document.documentElement).getPropertyValue('--header-icon').trim()
+  if (!icon || icon === 'none') return
+  for (const title of document.querySelectorAll('.mr-title'))
+    title.setAttribute('data-with-icon', '')
 }
 
 /**

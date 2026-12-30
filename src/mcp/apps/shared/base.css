@@ -149,8 +149,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The gutter, plus the safe-area insets a host sends (app-init.ts sets
+   --mr-safe-*): an inset of zero keeps the gutter. */
 body {
-  padding: 22px 22px 24px;
+  padding: calc(22px + var(--mr-safe-top, 0px)) calc(22px + var(--mr-safe-right, 0px))
+    calc(24px + var(--mr-safe-bottom, 0px)) calc(22px + var(--mr-safe-left, 0px));
 }
 
 /* ── titles ──────────────────────────────────────────────────── */

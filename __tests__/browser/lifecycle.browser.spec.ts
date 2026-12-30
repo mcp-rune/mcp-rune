@@ -120,3 +120,69 @@ test.describe('after the host has torn a view down', () => {
     expect((await view.record()).modelContext).toEqual([])
   })
 })
+
+test('a cancelled call shows that it was cancelled', async ({ openApp }) => {
+  const view = await openApp(
+    'find_model_app',
+    { model: 'book' },
+    { cancel: 'Stopped by the person' }
+  )
+  const { frame } = view
+
+  await expect(frame.getByRole('status').filter({ hasText: 'cancelled' })).toHaveText(
+    'The call was cancelled: Stopped by the person'
+  )
+  await expect(frame.locator('.mr-skeleton')).toHaveCount(0)
+  await expect(frame.locator('[aria-busy="true"]')).toHaveCount(0)
+})
+
+test('a view that cannot connect says so', async ({ openApp }) => {
+  const view = await openApp('find_model_app', { model: 'book' }, { refuseInitialize: true })
+  const { frame } = view
+
+  await expect(frame.getByRole('alert')).toHaveText(
+    'This view could not connect to the host: This host cannot show the view'
+  )
+  await expect(frame.locator('.mr-skeleton')).toHaveCount(0)
+  await expect(frame.locator('[aria-busy="true"]')).toHaveCount(0)
+})
+
+test("a host's zero safe-area insets keep the view's gutter", async ({ openApp }) => {
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 }
+  const view = await openApp(
+    'find_model_app',
+    { model: 'book' },
+    { hostContext: { ...LIGHT_HOST, safeAreaInsets: zero } }
+  )
+  const body = view.frame.locator('body')
+  await expect(view.frame.getByRole('cell', { name: 'Dune', exact: true })).toBeVisible()
+  await expect(body).toHaveCSS('padding', '22px 22px 24px')
+
+  // An inset the host does send adds to the gutter, on the side it names.
+  await view.setHostContext({ safeAreaInsets: { top: 30, right: 0, bottom: 10, left: 4 } })
+  await expect(body).toHaveCSS('padding', '52px 22px 34px 26px')
+})
+
+test.describe('a deployer that sets a header icon', () => {
+  const ICON =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8'/%3E%3C/svg%3E"
+  test.use({ apps: { themeOverrides: { cssVariables: { '--header-icon': `url("${ICON}")` } } } })
+
+  test('has it drawn before the title', async ({ openApp }) => {
+    const view = await openApp('find_model_app', { model: 'book' })
+    const title = view.frame.getByRole('heading', { level: 1 })
+    await expect(title).toHaveText('Books')
+    expect(await title.evaluate((el) => getComputedStyle(el, '::before').display)).not.toBe('none')
+  })
+})
+
+test("a view keeps within the height the host's container allows", async ({ openApp }) => {
+  const view = await openApp(
+    'find_model_app',
+    { model: 'book' },
+    { hostContext: { ...LIGHT_HOST, containerDimensions: { maxHeight: 180 } } }
+  )
+  await expect(view.frame.getByRole('cell', { name: 'Dune', exact: true })).toBeVisible()
+  await expect(view.frame.locator('html')).toHaveCSS('max-height', '180px')
+  await expect.poll(async () => (await view.record()).sizes.at(-1)?.height).toBe(180)
+})
