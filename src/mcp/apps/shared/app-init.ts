@@ -237,9 +237,16 @@ export interface ToolError {
   message?: string | undefined
 }
 
-/** A value a form may print as a message: never an object or a list, which read as `[object Object]` or as items run together. */
+/**
+ * A value as a form may print it for a message. A list of strings is a
+ * message, its items joined by commas; an object, or a list of anything
+ * else, is not, since it would read as `[object Object]` or as values run
+ * together.
+ */
 function printable(value: unknown): unknown {
-  return isRecord(value) ? undefined : value
+  if (!isRecord(value)) return value
+  const strings = Array.isArray(value) && value.every((item) => typeof item === 'string')
+  return strings ? value.join() : undefined
 }
 
 /**

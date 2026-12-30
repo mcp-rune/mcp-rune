@@ -363,10 +363,12 @@ describe('submitting a form with every kind of field', () => {
  * first, then `error`, then the text. Three kinds of row differ from it,
  * each where the form showed something no one could read: an `error` that is
  * text beside per-field `errors` (it said "Submission failed"); a `message`
- * or `error` that is an object or a list (it printed `[object Object]` or the
- * list's items: now an `error` object's own `message`, or the text); and a
- * text that is one JSON string (it showed the quotes and escapes of the
- * encoding).
+ * or `error` that is an object, or a list of anything but strings (it printed
+ * `[object Object]`, the list's items or an empty bar: now an `error`
+ * object's own `message`, or the text, or "Submission failed" beside
+ * fields); and a text that is one JSON string (it showed the quotes and
+ * escapes of the encoding). A list of strings is a message, shown with its
+ * items joined by commas, as it always was.
  */
 describe('what a form shows when its submit fails', () => {
   const TITLE = { title: 'bad' }
@@ -407,6 +409,37 @@ describe('what a form shows when its submit fails', () => {
     ],
     ['{"error":{"code":1}}', '{"error":{"code":1}}', {}, '{"error":{"code":1}}'],
     ['{"error":[1,2]}', '{"error":[1,2]}', {}, '{"error":[1,2]}'],
+    [
+      '{"message":["Title is taken","Estimate is out of range"]}',
+      'Title is taken,Estimate is out of range',
+      {},
+      '{"message":["Title is taken","Estimate is out of range"]}'
+    ],
+    [
+      '{"message":["Title is taken","Estimate is out of range"],"errors":{"title":"bad"}}',
+      'Title is taken,Estimate is out of range',
+      TITLE,
+      '{"message":["Title is taken","Estimate is out of range"],"errors":{"title":"bad"}}'
+    ],
+    [
+      '{"error":["Title is taken","Estimate is out of range"]}',
+      'Title is taken,Estimate is out of range',
+      {},
+      '{"error":["Title is taken","Estimate is out of range"]}'
+    ],
+    ['{"message":[1,2]}', '{"message":[1,2]}', {}, '{"message":[1,2]}'],
+    [
+      '{"message":[1,2],"errors":{"title":"bad"}}',
+      'Submission failed',
+      TITLE,
+      '{"message":[1,2],"errors":{"title":"bad"}}'
+    ],
+    [
+      '{"message":[],"errors":{"title":"bad"}}',
+      'Submission failed',
+      TITLE,
+      '{"message":[],"errors":{"title":"bad"}}'
+    ],
     [
       '{"message":{"detail":"x"},"error":"The task is archived"}',
       'The task is archived',

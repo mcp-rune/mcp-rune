@@ -50,7 +50,7 @@ Every file under `src/mcp/apps/*/ui` and `src/mcp/apps/shared` is TypeScript tha
 
 ### What two views share is written once.
 
-The result row and selection bar of the pick and multi-pick views, the record table of the find and selection views, `humanize` (the kinds' own) and `escapeHtml` each have one definition under `shared/`. A failed tool call's text is read in one module, `shared/app-init.ts`, and in two ways, since the views show two things: a status bar shows the payload's `error` when that is text, otherwise the `message` of its `error` or of the payload, otherwise the text; a form that sends its own record marks the fields the payload names and shows a top-level `message` before `error`, never an object or a list, for which it shows the text.
+The result row and selection bar of the pick and multi-pick views, the record table of the find and selection views, `humanize` (the kinds' own) and `escapeHtml` each have one definition under `shared/`. A failed tool call's text is read in one module, `shared/app-init.ts`, and in two ways, since the views show two things: a status bar shows the payload's `error` when that is text, otherwise the `message` of its `error` or of the payload, otherwise the text; a form that sends its own record marks the fields the payload names and shows a top-level `message` before `error`, a list of strings with its items joined, and never an object or a list of anything else, for which it shows the text, or "Submission failed" beside fields.
 
 ### The views have one build entry, and an app's name one source.
 
