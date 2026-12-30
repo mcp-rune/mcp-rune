@@ -38,8 +38,10 @@ const countEl = document.getElementById('wf-count')
 
 app.addEventListener('toolinput', () => {})
 app.addEventListener('toolresult', (result) => {
-  const { data } = readToolResult(result, statusBar)
+  const { data, error, failed } = readToolResult(result, statusBar)
   if (Array.isArray(data?.workflows)) renderWorkflows(data.workflows)
+  // A failed call is shown; only a result from a server too old to carry the workflows asks for them.
+  else if (failed) showLoadError(statusBar, error, { container: panel })
   else void loadFromDataTool()
 })
 

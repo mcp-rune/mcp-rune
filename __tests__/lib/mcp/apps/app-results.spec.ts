@@ -572,13 +572,17 @@ describe.each(CLASSES)('a client on $name', (clientClass) => {
       const page = new Window()
       page.document.write(html.replace(/<script[\s\S]*?<\/script>/g, ''))
       const body = page.document.body
+      // "Loading" is said only to a screen reader, inside the skeleton it leaves with.
+      for (const hidden of body.querySelectorAll('.mr-skeleton-block .mr-visually-hidden')) {
+        hidden.remove()
+      }
       expect({ uri, loadingText: /Loading/.test(body.textContent ?? '') }).toEqual({
         uri,
         loadingText: false
       })
       expect({
         uri,
-        skeleton: body.querySelectorAll('[aria-busy="true"] .mr-skeleton').length > 0
+        skeleton: body.querySelectorAll('[role="status"][aria-busy="true"] .mr-skeleton').length > 0
       }).toEqual({ uri, skeleton: true })
       await page.happyDOM.close()
     }

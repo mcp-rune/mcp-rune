@@ -98,20 +98,25 @@ export function showLoadError(statusBar, message, { title, container }) {
  * message to show when the call failed (`isError`), carried no data, did not
  * parse into an object, or answered with an `error` field. A failed call
  * whose payload names a `code` beside its `error` also returns that `code`,
- * for a view that answers one failure differently from the others. A
+ * for a view that answers one failure differently from the others, and
+ * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
  * one.
  */
 export function readToolResult(result, statusBar) {
-  const { data, error, code } = parseToolResult(result)
+  const { data, error, code, failed } = parseToolResult(result)
   if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
-  return code ? { data, error, code } : { data, error }
+  return { data, error, ...(code && { code }), ...(failed && { failed }) }
 }
 
 function parseToolResult(result) {
   const text = result?.content?.find((c) => c.type === 'text')?.text
   if (result?.isError) {
-    return { error: errorMessageOf(text) || 'The tool call failed', code: errorCodeOf(text) }
+    return {
+      error: errorMessageOf(text) || 'The tool call failed',
+      code: errorCodeOf(text),
+      failed: true
+    }
   }
   const structured = result?.structuredContent
   if (typeof structured === 'object' && structured !== null && !Array.isArray(structured)) {
