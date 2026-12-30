@@ -18,8 +18,10 @@
  *     oauth-router), with `error="invalid_token"` when it presented one.
  *     With `scopes` set, it also judges the token's scopes against those
  *     the requested operation declares and refuses a shortfall with
- *     `403 insufficient_scope`; the 401 challenge names the operation's
- *     scopes, or the basic set when it declares none. With
+ *     `403 insufficient_scope`, whose challenge names the operation's
+ *     scopes and, for a 2025-11-25 client, the scopes its token already
+ *     holds; the 401 challenge names the operation's scopes, or the basic
+ *     set when it declares none. With
  *     `scopes.filterLists`, it attaches the scopes the token grants, and an
  *     operation they would not list needs none here, so an unauthenticated
  *     request is challenged with the basic set whatever it names. A kept
@@ -40,6 +42,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { IntrospectionResponse } from 'openid-client'
 
+import { httpRequestEra } from '#src/mcp/protocol/index.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { requiredScopesForRequest } from '#src/mcp/scope-enforcement.js'
 import {
@@ -75,6 +78,23 @@ export interface AuthenticatedMcpRequest extends Request {
   authenticationError?: AuthorizationServerUnavailableError
   /** The scopes the token grants, expanded by the implications, when lists are filtered by them. */
   grantedScopes?: string[]
+}
+
+/**
+ * The scopes a 403 `insufficient_scope` challenge names. A 2026-07-28 client
+ * unites the challenge with the scopes it already holds itself, so it is
+ * given the operation's scopes alone. A 2025-11-25 client is not asked to,
+ * and re-authorizing with the operation's scopes alone would lose what its
+ * token grants, so it is given those too (the revision's recommended
+ * approach), never `offline_access`.
+ */
+function stepUpScopes(
+  req: Request,
+  requiredScopes: readonly string[],
+  introspection: IntrospectionResponse
+): string[] {
+  if (httpRequestEra(req, req.body) === 'modern') return [...requiredScopes]
+  return resourceScopes([...requiredScopes, ...parseScope(introspection.scope)])
 }
 
 export function createMcpAuthenticationMiddleware({
@@ -175,7 +195,7 @@ export function createMcpAuthMiddleware({
         requestId: authReq.requestId,
         missingScopes: missing
       })
-      sendInsufficientScope(req, res, baseUrl, requiredScopes)
+      sendInsufficientScope(req, res, baseUrl, stepUpScopes(req, requiredScopes, introspection))
       return
     }
 

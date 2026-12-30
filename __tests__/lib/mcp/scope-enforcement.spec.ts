@@ -244,6 +244,37 @@ describe('scope enforcement on the HTTP transport', () => {
     }
   })
 
+  it("a 2025-11-25 client's step-up challenge names the scopes it already holds and the ones it needs", async () => {
+    const { baseUrl, authServer } = await serve()
+    const token = authServer.issueToken('tasks:read projects:write offline_access')
+
+    const reply = await postRpc(baseUrl, 'tools/call', { name: 'add_task', arguments: {} }, token)
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="tasks:write tasks:read projects:write", ` +
+        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
+    )
+  })
+
+  it("a 2026-07-28 client's step-up challenge names the scopes the operation needs", async () => {
+    const { baseUrl, authServer } = await serve()
+    const token = authServer.issueToken('tasks:read projects:write offline_access')
+
+    const reply = await postModernRpc(
+      `${baseUrl}/mcp`,
+      'tools/call',
+      { name: 'add_task', arguments: {} },
+      { authorization: `Bearer ${token}` }
+    )
+
+    expect(reply.status).toBe(403)
+    expect(reply.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="tasks:write", ` +
+        `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
+    )
+  })
+
   it('a token holding a broader scope that implies the required one is accepted', async () => {
     const { baseUrl, authServer } = await serve({
       implications: { 'tasks:write': ['tasks:read'] }
@@ -326,7 +357,8 @@ describe('scope enforcement on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(403)
-    expect(reply.headers.get('www-authenticate')).toContain('scope="tasks:write"')
+    // A 2025-11-25 request: the challenge also names the scope the token holds.
+    expect(reply.headers.get('www-authenticate')).toContain('scope="tasks:write tasks:read"')
   })
 
   it.each([
@@ -338,7 +370,7 @@ describe('scope enforcement on the HTTP transport', () => {
     const client = await connectWithToken(baseUrl, authServer.issueToken('tasks:read'))
 
     await expect(client.callTool({ name: tool, arguments: args })).rejects.toMatchObject({
-      requiredScope: 'tasks:write'
+      requiredScope: 'tasks:write tasks:read'
     })
     await client.close()
   })
@@ -352,7 +384,7 @@ describe('scope enforcement on the HTTP transport', () => {
         ref: { type: 'ref/prompt', name: 'task_prompt' },
         argument: { name: 'status', value: '' }
       })
-    ).rejects.toMatchObject({ requiredScope: 'tasks:write' })
+    ).rejects.toMatchObject({ requiredScope: 'tasks:write tasks:read' })
     await client.close()
   })
 
@@ -395,7 +427,7 @@ describe('scope enforcement on the HTTP transport', () => {
     )
 
     expect(reply.status).toBe(403)
-    expect(reply.headers.get('www-authenticate')).toContain('scope="books:read"')
+    expect(reply.headers.get('www-authenticate')).toContain('scope="books:read tasks:read"')
   })
 
   it('offline_access never appears in scopes_supported or in a challenge', async () => {
@@ -507,7 +539,9 @@ describe('scope enforcement on the HTTP transport', () => {
       await transport.finishAuth(provider.authorizationCode!)
       const result = await client.callTool({ name: 'add_task', arguments: {} })
 
-      expect(provider.tokens().scope).toBe('tasks:write')
+      // The SDK client speaks 2025-11-25: its challenge named the scope it
+      // held, so the new token keeps it.
+      expect(provider.tokens().scope).toBe('tasks:write tasks:read')
       expect(result.content).toEqual([{ type: 'text', text: 'add_task done' }])
       await client.close()
     })
