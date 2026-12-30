@@ -1,10 +1,16 @@
 /**
  * An in-process OAuth authorization server on a real HTTP listener, for
- * integration tests of the resource server. It serves discovery metadata, an
+ * integration tests of the resource server. It serves discovery metadata,
+ * the OpenID Connect document and the RFC 8414 one unless told to serve
+ * only some, and records each metadata request. Its endpoints sit at paths
+ * of their own (`/authorize`, `/token`, `/register`, `/introspect`), so a
+ * resource server reaches them only through the metadata. It serves an
  * authorization endpoint that approves at once, a token endpoint, RFC 7591
  * registration and RFC 7662 introspection. A token it issues is bound to
  * `resource`, issued by its `issuer` and to the subject `reader`, names no
- * client, unless the claims it is minted with say otherwise. A token it
+ * client, unless the claims it is minted with say otherwise; a token issued
+ * for an authorization code is bound to the `resource` its authorization
+ * request named, when it named one. A token it
  * revoked, or whose `exp` has passed, introspects as inactive.
  *
  * The token endpoint grants `client_credentials` to a client registered with
@@ -54,8 +60,27 @@ export interface RecordedExchange {
   scope?: string
 }
 
+/** A well-known metadata document an authorization server may publish. */
+export type MetadataDocument = 'openid-configuration' | 'oauth-authorization-server'
+
+/**
+ * How the OpenID Connect URL answers in place of its document; `other-issuer`
+ * serves metadata naming another issuer, and `connection-reset` sends the
+ * 200 headers and part of the body, then destroys the connection.
+ */
+export type UnusableDocument =
+  'redirect' | 'html' | 'not-metadata' | 'no-content' | 'server-error' | 'other-issuer'
+
+/** One request for a well-known metadata URL, and the status it was answered with. */
+export interface MetadataRequest {
+  path: string
+  status: number
+}
+
 export interface AuthorizationServerStub {
   url: string
+  /** Every request for a well-known metadata URL, served or not, oldest first. */
+  readonly metadataRequests: readonly MetadataRequest[]
   /** The `issuer` its metadata carries. */
   issuer: string
   /** Mint an active access token carrying `scope`, as if a client had obtained it; without one, introspection omits `scope`. */
@@ -82,11 +107,23 @@ export interface AuthorizationServerStubOptions {
   issuer?: (url: string) => string
   /** The resources and audiences a token exchange may name as its target; none by default. */
   backends?: readonly string[]
+  /** The metadata documents it publishes; both by default. */
+  metadataDocuments?: readonly MetadataDocument[]
+  /** How the OpenID Connect URL answers instead of serving its document; it serves it by default. */
+  openidConfiguration?: UnusableDocument
+  /** Fields its metadata carries over the defaults, such as an endpoint advertised elsewhere. */
+  metadataFields?: Record<string, unknown>
 }
 
 export async function startAuthorizationServerStub(
   resource: string,
-  { issuer = (url) => url, backends = [] }: AuthorizationServerStubOptions = {}
+  {
+    issuer = (url) => url,
+    backends = [],
+    metadataDocuments = ['openid-configuration', 'oauth-authorization-server'],
+    openidConfiguration,
+    metadataFields = {}
+  }: AuthorizationServerStubOptions = {}
 ): Promise<AuthorizationServerStub> {
   const tokens = new Map<
     string,
@@ -95,7 +132,7 @@ export async function startAuthorizationServerStub(
       claims: Required<Omit<TokenClaims, 'client_id' | 'exp'>> & TokenClaims
     }
   >()
-  const codes = new Map<string, { scope: string }>()
+  const codes = new Map<string, { scope: string; resource?: string }>()
   const clients = new Map<string, { secret: string; scope: string; grants: readonly string[] }>()
   let tokensIssued = 0
   const exchanges: RecordedExchange[] = []
@@ -114,14 +151,15 @@ export async function startAuthorizationServerStub(
 
   const metadata = {
     issuer: issuer(url),
-    authorization_endpoint: `${url}/oauth/authorize`,
-    token_endpoint: `${url}/oauth/token`,
-    introspection_endpoint: `${url}/oauth/introspect`,
-    registration_endpoint: `${url}/oauth/register`,
+    authorization_endpoint: `${url}/authorize`,
+    token_endpoint: `${url}/token`,
+    introspection_endpoint: `${url}/introspect`,
+    registration_endpoint: `${url}/register`,
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'client_credentials', TOKEN_EXCHANGE_GRANT],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic']
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+    ...metadataFields
   }
 
   const issueToken = (scope?: string, claims: TokenClaims = {}): string => {
@@ -139,17 +177,56 @@ export async function startAuthorizationServerStub(
     return token
   }
 
-  app.get('/.well-known/oauth-authorization-server', (_req, res) => {
-    res.json(metadata)
+  const metadataRequests: MetadataRequest[] = []
+  app.use('/.well-known', (req, res, next) => {
+    res.on('close', () => metadataRequests.push({ path: req.originalUrl, status: res.statusCode }))
+    next()
   })
-  app.get('/.well-known/openid-configuration', (_req, res) => {
-    res.json(metadata)
-  })
+  if (openidConfiguration) {
+    app.get('/.well-known/openid-configuration', (_req, res) => {
+      switch (openidConfiguration) {
+        case 'redirect':
+          res.redirect(`${url}/.well-known/oauth-authorization-server`)
+          return
+        case 'html':
+          res.type('html').send('<!DOCTYPE html><html><body>Sign in</body></html>')
+          return
+        case 'not-metadata':
+          res.json({ status: 'ok' })
+          return
+        case 'no-content':
+          res.status(204).end()
+          return
+        case 'server-error':
+          res.status(500).json({ error: 'server_error' })
+          return
+        case 'other-issuer':
+          res.json({ ...metadata, issuer: 'https://other.example' })
+          return
+        case 'connection-reset': {
+          const body = JSON.stringify(metadata)
+          res.writeHead(200, {
+            'content-type': 'application/json',
+            'content-length': String(body.length)
+          })
+          res.write(body.slice(0, 20), () => res.socket?.destroy())
+        }
+      }
+    })
+  }
+  for (const document of metadataDocuments) {
+    app.get(`/.well-known/${document}`, (_req, res) => {
+      res.json(metadata)
+    })
+  }
 
-  app.get('/oauth/authorize', (req, res) => {
+  app.get('/authorize', (req, res) => {
     const query = req.query as Record<string, string>
     const code = randomUUID()
-    codes.set(code, { scope: query.scope ?? '' })
+    codes.set(code, {
+      scope: query.scope ?? '',
+      ...(query.resource !== undefined && { resource: query.resource })
+    })
     const redirect = new URL(query.redirect_uri!)
     redirect.searchParams.set('code', code)
     if (query.state) redirect.searchParams.set('state', query.state)
@@ -239,7 +316,7 @@ export async function startAuthorizationServerStub(
     })
   }
 
-  app.post('/oauth/token', (req, res) => {
+  app.post('/token', (req, res) => {
     if (req.body.grant_type === TOKEN_EXCHANGE_GRANT) {
       exchangeToken(req, res)
       return
@@ -274,18 +351,21 @@ export async function startAuthorizationServerStub(
     codes.delete(req.body.code)
     tokensIssued++
     res.json({
-      access_token: issueToken(grant.scope),
+      access_token: issueToken(
+        grant.scope,
+        grant.resource === undefined ? {} : { aud: grant.resource }
+      ),
       token_type: 'Bearer',
       expires_in: 3600,
       scope: grant.scope
     })
   })
 
-  app.post('/oauth/register', (req, res) => {
+  app.post('/register', (req, res) => {
     res.status(201).json({ ...req.body, client_id: randomUUID() })
   })
 
-  app.post('/oauth/introspect', (req, res) => {
+  app.post('/introspect', (req, res) => {
     const token = tokens.get(req.body.token)
     const { exp } = token?.claims ?? {}
     if (!token || (exp !== undefined && exp * 1000 <= Date.now())) {
@@ -307,6 +387,7 @@ export async function startAuthorizationServerStub(
   return {
     url,
     issuer: metadata.issuer,
+    metadataRequests,
     issueToken,
     revoke: (token) => void tokens.delete(token),
     registerClient: (clientId, secret, scope, grants = ['client_credentials']) =>

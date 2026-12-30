@@ -15,10 +15,13 @@
  * - `createMcpAuthMiddleware` answers what authentication found.
  *   - **OAuth mode**: a request without an active token is refused with a
  *     401 carrying `WWW-Authenticate` (via `sendUnauthorized` from
- *     oauth-router). With `scopes` set, it also judges the token's scopes
- *     against those the requested operation declares and refuses a
- *     shortfall with `403 insufficient_scope`; the 401 challenge names the
- *     operation's scopes, or the basic set when it declares none. With
+ *     oauth-router), with `error="invalid_token"` when it presented one.
+ *     With `scopes` set, it also judges the token's scopes against those
+ *     the requested operation declares and refuses a shortfall with
+ *     `403 insufficient_scope`, whose challenge names the operation's
+ *     scopes and, for a 2025-11-25 client, the scopes its token already
+ *     holds; the 401 challenge names the operation's scopes, or the basic
+ *     set when it declares none. With
  *     `scopes.filterLists`, it attaches the scopes the token grants, and an
  *     operation they would not list needs none here, so an unauthenticated
  *     request is challenged with the basic set whatever it names. A kept
@@ -39,6 +42,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { IntrospectionResponse } from 'openid-client'
 
+import { httpRequestEra } from '#src/mcp/protocol/index.js'
 import type { ScopeEnforcement } from '#src/mcp/scope-enforcement.js'
 import { requiredScopesForRequest } from '#src/mcp/scope-enforcement.js'
 import {
@@ -57,8 +61,19 @@ export interface McpAuthOptions {
   oauth: OAuthService | null
   /** Static token used when oauth is null (token mode). */
   accessToken: string | null
-  /** Public base URL — passed to `sendUnauthorized` for the WWW-Authenticate header. */
+  /** Public base URL, path prefix included: the endpoints' URLs are built from it for the WWW-Authenticate header. */
   baseUrl: string
+  /**
+   * The path prefix the endpoints are mounted under; empty by default. Under
+   * one, a request to the prefix itself is the base-path endpoint.
+   */
+  pathPrefix?: string
+  /**
+   * The resource each endpoint's challenge names, whose Protected Resource
+   * Metadata the server serves: `mcp` for `${pathPrefix}/mcp`, `basePath` for
+   * the prefix itself. `${baseUrl}/mcp` for both by default.
+   */
+  challengeResources?: { mcp: string; basePath: string }
   serviceName: string
   /** Scope enforcement (OAuth mode only); see `src/mcp/scope-enforcement.ts`. */
   scopes?: ScopeEnforcement
@@ -74,6 +89,23 @@ export interface AuthenticatedMcpRequest extends Request {
   authenticationError?: AuthorizationServerUnavailableError
   /** The scopes the token grants, expanded by the implications, when lists are filtered by them. */
   grantedScopes?: string[]
+}
+
+/**
+ * The scopes a 403 `insufficient_scope` challenge names. A 2026-07-28 client
+ * unites the challenge with the scopes it already holds itself, so it is
+ * given the operation's scopes alone. A 2025-11-25 client is not asked to,
+ * and re-authorizing with the operation's scopes alone would lose what its
+ * token grants, so it is given those too (the revision's recommended
+ * approach), never `offline_access`.
+ */
+function stepUpScopes(
+  req: Request,
+  requiredScopes: readonly string[],
+  introspection: IntrospectionResponse
+): string[] {
+  if (httpRequestEra(req, req.body) === 'modern') return [...requiredScopes]
+  return resourceScopes([...requiredScopes, ...parseScope(introspection.scope)])
 }
 
 export function createMcpAuthenticationMiddleware({
@@ -105,10 +137,17 @@ export function createMcpAuthMiddleware({
   oauth,
   accessToken,
   baseUrl,
+  pathPrefix = '',
+  challengeResources = { mcp: `${baseUrl}/mcp`, basePath: `${baseUrl}/mcp` },
   serviceName,
   scopes = {}
 }: McpAuthOptions): RequestHandler {
   const basicScopes = resourceScopes(parseScope(oauth?.scopes))
+  /** The resource the endpoint a request reached is challenged as. */
+  const resourceOf = (req: Request): string =>
+    pathPrefix !== '' && req.path.replace(/\/$/, '') === pathPrefix
+      ? challengeResources.basePath
+      : challengeResources.mcp
 
   return (req: Request, res: Response, next: NextFunction): void => {
     if (req.query.access_token) {
@@ -147,7 +186,7 @@ export function createMcpAuthMiddleware({
         method: req.method,
         requestId: authReq.requestId
       })
-      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      sendUnauthorized(res, resourceOf(req), challengeScopes)
       return
     }
 
@@ -158,7 +197,7 @@ export function createMcpAuthMiddleware({
         method: req.method,
         requestId: authReq.requestId
       })
-      sendUnauthorized(req, res, baseUrl, challengeScopes)
+      sendUnauthorized(res, resourceOf(req), challengeScopes, { invalidToken: true })
       return
     }
 
@@ -174,7 +213,7 @@ export function createMcpAuthMiddleware({
         requestId: authReq.requestId,
         missingScopes: missing
       })
-      sendInsufficientScope(req, res, baseUrl, requiredScopes)
+      sendInsufficientScope(res, resourceOf(req), stepUpScopes(req, requiredScopes, introspection))
       return
     }
 

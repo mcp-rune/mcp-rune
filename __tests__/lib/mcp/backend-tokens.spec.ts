@@ -120,7 +120,7 @@ async function serve(
   })
   running.push(server)
   const backend = await startBackendStub({
-    introspectionEndpoint: `${server.authServer.url}/oauth/introspect`,
+    introspectionEndpoint: `${server.authServer.url}/introspect`,
     audience,
     clientId: 'bookshelf-api',
     clientSecret: 'api-secret'

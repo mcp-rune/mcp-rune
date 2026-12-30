@@ -51,6 +51,7 @@ vi.mock('../../../src/mcp/middleware/oauth-router.js', () => ({
     next: (err: unknown) => void
   ) => next(err),
   createOAuthRouter: vi.fn(() => mockOAuthRouter),
+  createProtectedResourceMetadataRouter: vi.fn(() => mockOAuthRouter),
   extractBearerToken: mockExtractBearerToken,
   sendUnauthorized: mockSendUnauthorized
 }))
@@ -84,6 +85,7 @@ describe('lib/mcp/http-server', () => {
       applyDefaultResourceUri: vi.fn(function (uri) {
         if (!this.resourceUri) this.resourceUri = uri
       }),
+      acceptResourceUri: vi.fn(),
       introspectToken: vi.fn()
     }
 
@@ -186,7 +188,9 @@ describe('lib/mcp/http-server', () => {
       expect(createOAuthRouter).toHaveBeenCalledWith({
         oauth: mockOauth,
         mcpName: 'test-mcp',
-        serveProtectedResourceMetadata: true
+        serveProtectedResourceMetadata: true,
+        // Outside production a plain-HTTP authorization server is allowed.
+        allowPlainHttpEndpoints: true
       })
     })
 

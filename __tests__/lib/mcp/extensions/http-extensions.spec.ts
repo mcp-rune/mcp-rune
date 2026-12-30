@@ -41,6 +41,7 @@ vi.mock('../../../../src/mcp/middleware/oauth-router.js', () => ({
     next: (err: unknown) => void
   ) => next(err),
   createOAuthRouter: mockOAuthRouter,
+  createProtectedResourceMetadataRouter: mockOAuthRouter,
   extractBearerToken: mockExtractBearerToken,
   sendUnauthorized: mockSendUnauthorized
 }))
@@ -61,6 +62,7 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
       applyDefaultResourceUri: vi.fn(function (uri) {
         if (!this.resourceUri) this.resourceUri = uri
       }),
+      acceptResourceUri: vi.fn(),
       introspectToken: vi.fn()
     }
     mockMcp = {

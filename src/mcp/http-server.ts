@@ -34,6 +34,13 @@
  *   returned by the deployer's `backendToken` function for any other grant.
  *   Construction throws unless exactly one of them is set, and a backend
  *   token equal to the client's is refused (see the authorization record).
+ *   With `isProduction`, construction also throws unless `oauth` reaches its
+ *   authorization server over HTTPS, or `allowPlainHttpAuthorizationServer`
+ *   says a plain-HTTP one is meant (one on a private network, behind the
+ *   deployer's own TLS); production stays production otherwise. The OAuth
+ *   proxies forward only to endpoints the authorization server advertises
+ *   as absolute `https:` URLs, or `http:` ones where a plain-HTTP
+ *   authorization server is allowed: outside production, or with that option.
  * - **Token mode**: No MCP auth; uses a static ACCESS_TOKEN for API calls only
  *
  * In OAuth mode the `scopes` option turns on scope enforcement: the tools,
@@ -43,6 +50,17 @@
  * With `scopes.filterLists`, each request's server is built for the scopes
  * its token grants (`grantedScopes` on the request the `createServer` option
  * receives), so it lists only what they satisfy.
+ *
+ * Under a `pathPrefix`, the endpoint answers at `${baseUrl}/mcp` and at
+ * `${baseUrl}` itself (`baseUrl` is the public URL, prefix included), and in
+ * OAuth mode the server serves Protected Resource Metadata at the origin
+ * root. By default it is one resource, `oauth.resourceUri`
+ * (`${baseUrl}/mcp` unless set): both endpoints' 401s point at its document,
+ * and only tokens bound to it are accepted, since the bare prefix URL may
+ * well name a sibling API. `basePathResource: true` declares the base path a
+ * resource of its own: its 401 points at a document naming `${baseUrl}`,
+ * the URL its client connected to (RFC 9728 §3.3), and tokens bound to it
+ * are accepted too.
  *
  * Implements:
  * - MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25, stateless)
@@ -82,7 +100,8 @@ import {
 } from './middleware/mcp-auth.js'
 import {
   authorizationServerUnavailableHandler,
-  createOAuthRouter
+  createOAuthRouter,
+  createProtectedResourceMetadataRouter
 } from './middleware/oauth-router.js'
 import { createOriginCheckMiddleware } from './middleware/origin-check.js'
 import { createRateLimitMiddleware } from './middleware/rate-limit.js'
@@ -127,6 +146,27 @@ interface HttpServerConfig {
   backendToken?: (request: BackendTokenRequest) => Promise<string>
   mcp: McpConfig
   isProduction?: boolean
+  /**
+   * OAuth mode with `isProduction` only: allow `oauth` to reach its
+   * authorization server over plain HTTP, and the OAuth proxies to forward
+   * to `http:` endpoints it advertises, which production otherwise refuses.
+   * For an authorization server on a private network behind the deployer's
+   * own TLS. Everything else production does stays on: HSTS, no loopback
+   * origins admitted without a `corsOrigins` list, and no error message in
+   * a 500. Off by default.
+   */
+  allowPlainHttpAuthorizationServer?: boolean
+  /**
+   * OAuth mode under a `pathPrefix` only: declare the base path, `baseUrl`,
+   * a resource of its own beside `oauth.resourceUri`. Its 401 then points at
+   * Protected Resource Metadata naming `baseUrl`, served at the origin root,
+   * and a token bound to `baseUrl` is accepted. For a client configured with
+   * the base path rather than `${baseUrl}/mcp`. Off by default, when the base
+   * path is challenged as `oauth.resourceUri` and a token bound to the bare
+   * prefix URL, perhaps a sibling API's, is refused. Construction throws when
+   * `oauth`'s backend option names `baseUrl`.
+   */
+  basePathResource?: boolean
   corsOrigins?: string
   /**
    * Opt-in HTTP-layer extensions. Keys are user-chosen identifiers (the same
@@ -175,6 +215,10 @@ export class HttpServer {
   private mcpHandler: HttpRequestHandler
   private _isProduction: boolean
   private _isDevelopment: boolean
+  /** Whether the base path is a resource of its own; see `basePathResource`. */
+  private _basePathResource: boolean
+  /** Whether a plain-HTTP authorization server is allowed: outside production, or by `allowPlainHttpAuthorizationServer`. */
+  private _plainHttpAuthorizationServer: boolean
   private _corsOrigins: string | undefined
   private _extensions: HttpExtensionMap
   private _scopes: ScopeEnforcement | undefined
@@ -190,6 +234,8 @@ export class HttpServer {
     backendToken,
     mcp,
     isProduction,
+    allowPlainHttpAuthorizationServer = false,
+    basePathResource = false,
     corsOrigins,
     extensions,
     scopes,
@@ -219,8 +265,22 @@ export class HttpServer {
     if (oauth?.backend && backendToken) {
       throw new Error('HttpServer takes either oauth.backend or backendToken, not both')
     }
+    if (
+      oauth &&
+      isProduction &&
+      !allowPlainHttpAuthorizationServer &&
+      new URL(oauth.authServerUrl).protocol !== 'https:'
+    ) {
+      throw new Error(
+        `Security Error: HTTPS is required for the authorization server in production; ` +
+          `got ${oauth.authServerUrl}. Give oauth an https:// authServerUrl, or, for a ` +
+          `plain-HTTP authorization server you mean to use, set ` +
+          `allowPlainHttpAuthorizationServer: true on HttpServer.`
+      )
+    }
 
     this.port = port
+    this._basePathResource = basePathResource
     this.oauth = oauth || null
     this.accessToken = accessToken || null
     this._backendToken = backendToken
@@ -241,6 +301,20 @@ export class HttpServer {
     // OAuthService.introspectToken. Inject here so the two halves cannot drift.
     if (this.oauth) {
       this.oauth.applyDefaultResourceUri(`${this.baseUrl}/mcp`)
+      // Declared a resource of its own, the base path is one a client that
+      // connected there holds a token for (RFC 9728 §3.3).
+      if (this.pathPrefix && basePathResource) {
+        try {
+          this.oauth.acceptResourceUri(this.baseUrl)
+        } catch (err) {
+          throw new Error(
+            `HttpServer basePathResource declares ${this.baseUrl} a resource of this server, ` +
+              `and oauth's backend option names it as the backend: ${(err as Error).message}. ` +
+              'Turn basePathResource off, or give the backend option another resource.',
+            { cause: err }
+          )
+        }
+      }
     }
 
     this.mcpHandler = createHttpRequestHandler(
@@ -263,6 +337,7 @@ export class HttpServer {
     // Environment flags -- injected, no process.env reads
     this._isProduction = isProduction ?? false
     this._isDevelopment = !this._isProduction
+    this._plainHttpAuthorizationServer = !this._isProduction || allowPlainHttpAuthorizationServer
     this._corsOrigins = corsOrigins
     this._extensions = extensions ?? {}
     this._scopes = scopes
@@ -336,6 +411,26 @@ export class HttpServer {
     this.app.use(createRequestLoggerMiddleware())
   }
 
+  /** The resource `${baseUrl}/mcp` is: `oauth.resourceUri`, `${baseUrl}/mcp` unless set. */
+  private _mcpResource(): string {
+    return this.oauth?.resourceUri ?? `${this.baseUrl}/mcp`
+  }
+
+  /**
+   * The resource each endpoint's 401 names, so it points at a document the
+   * server serves. At the root, `${baseUrl}/mcp`, whose document the OAuth
+   * router serves naming `oauth.resourceUri`; under a prefix, the documents
+   * served at the origin root: `oauth.resourceUri`, and for the base path
+   * `baseUrl` when it is a resource of its own.
+   */
+  private _challengeResources(): { mcp: string; basePath: string } {
+    if (!this.pathPrefix) {
+      return { mcp: `${this.baseUrl}/mcp`, basePath: `${this.baseUrl}/mcp` }
+    }
+    const mcp = this._mcpResource()
+    return { mcp, basePath: this._basePathResource ? this.baseUrl : mcp }
+  }
+
   /** The paths the MCP transport answers on. */
   private _mcpPaths(): string[] {
     const prefix = this.pathPrefix
@@ -359,17 +454,29 @@ export class HttpServer {
 
     // OAuth routes (well-known endpoints, token, register, etc.) -- OAuth mode only.
     //
-    // When mounted under a non-empty pathPrefix, the framework cannot serve the
-    // RFC 9728 Protected Resource Metadata endpoints itself: `.well-known` URIs
-    // are origin-scoped (RFC 9728 §3.1), so they must live at the origin root
-    // and be served by the upstream reverse proxy. The WWW-Authenticate header
-    // still advertises the correct origin-rooted URL.
+    // When mounted under a non-empty pathPrefix, the router under the prefix
+    // cannot serve the RFC 9728 Protected Resource Metadata endpoints:
+    // `.well-known` URIs are origin-scoped (RFC 9728 §3.1). The documents of
+    // the resources it accepts, `oauth.resourceUri` and, with
+    // `basePathResource`, `${baseUrl}`, are served at the origin root
+    // instead; a reverse proxy forwards those paths, or serves the same
+    // documents.
     if (this.oauth) {
       const oauthRouter = createOAuthRouter({
         oauth: this.oauth,
         mcpName: this.mcp.name,
-        serveProtectedResourceMetadata: this.pathPrefix === ''
+        serveProtectedResourceMetadata: this.pathPrefix === '',
+        allowPlainHttpEndpoints: this._plainHttpAuthorizationServer
       })
+      if (this.pathPrefix) {
+        this.app.use(
+          createProtectedResourceMetadataRouter({
+            oauth: this.oauth,
+            mcpName: this.mcp.name,
+            resources: [this._mcpResource(), ...(this._basePathResource ? [this.baseUrl] : [])]
+          })
+        )
+      }
       this.app.use(prefix, oauthRouter)
     }
 
@@ -393,6 +500,8 @@ export class HttpServer {
       oauth: this.oauth,
       accessToken: this.accessToken,
       baseUrl: this.baseUrl,
+      pathPrefix: this.pathPrefix,
+      challengeResources: this._challengeResources(),
       serviceName: this.mcp.name,
       scopes: this._scopes
     })

@@ -357,7 +357,9 @@ describe('authorization server discovery while the authorization server is unava
     const reply = await postMcp(baseUrl, 'tools/list')
 
     expect(reply.status).toBe(401)
-    expect(reply.headers.get('www-authenticate')).toMatch(/^Bearer resource_metadata="/)
+    expect(reply.headers.get('www-authenticate')).toMatch(
+      /^Bearer error="invalid_token", resource_metadata="/
+    )
   })
 
   it("an introspection that rejects this server's client credentials answers 503, not a challenge, and logs the status, the error code and the refused credentials", async () => {

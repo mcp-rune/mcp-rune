@@ -1,8 +1,9 @@
 /**
  * OAuth2 Interchangeability Tests
  *
- * Tests that both OAuth2 implementations (production and reference)
- * implement the same interface and can be used interchangeably.
+ * Tests that both OAuth2 implementations (production and reference) share
+ * the signatures below. Sharing them does not make the reference one a
+ * replacement: it validates no token (see `src/oauth2-ref/index.js`).
  */
 
 describe('OAuth2 Interchangeability', () => {
