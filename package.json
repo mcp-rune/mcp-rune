@@ -132,7 +132,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:conformance": "node __tests__/conformance/run.mjs",
-    "audit": "npm audit --audit-level=high",
+    "audit": "npm audit --audit-level=high --registry=https://registry.npmjs.org",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
