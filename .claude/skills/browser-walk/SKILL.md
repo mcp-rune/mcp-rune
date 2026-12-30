@@ -20,14 +20,14 @@ There is one configuration (`playwright.config.ts`) and one harness (`__tests__/
 
 - Use `test`, `expect` and `openApp` from `./harness/index.js`; configure the server with `test.use({ apps: … })` (the options of `bookshelfApps` in `__tests__/__fixtures__/bookshelf-apps.ts`).
 - Find elements by role and accessible name through `view.frame`; poll with web-first assertions and `expect.poll`, never sleep.
-- A journey is by keyboard alone: `view.tabTo(locator)`, then `Enter`, `Space` or typing. Assert what the person sees and what the host received (`view.waitForToolCall`, `view.record()`), not the view's internals.
+- A journey is by keyboard alone: `view.tabTo(locator)`, then `Enter`, `Space` or typing. The first `tabTo` clears focus, so the journey starts at the top of the host page and every control is reached by Tab, never by a focus the view took on its own. Assert what the person sees and what the host received (`view.waitForToolCall`, `view.record()`), not the view's internals.
 - Assert only what a browser can prove; what a view shows for a given result belongs in the happy-dom suite.
 - Fixture data is saved real output, never hand-written; the server's records live in the in-memory data layer.
 - A walk that fails where no committed test could have caught it earns one committed test.
 
 ## A defect the suite finds
 
-Do not weaken a spec and do not change a view's behaviour to make it pass. Add the defect to `__tests__/browser/harness/findings.ts` (the views, the rule, the evidence, the axis that owns the fix) and, where it reproduces every time, turn the one assertion it breaks into an expected failure that goes red the day it is fixed, with a comment naming the owner.
+Do not weaken a spec and do not change a view's behaviour to make it pass. Add the defect to `__tests__/browser/harness/findings.ts` (the views, the rule, the evidence, the axis that owns the fix) and, where it reproduces every time, turn the one assertion it breaks into an expected failure that goes red the day it is fixed, with a comment naming the owner. An entry matches its defect and nothing else: by the view, and by what the failure reports (a policy violation's source location, a console message's exact text). An axe result marked incomplete fails nothing; list it in `MANUAL_CHECKS` of the same file with its owner.
 
 ## The mutation check
 
