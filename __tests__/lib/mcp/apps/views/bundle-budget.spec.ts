@@ -6,11 +6,11 @@
  * and its schema library, which is most of its size, because a view is its
  * own document under a policy that loads nothing from elsewhere (the apps record).
  *
- * Contract: no bundle is larger than `BUDGET_KB`, set from the largest
- * bundle measured on `@modelcontextprotocol/ext-apps` 2.0.4 and rounded up to
- * the next 25 kB; the apps record holds the measurement. A guard on what a view
- * costs a host to load, not a behaviour: without it, a dependency or an
- * import that grew every bundle went unnoticed.
+ * Contract: no bundle is larger than `BUDGET_KB`, the largest bundle
+ * measured on `@modelcontextprotocol/ext-apps` 2.0.4 rounded up to the next
+ * 25 kB, as the apps record states. A guard on what a view costs a host to
+ * load, not a behaviour: without it, a dependency or an import that grows
+ * every bundle goes unnoticed.
  */
 
 import fs from 'node:fs'
