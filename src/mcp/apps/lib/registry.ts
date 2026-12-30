@@ -79,7 +79,9 @@ export interface AppDefinition {
   /**
    * OAuth scopes a token must hold to call this app's tool, e.g. `['books:read']`.
    * Enforced by `HttpServer` when its `scopes` option is given this app's
-   * registry (see `src/mcp/scope-enforcement.ts`). Default: none.
+   * registry (see `src/mcp/scope-enforcement.ts`). The bundled apps take
+   * theirs from the `requiredScopes` option of `createDefaultAppRegistry`.
+   * Default: none.
    */
   requiredScopes?: readonly string[]
   visibility?: string[]

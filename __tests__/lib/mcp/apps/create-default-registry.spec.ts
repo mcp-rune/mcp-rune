@@ -57,6 +57,7 @@ vi.mock('node:fs', async () => {
 
 import { createDefaultAppRegistry } from '../../../../src/mcp/apps/lib/create-default-registry.js'
 import { AppRegistry } from '../../../../src/mcp/apps/lib/registry.js'
+import { requiredScopesForRequest } from '../../../../src/mcp/scope-enforcement.js'
 
 class FakeModel {
   static singularName = 'book'
@@ -167,5 +168,58 @@ describe('createDefaultAppRegistry', () => {
     expect(out).toContain('--color-accent:#0a84ff')
     expect(out).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
     expect(out).toContain('en-GB')
+  })
+
+  describe('required scopes', () => {
+    const callOf = (name: string) => ({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name }
+    })
+
+    it('a bundled app and its own helper tools require the scopes given for that app', () => {
+      const appRegistry = createDefaultAppRegistry({
+        modelClasses: { book: FakeModel as never },
+        namespace: 'test-default',
+        requiredScopes: { 'find-model-app': ['books:read'], 'edit-model-app': ['books:write'] }
+      })
+
+      for (const tool of ['find_model_app', 'select_find_records']) {
+        expect(requiredScopesForRequest({ appRegistry }, callOf(tool)), tool).toEqual([
+          'books:read'
+        ])
+      }
+      expect(requiredScopesForRequest({ appRegistry }, callOf('edit_model_app'))).toEqual([
+        'books:write'
+      ])
+      expect(requiredScopesForRequest({ appRegistry }, callOf('pick_model_app'))).toEqual([])
+    })
+
+    it('a helper tool several bundled apps share requires the scopes of each', () => {
+      const appRegistry = createDefaultAppRegistry({
+        modelClasses: { book: FakeModel as never },
+        namespace: 'test-default',
+        requiredScopes: { 'find-model-app': ['books:read'], 'pick-model-app': ['books:pick'] }
+      })
+
+      for (const tool of ['get_selection', 'materialize_selection', 'clear_selection']) {
+        expect([...requiredScopesForRequest({ appRegistry }, callOf(tool))].sort(), tool).toEqual([
+          'books:pick',
+          'books:read'
+        ])
+      }
+    })
+
+    it('without required scopes, no bundled app or helper tool requires a scope', () => {
+      const appRegistry = createDefaultAppRegistry({
+        modelClasses: { book: FakeModel as never },
+        namespace: 'test-default'
+      })
+
+      for (const tool of appRegistry.getToolNames()) {
+        expect(requiredScopesForRequest({ appRegistry }, callOf(tool)), tool).toEqual([])
+      }
+    })
   })
 })
