@@ -19,6 +19,8 @@
  *     new or edit submission.
  *   - `get_form_data` (model-only) lets the LLM retrieve the staged payload
  *     by that handle, present a review to the user, and submit on confirmation.
+ *   - Both form data tools require every scope `new_model_app` and
+ *     `edit_model_app` require (`createDefaultAppRegistry`'s `requiredScopes`).
  *
  * The staged payload is read by a later request than the one that collected
  * it, so the store lives as long as the extension: call
@@ -58,6 +60,8 @@ import { createAppFormDataTools } from '#src/mcp/apps/lib/app-form-data-tools.js
 import { defineContextKey, type ToolFlowExtension } from '#src/mcp/extensions/tool-flow.js'
 
 const FORM_TOOL_NAME = 'new_model_app'
+/** The form apps whose submissions the form data tools carry, and so whose scopes they require. */
+const FORM_APP_TOOL_NAMES = [FORM_TOOL_NAME, 'edit_model_app']
 
 /**
  * Typed key for the `AppFormDataStore` that `centerOfControlExtension`
@@ -108,8 +112,14 @@ export function centerOfControlExtension({
         modelNames as [string, ...string[]],
         { getHtml: formApp.getHtml }
       )
+      // The form data tools carry what the form apps submit, so they require
+      // every scope either form app requires (`requiredScopes` given to
+      // `createDefaultAppRegistry` for 'new-model-app' / 'edit-model-app').
+      const requiredScopes = [
+        ...new Set(FORM_APP_TOOL_NAMES.flatMap((name) => ctx.getApp(name)?.requiredScopes ?? []))
+      ]
       for (const tool of formDataTools) {
-        ctx.registerTool(tool)
+        ctx.registerTool(requiredScopes.length > 0 ? { ...tool, requiredScopes } : tool)
       }
 
       ctx.logger.info(`[${ctx.name}] active: form Done → collect_form_data → LLM review → submit`, {

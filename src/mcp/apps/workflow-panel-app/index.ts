@@ -33,6 +33,13 @@ export interface WorkflowPanelEntry {
 export interface WorkflowPanelOptions {
   workflows: WorkflowPanelEntry[]
   namespace: string
+  /**
+   * OAuth scopes a token must hold to call the panel and its data tool, as
+   * `createDefaultAppRegistry`'s `requiredScopes` does for the bundled apps;
+   * enforced by `HttpServer` when its `scopes` option names the registry
+   * holding them. Default: none.
+   */
+  requiredScopes?: readonly string[]
 }
 
 /**
@@ -44,7 +51,8 @@ export interface WorkflowPanelOptions {
  */
 export function createWorkflowPanelApp({
   workflows,
-  namespace
+  namespace,
+  requiredScopes
 }: WorkflowPanelOptions): AppDefinition[] {
   const resourceUri = `ui://${namespace}/workflow-panel-app`
 
@@ -97,5 +105,6 @@ export function createWorkflowPanelApp({
     }
   }
 
-  return [panelApp, dataApp]
+  if (!requiredScopes?.length) return [panelApp, dataApp]
+  return [panelApp, dataApp].map((app) => ({ ...app, requiredScopes: [...requiredScopes] }))
 }

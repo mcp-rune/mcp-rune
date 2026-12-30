@@ -32,8 +32,11 @@ import {
   UnauthorizedError
 } from '@modelcontextprotocol/client'
 
+import type { ApiClient } from '#src/core/api-client.js'
+import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
 import { AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import { HttpServer } from '#src/mcp/http-server.js'
+import { BaseModel } from '#src/mcp/models/base-model.js'
 import { BasePrompt } from '#src/mcp/prompts/base-prompt.js'
 import { BasePromptRegistry } from '#src/mcp/prompts/prompt-registry.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
@@ -49,7 +52,8 @@ import { OAuthService } from '#src/oauth2/service.js'
 
 import {
   type AuthorizationServerStub,
-  startAuthorizationServerStub
+  startAuthorizationServerStub,
+  TOKEN_EXCHANGE_GRANT
 } from '../../__fixtures__/authorization-server-stub.js'
 import { postModernRpc } from '../../__fixtures__/oauth-http-server.js'
 
@@ -127,18 +131,27 @@ const builtServers: McpServerHandle[] = []
 async function serve({
   oauthScopes = 'tasks:read',
   implications,
-  apps
+  apps,
+  enforcedApps = appRegistry,
+  backends,
+  tools = toolRegistry
 }: {
   oauthScopes?: string
   implications?: ScopeEnforcement['implications']
   /** The apps each request's server is built with; none by default. */
   apps?: AppRegistry
+  /** The apps whose scopes are enforced; the `show_book_app` registry by default. */
+  enforcedApps?: AppRegistry
+  /** The backends the authorization server exchanges a token for; none by default. */
+  backends?: readonly string[]
+  /** The tools each request's server is built with and enforced over; the task tools by default. */
+  tools?: ToolRegistry
 } = {}): Promise<Served> {
   mcpListener = await new Promise<http.Server>((resolve) => {
     const server = http.createServer().listen(0, '127.0.0.1', () => resolve(server))
   })
   const baseUrl = `http://127.0.0.1:${(mcpListener.address() as AddressInfo).port}`
-  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`)
+  const authServer = await startAuthorizationServerStub(`${baseUrl}/mcp`, { backends })
 
   const httpServer = new HttpServer({
     port: 0,
@@ -158,7 +171,7 @@ async function serve({
           name: 'tasks',
           version: '1.0.0',
           ...options,
-          toolRegistry,
+          toolRegistry: tools,
           promptRegistry,
           ...(apps && { appRegistry: apps })
         })
@@ -166,7 +179,7 @@ async function serve({
         return server
       }
     },
-    scopes: { toolRegistry, promptRegistry, appRegistry, implications }
+    scopes: { toolRegistry: tools, promptRegistry, appRegistry: enforcedApps, implications }
   })
   mcpListener.on('request', httpServer.app)
 
@@ -273,6 +286,46 @@ describe('scope enforcement on the HTTP transport', () => {
       `Bearer error="insufficient_scope", scope="tasks:write", ` +
         `resource_metadata="${resourceMetadataUrl(baseUrl)}"`
     )
+  })
+
+  it("a token without a bundled app's scope is refused as insufficient scope, and with it is served", async () => {
+    class Book extends BaseModel {
+      static override api = { endpoint: 'books' }
+      static override attributes = { title: { type: 'string', label: 'Title' } }
+    }
+    const bundled = createDefaultAppRegistry({
+      modelClasses: { book: Book },
+      namespace: 'bookshelf',
+      requiredScopes: { 'view-selection-app': ['books:read'] }
+    })
+    const { baseUrl, authServer } = await serve({
+      apps: bundled,
+      enforcedApps: bundled,
+      backends: ['tasks-api'],
+      oauthScopes: 'books:read',
+      tools: new ToolRegistry({
+        models: { book: Book },
+        toolClasses: {},
+        createApiClient: () => ({}) as ApiClient
+      })
+    })
+    authServer.registerClient('bookshelf-server', 'secret', 'books:read', [TOKEN_EXCHANGE_GRANT])
+    const call = { name: 'view_selection_app', arguments: {} }
+
+    const refused = await postRpc(baseUrl, 'tools/call', call, authServer.issueToken('tasks:read'))
+    expect(refused.status).toBe(403)
+    expect(refused.headers.get('www-authenticate')).toContain(
+      'Bearer error="insufficient_scope", scope="books:read"'
+    )
+
+    const client = await connectWithToken(baseUrl, authServer.issueToken('books:read'))
+    const served = await client.callTool(call)
+    expect(served.isError).toBeFalsy()
+    expect(JSON.parse((served.content as Array<{ text: string }>)[0]!.text)).toEqual({
+      view: 'summary',
+      selections: []
+    })
+    await client.close()
   })
 
   it('a token holding a broader scope that implies the required one is accepted', async () => {

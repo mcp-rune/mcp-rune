@@ -131,6 +131,36 @@ describe('lib/extensions/center-of-control', () => {
     expect(() => centerOfControlExtension().register(ctx)).toThrow(/new_model_app.*app is required/)
   })
 
+  it('the form data tools require the scopes of the form apps', async () => {
+    const registry = new AppRegistry([
+      { ...makeFormApp(), requiredScopes: ['books:write'] },
+      {
+        ...makeFormApp(),
+        toolName: 'edit_model_app',
+        requiredScopes: ['books:edit', 'books:write']
+      }
+    ])
+    const { ctx } = buildContext(registry)
+
+    await centerOfControlExtension().register(ctx)
+
+    for (const tool of ['collect_form_data', 'get_form_data']) {
+      expect([...(registry.getApp(tool)!.requiredScopes ?? [])].sort(), tool).toEqual([
+        'books:edit',
+        'books:write'
+      ])
+    }
+  })
+
+  it('the form data tools require no scope when the form apps require none', async () => {
+    const registry = new AppRegistry([makeFormApp()])
+    const { ctx } = buildContext(registry)
+
+    await centerOfControlExtension().register(ctx)
+
+    expect(registry.getApp('collect_form_data')!.requiredScopes ?? []).toEqual([])
+  })
+
   it('preserves the model enum from new_model_app on collect_form_data', async () => {
     const registry = new AppRegistry([makeFormApp()])
     const { ctx } = buildContext(registry)

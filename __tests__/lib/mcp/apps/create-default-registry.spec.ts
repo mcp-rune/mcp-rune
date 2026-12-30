@@ -57,6 +57,7 @@ vi.mock('node:fs', async () => {
 
 import { createDefaultAppRegistry } from '../../../../src/mcp/apps/lib/create-default-registry.js'
 import { AppRegistry } from '../../../../src/mcp/apps/lib/registry.js'
+import { createWorkflowPanelApp } from '../../../../src/mcp/apps/workflow-panel-app/index.js'
 import { requiredScopesForRequest } from '../../../../src/mcp/scope-enforcement.js'
 
 class FakeModel {
@@ -209,6 +210,34 @@ describe('createDefaultAppRegistry', () => {
           'books:read'
         ])
       }
+    })
+
+    it('an unknown app name in requiredScopes is refused, naming the valid ones', () => {
+      expect(() =>
+        createDefaultAppRegistry({
+          modelClasses: { book: FakeModel as never },
+          namespace: 'test-default',
+          requiredScopes: { find_model_app: ['books:read'] } as never
+        })
+      ).toThrow(/"find_model_app".*find-model-app.*edit-model-app/s)
+    })
+
+    it('the workflow panel and its data tool require the scopes given for it', () => {
+      const apps = createWorkflowPanelApp({
+        workflows: [],
+        namespace: 'test-default',
+        requiredScopes: ['workflows:read']
+      })
+      const appRegistry = new AppRegistry(apps)
+
+      for (const tool of ['workflow_panel_app', 'workflow_panel_app_data']) {
+        expect(requiredScopesForRequest({ appRegistry }, callOf(tool)), tool).toEqual([
+          'workflows:read'
+        ])
+      }
+      expect(
+        createWorkflowPanelApp({ workflows: [], namespace: 'x' }).map((app) => app.requiredScopes)
+      ).toEqual([undefined, undefined])
     })
 
     it('without required scopes, no bundled app or helper tool requires a scope', () => {
