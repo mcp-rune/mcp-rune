@@ -24,6 +24,16 @@
  * `ModelService`. Per-model `api.convention` always wins over this
  * server-wide default.
  *
+ * Cancellation needs no configuration either: `ToolRegistry` hands every
+ * factory the request's abort signal as `DataLayerFactoryContext.signal`,
+ * aborted when the MCP client cancels its call or disconnects. The default
+ * adapter passes it to the API client as `RequestOptions.signal` on every
+ * read and on no write, so a deployer's API client stops a read by handing
+ * that signal to its HTTP library, and a write once sent completes; once a
+ * call has written, its later reads are not aborted either. A request that
+ * only reads but is not a `GET`, such as a search sent as `POST`, goes
+ * through the optional `dispatchRead`, which carries the signal as a read.
+ *
  * Design constraints:
  *   - Returns raw API responses; no MCP framing here.
  *   - Throws domain errors; tools/apps catch and format for MCP.
@@ -253,6 +263,21 @@ export interface DataLayer {
   ): Promise<Record<string, unknown>>
 
   /**
+   * Dispatch a request that only reads, whatever its method: a search sent
+   * as `POST`. Optional. A request sent through it carries the call's abort
+   * signal whatever its method, as `find` and `list` do, and is not counted
+   * as a write, so it is for requests that only read; one that writes goes
+   * through `dispatch`. Callers fall back to `dispatch` when it is absent.
+   */
+  dispatchRead?(
+    method: string,
+    url: string,
+    payload?: Record<string, unknown>,
+    params?: Record<string, unknown>,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>
+
+  /**
    * Build a request payload through the model's convention. Public so
    * extensions (e.g. custom-actions) can reuse the same payload-wrapping
    * and association-resolution pipeline as core CRUD before calling
@@ -337,6 +362,23 @@ export interface DataLayerFactoryContext {
    */
   defaultConvention?: BaseConvention
   logger?: ToolLogger
+  /**
+   * The abort signal of the MCP request this data layer serves, aborted
+   * when the client cancels the call or disconnects. `ToolRegistry` sets
+   * it from the request for every tool and app call. The default
+   * `ModelService` adapter hands it to the API client in the options of
+   * every read (`get`, and a search sent as `POST` through `dispatchRead`)
+   * and never of a write, so a read stops and a write once sent completes.
+   * It reaches a read only while the call has dispatched no write through
+   * this data layer: after the first write, the call's later reads are not
+   * aborted, so a call that has started writing runs to completion (a read
+   * already in flight when the first write is sent can still be aborted). A
+   * signal the caller passes in a read's options is kept, combined with
+   * this one, so either aborts the read. Custom `dataLayer` factories may
+   * honor or ignore this (same contract as `namespace`); one that honors it
+   * must keep the same rules.
+   */
+  signal?: AbortSignal
 }
 
 export type DataLayerFactory = (ctx: DataLayerFactoryContext) => DataLayer

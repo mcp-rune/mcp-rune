@@ -35,6 +35,10 @@
  * the client it names and the auth the framework attached (the protocol record). Each
  * entry seals the request state its servers' tools return with the key it is
  * given, bound to the principal, the tool and its arguments, for ten minutes.
+ * A server's tools and resources are registered before it serves and never
+ * change, so their capabilities say `listChanged: false`. Both entries hand
+ * tools and app handlers the request's abort signal, aborted when the
+ * client cancels the call or disconnects.
  *
  * See docs/adr/protocol.md.
  */
@@ -208,6 +212,12 @@ export interface AppToolRegistration {
   inputSchema?: Record<string, unknown>
   annotations?: Record<string, unknown>
   ui: { resourceUri?: string; visibility: string[] }
+}
+
+/** What an MCP App's tool handler receives besides its arguments. */
+export interface AppToolCallExtra {
+  /** Aborted when the client cancels the call or disconnects. */
+  signal?: AbortSignal
 }
 
 export interface AppResourceRegistration {
@@ -721,6 +731,24 @@ export function matchesJsonSchema(schema: JsonSchema, value: unknown): boolean {
 }
 
 /**
+ * Advertise the `kind` list as one that never changes (`listChanged: false`),
+ * unless the server already declared it. The framework registers a server's
+ * tools and resources before it serves a request and changes none of them
+ * afterwards, so it never sends a `list_changed` notification; the SDK would
+ * otherwise advertise `listChanged: true`, and a client listening for one
+ * would wait for ever. A server that does change a list declares the
+ * capability with `listChanged: true` before registering into it.
+ */
+function declareFixedList(server: McpServer, kind: 'tools' | 'resources'): void {
+  // A stand-in a unit test hands a registry may hold no capabilities.
+  const connection: Partial<Pick<McpServer['server'], 'getCapabilities' | 'registerCapabilities'>> =
+    server.server
+  if (!connection.getCapabilities || !connection.registerCapabilities) return
+  if (connection.getCapabilities()[kind] !== undefined) return
+  connection.registerCapabilities({ [kind]: { listChanged: false } })
+}
+
+/**
  * Register a tool; its `inputSchema` validates the arguments before
  * `handler` runs, and its `outputSchema` the structured content of every
  * complete result it returns. A request state the call carries is verified
@@ -734,6 +762,7 @@ export function registerTool(
   handler: ToolCallHandler
 ): void {
   const sdk = sdkServer(server)
+  declareFixedList(sdk, 'tools')
   bindToolCalls(sdk)
   const { inputSchema, outputSchema, ...metadata } = registration
   sdk.registerTool(
@@ -783,14 +812,19 @@ export function readElicitationResponse<S extends ZodTypeAny>(
   return content === undefined ? undefined : { action: 'accept', content: content as z.infer<S> }
 }
 
-/** Register an MCP App's tool, with the `_meta.ui` that links it to its view. */
+/**
+ * Register an MCP App's tool, with the `_meta.ui` that links it to its view.
+ * Its handler receives the request's abort signal, aborted when the client cancels the
+ * call or disconnects.
+ */
 export function registerAppTool(
   server: McpServerHandle,
   name: string,
   registration: AppToolRegistration,
-  handler: (args: Record<string, unknown>) => Promise<ToolResult>
+  handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
   const { ui, inputSchema, ...rest } = registration
+  declareFixedList(sdkServer(server), 'tools')
   registerAppsTool(
     sdkServer(server),
     name,
@@ -799,7 +833,11 @@ export function registerAppTool(
       inputSchema: objectSchema(inputSchema),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },
-    (args: Record<string, unknown>) => handler(args)
+    // A stand-in a unit test hands the Apps helper may call it without a request context.
+    (args: Record<string, unknown>, ctx?: Partial<ServerContext>) => {
+      const signal = ctx?.mcpReq?.signal
+      return handler(args, signal ? { signal } : {})
+    }
   )
 }
 
@@ -816,6 +854,7 @@ export function registerAppResource(
   // The Apps helper passes its config on to `registerResource` as given, which
   // takes the hint; its own config type does not name the field.
   const config = { ...metadata, cacheHint }
+  declareFixedList(sdkServer(server), 'resources')
   registerAppsResource(sdkServer(server), name, uri, config, read)
 }
 

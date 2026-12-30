@@ -77,6 +77,7 @@ interface DataLayer {
 
   // Escape hatches
   dispatch(method, url, payload?, params?, options?)
+  dispatchRead?(method, url, payload?, params?, options?) // a request that only reads, whatever its method
   buildPayload(model, modelConfig, attrs)
 
   // Request validation — filters and nested resources are checked at the seam
@@ -107,6 +108,7 @@ interface DataLayer {
  * @property {(model: string, query: string, options?: { perPage?: number }) => Promise<NormalizedListResponse>} lookupNormalized
  * @property {(group: string, query: string, options?: { perPage?: number, models?: string[] }) => Promise<NormalizedListResponse>} groupSearchNormalized
  * @property {(method: string, url: string, payload?: Object, params?: Object, options?: Object) => Promise<Object>} dispatch
+ * @property {(method: string, url: string, payload?: Object, params?: Object, options?: Object) => Promise<Object>} [dispatchRead]  a request that only reads, whatever its method
  * @property {(model: string, modelConfig: Object, attrs: Object) => Object} buildPayload
  * @property {(model: string, filters?: Object) => FilterValidationResult} validateFilters
  * @property {(model: string, filters?: Object) => (Object | undefined)} normalizeFilters

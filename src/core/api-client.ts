@@ -30,6 +30,14 @@ export interface ApiClientHttpError extends Error {
 
 /** Options passed through to the API client's methods, as the deployer's client reads them. */
 export interface RequestOptions {
+  /**
+   * Aborted when the MCP client that caused the request cancels its call
+   * or disconnects. The default `ModelService` adapter sets it on reads
+   * only (`get`), never on a write, so a write once sent completes. Hand it
+   * to the HTTP library (`fetch(url, { signal })`, axios's `signal` option)
+   * to stop the backend call.
+   */
+  signal?: AbortSignal
   [key: string]: unknown
 }
 

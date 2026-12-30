@@ -14,7 +14,8 @@ vi.mock('#src/runtime/logger.js', () => ({
 }))
 
 vi.mock('#src/runtime/tracing.js', () => ({
-  traceToolCall: vi.fn((_name, _args, handler) => handler())
+  traceToolCall: vi.fn((_name, _args, handler) => handler()),
+  extractTraceContext: vi.fn(() => null)
 }))
 
 import * as logger from '../../../../src/runtime/logger.js'

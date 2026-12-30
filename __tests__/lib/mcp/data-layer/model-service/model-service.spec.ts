@@ -1,6 +1,7 @@
 import type { ApiClient } from '../../../../../src/core/api-client.js'
 import { BaseConvention } from '../../../../../src/mcp/data-layer/api-conventions/base-convention.js'
 import { jsonApiConvention } from '../../../../../src/mcp/data-layer/api-conventions/index.js'
+import { withSearchEnabledDataLayer } from '../../../../../src/mcp/data-layer/api-extensions/search/search-enabled-data-layer.js'
 import {
   MissingRequiredFieldsError,
   ModelReadOnlyError,
@@ -601,6 +602,102 @@ describe('lib/mcp/services/model-service', () => {
       const result = normalizeListWithConvention(raw)
 
       expect(result.records).toEqual([{ id: '1' }])
+    })
+  })
+
+  describe("the request's abort signal", () => {
+    function signalled(): { service: ModelService; apiClient: ApiClient; signal: AbortSignal } {
+      const apiClient = makeApiClient()
+      const signal = new AbortController().signal
+      const service = new ModelService({ apiClient, models: makeModels(), signal })
+      return { service, apiClient, signal }
+    }
+
+    it('reaches the API client on every read', async () => {
+      const { service, apiClient, signal } = signalled()
+
+      await service.find('book', '1')
+      await service.list('book')
+      await service.dispatch('GET', 'books/search')
+
+      for (const [, , options] of vi.mocked(apiClient.get).mock.calls) {
+        expect(options).toEqual({ signal })
+      }
+      expect(apiClient.get).toHaveBeenCalledTimes(3)
+    })
+
+    it('reaches no read the call makes after its first write, so a call that has started writing completes', async () => {
+      const { service, apiClient } = signalled()
+
+      await service.find('book', '1')
+      await service.update('book', '1', { title: 'Dune Messiah' })
+      await service.find('book', '2')
+      await service.list('book')
+
+      const reads = vi.mocked(apiClient.get).mock.calls
+      expect(reads[0]![2]).toHaveProperty('signal')
+      expect(reads[1]).toEqual(['books/2', {}])
+      expect(reads[2]).toHaveLength(2)
+    })
+
+    it("keeps a caller's own signal: the caller aborting it aborts the read", async () => {
+      const { service, apiClient } = signalled()
+      const caller = new AbortController()
+
+      await service.find('book', '1', { signal: caller.signal })
+      const passed = (vi.mocked(apiClient.get).mock.calls[0]![2] as { signal: AbortSignal }).signal
+      caller.abort()
+
+      expect(passed.aborted).toBe(true)
+    })
+
+    it("keeps a caller's own signal: the request aborting aborts the read too", async () => {
+      const apiClient = makeApiClient()
+      const request = new AbortController()
+      const service = new ModelService({ apiClient, models: makeModels(), signal: request.signal })
+
+      await service.find('book', '1', { signal: new AbortController().signal })
+      const passed = (vi.mocked(apiClient.get).mock.calls[0]![2] as { signal: AbortSignal }).signal
+      request.abort()
+
+      expect(passed.aborted).toBe(true)
+    })
+
+    it('reaches a search sent as POST, which is a read', async () => {
+      const { service, apiClient, signal } = signalled()
+      const dataLayer = withSearchEnabledDataLayer(service, {
+        searchGroups: { everything: { endpoint: 'search', modelsParam: 'models' } }
+      })
+
+      await dataLayer.groupSearchNormalized('everything', 'dune')
+
+      expect(apiClient.post).toHaveBeenCalledWith('search', expect.anything(), { signal })
+    })
+
+    it('reaches no search sent as POST after the call has written', async () => {
+      const { service, apiClient } = signalled()
+      const dataLayer = withSearchEnabledDataLayer(service, {
+        searchGroups: { everything: { endpoint: 'search', modelsParam: 'models' } }
+      })
+
+      await dataLayer.update('book', '1', { title: 'Dune Messiah' })
+      await dataLayer.groupSearchNormalized('everything', 'dune')
+
+      expect(apiClient.post).toHaveBeenCalledWith('search', expect.anything())
+    })
+
+    it('reaches the API client on no write, so a write once sent completes', async () => {
+      const { service, apiClient } = signalled()
+
+      await service.create('book', { title: 'Dune', author: 'Frank Herbert' })
+      await service.update('book', '1', { title: 'Dune Messiah' })
+      await service.delete('book', '1')
+      await service.dispatch('POST', 'books/1/archive', {})
+
+      expect(apiClient.post).toHaveBeenCalledWith('books', expect.anything())
+      expect(apiClient.post).toHaveBeenCalledWith('books/1/archive', {})
+      expect(apiClient.patch).toHaveBeenCalledWith('books/1', expect.anything())
+      expect(apiClient.delete).toHaveBeenCalledWith('books/1')
     })
   })
 })

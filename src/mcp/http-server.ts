@@ -199,6 +199,57 @@ interface HttpServerConfig {
   requestState?: RequestStateOptions
 }
 
+/** JSON-RPC's code for a body that is not valid JSON. */
+const PARSE_ERROR = -32700
+/** JSON-RPC's code for a request that is not a valid one. */
+const INVALID_REQUEST = -32600
+
+/** The `type` prefixes of the errors the body parsers raise for a body they refuse. */
+const BODY_ERROR_TYPES = ['entity.', 'encoding.', 'charset.', 'request.', 'parameters.']
+
+/**
+ * The answer to a body a body parser refused, with the parser's 4xx status:
+ * malformed JSON is a parse error, JSON that is not an object or a batch
+ * (the parser's strict mode refuses `123`, `null`, `"x"`) and any other
+ * refusal an invalid request. `plainMessage`, when set, replaces a message
+ * naming JSON-RPC on a route that is not the MCP endpoint. Any other error is
+ * not a refusal of the body, and `undefined`.
+ */
+function bodyRefusal(
+  err: unknown
+): { status: number; code: number; message: string; plainMessage?: string } | undefined {
+  const { type, status, body } = err as { type?: unknown; status?: unknown; body?: unknown }
+  if (typeof type !== 'string' || !BODY_ERROR_TYPES.some((prefix) => type.startsWith(prefix))) {
+    return undefined
+  }
+  if (typeof status !== 'number' || status < 400 || status > 499) return undefined
+  if (type === 'entity.parse.failed') {
+    return isJson(body)
+      ? {
+          status,
+          code: INVALID_REQUEST,
+          message: 'Invalid request: the body is not a JSON-RPC request object',
+          plainMessage: 'Invalid request body: expected a JSON object or array'
+        }
+      : { status, code: PARSE_ERROR, message: 'Parse error: the body is not valid JSON' }
+  }
+  if (type === 'entity.too.large') {
+    return { status, code: INVALID_REQUEST, message: 'Request body too large' }
+  }
+  return { status, code: INVALID_REQUEST, message: 'Invalid request body' }
+}
+
+/** Whether `text` is valid JSON. */
+function isJson(text: unknown): boolean {
+  if (typeof text !== 'string') return false
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Extended request with requestId from request-id middleware. */
 interface McpRequest extends Request {
   requestId?: string
@@ -439,6 +490,15 @@ export class HttpServer {
     return prefix ? [`${prefix}/mcp`, prefix] : ['/mcp']
   }
 
+  /**
+   * Whether `path` is one the MCP transport answers on, matched as the
+   * router matches it: in any letter case, with or without a trailing slash.
+   */
+  private _isMcpPath(path: string): boolean {
+    const normal = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase()
+    return this._mcpPaths().some((mcpPath) => normal(mcpPath) === normal(path))
+  }
+
   /** Wrap async route handlers to catch errors and forward to error middleware */
   private _asyncHandler(
     fn: (req: Request, res: Response, next: NextFunction) => unknown
@@ -515,6 +575,29 @@ export class HttpServer {
 
     // Error handling middleware (must be registered last)
     this.app.use((err: Error, req: McpRequest, res: Response, _next: NextFunction) => {
+      const refusal = bodyRefusal(err)
+      if (refusal) {
+        logger.warn('Request body refused', {
+          service: this.mcp.name,
+          method: req.method,
+          path: req.path,
+          requestId: req.requestId,
+          status: refusal.status,
+          error: err.message
+        })
+        // Only the MCP endpoint speaks JSON-RPC; any other route that was sent a
+        // body it cannot parse gets the server's ordinary error body.
+        if (this._isMcpPath(req.path)) {
+          res.status(refusal.status).json({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: refusal.code, message: refusal.message }
+          })
+        } else {
+          res.status(refusal.status).json({ error: refusal.plainMessage ?? refusal.message })
+        }
+        return
+      }
       logger.error('Unhandled error', {
         service: this.mcp.name,
         method: req.method,

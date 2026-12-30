@@ -239,13 +239,27 @@ export class SearchService {
       body[group.modelsParam] = models
     }
 
-    const response = await this._dataLayer.dispatch('POST', group.endpoint, body)
+    const response = await this._readByPost(group.endpoint, body)
     return this._normalizeResponse(response, { page, perPage })
   }
 
   // ============================================================================
   // Private methods
   // ============================================================================
+
+  /**
+   * Send a search as `POST`: a read, so it goes through the data layer's
+   * `dispatchRead` when it has one, which stops it when the call is
+   * cancelled, and through `dispatch` otherwise.
+   */
+  private _readByPost(
+    url: string,
+    body: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    return this._dataLayer.dispatchRead
+      ? this._dataLayer.dispatchRead('POST', url, body)
+      : this._dataLayer.dispatch('POST', url, body)
+  }
 
   /** Execute a direct search against a model's own search endpoint. */
   private async _directSearch(
@@ -280,7 +294,7 @@ export class SearchService {
       const endpoint = queryParams
         ? `${queryConfig!.endpoint}?${queryParams}`
         : queryConfig!.endpoint!
-      const response = await this._dataLayer.dispatch('POST', endpoint, body)
+      const response = await this._readByPost(endpoint, body)
       return this._normalizeResponse(response, { page, perPage }, convention)
     }
 

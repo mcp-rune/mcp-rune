@@ -118,7 +118,14 @@ export function setSessionContext(ctx: SessionContext): void {
  * Extract trace context from MCP request metadata
  *
  * Parses W3C traceparent from _meta to link server traces
- * to client-side traces (e.g., LangChain with Langfuse).
+ * to client-side traces (e.g., LangChain with Langfuse). A well-formed
+ * `traceparent` gives the tool's span the client's trace id and parent and
+ * marks it sampled; one that is not well formed returns null. Under the
+ * default sampler every call is recorded either way; under a parent-based
+ * ratio sampler (`parentbased_traceidratio`) a call carrying the header is
+ * recorded whatever the ratio; under a plain trace-id ratio sampler
+ * (`traceidratio`) the trace id the client names decides. A sampler is set
+ * only through `OTEL_TRACES_SAMPLER`, since `initTracing` takes none.
  */
 export function extractTraceContext(
   meta: Record<string, unknown> | null | undefined

@@ -55,6 +55,12 @@ export interface ModelServiceConfig {
   /** Custom endpoint resolver (optional — uses default if omitted). */
   endpointResolver?: EndpointResolver
   logger?: ToolLogger
+  /**
+   * The request's abort signal, aborted when the MCP client cancels its
+   * call or disconnects. Handed to the API client in the options of every
+   * read (`get`), never of a write: a write once sent completes.
+   */
+  signal?: AbortSignal
 }
 
 // ============================================================================
@@ -95,12 +101,16 @@ export class ModelService implements DataLayer {
   private _models: ModelsRegistry
   private _resolver: EndpointResolver
   private _logger?: ToolLogger
+  private _signal?: AbortSignal
+  /** Whether this call has dispatched a write; from then on no read takes the request's signal. */
+  private _wrote = false
   readonly defaultConvention: BaseConvention
 
   constructor(config: ModelServiceConfig) {
     this._apiClient = config.apiClient
     this._models = config.models
     this._logger = config.logger
+    this._signal = config.signal
     this.defaultConvention = config.defaultConvention ?? jsonApiConvention
     this._resolver =
       config.endpointResolver ??
@@ -138,6 +148,7 @@ export class ModelService implements DataLayer {
     const payload = this.buildPayload(model, modelConfig, attributes)
 
     this._log('info', 'Creating model', { model })
+    this._wrote = true
     const data = await this._call(
       () =>
         options !== undefined
@@ -166,10 +177,11 @@ export class ModelService implements DataLayer {
     )
 
     this._log('info', 'Finding model', { model, recordId })
+    const readOptions = this._readOptions(options)
     return this._call(
       () =>
-        options !== undefined
-          ? this._apiClient.get(endpoint, {}, options)
+        readOptions !== undefined
+          ? this._apiClient.get(endpoint, {}, readOptions)
           : this._apiClient.get(endpoint, {}),
       { model, recordId, modelConfig }
     )
@@ -200,14 +212,15 @@ export class ModelService implements DataLayer {
     })
 
     this._log('info', 'Listing models', { model })
+    const readOptions = this._readOptions(options)
     // Trim trailing `undefined` so third-party API clients see the same call
     // shape they'd get from a direct caller. Same treatment v0.49.1 applied
     // to `dispatch`; surfaced after v0.50 routed apps through `list()` via
     // `listNormalized`.
     return this._call(
       () =>
-        options !== undefined
-          ? this._apiClient.get(endpoint, queryParams, options)
+        readOptions !== undefined
+          ? this._apiClient.get(endpoint, queryParams, readOptions)
           : this._apiClient.get(endpoint, queryParams),
       { model, modelConfig }
     )
@@ -300,6 +313,7 @@ export class ModelService implements DataLayer {
       model,
       recordId
     })
+    this._wrote = true
     const data = await this._call(
       () =>
         options !== undefined
@@ -352,6 +366,7 @@ export class ModelService implements DataLayer {
       model,
       recordId
     })
+    this._wrote = true
     return this._call(
       () =>
         options !== undefined
@@ -407,7 +422,8 @@ export class ModelService implements DataLayer {
    * Dispatch an HTTP request to the appropriate ApiClient method.
    *
    * Public so ApiExtension mixins can reuse it for non-CRUD verbs without
-   * touching the underlying ApiClient directly.
+   * touching the underlying ApiClient directly. A `GET` is a read, and takes
+   * the request's abort signal as `find` does; any other method is a write.
    */
   async dispatch(
     method: string,
@@ -415,6 +431,34 @@ export class ModelService implements DataLayer {
     payload?: Record<string, unknown>,
     params?: Record<string, unknown>,
     options?: RequestOptions
+  ): Promise<Record<string, unknown>> {
+    if (method === 'GET')
+      return this._send(method, url, payload, params, this._readOptions(options))
+    this._wrote = true
+    return this._send(method, url, payload, params, options)
+  }
+
+  /**
+   * Dispatch a request that only reads, whatever its method: a search sent
+   * as `POST`. It takes the request's abort signal as `find` does, and
+   * counts as no write.
+   */
+  async dispatchRead(
+    method: string,
+    url: string,
+    payload?: Record<string, unknown>,
+    params?: Record<string, unknown>,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>> {
+    return this._send(method, url, payload, params, this._readOptions(options))
+  }
+
+  private _send(
+    method: string,
+    url: string,
+    payload: Record<string, unknown> | undefined,
+    params: Record<string, unknown> | undefined,
+    options: RequestOptions | undefined
   ): Promise<Record<string, unknown>> {
     // Omit trailing `undefined` args when the caller passed nothing; the
     // underlying ApiClient sees the same call shape it would receive from a
@@ -519,6 +563,21 @@ export class ModelService implements DataLayer {
     ) as MissingParentError
     enriched.name = 'MissingParentError'
     return enriched
+  }
+
+  /**
+   * The options of a read: `options` with the request's abort signal, so a
+   * client that cancels or disconnects stops it, combined with a signal the
+   * caller passed so that either aborts it. Once this call has dispatched a
+   * write the request's signal is left out, so a call that has started
+   * writing runs to completion. Left as given without one, so the API
+   * client sees the call shape a direct caller would send.
+   */
+  private _readOptions<T extends RequestOptions>(options: T | undefined): T | undefined {
+    if (this._signal === undefined || this._wrote) return options
+    const own = options?.signal
+    const signal = own ? AbortSignal.any([own, this._signal]) : this._signal
+    return { ...options, signal } as T
   }
 
   /** Log with optional logger. */

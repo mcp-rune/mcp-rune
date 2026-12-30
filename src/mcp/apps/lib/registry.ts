@@ -54,6 +54,7 @@ import { registerKind } from '#src/mcp/models/kinds/index.js'
 import type { ModelsRegistry } from '#src/mcp/models/model-definitions.js'
 import {
   APP_RESOURCE_MIME_TYPE,
+  type AppToolCallExtra,
   assertServerHandle,
   DEFAULT_CACHE_TTL_MS,
   registerAppResource,
@@ -215,10 +216,12 @@ interface RegisterToolsOptions {
   /**
    * Builds the authenticated `DataLayer` for one app call, handed to apps
    * that declare `needsAuth: true` as `context.dataLayer`. `createServer`
-   * passes `() => toolRegistry.createDataLayer(getAccessToken)`. When
-   * omitted, those apps run without `context.dataLayer`.
+   * passes `(signal) => toolRegistry.createDataLayer(getAccessToken, { signal })`.
+   * `signal` is the call's abort signal, aborted when the client cancels
+   * the call or disconnects, so the data layer stops a read. When omitted,
+   * those apps run without `context.dataLayer`.
    */
-  createDataLayer?: () => Promise<DataLayer>
+  createDataLayer?: (signal?: AbortSignal) => Promise<DataLayer>
   /**
    * The caller the stores partition by, handed to apps as
    * `context.principal` when the request scope names none: the principal an
@@ -426,7 +429,7 @@ export class AppRegistry {
           ...(app.annotations ? { annotations: app.annotations } : {}),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }
         },
-        async (args: Record<string, unknown>) => {
+        async (args: Record<string, unknown>, extra?: AppToolCallExtra) => {
           logger.info('App tool called', { service: 'mcp-app', app: app.toolName })
 
           try {
@@ -441,23 +444,34 @@ export class AppRegistry {
             context.modelLayer = this._modelLayer
 
             if (app.needsAuth && createDataLayer) {
-              const dataLayer = await createDataLayer()
+              const dataLayer = await createDataLayer(extra?.signal)
               context.dataLayer = dataLayer
               context.analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
             }
 
             return await app.handleToolCall!(args, context)
           } catch (err) {
+            // A call the client cancelled, or dropped, is not an error of the app.
+            if (extra?.signal?.aborted) {
+              logger.info('App tool call cancelled', { service: 'mcp-app', app: app.toolName })
+              return {
+                content: [
+                  { type: 'text' as const, text: `${app.toolName} was cancelled by the client` }
+                ],
+                isError: true
+              }
+            }
             logger.error('App tool error', {
               service: 'mcp-app',
               app: app.toolName,
               ...errorMeta(err)
             })
+            const reason = err instanceof Error ? err.message : String(err)
             return {
               content: [
                 {
                   type: 'text' as const,
-                  text: `Error: ${app.toolName} failed -- ${(err as Error).message}`
+                  text: `Error: ${app.toolName} failed -- ${reason}`
                 }
               ],
               isError: true
