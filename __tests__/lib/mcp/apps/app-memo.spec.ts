@@ -21,9 +21,10 @@
  */
 
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { z } from 'zod'
 
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
+import { type AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import type * as ProtocolModule from '#src/mcp/protocol/index.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
@@ -237,5 +238,72 @@ describe('a model is read as it is on each call', () => {
     expect(await fieldsOf()).toContain('Shelf')
     expect(await detailOf()).toContain('Shelf')
     expect(await columnsOf()).toContain('Shelf')
+  })
+})
+
+it('an app registered again is listed, called and served as it now is', async () => {
+  const shelf = {
+    name: 'Shelf',
+    description: 'Shows a shelf',
+    toolName: 'show_shelf_app',
+    resourceUri: 'ui://bookshelf/shelf',
+    toolDescription: 'Shows a shelf',
+    toolInputSchema: { shelf: z.string().optional() } as Record<string, z.ZodTypeAny>,
+    handleToolCall: async (args: Record<string, unknown>) => ({
+      content: [{ type: 'text' as const, text: JSON.stringify(args) }]
+    }),
+    getHtml: () => '<html><head></head><body>first shelf</body></html>'
+  } satisfies AppDefinition
+  const registry = new AppRegistry([shelf])
+
+  async function served() {
+    const client = await connect(
+      createServer({
+        name: 'bookshelf',
+        version: '1.0.0',
+        transport: 'in-memory',
+        client: { name: 'host', rendersViews: true },
+        toolRegistry,
+        appRegistry: registry,
+        getAccessToken: async () => 'token'
+      })
+    )
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'show_shelf_app')!
+    const resource = (await client.listResources()).resources.find(
+      (r) => r.uri === 'ui://bookshelf/shelf'
+    )!
+    const { contents } = await client.readResource({ uri: 'ui://bookshelf/shelf' })
+    const called = await client.callTool({ name: 'show_shelf_app', arguments: { row: 2 } })
+    await client.close()
+    return {
+      description: tool.description,
+      properties: Object.keys(tool.inputSchema.properties ?? {}),
+      resourceDescription: resource.description,
+      html: (contents[0] as { text: string }).text,
+      rowAccepted: !called.isError
+    }
+  }
+
+  expect(await served()).toEqual({
+    description: 'Shows a shelf',
+    properties: ['shelf'],
+    resourceDescription: 'Shows a shelf',
+    html: '<html><head></head><body>first shelf</body></html>',
+    rowAccepted: false
+  })
+
+  // Changed in place, as a deployer wrapping it after getApp may, and registered again.
+  shelf.toolInputSchema.row = z.number().optional()
+  shelf.toolDescription = 'Shows a shelf and a row'
+  shelf.description = 'Shows a shelf and its rows'
+  shelf.getHtml = () => '<html><head></head><body>second shelf</body></html>'
+  registry.registerApp(shelf)
+
+  expect(await served()).toEqual({
+    description: 'Shows a shelf and a row',
+    properties: ['shelf', 'row'],
+    resourceDescription: 'Shows a shelf and its rows',
+    html: '<html><head></head><body>second shelf</body></html>',
+    rowAccepted: true
   })
 })

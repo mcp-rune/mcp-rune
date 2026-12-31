@@ -51,6 +51,15 @@
  *
  * What a view loads, and how the host frames it, is the app's `ui` policy,
  * served on the `resources/read` content item.
+ *
+ * What the registry serves from an app, its tool registration, its input
+ * schema, its view registration and its view's HTML, is derived the first
+ * time a request needs it and kept for the life of the registry, not derived
+ * per server build. To change an app, register it again with `registerApp`,
+ * under the same tool name: that drops everything derived, and the next
+ * request lists, validates and serves the app as it then is, even one changed
+ * in place. An app changed in place and not registered again keeps what was
+ * derived from it.
  */
 
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
@@ -375,6 +384,13 @@ export class AppRegistry {
   private _resourcePlans = new BoundedMemo<string, ResourcePlanEntry[]>(APP_PLANS_PER_REGISTRY)
   /** Each view as served, by its resource URI. */
   private _views = new Map<string, string>()
+  /**
+   * Each app's input shape as it was when the app was registered, by tool
+   * name: a copy, so the protocol seam, which keeps a schema by its shape
+   * object, builds a new one for an app registered again, even when its
+   * `toolInputSchema` was changed in place.
+   */
+  private _inputShapes = new Map<string, Record<string, unknown>>()
 
   constructor(apps: AppDefinition[] = [], options: RegistryOptions = {}) {
     refuseToolRegistryOptions('AppRegistry', options)
@@ -406,9 +422,7 @@ export class AppRegistry {
 
     for (const app of apps) {
       refuseResourceUri(app)
-      if (app.toolName) {
-        this._apps.set(app.toolName, app)
-      }
+      if (app.toolName) this.keep(app as AppDefinition & { toolName: string })
     }
   }
 
@@ -428,7 +442,10 @@ export class AppRegistry {
   }
 
   /**
-   * Register an additional app at runtime (e.g. from a `ToolFlowExtension`).
+   * Register an additional app at runtime (e.g. from a `ToolFlowExtension`),
+   * or an app again under its tool name, to replace it or to take a change
+   * made to it in place. Everything derived from the apps is dropped, so the
+   * next server built lists, validates and serves each app as it now is.
    * Returns the registry to allow chaining.
    *
    * Apps must declare a `toolName` to be registerable; resource-only apps
@@ -448,12 +465,19 @@ export class AppRegistry {
         { service: 'mcp-app', app: app.toolName }
       )
     }
-    this._apps.set(app.toolName, app)
+    this.keep(app as AppDefinition & { toolName: string })
     // What was derived from the earlier apps no longer holds.
     this._toolPlans.clear()
     this._resourcePlans.clear()
     this._views.clear()
     return this
+  }
+
+  /** Keep `app` under its tool name, with a copy of its input shape as it is now. */
+  private keep(app: AppDefinition & { toolName: string }): void {
+    this._apps.set(app.toolName, app)
+    if (app.toolInputSchema) this._inputShapes.set(app.toolName, { ...app.toolInputSchema })
+    else this._inputShapes.delete(app.toolName)
   }
 
   /** The search groups each app searches, keyed by its tool name. */
@@ -628,7 +652,7 @@ export class AppRegistry {
             rendersViews === false
               ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
               : app.toolDescription,
-          inputSchema: app.toolInputSchema,
+          inputSchema: this._inputShapes.get(app.toolName),
           ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
           annotations: declaredHints(app.annotations),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility },
