@@ -1,23 +1,12 @@
 # Domain knowledge framework
 
-This guide explains how to extend the domain intelligence layer with new concepts, business rules, and workflows. The framework is declarative: all domain components are data structures, not procedural code.
+Models tell the framework about your data. Domain knowledge tells it about your business: how entities relate, which constraints must hold, and which multi-step processes a user follows.
 
-## Table of Contents
+A domain declaration is a set of `DomainConcept`s, `BusinessRule`s, and `WorkflowDefinition`s, bundled per area into `DomainModule`s, stored by a `DomainAdapter`, and served to the model by four domain tools. The summary strategies `concept-touch` and `rule-violation` ([chapter 9](../09-retrieval-and-graphrag/index.md)) read the same registry.
 
-1. [Architecture Overview](#architecture-overview)
-2. [When to Use Each Component](#when-to-use-each-component)
-3. [DomainConcept — Cross-Entity Knowledge](#domainconcept--cross-entity-knowledge)
-4. [BusinessRule — Declarative Constraints](#businessrule--declarative-constraints)
-5. [WorkflowDefinition — Multi-Step Guides](#workflowdefinition--multi-step-guides)
-6. [Wiring It Up — The Domain Registry](#wiring-it-up--the-domain-registry)
-7. [How Domain Tools Consume the Registry](#how-domain-tools-consume-the-registry)
-8. [Step-by-Step: Adding Domain Intelligence to a New Server](#step-by-step-adding-domain-intelligence-to-a-new-server)
-9. [Semantic Search](#semantic-search)
-10. [Testing](#testing)
+The framework is declarative: every component is a data structure, not procedural code.
 
----
-
-## Architecture Overview
+## Architecture
 
 <!-- illustration: domain-knowledge#arch -->
 
@@ -30,69 +19,29 @@ src/mcp/domain/                      # Framework classes (shared)
 ├── registry.ts                      # DomainRegistry (facade over DomainAdapter)
 └── adapters/
     ├── base-adapter.ts              # DomainAdapter interface
-    └── inmemory.ts                  # InMemoryDomainAdapter (the default)
+    └── inmemory.ts                  # InMemoryDomainAdapter
 
 src/mcp/tools/domain/                # Domain tools (shared)
 ├── base-domain-tool.ts              # BaseDomainTool (requiresAuth = false, requiresDomainRegistry = true)
-├── get-domain-context-tool.ts       # Retrieves composed context for a model/concept
+├── get-domain-context-tool.ts       # Composed context for a model or concept
 ├── check-business-rules-tool.ts     # Validates data against business rules
-├── suggest-workflow-tool.ts         # Returns a workflow roadmap + first step
-└── get-workflow-step-tool.ts        # Returns detail for a specific workflow step
+├── suggest-workflow-tool.ts         # Workflow roadmap + first step
+└── get-workflow-step-tool.ts        # Detail for one workflow step
 
-src/<server>/domain/                 # Server-specific domain data
-├── registry.ts                      # Factory: createXxxDomainRegistry()
+src/<server>/domain/                 # Your domain data
+├── registry.ts                      # Factory: createMyDomainRegistry()
 └── modules/
-    └── <domain>.ts                  # DomainModule: { concepts, rules, workflows }
+    └── <area>.ts                    # DomainModule: { concepts, rules, workflows }
 ```
 
-**Data flow:**
+The data flow:
 
-1. Server code defines `DomainModule` objects — one per domain area (`catchup`, `deals`, …)
-2. Modules are passed to `InMemoryDomainAdapter`, which constructs the value-object instances
-3. The adapter is wrapped in `DomainRegistry` and dependency-injected into the tool registry
-4. Four domain tools (`get_domain_context`, `check_business_rules`, `suggest_workflow`, `get_workflow_step`) consume the registry and expose it to users
+1. Your code defines one `DomainModule` per domain area (`tasks`, `projects`, `books`).
+2. `InMemoryDomainAdapter` merges the modules and builds the value-object instances.
+3. `DomainRegistry` wraps the adapter and is passed to `ToolRegistry` as `domainRegistry`.
+4. The four domain tools read the registry and expose it to the model.
 
-### DomainModule — the bundling type
-
-`DomainModule` (from `domain-definitions.ts`) groups concepts, rules, and workflows for one domain area instead of maintaining separate arrays per resource type:
-
-```ts file=examples/domain-knowledge-01.ts
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
-
-export const taskModule: DomainModule = {
-  concepts: [new DomainConcept({ name: 'task_lifecycle', ... })],
-  rules:    [new BusinessRule({ name: 'task_requires_due_date', ... })],
-  workflows: [new WorkflowDefinition({ name: 'setup_project', ... })]
-}
-```
-
-```js file=examples/domain-knowledge-01.js
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain';
-export const taskModule = {
-    concepts: [new DomainConcept({ name: 'task_lifecycle', ... })],
-    rules: [new BusinessRule({ name: 'task_requires_due_date', ... })],
-    workflows: [new WorkflowDefinition({ name: 'setup_project', ... })]
-};
-```
-
-Multiple modules are merged by the adapter:
-
-```ts file=examples/domain-knowledge-02.ts
-new InMemoryDomainAdapter([taskModule, projectModule, bookModule])
-```
-
-```js file=examples/domain-knowledge-02.js
-new InMemoryDomainAdapter([taskModule, projectModule, bookModule])
-```
-
-### DomainAdapter — the storage backend
-
-`DomainRegistry` accepts any `DomainAdapter` implementation. The default is `InMemoryDomainAdapter` — items live in process memory, search defaults to substring matching with MiniLM embeddings available opt-in via `initSearch('embedding')`. Remote adapters (PGVector, Qdrant) are not yet shipped; the interface supports them once a seeding/sync mechanism is designed.
-
----
-
-## When to Use Each Component
+### Concept, rule, or workflow
 
 | I want to...                                    | Use                    |
 | ----------------------------------------------- | ---------------------- |
@@ -101,159 +50,100 @@ new InMemoryDomainAdapter([taskModule, projectModule, bookModule])
 | Validate constraints between entities           | **BusinessRule**       |
 | Catch field-level errors before API calls       | **BusinessRule**       |
 | Guide users through a multi-step process        | **WorkflowDefinition** |
-| Create a demo or troubleshooting script         | **WorkflowDefinition** |
+| Script a demo or a troubleshooting session      | **WorkflowDefinition** |
 
-**Key distinction: Concept vs Rule vs Workflow**
+- A concept is knowledge about what exists and how things relate: "projects contain tasks, which inherit priority and due date".
+- A rule is a testable constraint that can pass or fail: "in-progress tasks must have a due date".
+- A workflow is an ordered sequence of steps toward a goal: "set up a project with tasks".
 
-- **Concept** = knowledge about what exists and how things relate ("projects contain tasks, which inherit priority and due date")
-- **Rule** = a testable constraint that can pass or fail ("in-progress tasks must have a due_date")
-- **Workflow** = an ordered sequence of steps to accomplish a goal ("set up a project with tasks in 5 steps")
+A concept with an `evaluate` function is a rule. A rule with ten steps is a workflow. Field-level knowledge (enum descriptions, conditionals, examples) belongs on the model; domain knowledge adds what spans models.
 
-If you find yourself writing a concept with an `evaluate` function, make it a rule. If you find yourself writing a rule with 10 steps, make it a workflow.
+### DomainModule
 
----
+`DomainModule` groups the concepts, rules, and workflows of one domain area. Group by area, not by component type: each concept, rule, and workflow goes in the module of the area it describes.
 
-## DomainConcept — Cross-Entity Knowledge
+```ts file=src/domain/modules/tasks.ts
+import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
+import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 
-**Source:** `src/mcp/domain/knowledge.ts`
-
-A `DomainConcept` captures knowledge that spans multiple models and cannot be expressed in any single model's `static attributes`. Field-level knowledge (enum descriptions, conditionals, examples) belongs in models — concepts add cross-entity relationships on top.
-
-### Constructor
-
-```js file=examples/domain-knowledge-guide-01.js
-import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
-
-new DomainConcept({
-  name: 'project_task_hierarchy',              // Unique identifier (snake_case)
-  title: 'Project → Task → Tag',               // Human-readable title
-  description: 'Projects contain tasks...',   // 1-2 sentence explanation
-  models: ['project', 'task', 'tag'],          // Models this concept spans
-  tags: ['hierarchy', 'structure'],            // For filtering and search
-  details: { ... }                             // Structured additional context
-})
+export const taskModule: DomainModule = {
+  concepts: [new DomainConcept({ name: 'task_completion_status', ... })],
+  rules: [new BusinessRule({ name: 'task_requires_due_date', ... })],
+  workflows: [new WorkflowDefinition({ name: 'create_project_workflow', ... })]
+}
 ```
+
+```js file=src/domain/modules/tasks.js
+import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
+export const taskModule = {
+  concepts: [new DomainConcept({ name: 'task_completion_status', ... })],
+  rules: [new BusinessRule({ name: 'task_requires_due_date', ... })],
+  workflows: [new WorkflowDefinition({ name: 'create_project_workflow', ... })]
+}
+```
+
+Each of the three arrays is optional, and each entry may be a class instance or its plain config object: the adapter wraps plain objects in the class.
+
+## DomainConcept
+
+A `DomainConcept` captures knowledge that spans several models and cannot be expressed in one model's `static attributes`.
 
 ```ts file=examples/domain-knowledge-guide-01.ts
 import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
 
 new DomainConcept({
-  name: 'project_task_hierarchy',              // Unique identifier (snake_case)
-  title: 'Project → Task → Tag',               // Human-readable title
-  description: 'Projects contain tasks...',   // 1-2 sentence explanation
-  models: ['project', 'task', 'tag'],          // Models this concept spans
-  tags: ['hierarchy', 'structure'],            // For filtering and search
-  details: { ... }                             // Structured additional context
+  name: 'project_task_hierarchy', // unique identifier (snake_case)
+  title: 'Project → Task → Tag', // human-readable title
+  description: 'Projects contain tasks, which in turn have tags.', // 1-2 sentences
+  models: ['project', 'task', 'tag'], // models this concept spans
+  tags: ['hierarchy', 'structure'], // for filtering and search
+  details: {
+    inheritance: { from: 'project', to: 'task', fields: ['priority', 'due_date'] },
+    process: 'Create the project first → add tasks under it → assign tags per task',
+    tips: ['Tag assignment is per task, not per project']
+  }
 })
 ```
 
-### The `details` Object
+```js file=examples/domain-knowledge-guide-01.js
+import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
 
-The `details` object is **freeform by design** — the `get_domain_context` tool renders it as structured content to the LLM, so any keys work. However, the formatting layer recognizes certain conventional keys and renders them specially:
+new DomainConcept({
+  name: 'project_task_hierarchy', // unique identifier (snake_case)
+  title: 'Project → Task → Tag', // human-readable title
+  description: 'Projects contain tasks, which in turn have tags.', // 1-2 sentences
+  models: ['project', 'task', 'tag'], // models this concept spans
+  tags: ['hierarchy', 'structure'], // for filtering and search
+  details: {
+    inheritance: { from: 'project', to: 'task', fields: ['priority', 'due_date'] },
+    process: 'Create the project first → add tasks under it → assign tags per task',
+    tips: ['Tag assignment is per task, not per project']
+  }
+})
+```
 
-| Key | Type | Rendering | Purpose |
-| --- | --- | --- | --- |
-| `inheritance` | `{ from, to, fields }` | `**Inheritance:** project → task (fields: ...)` | Describes field inheritance between entities |
-| `process` | `string` | `**Process:** Create project → add tasks → ...` | Step-by-step procedure |
-| `tips` | `string[]` | Bulleted list under `**Tips:**` | Actionable guidance |
+`name`, `title`, `description`, and `models` are required; `tags` and `details` are optional.
 
-**Other keys** are passed through as-is in the JSON context. Common conventions:
+### The `details` object
 
-| Key | Type | Purpose |
+`details` is freeform, but `get_domain_context` renders only three keys:
+
+| Key | Type | Rendered as |
 | --- | --- | --- |
-| `statuses` | `{ status: description }` | Maps status enum values to meanings |
-| `conflicts` | `{ type: description }` | Maps conflict types to descriptions |
-| `restrictions` | `{ type: description }` | Describes restriction types |
-| `windows` | `{ term: definition }` | Terminology definitions |
-| `contentTypes` | `{ type: behavior }` | Maps content types to their behavior |
-| `categoryExamples` | `{ category: examples }` | Example values for categorization |
-| `example` | `{ scenario, problem, result, solution }` | Concrete scenario with problem/solution |
-| `keyInsight` | `string` | Critical insight about the concept |
+| `inheritance` | `{ from, to, fields }` | `**Inheritance:** project → task (fields: ...)`, concept view |
+| `process` | `string` | `**Process:** ...`, in the concept view and the model view |
+| `tips` | `string[]` | A bulleted list under `**Tips:**`, in both views |
 
-You can invent new keys freely — just be descriptive. The formatting layer will include them in the rendered context as structured JSON.
+Any other key (`statuses`, `restrictions`, `example`) is stored on the concept and returned by `DomainRegistry.getConcept`, but the tool does not print it. Put what the model must read into `description`, `process`, or `tips`.
 
-### Examples
-
-**Hierarchy concept with conventional keys:**
-
-```js file=examples/domain-knowledge-guide-02.js
-new DomainConcept({
-  name: 'project_task_hierarchy',
-  title: 'Project → Task → Tag',
-  description:
-    'Projects contain tasks, which in turn have tags. Tasks inherit certain fields from their parent project.',
-  models: ['project', 'task', 'tag'],
-  tags: ['hierarchy', 'structure', 'inheritance'],
-  details: {
-    inheritance: {
-      from: 'project',
-      to: 'task',
-      fields: ['priority', 'due_date', 'assignee']
-    },
-    process: 'Create project first → add tasks under the project → assign tags per task',
-    tips: [
-      'Create the project before creating tasks — tasks are nested under projects',
-      'Tag assignment is per-task, not per-project (use tags)'
-    ]
-  }
-})
-```
-
-```ts file=examples/domain-knowledge-guide-02.ts
-new DomainConcept({
-  name: 'project_task_hierarchy',
-  title: 'Project → Task → Tag',
-  description:
-    'Projects contain tasks, which in turn have tags. Tasks inherit certain fields from their parent project.',
-  models: ['project', 'task', 'tag'],
-  tags: ['hierarchy', 'structure', 'inheritance'],
-  details: {
-    inheritance: {
-      from: 'project',
-      to: 'task',
-      fields: ['priority', 'due_date', 'assignee']
-    },
-    process: 'Create project first → add tasks under the project → assign tags per task',
-    tips: [
-      'Create the project before creating tasks — tasks are nested under projects',
-      'Tag assignment is per-task, not per-project (use tags)'
-    ]
-  }
-})
-```
-
-**Status enum concept:**
-
-```js file=examples/domain-knowledge-guide-03.js
-new DomainConcept({
-  name: 'task_completion_status',
-  title: 'Task Status Lifecycle',
-  description:
-    'When a task is created or updated, its completion status follows a defined lifecycle.',
-  models: ['task', 'project'],
-  tags: ['status', 'lifecycle', 'tasks'],
-  details: {
-    statuses: {
-      pending: 'Task has not been started yet',
-      in_progress: 'Task is actively being worked on',
-      completed: 'Task has been finished',
-      cancelled: 'Task was abandoned before completion'
-    },
-    process:
-      'Task created → status set to pending → in_progress when started → completed when done',
-    tips: [
-      'Task status transitions are tracked automatically — update status to reflect current state'
-    ]
-  }
-})
-```
+A status concept uses the same shape, with the transitions in `process`:
 
 ```ts file=examples/domain-knowledge-guide-03.ts
 new DomainConcept({
   name: 'task_completion_status',
   title: 'Task Status Lifecycle',
-  description:
-    'When a task is created or updated, its completion status follows a defined lifecycle.',
+  description: 'A task moves through a defined lifecycle as it is created and updated.',
   models: ['task', 'project'],
   tags: ['status', 'lifecycle', 'tasks'],
   details: {
@@ -263,18 +153,37 @@ new DomainConcept({
       completed: 'Task has been finished',
       cancelled: 'Task was abandoned before completion'
     },
-    process:
-      'Task created → status set to pending → in_progress when started → completed when done',
-    tips: [
-      'Task status transitions are tracked automatically — update status to reflect current state'
-    ]
+    process: 'pending → in_progress when started → completed when done (or cancelled)',
+    tips: ['Update the status to reflect the current state of the work']
   }
 })
 ```
 
-**Dynamic concept from model metadata:**
+```js file=examples/domain-knowledge-guide-03.js
+new DomainConcept({
+  name: 'task_completion_status',
+  title: 'Task Status Lifecycle',
+  description: 'A task moves through a defined lifecycle as it is created and updated.',
+  models: ['task', 'project'],
+  tags: ['status', 'lifecycle', 'tasks'],
+  details: {
+    statuses: {
+      pending: 'Task has not been started yet',
+      in_progress: 'Task is actively being worked on',
+      completed: 'Task has been finished',
+      cancelled: 'Task was abandoned before completion'
+    },
+    process: 'pending → in_progress when started → completed when done (or cancelled)',
+    tips: ['Update the status to reflect the current state of the work']
+  }
+})
+```
 
-```js file=src/create-mutability-concept.js
+Here `statuses` is stored but not printed, so the readable summary lives in `process`.
+
+A concept can also be computed from model metadata when the knowledge is derived rather than written:
+
+```ts file=src/domain/create-mutability-concept.ts
 export function createMutabilityConcept(modelClasses) {
   const readOnlyModels = Object.entries(modelClasses)
     .filter(([, M]) => M.readOnly)
@@ -282,19 +191,16 @@ export function createMutabilityConcept(modelClasses) {
 
   return new DomainConcept({
     name: 'model_mutability',
-    title: 'Model Mutability: Read-Only Models and Immutable Fields',
-    description: 'Some models are read-only lookups...',
+    title: 'Read-only models',
+    description: 'Some models are read-only lookups.',
     models: readOnlyModels,
-    tags: ['infrastructure', 'read-only', 'mutability'],
-    details: {
-      readOnlyModels: { models: readOnlyModels },
-      tips: ['Do not attempt to create or update read-only models']
-    }
+    tags: ['read-only'],
+    details: { tips: ['Do not attempt to create or update read-only models'] }
   })
 }
 ```
 
-```ts file=src/create-mutability-concept.ts
+```js file=src/domain/create-mutability-concept.js
 export function createMutabilityConcept(modelClasses) {
   const readOnlyModels = Object.entries(modelClasses)
     .filter(([, M]) => M.readOnly)
@@ -302,489 +208,192 @@ export function createMutabilityConcept(modelClasses) {
 
   return new DomainConcept({
     name: 'model_mutability',
-    title: 'Model Mutability: Read-Only Models and Immutable Fields',
-    description: 'Some models are read-only lookups...',
+    title: 'Read-only models',
+    description: 'Some models are read-only lookups.',
     models: readOnlyModels,
-    tags: ['infrastructure', 'read-only', 'mutability'],
-    details: {
-      readOnlyModels: { models: readOnlyModels },
-      tips: ['Do not attempt to create or update read-only models']
-    }
+    tags: ['read-only'],
+    details: { tips: ['Do not attempt to create or update read-only models'] }
   })
 }
 ```
 
-### Where to Put Concepts
+## BusinessRule
 
-Concepts live in a `DomainModule` alongside their related rules and workflows. Group by domain area (tasks, projects, books), not by component type — add each concept to the module for the area it describes:
-
-```js file=src/concepts.js
-// src/<server>/domain/modules/projects.js
-import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
-
-export const projectModule = {
-  concepts: [
-    new DomainConcept({ name: 'project_task_hierarchy', ... }),
-    new DomainConcept({ name: 'two_step_tag_assignment', ... }),
-    new DomainConcept({ name: 'task_completion_status', ... }),
-    new DomainConcept({ name: 'project_terminology', ... })
-  ],
-  rules: [/* rules about projects */],
-  workflows: [/* project-related workflows */]
-}
-```
-
-```ts file=src/concepts.ts
-// src/<server>/domain/modules/projects.ts
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
-
-export const projectModule: DomainModule = {
-  concepts: [
-    new DomainConcept({ name: 'project_task_hierarchy', ... }),
-    new DomainConcept({ name: 'two_step_tag_assignment', ... }),
-    new DomainConcept({ name: 'task_completion_status', ... }),
-    new DomainConcept({ name: 'project_terminology', ... })
-  ],
-  rules: [/* rules about projects */],
-  workflows: [/* project-related workflows */]
-}
-```
-
----
-
-## BusinessRule — Declarative Constraints
-
-**Source:** `src/mcp/domain/business-rules.ts`
-
-A `BusinessRule` validates constraints between entities that individual model validation cannot express. Each rule is a data structure with an evaluate function — testable, auditable, introspectable.
-
-### Constructor
-
-```js file=examples/domain-knowledge-guide-06.js
-import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
-
-new BusinessRule({
-  name: 'task_requires_due_date', // Unique identifier (snake_case)
-  description: 'Tasks in progress must have a due_date set',
-  scope: ['task'], // Models this rule applies to
-  severity: 'error', // 'error' | 'warning' | 'info'
-  tags: ['in-progress', 'required-fields'], // For filtering
-  evaluate(data, context = {}) {
-    // Validation function
-    // ...
-  }
-})
-```
+A `BusinessRule` validates constraints between entities that one model's validation cannot express. Each rule is a data structure with an `evaluate` function, so it is testable and introspectable.
 
 ```ts file=examples/domain-knowledge-guide-06.ts
 import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
 
 new BusinessRule({
-  name: 'task_requires_due_date', // Unique identifier (snake_case)
+  name: 'task_requires_due_date', // unique identifier (snake_case)
   description: 'Tasks in progress must have a due_date set',
-  scope: ['task'], // Models this rule applies to
-  severity: 'error', // 'error' | 'warning' | 'info'
-  tags: ['in-progress', 'required-fields'], // For filtering
+  scope: ['task'], // models this rule applies to
+  severity: 'error', // 'error' (default) | 'warning' | 'info'
+  tags: ['in-progress', 'required-fields'],
   evaluate(data, context = {}) {
-    // Validation function
-    // ...
+    if (data.status !== 'in_progress') {
+      return { passed: true, message: 'Not an in-progress task, rule not applicable' }
+    }
+    if (!data.due_date) {
+      return {
+        passed: false,
+        message: 'In-progress tasks require: due_date',
+        suggestion: 'Set due_date to an ISO date string (e.g., "2026-03-01T00:00:00Z")'
+      }
+    }
+    return { passed: true, message: 'Task due date is set' }
   }
 })
 ```
 
-### The `evaluate` Function
+```js file=examples/domain-knowledge-guide-06.js
+import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
 
-The evaluate function receives two arguments and must return a result object:
-
-**Input:**
-
-| Parameter | Description                                                                         |
-| --------- | ----------------------------------------------------------------------------------- |
-| `data`    | The entity data being validated (e.g., `{ status: 'in_progress', due_date: null }`) |
-| `context` | Additional context — related entities, parent data, content type, etc.              |
-
-**Output:**
-
-```js file=examples/domain-knowledge-guide-07.js
-{
-  passed: true|false,        // Whether the rule passed
-  message: 'Human-readable explanation',
-  details: { ... },          // Optional: structured detail data
-  suggestion: 'How to fix'   // Optional: actionable fix suggestion
-}
-```
-
-```ts file=examples/domain-knowledge-guide-07.ts
-{
-  passed: true|false,        // Whether the rule passed
-  message: 'Human-readable explanation',
-  details: { ... },          // Optional: structured detail data
-  suggestion: 'How to fix'   // Optional: actionable fix suggestion
-}
-```
-
-### Severity Levels
-
-| Severity  | Meaning                      | Effect on `checkRules` overall result |
-| --------- | ---------------------------- | ------------------------------------- |
-| `error`   | Must fix before proceeding   | Fails the overall check               |
-| `warning` | Should fix, but not blocking | Does NOT fail the overall check       |
-| `info`    | Informational observation    | Does NOT fail the overall check       |
-
-### Writing Good Rules
-
-**1. Early exit for non-applicable rules:**
-
-```js file=examples/domain-knowledge-guide-08.js
-evaluate(data) {
-  if (data.status !== 'in_progress') {
-    return { passed: true, message: 'Not an in-progress task, rule not applicable' }
+new BusinessRule({
+  name: 'task_requires_due_date', // unique identifier (snake_case)
+  description: 'Tasks in progress must have a due_date set',
+  scope: ['task'], // models this rule applies to
+  severity: 'error', // 'error' (default) | 'warning' | 'info'
+  tags: ['in-progress', 'required-fields'],
+  evaluate(data, context = {}) {
+    if (data.status !== 'in_progress') {
+      return { passed: true, message: 'Not an in-progress task, rule not applicable' }
+    }
+    if (!data.due_date) {
+      return {
+        passed: false,
+        message: 'In-progress tasks require: due_date',
+        suggestion: 'Set due_date to an ISO date string (e.g., "2026-03-01T00:00:00Z")'
+      }
+    }
+    return { passed: true, message: 'Task due date is set' }
   }
-  // ... actual validation
-}
+})
 ```
 
-```ts file=examples/domain-knowledge-guide-08.ts
-evaluate(data) {
-  if (data.status !== 'in_progress') {
-    return { passed: true, message: 'Not an in-progress task, rule not applicable' }
-  }
-  // ... actual validation
-}
-```
+### The `evaluate` function
 
-**2. Use context for cross-entity validation:**
+`evaluate(data, context)` receives the entity data being checked (`{ status: 'in_progress', due_date: null }`) and a context object with related entities, parent data, or anything else the caller passes. It returns `{ passed, message, details?, suggestion? }`.
 
-```js file=examples/domain-knowledge-guide-09.js
-evaluate(data, context = {}) {
-  if (!context.tasks || context.tasks.length === 0) {
-    return { passed: true, message: 'No tasks in context to validate against' }
-  }
-  // ... validate project dates encompass task due dates
-}
-```
+If `evaluate` throws, the rule fails with the message `Rule evaluation error: <message>`, so a bug in a rule shows up as a failed check, never as a crashed tool.
+
+Rules that read `context` must handle its absence, because the caller decides what it passes:
 
 ```ts file=examples/domain-knowledge-guide-09.ts
 evaluate(data, context = {}) {
+  if (!data.starts && !data.ends) {
+    return { passed: true, message: 'Project has no date constraints' }
+  }
   if (!context.tasks || context.tasks.length === 0) {
     return { passed: true, message: 'No tasks in context to validate against' }
   }
-  // ... validate project dates encompass task due dates
+  const start = data.starts ? new Date(data.starts) : null
+  const early = context.tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
+  if (early.length > 0) {
+    return {
+      passed: false,
+      message: `${early.length} task(s) are due before the project starts`,
+      suggestion: 'Extend project dates to encompass all task due dates'
+    }
+  }
+  return { passed: true, message: 'Project dates encompass all task due dates' }
 }
 ```
 
-**3. Provide actionable suggestions:**
-
-```js file=examples/domain-knowledge-guide-10.js
-return {
-  passed: false,
-  message: `In-progress tasks require: ${missing.join(', ')}`,
-  suggestion: 'Set due_date to a valid ISO date string (e.g., "2026-03-01T00:00:00Z")'
+```js file=examples/domain-knowledge-guide-09.js
+evaluate(data, context = {}) {
+  if (!data.starts && !data.ends) {
+    return { passed: true, message: 'Project has no date constraints' }
+  }
+  if (!context.tasks || context.tasks.length === 0) {
+    return { passed: true, message: 'No tasks in context to validate against' }
+  }
+  const start = data.starts ? new Date(data.starts) : null
+  const early = context.tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
+  if (early.length > 0) {
+    return {
+      passed: false,
+      message: `${early.length} task(s) are due before the project starts`,
+      suggestion: 'Extend project dates to encompass all task due dates'
+    }
+  }
+  return { passed: true, message: 'Project dates encompass all task due dates' }
 }
 ```
 
-```ts file=examples/domain-knowledge-guide-10.ts
-return {
-  passed: false,
-  message: `In-progress tasks require: ${missing.join(', ')}`,
-  suggestion: 'Set due_date to a valid ISO date string (e.g., "2026-03-01T00:00:00Z")'
-}
-```
-
-**4. A rule can apply to multiple models:**
-
-```js file=examples/domain-knowledge-guide-11.js
-new BusinessRule({
-  name: 'end_date_after_start_date',
-  scope: ['task', 'project'] // Applies to both
-  // ...
-})
-```
+A rule that applies to several models can share one `evaluate`:
 
 ```ts file=examples/domain-knowledge-guide-11.ts
 new BusinessRule({
   name: 'end_date_after_start_date',
-  scope: ['task', 'project'] // Applies to both
-  // ...
-})
-```
-
-### Examples
-
-**Field requirement rule:**
-
-```js file=src/missing.js
-new BusinessRule({
-  name: 'task_requires_due_date',
-  description: 'Tasks in progress must have a due_date set',
-  scope: ['task'],
-  severity: 'error',
-  tags: ['in-progress', 'required-fields'],
-  evaluate(data) {
-    if (data.status !== 'in_progress') {
-      return { passed: true, message: 'Not an in-progress task, rule not applicable' }
-    }
-    const missing = []
-    if (!data.due_date) missing.push('due_date')
-
-    if (missing.length > 0) {
-      return {
-        passed: false,
-        message: `In-progress tasks require: ${missing.join(', ')}`,
-        suggestion: 'Set due_date to a valid ISO date string (e.g., "2026-03-01T00:00:00Z")'
-      }
-    }
-    return { passed: true, message: 'Task due date is set' }
-  }
-})
-```
-
-```ts file=src/missing.ts
-new BusinessRule({
-  name: 'task_requires_due_date',
-  description: 'Tasks in progress must have a due_date set',
-  scope: ['task'],
-  severity: 'error',
-  tags: ['in-progress', 'required-fields'],
-  evaluate(data) {
-    if (data.status !== 'in_progress') {
-      return { passed: true, message: 'Not an in-progress task, rule not applicable' }
-    }
-    const missing = []
-    if (!data.due_date) missing.push('due_date')
-
-    if (missing.length > 0) {
-      return {
-        passed: false,
-        message: `In-progress tasks require: ${missing.join(', ')}`,
-        suggestion: 'Set due_date to a valid ISO date string (e.g., "2026-03-01T00:00:00Z")'
-      }
-    }
-    return { passed: true, message: 'Task due date is set' }
-  }
-})
-```
-
-**Cross-entity validation rule (uses context):**
-
-```js file=src/project-dates-rule.js
-new BusinessRule({
-  name: 'project_dates_encompass_tasks',
-  description: "Project date range should encompass its tasks' due dates",
-  scope: ['project'],
+  description: 'An end date must not precede its start date',
+  scope: ['task', 'project'], // runs for both models
   severity: 'warning',
-  tags: ['dates', 'cross-entity'],
-  evaluate(data, context = {}) {
-    if (!data.starts && !data.ends) {
-      return { passed: true, message: 'Project has no date constraints' }
+  evaluate(data) {
+    if (!data.starts || !data.ends) {
+      return { passed: true, message: 'No date range to compare' }
     }
-    if (!context.tasks || context.tasks.length === 0) {
-      return { passed: true, message: 'No tasks in context to validate against' }
-    }
-
-    const projectStart = data.starts ? new Date(data.starts) : null
-    const issues = []
-
-    for (const task of context.tasks) {
-      if (projectStart && task.due_date && new Date(task.due_date) < projectStart) {
-        issues.push(`Task due date is before project start`)
-      }
-    }
-
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('; '),
-        suggestion: 'Extend project dates to encompass all task due dates'
-      }
-    }
-    return { passed: true, message: 'Project dates encompass all task due dates' }
+    const ordered = new Date(data.ends) >= new Date(data.starts)
+    return ordered
+      ? { passed: true, message: 'The date range is ordered' }
+      : {
+          passed: false,
+          message: 'ends is before starts',
+          details: { starts: data.starts, ends: data.ends },
+          suggestion: 'Set ends to a date on or after starts'
+        }
   }
 })
 ```
 
-```ts file=src/project-dates-rule.ts
+```js file=examples/domain-knowledge-guide-11.js
 new BusinessRule({
-  name: 'project_dates_encompass_tasks',
-  description: "Project date range should encompass its tasks' due dates",
-  scope: ['project'],
+  name: 'end_date_after_start_date',
+  description: 'An end date must not precede its start date',
+  scope: ['task', 'project'], // runs for both models
   severity: 'warning',
-  tags: ['dates', 'cross-entity'],
-  evaluate(data, context = {}) {
-    if (!data.starts && !data.ends) {
-      return { passed: true, message: 'Project has no date constraints' }
+  evaluate(data) {
+    if (!data.starts || !data.ends) {
+      return { passed: true, message: 'No date range to compare' }
     }
-    if (!context.tasks || context.tasks.length === 0) {
-      return { passed: true, message: 'No tasks in context to validate against' }
-    }
-
-    const projectStart = data.starts ? new Date(data.starts) : null
-    const issues = []
-
-    for (const task of context.tasks) {
-      if (projectStart && task.due_date && new Date(task.due_date) < projectStart) {
-        issues.push(`Task due date is before project start`)
-      }
-    }
-
-    if (issues.length > 0) {
-      return {
-        passed: false,
-        message: issues.join('; '),
-        suggestion: 'Extend project dates to encompass all task due dates'
-      }
-    }
-    return { passed: true, message: 'Project dates encompass all task due dates' }
+    const ordered = new Date(data.ends) >= new Date(data.starts)
+    return ordered
+      ? { passed: true, message: 'The date range is ordered' }
+      : {
+          passed: false,
+          message: 'ends is before starts',
+          details: { starts: data.starts, ends: data.ends },
+          suggestion: 'Set ends to a date on or after starts'
+        }
   }
 })
 ```
 
-### Where to Put Rules
+### Scope and severity
 
-Rules live in a `DomainModule` alongside their related concepts and workflows. Group by domain area (tasks, projects, books), not by component type:
+`scope` lists the model names a rule applies to; a rule with `scope: ['task', 'project']` runs for both. `check_business_rules` evaluates every rule whose scope contains the model it is given.
 
-```ts file=src/task-module.ts
-// src/<server>/domain/modules/tasks.ts
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { BusinessRule, DomainConcept } from '@mcp-rune/mcp-rune/domain'
+| Severity  | Meaning                      | Effect on the overall result |
+| --------- | ---------------------------- | ---------------------------- |
+| `error`   | Must fix before proceeding   | Fails the overall check      |
+| `warning` | Should fix, but not blocking | Does not fail it             |
+| `info`    | Informational observation    | Does not fail it             |
 
-export const taskModule: DomainModule = {
-  concepts: [/* concepts about tasks */],
-  rules: [
-    new BusinessRule({ name: 'task_requires_due_date', ... }),
-    new BusinessRule({ name: 'task_priority_valid', ... }),
-  ],
-  workflows: [/* task-related workflows */],
-}
-```
+Write rules that exit early when they do not apply, return a `suggestion` that tells the model how to fix the violation, and keep one constraint per rule.
 
-```js file=src/task-module.js
-import { BusinessRule } from '@mcp-rune/mcp-rune/domain';
-export const taskModule = {
-    concepts: [ /* concepts about tasks */],
-    rules: [
-        new BusinessRule({ name: 'task_requires_due_date', ... }),
-        new BusinessRule({ name: 'task_priority_valid', ... }),
-    ],
-    workflows: [ /* task-related workflows */],
-};
-```
+## WorkflowDefinition
 
----
-
-## WorkflowDefinition — Multi-Step Guides
-
-**Source:** `src/mcp/domain/workflows.ts`
-
-A `WorkflowDefinition` is a structured multi-step process guide. It can include tool calls, decision points, and tips. Two common patterns:
-
-- **Onboarding/Setup** — How-to guides for accomplishing a task
-- **Demo** — Choreographed presentations with audience-friendly narration (tagged `demo`)
-
-### Constructor
-
-```js file=examples/domain-knowledge-guide-15.js
-import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
-
-new WorkflowDefinition({
-  name: 'create_project_workflow',                    // Unique identifier (snake_case)
-  title: 'Set Up a New Project',               // Human-readable title
-  description: 'Creates a project and populates it with tasks.',
-  tags: ['project', 'tasks', 'onboarding'],    // For filtering
-  models: ['project', 'task', 'tag'],          // Models involved
-  steps: [
-    { order: 1, title: '...', description: '...', ... },
-    { order: 2, title: '...', description: '...', ... },
-  ]
-})
-```
+A `WorkflowDefinition` is a structured multi-step process guide with tool calls, decision points, and tips. Two common shapes are onboarding (how to accomplish a task) and demo (choreographed narration, tagged `demo`).
 
 ```ts file=examples/domain-knowledge-guide-15.ts
 import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 
 new WorkflowDefinition({
-  name: 'create_project_workflow',                    // Unique identifier (snake_case)
-  title: 'Set Up a New Project',               // Human-readable title
-  description: 'Creates a project and populates it with tasks.',
-  tags: ['project', 'tasks', 'onboarding'],    // For filtering
-  models: ['project', 'task', 'tag'],          // Models involved
-  steps: [
-    { order: 1, title: '...', description: '...', ... },
-    { order: 2, title: '...', description: '...', ... },
-  ]
-})
-```
-
-### WorkflowStep
-
-Each step is a plain object (auto-wrapped in `WorkflowStep`):
-
-```js file=examples/domain-knowledge-guide-16.js
-{
-  order: 1,                           // Step number (1-based)
-  title: 'Find the project',          // Step title
-  description: 'Search for the project you want to set up.',
-  tool: 'find_records',               // Optional: MCP tool to call
-  toolArgs: {                         // Optional: example arguments
-    model: 'project',
-    search: { name: '<project_name>' }
-  },
-  decision: {                          // Optional: branching point
-    question: 'All tasks or specific ones?',
-    options: [
-      { label: 'All tasks', description: 'Skip — project applies to all tasks' },
-      { label: 'Specific tasks', description: 'Add task records', nextStep: 6 }
-    ]
-  },
-  tips: [                              // Optional: guidance for this step
-    'You need the project ID for the next step',
-    'If the project does not exist, create it first'
-  ]
-}
-```
-
-```ts file=examples/domain-knowledge-guide-16.ts
-{
-  order: 1,                           // Step number (1-based)
-  title: 'Find the project',          // Step title
-  description: 'Search for the project you want to set up.',
-  tool: 'find_records',               // Optional: MCP tool to call
-  toolArgs: {                         // Optional: example arguments
-    model: 'project',
-    search: { name: '<project_name>' }
-  },
-  decision: {                          // Optional: branching point
-    question: 'All tasks or specific ones?',
-    options: [
-      { label: 'All tasks', description: 'Skip — project applies to all tasks' },
-      { label: 'Specific tasks', description: 'Add task records', nextStep: 6 }
-    ]
-  },
-  tips: [                              // Optional: guidance for this step
-    'You need the project ID for the next step',
-    'If the project does not exist, create it first'
-  ]
-}
-```
-
-**Notes:**
-
-- `tool` references an MCP tool name. `toolArgs` are **example** arguments shown to users, not auto-executed.
-- `decision.options[].nextStep` creates branching — users can jump to a different step.
-- Steps without a `tool` are narrative/explanation steps (common in demo workflows).
-
-### Examples
-
-**Onboarding workflow:**
-
-```js file=examples/domain-knowledge-guide-17.js
-new WorkflowDefinition({
-  name: 'create_project_workflow',
+  name: 'create_project_workflow', // unique identifier (snake_case)
   title: 'Set Up a New Project',
   description: 'Set up a project and populate it with tasks.',
-  tags: ['project', 'tasks', 'onboarding'],
-  models: ['project', 'task', 'tag'],
+  tags: ['project', 'tasks', 'onboarding'], // for filtering
+  models: ['project', 'task', 'tag'], // models involved
   steps: [
     {
       order: 1,
@@ -796,24 +405,30 @@ new WorkflowDefinition({
     },
     {
       order: 2,
-      title: 'Get the task creation guide',
-      description: 'Load the guided creation form for tasks.',
-      tool: 'get_prompt_guide',
-      toolArgs: { guide_name: 'create_task' },
-      tips: ['Use mode: "quick" if you already know the field values']
+      title: 'Choose how to create the task',
+      description: 'Create one task or several.',
+      decision: {
+        question: 'One task or many?',
+        options: [
+          { label: 'One', description: 'Create a single task', nextStep: 3 },
+          { label: 'Many', description: 'Create tasks in bulk', nextStep: 4 }
+        ]
+      }
     }
     // ... more steps
   ]
 })
 ```
 
-```ts file=examples/domain-knowledge-guide-17.ts
+```js file=examples/domain-knowledge-guide-15.js
+import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
 new WorkflowDefinition({
-  name: 'create_project_workflow',
+  name: 'create_project_workflow', // unique identifier (snake_case)
   title: 'Set Up a New Project',
   description: 'Set up a project and populate it with tasks.',
-  tags: ['project', 'tasks', 'onboarding'],
-  models: ['project', 'task', 'tag'],
+  tags: ['project', 'tasks', 'onboarding'], // for filtering
+  models: ['project', 'task', 'tag'], // models involved
   steps: [
     {
       order: 1,
@@ -825,47 +440,22 @@ new WorkflowDefinition({
     },
     {
       order: 2,
-      title: 'Get the task creation guide',
-      description: 'Load the guided creation form for tasks.',
-      tool: 'get_prompt_guide',
-      toolArgs: { guide_name: 'create_task' },
-      tips: ['Use mode: "quick" if you already know the field values']
+      title: 'Choose how to create the task',
+      description: 'Create one task or several.',
+      decision: {
+        question: 'One task or many?',
+        options: [
+          { label: 'One', description: 'Create a single task', nextStep: 3 },
+          { label: 'Many', description: 'Create tasks in bulk', nextStep: 4 }
+        ]
+      }
     }
     // ... more steps
   ]
 })
 ```
 
-**Demo workflow:**
-
-```js file=examples/domain-knowledge-guide-18.js
-new WorkflowDefinition({
-  name: 'demo_task_tracking',
-  title: 'Demo: Task Tracking',
-  description: 'Choreographed demo with audience-friendly explanations.',
-  tags: ['tasks', 'demo'],
-  models: ['project', 'task'],
-  steps: [
-    {
-      order: 1,
-      title: 'Set the scene',
-      description:
-        'Explain task tracking: "Tasks let you break down projects into actionable steps..."',
-      tips: ['Key value prop: tasks make large goals manageable']
-      // No tool — narrative step
-    },
-    {
-      order: 2,
-      title: 'Find a demo project',
-      description: 'Search for a recognizable project.',
-      tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: 'Website Redesign' } },
-      tips: ['Choose a project the audience will recognize']
-    }
-    // ... more steps
-  ]
-})
-```
+A demo workflow is mostly narrative steps with no `tool`, tagged `demo` so `suggest_workflow({ tag: 'demo' })` finds it:
 
 ```ts file=examples/domain-knowledge-guide-18.ts
 new WorkflowDefinition({
@@ -878,231 +468,248 @@ new WorkflowDefinition({
     {
       order: 1,
       title: 'Set the scene',
-      description:
-        'Explain task tracking: "Tasks let you break down projects into actionable steps..."',
-      tips: ['Key value prop: tasks make large goals manageable']
-      // No tool — narrative step
+      description: 'Explain task tracking: "Tasks break a project into actionable steps."',
+      tips: ['Key value: tasks make large goals manageable']
     },
     {
       order: 2,
       title: 'Find a demo project',
-      description: 'Search for a recognizable project.',
+      description: 'Search for a project the audience will recognize.',
       tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: 'Website Redesign' } },
-      tips: ['Choose a project the audience will recognize']
+      toolArgs: { model: 'project', search: { name: 'Website Redesign' } }
+    },
+    {
+      order: 3,
+      title: 'Check the rules before saving',
+      description: 'Validate a proposed task against its business rules.',
+      tool: 'check_business_rules',
+      toolArgs: { model: 'task', data: { status: 'in_progress' } },
+      tips: ['Show the error and its suggestion, then fix the data']
     }
-    // ... more steps
   ]
 })
 ```
 
-### Where to Put Workflows
-
-Workflows live in a `DomainModule` alongside their related concepts and rules. Group related workflows in the same module (e.g., setup + demo variant of the same process):
-
-```js file=src/project-workflows.js
-// src/<server>/domain/modules/projects.js
-import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
-
-export const projectModule = {
-  concepts: [/* concepts about projects */],
-  rules: [/* rules about projects */],
-  workflows: [
-    new WorkflowDefinition({ ... }),  // Setup
-    new WorkflowDefinition({ ... })   // Demo
+```js file=examples/domain-knowledge-guide-18.js
+new WorkflowDefinition({
+  name: 'demo_task_tracking',
+  title: 'Demo: Task Tracking',
+  description: 'Choreographed demo with audience-friendly explanations.',
+  tags: ['tasks', 'demo'],
+  models: ['project', 'task'],
+  steps: [
+    {
+      order: 1,
+      title: 'Set the scene',
+      description: 'Explain task tracking: "Tasks break a project into actionable steps."',
+      tips: ['Key value: tasks make large goals manageable']
+    },
+    {
+      order: 2,
+      title: 'Find a demo project',
+      description: 'Search for a project the audience will recognize.',
+      tool: 'find_records',
+      toolArgs: { model: 'project', search: { name: 'Website Redesign' } }
+    },
+    {
+      order: 3,
+      title: 'Check the rules before saving',
+      description: 'Validate a proposed task against its business rules.',
+      tool: 'check_business_rules',
+      toolArgs: { model: 'task', data: { status: 'in_progress' } },
+      tips: ['Show the error and its suggestion, then fix the data']
+    }
   ]
-}
+})
 ```
 
-```ts file=src/project-workflows.ts
-// src/<server>/domain/modules/projects.ts
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+`draftRequired` and `mutationPlans` are optional workflow-level fields that the tool rendering reads. Each step is a plain object, wrapped in `WorkflowStep`:
 
-export const projectModule: DomainModule = {
-  concepts: [/* concepts about projects */],
-  rules: [/* rules about projects */],
-  workflows: [
-    new WorkflowDefinition({ ... }),  // Setup
-    new WorkflowDefinition({ ... })   // Demo
-  ]
-}
+| Field | Purpose |
+| --- | --- |
+| `order` | Step number, 1-based; `get_workflow_step` looks steps up by it |
+| `title`, `description` | What the step is and what to do |
+| `tool`, `toolArgs` | The MCP tool the step names and example arguments; the framework never runs them |
+| `decision` | A question with `options`; `nextStep` branches to another step |
+| `tips` | Guidance for this step |
+| `parallelGroup` | Steps sharing a value are returned together; `dependsOn` lists prerequisite steps |
+| `loopGroup` | Steps sharing a value are returned together as a loop; `exhaustive` marks a loop to run to completion |
+| `optional` | The step may be skipped; `fallbackDescription` says what to do instead |
+| `changeset` | `{ mutating?, requiresPlan? }`, marks a step that mutates data |
+| `contextHint` | `{ lifecycle?, consumedBy? }`, surfaced in the response's `_meta.contextHints` for [transient context](../09-retrieval-and-graphrag/transient-context.md) |
+
+Steps that share a `parallelGroup` or `loopGroup` are returned together by `get_workflow_step`:
+
+```ts file=examples/domain-knowledge-guide-19.ts
+steps: [
+  { order: 1, title: 'Find the project', description: '...', tool: 'find_records' },
+  {
+    order: 2,
+    title: 'Load tasks',
+    description: '...',
+    tool: 'list_models',
+    parallelGroup: 'load',
+    dependsOn: [1]
+  },
+  {
+    order: 4,
+    title: 'Fix each task',
+    description: '...',
+    tool: 'update_model',
+    loopGroup: 'fix',
+    exhaustive: true,
+    changeset: { mutating: true }
+  }
+]
 ```
 
----
+```js file=examples/domain-knowledge-guide-19.js
+steps: [
+  { order: 1, title: 'Find the project', description: '...', tool: 'find_records' },
+  {
+    order: 2,
+    title: 'Load tasks',
+    description: '...',
+    tool: 'list_models',
+    parallelGroup: 'load',
+    dependsOn: [1]
+  },
+  {
+    order: 4,
+    title: 'Fix each task',
+    description: '...',
+    tool: 'update_model',
+    loopGroup: 'fix',
+    exhaustive: true,
+    changeset: { mutating: true }
+  }
+]
+```
 
-## Wiring It Up — The Domain Registry
+A step without a `tool` is a narrative step, common in demos. `toolArgs` are examples shown to the model, never executed for it.
 
-**Source:** `src/mcp/domain/registry.ts`
+A workflow is offered only to callers who can follow it: when the server lists tools per caller scope, a workflow that names a tool the caller is not listed is answered as if it did not exist.
 
-The `DomainRegistry` is a facade over a `DomainAdapter`. It aggregates domain intelligence into a single injectable dependency.
+## Assembling the registry
 
-### Creating the Registry
+`DomainRegistry` is a facade over a `DomainAdapter`. It takes the adapter and, optionally, the `models` record so `getContextForModel` can include field metadata:
 
-```ts file=src/registries/create-my-domain-registry.ts
-// src/<server>/domain/registry.ts
+```ts file=src/domain/registry.ts
 import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
 
 import { taskModule } from './modules/tasks.js'
 import { projectModule } from './modules/projects.js'
 
-export function createMyDomainRegistry(): DomainRegistry {
-  return new DomainRegistry({
-    adapter: new InMemoryDomainAdapter([taskModule, projectModule])
-  })
-}
-```
-
-```js file=src/registries/create-my-domain-registry.js
-// src/<server>/domain/registry.ts
-import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
-import { taskModule } from './modules/tasks.js'
-import { projectModule } from './modules/projects.js'
 export function createMyDomainRegistry() {
   return new DomainRegistry({
-    adapter: new InMemoryDomainAdapter([taskModule, projectModule])
+    adapter: new InMemoryDomainAdapter([taskModule, projectModule]),
+    models: MODEL_CLASSES // optional: field metadata for get_domain_context
   })
 }
 ```
 
-Each module lives in its own file and groups related concepts, rules, and workflows:
+```js file=src/domain/registry.js
+import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
 
-```ts file=src/modules/tasks.ts
-// src/<server>/domain/modules/tasks.ts
-import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+import { taskModule } from './modules/tasks.js'
+import { projectModule } from './modules/projects.js'
 
-export const taskModule: DomainModule = {
-  concepts: [
-    new DomainConcept({ name: 'task_lifecycle', ... }),
-  ],
-  rules: [
-    new BusinessRule({ name: 'task_requires_due_date', ... }),
-  ],
-  workflows: [
-    new WorkflowDefinition({ name: 'setup_project_with_tasks', ... }),
-  ],
+export function createMyDomainRegistry() {
+  return new DomainRegistry({
+    adapter: new InMemoryDomainAdapter([taskModule, projectModule]),
+    models: MODEL_CLASSES // optional: field metadata for get_domain_context
+  })
 }
 ```
 
-```js file=src/modules/tasks.js
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain';
-export const taskModule = {
-    concepts: [
-        new DomainConcept({ name: 'task_lifecycle', ... }),
-    ],
-    rules: [
-        new BusinessRule({ name: 'task_requires_due_date', ... }),
-    ],
-    workflows: [
-        new WorkflowDefinition({ name: 'setup_project_with_tasks', ... }),
-    ],
-};
-```
+Pass the registry to `ToolRegistry` as `domainRegistry`, with `DOMAIN_TOOL_CLASSES` among the tool classes:
 
-### Injecting into the Tool Registry
-
-Pass the domain registry when creating the tool registry. The tool registry injects it into every domain tool instance:
-
-```js file=src/registries/domain-registry.js
-// src/<server>/config.js
+```ts file=src/config.ts
 import { DATA_TOOL_CLASSES, DOMAIN_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
-const domainRegistry = createMyDomainRegistry()
 
 const toolRegistry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
   models: MODEL_CLASSES,
-  domainRegistry, // <-- injected here
+  domainRegistry: createMyDomainRegistry(),
   createApiClient
 })
 ```
 
-```ts file=src/registries/domain-registry.ts
-// src/<server>/config.ts
+```js file=src/config.js
 import { DATA_TOOL_CLASSES, DOMAIN_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
-const domainRegistry = createMyDomainRegistry()
 
 const toolRegistry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
   models: MODEL_CLASSES,
-  domainRegistry, // <-- injected here
+  domainRegistry: createMyDomainRegistry(),
   createApiClient
 })
 ```
 
-### Graceful Absence
+When `domainRegistry` is not set, the four domain tools are filtered out of the tool list and every other tool works normally.
 
-If `domainRegistry` is `undefined` (not configured for this server), the four domain tools are simply filtered out of the tool list. No errors — other tools work normally. This allows the framework to be optional per server.
+`DomainRegistry` methods, all async: `getContextForModel`, `getConcept`, `getAllConcepts`, `getConceptsForModel`, `searchConcepts`, `checkRules`, `describeRules`, `suggestWorkflow`, `getWorkflow`, `getAllWorkflows`, `getWorkflowsByTag`, and `initSearch`.
 
----
+### DomainAdapter
 
-## How Domain Tools Consume the Registry
+The registry stores nothing itself. A `DomainAdapter` (`src/mcp/domain/adapters/base-adapter.ts`) is the storage interface: `init`, `close`, optional `initSearch`, concept lookups (`getConcept`, `getAllConcepts`, `searchConcepts`, `getConceptsForModel`), rule operations (`getRulesForModel`, `describeRules`, `evaluateRules`), and workflow lookups (`getWorkflow`, `getAllWorkflows`, `searchWorkflows`, `getWorkflowsByModel`, `getWorkflowsByTag`).
 
-Four tools expose domain intelligence to users. All extend `BaseDomainTool`, which sets the static booleans `requiresAuth = false` and `requiresDomainRegistry = true`.
+It is an adapter, not a layer, because a storage backend may have no local definitions to project, and the interface lives in the domain module's own `adapters/` folder.
+
+`InMemoryDomainAdapter` is the shipped implementation. It serves items defined in code from process memory:
+
+- Domain datasets are small, tens to a few hundred items, so a scan or a cosine pass over them takes microseconds.
+- Items are authored code, with types, git history, and refactoring tools.
+- The server starts without a database.
+
+`InMemoryDomainAdapter` takes one `DomainModule` or an array and merges the concepts, rules, and workflows of all of them into flat registries. `evaluate` is a JavaScript closure and cannot be serialized, which is why rule logic lives in code, where it can be tested, reviewed, and versioned.
+
+## The domain tools
+
+The four tools extend `BaseDomainTool`, which sets `requiresAuth = false` and `requiresDomainRegistry = true`. They are read-only.
 
 ### `get_domain_context`
 
-Retrieves composed context for a model or concept.
+Input: `model?` and `concept?`.
 
 | Input | Behavior |
 | --- | --- |
-| No args | Lists all concepts and workflows (overview) |
-| `{ model: 'task' }` | Returns field metadata + concepts + rules + workflows for the model |
-| `{ concept: 'project_task_hierarchy' }` | Returns full concept details |
-| `{ model: 'task', concept: 'completion' }` | Returns both model context and concept search results |
-
-**Formatting of `details` conventional keys:**
-
-- `details.inheritance` → rendered as `**Inheritance:** from → to (fields: ...)`
-- `details.process` → rendered as `**Process:** ...`
-- `details.tips` → rendered as bulleted list under `**Tips:**`
-- All other keys → included as structured JSON in the context
+| No arguments | Overview: every concept and every workflow offered to the caller |
+| `{ model: 'task' }` | Field metadata (when `models` is set), concepts, rules, and workflows for the model |
+| `{ concept: 'project_task_hierarchy' }` | The full concept by exact name, otherwise a search over concepts |
+| `{ model: 'task', concept: 'status' }` | Both of the above |
 
 ### `check_business_rules`
 
-Validates entity data against applicable business rules.
+Input: `model`, `data`, and optional `context`.
 
 | Input | Behavior |
 | --- | --- |
-| `{ model: 'task', data: { status: 'in_progress' } }` | Evaluates all rules scoped to `task` |
+| `{ model: 'task', data: { status: 'in_progress' } }` | Evaluates every rule scoped to `task` |
 | `{ model: 'project', data: {...}, context: { tasks: [...] } }` | Evaluates with cross-entity context |
 
-Output is grouped by severity: Errors (must fix) → Warnings (should fix) → Info → Passed.
+A model with no rules returns `No business rules defined for model "<model>".` Otherwise the output is `PASSED` or `FAILED`, grouped as Errors (must fix), Warnings (should fix), Info, then Passed, with each violation's `suggestion`.
 
 ### `suggest_workflow`
 
-Returns a workflow roadmap (all step titles) plus the first step in full detail. The LLM executes one step at a time, calling `get_workflow_step` for each subsequent step.
+Input: `goal?`, `workflow?`, `tag?`. It returns a roadmap of step titles plus the first step in full, and the model then calls `get_workflow_step` for each later step.
 
-| Input | Behavior |
-| --- | --- |
-| No args | Lists all workflows |
-| `{ goal: 'project tasks' }` | Searches by title/description/tags, returns best match |
-| `{ workflow: 'create_project_workflow' }` | Returns the full roadmap + first step for a named workflow |
-| `{ tag: 'demo' }` | Filters by tag |
+| Input                                     | Behavior                                       |
+| ----------------------------------------- | ---------------------------------------------- |
+| No arguments                              | Lists all workflows                            |
+| `{ goal: 'project tasks' }`               | Searches name, title, description, and tags    |
+| `{ workflow: 'create_project_workflow' }` | The roadmap and first step of a named workflow |
+| `{ tag: 'demo' }`                         | Workflows with the tag                         |
+
+One match returns the roadmap and first step; several matches return a list.
 
 ### `get_workflow_step`
 
-Returns detailed instructions for a single workflow step — the tool to call, arguments to pass, tips, and exclusion warnings. For loop and parallel groups, returns all steps in the group together with a hint about the next step after the group.
+Input: `workflow` and `step` (the step's `order`). It returns the tool, arguments, tips, and a hint for the next step; a step in a loop or parallel group returns the whole group.
 
-| Input | Behavior |
-| --- | --- |
-| `{ workflow: 'create_project_workflow', step: 1 }` | Detail for step 1: tool, args, tips, next-step hint |
-| `{ workflow: 'create_project_workflow', step: 3 }` | If step 3 is in a loop or parallel group, returns the full group |
-| `{ workflow: 'unknown', step: 1 }` | Error: lists available workflow names |
-| `{ workflow: 'create_project_workflow', step: 99 }` | Error: lists the workflow's available step numbers |
+An unknown workflow lists the available names, and an unknown step lists the workflow's step numbers. The tool is stateless: the model drives progress by calling it once per step, and the server never tracks a current step. Steps with a `contextHint` add them to the response's `_meta.contextHints`.
 
-The tool is stateless. The LLM (or a coordinating agent) drives progression by calling `get_workflow_step` once per step; the framework never tracks "current step" on the server side. Steps may declare a `contextHint` payload that surfaces in the response's `_meta.contextHints` for the transient-context protocol.
-
----
-
-## Step-by-Step: Adding Domain Intelligence to a New Server
-
-If your server doesn't have domain intelligence yet, follow these steps:
-
-### 1. Create the domain directory structure
+## Authoring path
 
 <!-- illustration: domain-knowledge#setup -->
 
@@ -1113,478 +720,266 @@ src/<server>/domain/
     └── <area>.ts                    # DomainModule: { concepts, rules, workflows }
 ```
 
-One `DomainModule` file per domain area — each bundles the concepts, rules, and workflows for that area. Steps 2–4 fill in one module file (`src/<server>/domain/modules/my-area.ts`); step 5 bundles the arrays and wires the registry.
+1. Create `src/<server>/domain/modules/<area>.ts` and define the area's concepts, rules, and workflows as shown above.
+2. Export them as a `DomainModule`.
+3. Create `src/<server>/domain/registry.ts` with `createMyDomainRegistry()`, wrapping the modules in `InMemoryDomainAdapter` and passing `models` when `get_domain_context` should show field metadata.
+4. Pass the registry to `ToolRegistry` as `domainRegistry` and add `DOMAIN_TOOL_CLASSES`.
+5. Optionally call `domainRegistry.initSearch('embedding')` at startup.
 
-### 2. Define concepts
+### A complete module
 
-```js file=src/concepts.js
-// src/<server>/domain/modules/my-area.js — the module's concepts
-import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
+One module file holds the three arrays for an area. Here is the smallest module that exercises all three:
 
-const concepts = [
-  new DomainConcept({
-    name: 'your_concept_name',
-    title: 'Human-Readable Title',
-    description: 'What this concept explains.',
-    models: ['model_a', 'model_b'],
-    tags: ['relevant', 'tags'],
-    details: {
-      process: 'Step 1 → Step 2 → Step 3',
-      tips: ['Helpful tip 1', 'Helpful tip 2']
-    }
-  })
-]
-```
-
-```ts file=src/concepts.ts
-// src/<server>/domain/modules/my-area.ts — the module's concepts
-import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
-
-const concepts = [
-  new DomainConcept({
-    name: 'your_concept_name',
-    title: 'Human-Readable Title',
-    description: 'What this concept explains.',
-    models: ['model_a', 'model_b'],
-    tags: ['relevant', 'tags'],
-    details: {
-      process: 'Step 1 → Step 2 → Step 3',
-      tips: ['Helpful tip 1', 'Helpful tip 2']
-    }
-  })
-]
-```
-
-### 3. Define business rules
-
-```js file=src/my-rules.js
-// src/<server>/domain/modules/my-area.js — the module's rules
-import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
-
-const rules = [
-  new BusinessRule({
-    name: 'my_validation_rule',
-    description: 'What this rule checks',
-    scope: ['model_a'],
-    severity: 'error',
-    tags: ['validation'],
-    evaluate(data) {
-      if (!data.required_field) {
-        return {
-          passed: false,
-          message: 'required_field is missing',
-          suggestion: 'Set required_field to a valid value'
-        }
-      }
-      return { passed: true, message: 'required_field is present' }
-    }
-  })
-]
-```
-
-```ts file=src/my-rules.ts
-// src/<server>/domain/modules/my-area.ts — the module's rules
-import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
-
-const rules = [
-  new BusinessRule({
-    name: 'my_validation_rule',
-    description: 'What this rule checks',
-    scope: ['model_a'],
-    severity: 'error',
-    tags: ['validation'],
-    evaluate(data) {
-      if (!data.required_field) {
-        return {
-          passed: false,
-          message: 'required_field is missing',
-          suggestion: 'Set required_field to a valid value'
-        }
-      }
-      return { passed: true, message: 'required_field is present' }
-    }
-  })
-]
-```
-
-### 4. Define workflows
-
-```js file=src/my-workflows.js
-// src/<server>/domain/modules/my-area.js — the module's workflows
-import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
-
-const workflows = [
-  new WorkflowDefinition({
-    name: 'my_setup_workflow',
-    title: 'Set Up Feature X',
-    description: 'Guides users through setting up Feature X.',
-    tags: ['onboarding'],
-    models: ['model_a', 'model_b'],
-    steps: [
-      {
-        order: 1,
-        title: 'Find the parent entity',
-        description: 'Search for the entity to configure.',
-        tool: 'find_records',
-        toolArgs: { model: 'model_a', search: { name: '<name>' } },
-        tips: ['You need the entity ID for the next step']
-      },
-      {
-        order: 2,
-        title: 'Create the child entity',
-        description: 'Create a child entity linked to the parent.',
-        tool: 'create_model',
-        toolArgs: { model: 'model_b', attributes: { parent_id: '<from step 1>' } },
-        tips: ['Check business rules first with check_business_rules']
-      }
-    ]
-  })
-]
-```
-
-```ts file=src/my-workflows.ts
-// src/<server>/domain/modules/my-area.ts — the module's workflows
-import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
-
-const workflows = [
-  new WorkflowDefinition({
-    name: 'my_setup_workflow',
-    title: 'Set Up Feature X',
-    description: 'Guides users through setting up Feature X.',
-    tags: ['onboarding'],
-    models: ['model_a', 'model_b'],
-    steps: [
-      {
-        order: 1,
-        title: 'Find the parent entity',
-        description: 'Search for the entity to configure.',
-        tool: 'find_records',
-        toolArgs: { model: 'model_a', search: { name: '<name>' } },
-        tips: ['You need the entity ID for the next step']
-      },
-      {
-        order: 2,
-        title: 'Create the child entity',
-        description: 'Create a child entity linked to the parent.',
-        tool: 'create_model',
-        toolArgs: { model: 'model_b', attributes: { parent_id: '<from step 1>' } },
-        tips: ['Check business rules first with check_business_rules']
-      }
-    ]
-  })
-]
-```
-
-### 5. Bundle the module and assemble the registry
-
-At the bottom of the module file, bundle the three arrays from steps 2–4 into one `DomainModule`:
-
-```js file=src/my-module.js
-// src/<server>/domain/modules/my-area.js
-export const myAreaModule = { concepts, rules, workflows }
-```
-
-```ts file=src/my-module.ts
-// src/<server>/domain/modules/my-area.ts
+```ts file=src/domain/modules/books.ts
 import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
+import { BusinessRule, DomainConcept, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 
-export const myAreaModule: DomainModule = { concepts, rules, workflows }
-```
-
-Then wrap the modules in an adapter and registry:
-
-```js file=src/registries/create-my-domain-registry.js
-// src/<server>/domain/registry.js
-import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
-import { MODEL_CLASSES } from '../models/index.js'
-
-import { myAreaModule } from './modules/my-area.js'
-
-export function createMyDomainRegistry() {
-  return new DomainRegistry({
-    adapter: new InMemoryDomainAdapter([myAreaModule]),
-    models: MODEL_CLASSES
-  })
+export const bookModule: DomainModule = {
+  concepts: [
+    new DomainConcept({
+      name: 'reading_pipeline',
+      title: 'Reading pipeline',
+      description: 'A book moves from to-read to reading to completed.',
+      models: ['book'],
+      tags: ['status'],
+      details: { process: 'to_read → reading → completed' }
+    })
+  ],
+  rules: [
+    new BusinessRule({
+      name: 'rating_requires_completed',
+      description: 'A rated book must have status completed',
+      scope: ['book'],
+      severity: 'error',
+      evaluate: (data) =>
+        data.rating && data.status !== 'completed'
+          ? {
+              passed: false,
+              message: 'A rating is set but the book is not completed',
+              suggestion: 'Set status to completed, or clear the rating'
+            }
+          : { passed: true, message: 'Rating and status agree' }
+    })
+  ],
+  workflows: [
+    new WorkflowDefinition({
+      name: 'log_finished_book',
+      title: 'Log a finished book',
+      description: 'Record a book you finished and rate it.',
+      tags: ['onboarding'],
+      models: ['book'],
+      steps: [
+        {
+          order: 1,
+          title: 'Find the book',
+          description: 'Search for the book by title.',
+          tool: 'find_records',
+          toolArgs: { model: 'book', search: { title: '<title>' } }
+        },
+        {
+          order: 2,
+          title: 'Mark it completed',
+          description: 'Set status and rating together.',
+          tool: 'update_model',
+          toolArgs: { model: 'book', attributes: { status: 'completed', rating: 5 } },
+          tips: ['Run check_business_rules first']
+        }
+      ]
+    })
+  ]
 }
 ```
 
-```ts file=src/registries/create-my-domain-registry.ts
-// src/<server>/domain/registry.ts
-import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
-import { MODEL_CLASSES } from '../models/index.js'
+```js file=src/domain/modules/books.js
+import { BusinessRule, DomainConcept, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 
-import { myAreaModule } from './modules/my-area.js'
-
-export function createMyDomainRegistry(): DomainRegistry {
-  return new DomainRegistry({
-    adapter: new InMemoryDomainAdapter([myAreaModule]),
-    models: MODEL_CLASSES
-  })
+export const bookModule = {
+  concepts: [
+    new DomainConcept({
+      name: 'reading_pipeline',
+      title: 'Reading pipeline',
+      description: 'A book moves from to-read to reading to completed.',
+      models: ['book'],
+      tags: ['status'],
+      details: { process: 'to_read → reading → completed' }
+    })
+  ],
+  rules: [
+    new BusinessRule({
+      name: 'rating_requires_completed',
+      description: 'A rated book must have status completed',
+      scope: ['book'],
+      severity: 'error',
+      evaluate: (data) =>
+        data.rating && data.status !== 'completed'
+          ? {
+              passed: false,
+              message: 'A rating is set but the book is not completed',
+              suggestion: 'Set status to completed, or clear the rating'
+            }
+          : { passed: true, message: 'Rating and status agree' }
+    })
+  ],
+  workflows: [
+    new WorkflowDefinition({
+      name: 'log_finished_book',
+      title: 'Log a finished book',
+      description: 'Record a book you finished and rate it.',
+      tags: ['onboarding'],
+      models: ['book'],
+      steps: [
+        {
+          order: 1,
+          title: 'Find the book',
+          description: 'Search for the book by title.',
+          tool: 'find_records',
+          toolArgs: { model: 'book', search: { title: '<title>' } }
+        },
+        {
+          order: 2,
+          title: 'Mark it completed',
+          description: 'Set status and rating together.',
+          tool: 'update_model',
+          toolArgs: { model: 'book', attributes: { status: 'completed', rating: 5 } },
+          tips: ['Run check_business_rules first']
+        }
+      ]
+    })
+  ]
 }
 ```
 
-### 6. Inject into the server config
+## Search
 
-```js file=src/registries/inject-domain-registry.js
-// src/<server>/config.js
-import { DATA_TOOL_CLASSES, DOMAIN_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+Domain search has two strategies, picked by `domainRegistry.initSearch(strategy)`:
 
-import { createMyDomainRegistry } from './domain/registry.js'
+- `SubstringSearch`, the default: case-insensitive matching on name, title, description, and tags. It needs no model loading.
+- `EmbeddingSearch`, enabled with `initSearch('embedding')`: the shared local MiniLM-L6-v2 model (384 dimensions) and cosine similarity, ranked by score. It falls back to substring matching when embeddings are not ready or return nothing, so domain tools always work.
 
-const domainRegistry = createMyDomainRegistry()
+Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup:
 
-const toolRegistry = new ToolRegistry({
-  toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
-  models: MODEL_CLASSES,
-  domainRegistry,
-  createApiClient
-})
+```ts file=examples/domain-knowledge-guide-33.ts
+domainRegistry
+  .initSearch('embedding')
+  .then(() => logger.info('Domain semantic search initialized'))
+  .catch((err) =>
+    logger.warn('Domain semantic search unavailable, using substring', { error: err.message })
+  )
 ```
 
-```ts file=src/registries/inject-domain-registry.ts
-// src/<server>/config.ts
-import { DATA_TOOL_CLASSES, DOMAIN_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
-import { createMyDomainRegistry } from './domain/registry.js'
-
-const domainRegistry = createMyDomainRegistry()
-
-const toolRegistry = new ToolRegistry({
-  toolClasses: { ...DATA_TOOL_CLASSES, ...DOMAIN_TOOL_CLASSES },
-  models: MODEL_CLASSES,
-  domainRegistry,
-  createApiClient
-})
+```js file=examples/domain-knowledge-guide-33.js
+domainRegistry
+  .initSearch('embedding')
+  .then(() => logger.info('Domain semantic search initialized'))
+  .catch((err) =>
+    logger.warn('Domain semantic search unavailable, using substring', { error: err.message })
+  )
 ```
 
-That's it. The four domain tools will automatically appear in the tool list and serve your domain knowledge, rules, and workflows.
-
----
-
-## Semantic Search
-
-Domain search defaults to **case-insensitive substring matching** — instant, no model loading. **Embedding-based semantic search** is opt-in per registry via `domainRegistry.initSearch('embedding')`: queries and items are converted to 384-dimensional vectors and compared by cosine similarity. This enables natural language queries, synonym matching ("permissions" finds "rights"), and ranked results.
-
-### How It Works
-
-1. At server startup, `domainRegistry.initSearch('embedding')` is called (fire-and-forget)
-2. Each registry (knowledge, workflows) converts its items to text using a text function
-3. Text is embedded into 384-dim vectors via `embedBatch()` (local MiniLM-L6-v2, no API keys)
-4. At search time, the query is embedded via `embed()` and compared against all pre-computed vectors
-5. Results above a similarity threshold are returned, ranked by score (highest first)
-
-### The `SemanticSearch` Class
-
-`src/mcp/domain/semantic-search.ts` is a composable utility — each registry gets its own instance:
-
-```js file=src/search.js
-import { SemanticSearch } from '@mcp-rune/mcp-rune/domain'
-
-const search = new SemanticSearch({ threshold: 0.3, topK: 20 })
-await search.initialize(items, (item) => `${item.name} ${item.title}: ${item.description}`)
-
-const results = await search.search('project hierarchy')
-// [{ item: <DomainConcept>, score: 0.72 }, ...]
-```
+`SemanticSearch` (`@mcp-rune/mcp-rune/domain`) is the composable utility behind `EmbeddingSearch`:
 
 ```ts file=src/search.ts
 import { SemanticSearch } from '@mcp-rune/mcp-rune/domain'
 
-const search = new SemanticSearch({ threshold: 0.3, topK: 20 })
+const search = new SemanticSearch({ threshold: 0.3, topK: 10 })
 await search.initialize(items, (item) => `${item.name} ${item.title}: ${item.description}`)
 
 const results = await search.search('project hierarchy')
 // [{ item: <DomainConcept>, score: 0.72 }, ...]
 ```
 
-| Method                      | Description                                             |
-| --------------------------- | ------------------------------------------------------- |
-| `initialize(items, textFn)` | Pre-compute embeddings for all items                    |
-| `search(query, options?)`   | Returns `{ item, score }[]` ranked by cosine similarity |
-| `isInitialized`             | Boolean guard for fallback logic                        |
+```js file=src/search.js
+import { SemanticSearch } from '@mcp-rune/mcp-rune/domain'
 
-### Graceful Fallback
+const search = new SemanticSearch({ threshold: 0.3, topK: 10 })
+await search.initialize(items, (item) => `${item.name} ${item.title}: ${item.description}`)
 
-If `initSearch('embedding')` hasn't completed yet (startup warmup ~2-5s) or failed, search methods fall back to substring matching automatically. Domain tools always work, even without the embedding model.
-
-```js file=src/results.js
-async searchConcepts(query) {
-  if (this._semanticSearch.isInitialized) {
-    const results = await this._semanticSearch.search(query)
-    if (results.length > 0) return results.map((r) => r.item)
-  }
-  return this._substringSearch(query)  // fallback
-}
+const results = await search.search('project hierarchy')
+// [{ item: <DomainConcept>, score: 0.72 }, ...]
 ```
 
-```ts file=src/results.ts
-async searchConcepts(query) {
-  if (this._semanticSearch.isInitialized) {
-    const results = await this._semanticSearch.search(query)
-    if (results.length > 0) return results.map((r) => r.item)
-  }
-  return this._substringSearch(query)  // fallback
-}
-```
-
-### Text Representation
-
-Each registry converts items to searchable text:
-
-| Registry  | Text Format                                            |
-| --------- | ------------------------------------------------------ |
-| Concepts  | `{name} {title}: {description} {tags joined by space}` |
-| Workflows | `{name} {title}: {description} {tags joined by space}` |
-
-### Configuration
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `threshold` | 0.3 | Minimum cosine similarity to include in results |
-| `topK` | 10 | Maximum results (same default for concepts and workflows; overridable per instance and per search call) |
-
-**Why threshold 0.3:** MiniLM-L6-v2 normalized embeddings produce lower similarity scores than larger models. A threshold of 0.3 catches semantically relevant results without noise. The threshold is configurable per-instance and overridable per-search call.
-
-**Why in-memory, not pgvector:** The domain dataset is small (~60 items). Computing cosine similarity over 60 vectors takes microseconds. No external database needed. pgvector is reserved for the larger, growing CRUD operation history.
-
-### Initialization
-
-```js file=examples/domain-knowledge-guide-33.js
-// src/<server>/config.js — fire-and-forget, same pattern as vector storage and tracing
-domainRegistry
-  .initSearch('embedding')
-  .then(() => logger.info('Domain semantic search initialized', { service: 'mcp-config' }))
-  .catch((err) =>
-    logger.warn('Domain semantic search unavailable, using substring fallback', {
-      service: 'mcp-config',
-      error: err.message
-    })
-  )
-```
-
-```ts file=examples/domain-knowledge-guide-33.ts
-// src/<server>/config.ts — fire-and-forget, same pattern as vector storage and tracing
-domainRegistry
-  .initSearch('embedding')
-  .then(() => logger.info('Domain semantic search initialized', { service: 'mcp-config' }))
-  .catch((err) =>
-    logger.warn('Domain semantic search unavailable, using substring fallback', {
-      service: 'mcp-config',
-      error: err.message
-    })
-  )
-```
-
----
+`threshold` (default `0.3`) is the minimum cosine similarity and `topK` (default `10`) the maximum result count. Both are set per instance and can be overridden per `search(query, options?)` call. Before `initialize` completes, `isInitialized` is `false` and `search` returns `[]`.
 
 ## Testing
 
-### Unit Testing Rules
+Rules are pure functions, so test them directly from the module:
 
-Rules are pure functions — test them directly:
-
-```js file=src/rule.js
+```ts file=__tests__/domain/rule.spec.ts
 import { describe, it, expect } from 'vitest'
-import { myAreaModule } from '../src/<server>/domain/modules/my-area.js'
+import { taskModule } from '../../src/domain/modules/tasks.js'
 
-describe('my_validation_rule', () => {
-  const rule = myAreaModule.rules.find((r) => r.name === 'my_validation_rule')
+describe('task_requires_due_date', () => {
+  const rule = taskModule.rules.find((r) => r.name === 'task_requires_due_date')
 
-  it('passes when required_field is present', () => {
-    const result = rule.evaluate({ required_field: 'value' })
-    expect(result.passed).toBe(true)
+  it('passes when due_date is present', () => {
+    expect(rule.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
   })
 
-  it('fails when required_field is missing', () => {
-    const result = rule.evaluate({})
+  it('fails with a suggestion when due_date is missing', () => {
+    const result = rule.evaluate({ status: 'in_progress' })
     expect(result.passed).toBe(false)
     expect(result.suggestion).toBeDefined()
-  })
-
-  it('uses context for cross-entity validation', () => {
-    const result = rule.evaluate({ starts: '2025-01-01' }, { rights: [{ starts: '2024-12-01' }] })
-    expect(result.passed).toBe(false)
   })
 })
 ```
 
-```ts file=src/rule.ts
+```js file=__tests__/domain/rule.spec.js
 import { describe, it, expect } from 'vitest'
-import { myAreaModule } from '../src/<server>/domain/modules/my-area.js'
+import { taskModule } from '../../src/domain/modules/tasks.js'
 
-describe('my_validation_rule', () => {
-  const rule = myAreaModule.rules.find((r) => r.name === 'my_validation_rule')
+describe('task_requires_due_date', () => {
+  const rule = taskModule.rules.find((r) => r.name === 'task_requires_due_date')
 
-  it('passes when required_field is present', () => {
-    const result = rule.evaluate({ required_field: 'value' })
-    expect(result.passed).toBe(true)
+  it('passes when due_date is present', () => {
+    expect(rule.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
   })
 
-  it('fails when required_field is missing', () => {
-    const result = rule.evaluate({})
+  it('fails with a suggestion when due_date is missing', () => {
+    const result = rule.evaluate({ status: 'in_progress' })
     expect(result.passed).toBe(false)
     expect(result.suggestion).toBeDefined()
-  })
-
-  it('uses context for cross-entity validation', () => {
-    const result = rule.evaluate({ starts: '2025-01-01' }, { rights: [{ starts: '2024-12-01' }] })
-    expect(result.passed).toBe(false)
   })
 })
 ```
 
-### Integration Testing the Registry
+Test the assembled registry through its async API:
 
-```js file=src/registry.js
+```ts file=__tests__/domain/registry.spec.ts
 import { describe, it, expect } from 'vitest'
-import { createMyDomainRegistry } from '../src/<server>/domain/registry.js'
+import { createMyDomainRegistry } from '../../src/domain/registry.js'
 
 describe('domain registry', () => {
   const registry = createMyDomainRegistry()
 
   it('provides context for known models', async () => {
-    const context = await registry.getContextForModel('model_a')
-    expect(context.model).toBe('model_a')
+    const context = await registry.getContextForModel('task')
     expect(context.concepts.length).toBeGreaterThan(0)
   })
 
-  it('finds concepts by search', async () => {
-    const results = await registry.searchConcepts('hierarchy')
-    expect(results.length).toBeGreaterThan(0)
-  })
-
   it('evaluates rules for a model', async () => {
-    const result = await registry.checkRules('model_a', { required_field: 'value' })
+    const result = await registry.checkRules('task', { status: 'pending' })
     expect(result.passed).toBe(true)
   })
 })
 ```
 
-```ts file=src/registry.ts
+```js file=__tests__/domain/registry.spec.js
 import { describe, it, expect } from 'vitest'
-import { createMyDomainRegistry } from '../src/<server>/domain/registry.js'
+import { createMyDomainRegistry } from '../../src/domain/registry.js'
 
 describe('domain registry', () => {
   const registry = createMyDomainRegistry()
 
   it('provides context for known models', async () => {
-    const context = await registry.getContextForModel('model_a')
-    expect(context.model).toBe('model_a')
+    const context = await registry.getContextForModel('task')
     expect(context.concepts.length).toBeGreaterThan(0)
   })
 
-  it('finds concepts by search', async () => {
-    const results = await registry.searchConcepts('hierarchy')
-    expect(results.length).toBeGreaterThan(0)
-  })
-
   it('evaluates rules for a model', async () => {
-    const result = await registry.checkRules('model_a', { required_field: 'value' })
+    const result = await registry.checkRules('task', { status: 'pending' })
     expect(result.passed).toBe(true)
   })
 })
 ```
 
-### Test File Naming
-
-Test files must use the `.spec.ts` extension (not `.test.ts`). Place them in `__tests__/` mirroring the source structure.
+Test files use the `.spec.ts` extension and live in `__tests__/`, mirroring the source structure.
