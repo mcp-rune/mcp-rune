@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The rules for working in this repository, each with the guard that holds it. Setup, the gate, releasing and the versioning policy are in [CONTRIBUTING.md](CONTRIBUTING.md); never bypass a hook.
+The rules for working in this repository, each with the guard that holds it. Setup, the gate, releasing, the versioning policy and how a large change is planned ("Large changes") are in [CONTRIBUTING.md](CONTRIBUTING.md); never bypass a hook.
 
 ## Layers
 
@@ -12,7 +12,7 @@ Held by the `no-restricted-imports` blocks built from `LAYERS`, which refuse mos
 
 ## Seams
 
-Projection code (`src/mcp/apps`, `src/mcp/tools`, `src/mcp/prompts`, `src/mcp/data-layer/api-extensions`) reaches the backend, model config and analysis only through three peer interfaces, each constructed per request or per model and handed in as a dependency.
+Projection code (`src/mcp/apps`, `src/mcp/tools`, `src/mcp/prompts`, `src/mcp/data-layer/api-extensions`) reaches model config and analysis only through two of three peer interfaces, and apps, tools and prompts reach the backend only through the third, each constructed per request or per model and handed in as a dependency. The api-extensions compose the concrete backend adapters by design, so they reach model config and analysis through the interfaces but not the backend.
 
 - `DataLayer` in `src/mcp/data-layer/data-layer.ts` carries backend I/O.
 - `ModelLayer` in `src/mcp/model-layer/model-layer.ts` carries synchronous reads of a model's config.
@@ -20,7 +20,7 @@ Projection code (`src/mcp/apps`, `src/mcp/tools`, `src/mcp/prompts`, `src/mcp/da
 
 A method the projection needs that the interface lacks is added to the interface, never reached by importing the helper behind it. Kind descriptors are shared vocabulary, read directly from `src/mcp/models/kinds/`.
 
-Held by the abstraction blocks of `eslint.config.js` (`ABSTRACTION_SCOPES`) and `__tests__/lint/layer-guard.spec.ts`. The boot-time validators and the tool registry run before any interface exists and are listed in `ABSTRACTION_EXEMPT`; a new boot-time validator is added there.
+Held in part by lint, the rest by review. `ABSTRACTION_SCOPES` in `eslint.config.js` refuses the helper files its patterns name: the model-layer and analysis-layer helpers in apps, tools, prompts and api-extensions, and the concrete data-layer adapters in apps, tools and prompts only. A new helper file is open until its pattern is added. `__tests__/lint/layer-guard.spec.ts` keeps those blocks from going inert. `ABSTRACTION_EXEMPT` lists the two boot-time validators, which run before any interface is constructed, and the tool registry, the composition root that builds the default adapter; a new boot-time validator is added there.
 
 A seam is self-documenting: a deployer-facing option added to one is traceable from the seam file alone, through every hop from the registry config to the instance field, with the file's top-of-file prose updated and the field placed and worded as its sibling options are. Held by review.
 
@@ -28,13 +28,13 @@ A projection over local definitions is a layer with a sibling folder. A storage 
 
 ## Modules
 
-`src/mcp/models`, `src/mcp/prompts` and `src/mcp/domain` say what a model, a prompt and a piece of domain knowledge is; code that consumes a model belongs in `model-layer/` or `analysis-layer/`, never beside the declaration. A module that owns value-object classes has a companion `*-definitions.ts` of types only, no runtime code, which is the vocabulary the layers above read. Held by review, with the position in [the models record](docs/adr/models.md).
+`src/mcp/models`, `src/mcp/prompts` and `src/mcp/domain` say what a model, a prompt and a piece of domain knowledge is; code that consumes a model belongs in `model-layer/` or `analysis-layer/`, never beside the declaration. A module that owns value-object classes has a companion `*-definitions.ts` of types only, no runtime code, which is the vocabulary the layers above read. Held by review.
 
 ## Protocol seam
 
-Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.ts` imports the Apps client the views use. When code needs something the seam lacks, add a typed function to the seam, written in framework types. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK. Every export of the seam declares its parameter and return types.
+Only `src/mcp/protocol/index.ts` imports the MCP SDK and the MCP Apps server helpers, and only `src/mcp/apps/shared/apps-client.ts` imports the Apps client the views use. When code needs something the seam lacks, add a typed function to the seam, written in framework types. A type a public subpath exports is declared in `src/mcp/protocol/protocol-definitions.ts`, never taken from the SDK. Every export of the server seam declares its parameter and return types.
 
-Held by `PROTOCOL_SEAM_GUARD` and the `explicit-module-boundary-types` block in `eslint.config.js`, and by `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts`. The position is in [the protocol record](docs/adr/protocol.md).
+Held by `PROTOCOL_SEAM_GUARD` and, for the server seam only, the `explicit-module-boundary-types` block in `eslint.config.js`, which does not cover `apps-client.ts`, and by `__tests__/lint/protocol-seam.spec.ts` and `__tests__/lint/public-types.spec.ts`. The position is in [the protocol record](docs/adr/protocol.md).
 
 ## Public surface
 

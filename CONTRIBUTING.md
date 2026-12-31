@@ -13,7 +13,7 @@ npm ci
 npm run build:full
 ```
 
-`npm ci` points git at the hooks in `.githooks`: `pre-commit` formats and lints the staged files, `post-merge` rebuilds `dist/` and the view bundles when a merge changed the source or the lockfile, and `pre-push` runs the gate. Never bypass a hook.
+`npm ci` points git at the hooks in `.githooks`: `pre-commit` formats and lints the staged files, `post-merge` rebuilds `dist/` and the view bundles when a merge changed the source or the lockfile, and `pre-push` runs the gate. Never bypass a hook. A worktree uses the same hooks, and the gate fails in one that has no `node_modules` of its own, so run `npm ci` in each worktree or its push is refused.
 
 The scripts are the `scripts` of [`package.json`](package.json); `npm run build:check` is the fast type check and `npm run test:watch` re-runs the tests on a change.
 
@@ -21,7 +21,7 @@ The scripts are the `scripts` of [`package.json`](package.json); `npm run build:
 
 `npm run verify` is the gate every change passes before it is pushed, and the `pre-push` hook runs it. `npm run verify:release` adds the executable-docs suite and runs before every tag. Both are chains of other scripts in `package.json`, which is where their steps are read.
 
-GitHub does not protect `master`, and CI runs neither on a pull request nor on a push to master: it runs weekly, on demand and before a publish, so the local gate is what stands between a change and `master`.
+Changes reach `master` through pull requests by convention: GitHub does not protect `master`, and CI runs neither on a pull request nor on a push to master: it runs weekly, on demand and before a publish, so the local gate is what stands between a change and `master`.
 
 ## Code style
 
@@ -75,7 +75,7 @@ A change to a document follows the rules in [`AGENTS.md`](AGENTS.md#documents).
 
 ## Large changes
 
-A change too large for one pull request is planned in one epic issue that lists every sub-change with its files, its order and whether it breaks. Each sub-change gets its own issue and pull request, small enough to review and to version on its own, and the epic records scope shifts and closes with a table of each sub-change, its issue and its pull request. An issue carries the scoped label of each area it touches from the repository's current label list, `breaking` when it changes a public export, and `epic` on the parent only. The `area:*` and `status:*` labels belong to the public roadmap, workflow in [`.claude/skills/rune-roadmap/SKILL.md`](.claude/skills/rune-roadmap/SKILL.md).
+A change too large for one pull request is planned in one epic issue that lists every sub-change with its files, its order and whether it breaks. By default only the epic is filed, with each axis stated well enough to become a sub-issue without the conversation that found it: the problem, its files, the proposed change, a `breaking` flag and its labels. A sub-issue is opened when its axis is decided, and every sub-issue is filed up front only when asked, one at a time in the epic's order so the numbers match. Each sub-change gets its own issue and pull request, small enough to review and to version on its own, and the epic records scope shifts and closes with a table of each sub-change, its issue and its pull request. An issue carries the scoped label of each area it touches from the repository's current label list, `breaking` when it changes a public export, and `epic` on the parent only. The `area:*` and `status:*` labels belong to the public roadmap, workflow in [`.claude/skills/rune-roadmap/SKILL.md`](.claude/skills/rune-roadmap/SKILL.md).
 
 ## Releasing
 
