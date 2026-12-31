@@ -55,7 +55,10 @@
  * What the registry serves from an app, its tool registration, its input
  * schema, its view registration and its view's HTML, is derived the first
  * time a request needs it and kept for the life of the registry, not derived
- * per server build. To change an app, register it again with `registerApp`,
+ * per server build. An app's `getHtml` is therefore called once per registry,
+ * and its first answer is served to every caller: a view that varies per
+ * request carries what varies in its tool result, and one per tenant is
+ * served by an `AppRegistry` per tenant (see `getHtml`). To change an app, register it again with `registerApp`,
  * under the same tool name: that drops everything derived, and the next
  * request lists, validates and serves the app as it then is, even one changed
  * in place. An app changed in place and not registered again keeps what was
@@ -228,9 +231,18 @@ export interface AppDefinition {
    */
   handleToolCall?(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   /**
-   * The app's view, served as its `ui://` resource. It must be the same for
-   * every caller: `resources/read` marks it `public`, so a shared cache may
-   * hand it to any caller, unless views are filtered by the caller's scopes.
+   * The app's view, served as its `ui://` resource. It is called once per
+   * registry, on the first `resources/read` of the view, and what it returns
+   * is served to every later caller, with the theme and kind renderers
+   * injected, until the app is registered again: a `getHtml` that answers
+   * differently per request, per tenant or after a development rebuild has
+   * its first answer served to everyone. What varies per request belongs in
+   * the tool result the view reads; a view per tenant needs an `AppRegistry`
+   * per tenant, handed to `createServer` by the factory serving that tenant;
+   * a rebuilt view is served after a restart, or after `registerApp` with
+   * the app. It must be the same for every caller in any case:
+   * `resources/read` marks it `public`, so a shared cache may hand it to any
+   * caller, unless views are filtered by the caller's scopes.
    */
   getHtml?: () => string
   /**
