@@ -127,4 +127,4 @@ If you are contributing to mcp-rune itself (not a deployer extending a server) a
 
 ## What's next
 
-You've now seen every peer interface in detail: the DataLayer pages covered the I/O seam and its adapters, the ModelLayer page the static-config reads, and this page the analysis projections. [Chapter 7](../07-auth-and-transport/) picks up with the surrounding concerns — who can call your server and how they reach it.
+Every peer interface is covered in detail: the DataLayer pages covered the I/O seam and its adapters, the ModelLayer page the static-config reads, and this page the analysis projections. [Chapter 7](../07-auth-and-transport/) picks up with the surrounding concerns — who can call your server and how they reach it.
