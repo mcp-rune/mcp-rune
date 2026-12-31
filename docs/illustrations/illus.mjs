@@ -31,6 +31,7 @@ export const colors = {
   accent: '#7c5cff',
   accentSoft: '#a78bfa',
   accentDeep: '#4f3da6',
+  accentPale: '#c9b8ff',
   teal: '#7ee2c1',
   tealDeep: '#2f6e57',
   amber: '#f0c674',
@@ -84,6 +85,11 @@ export function rect(x, y, width, height, options = {}) {
     `${radius} fill="${fill}"${fillOpacity}${stroke}${strokeOpacity}` +
     `${strokeWidth}${dash}></rect>`
   )
+}
+
+// A filled dot — used as a bullet or a panel marker.
+export function dot(cx, cy, radius, fill) {
+  return `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${fill}"></circle>`
 }
 
 // A line segment — used for connectors and dividers.
