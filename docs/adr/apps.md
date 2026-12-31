@@ -46,7 +46,7 @@ A view cannot open another app: only the model calls a tool whose view the host 
 
 ### Dates are shown in the host's locale and time zone, and a date-only value in UTC.
 
-The views read `locale` and `timeZone` from the host context, falling back to the browser's; a deployer's locale render hint keeps its locale. A `date` value is stored as its UTC midnight, so it is formatted in UTC and the day shown is the day stored in every zone; a `datetime` is formatted in the host's zone.
+The views read `locale` and `timeZone` from the host context, falling back to the browser's; a deployer's locale render hint keeps its locale. A `date` value is read as the calendar day it names, whatever shape it is stored in (`1965-08-01`, with a time and no zone, at UTC midnight, or `1965/08/01`), and formatted in UTC, so the day shown is the day stored in every zone; a `datetime` is formatted in the host's zone. A host that changes its locale or time zone after the first paint has every date the view shows redrawn in place.
 
 ### A list draws only the answer to the request it made last.
 

@@ -518,7 +518,7 @@ Trace a single `published_at` attribute (`type: 'datetime'`) from definition to 
 
 4. **Form prefill**: `shared/model-form/main.ts` receives an API value `"2026-05-28T14:30:00Z"`, calls `getKindRenderer('datetime').parse(...)` → `Date`, then `.toInput(date)` → `"2026-05-28T14:30"`. Sets the `<input value="…">`.
 
-5. **Cell rendering** in find-model-app: `renderCellValue(apiValue, column)` calls `getKindRenderer('datetime').render(parsedDate)` → a `<span>` with "May 28, 2026, 2:30 PM" in the host's locale and time zone, or the browser's when the host names none (locale overridable via `kinds.datetime.render.locale`). A `date` is formatted in UTC, so the day shown is the day stored wherever the viewer is.
+5. **Cell rendering** in find-model-app: `renderCellValue(apiValue, column)` calls `getKindRenderer('datetime').render(parsedDate)` → a `<span>` with "May 28, 2026, 2:30 PM" in the host's locale and time zone, or the browser's when the host names none (locale overridable via `kinds.datetime.render.locale`). A `date` is read as the day its value names, with or without a time or a zone after it, and formatted in UTC, so the day shown is the day stored wherever the viewer is.
 
 6. **Form submit**: user changes the input to `"2026-06-01T09:00"`. `shared/model-form/main.ts` calls `getKindRenderer('datetime').fromInput(raw)` → `Date`, then `.serialize(date)` → `"2026-06-01T09:00:00.000Z"`. Sent to the API.
 

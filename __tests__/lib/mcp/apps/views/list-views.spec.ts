@@ -412,3 +412,67 @@ describe('a good result after an error enables the actions again', () => {
     expect((screen.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
   })
 })
+
+describe('a host that changes its locale or time zone', () => {
+  const DATED = {
+    ...FIND,
+    schema: {
+      ...SCHEMA,
+      columns: [
+        ...SCHEMA.columns,
+        { name: 'published_on', label: 'Published', kind: 'date' },
+        { name: 'shelved_at', label: 'Shelved', kind: 'datetime' }
+      ]
+    },
+    records: [
+      { id: '1', title: 'Dune', published_on: '1965-08-01', shelved_at: '2024-03-01T23:30:00Z' }
+    ]
+  }
+  const NEW_YORK = { locale: 'en-US', timeZone: 'America/New_York' }
+
+  test('has the dates of a list redrawn in them, the selection kept', async () => {
+    const { view, screen } = await render('find-model-app', DATED, undefined, {
+      hostContext: NEW_YORK
+    })
+    await screen.findByRole('cell', { name: 'Mar 1, 2024, 6:30 PM' })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Dune' }))
+
+    view.setHostContext({ locale: 'de-DE', timeZone: 'Asia/Tokyo' })
+    await screen.findByRole('cell', { name: '02.03.2024, 08:30' })
+    expect(screen.getByRole('cell', { name: '01.08.1965' })).toBeTruthy()
+    expect(
+      (screen.getByRole('checkbox', { name: 'Select Dune' }) as HTMLInputElement).checked
+    ).toBe(true)
+  })
+
+  test('has the dates of a record shown redrawn in them', async () => {
+    const { view, screen } = await render(
+      'show-model-app',
+      {
+        schema: {
+          model: 'book',
+          title: 'Book',
+          fields: [{ name: 'shelved_at', label: 'Shelved', type: 'datetime' }]
+        },
+        records: [{ id: '1', data: { id: '1', shelved_at: '2024-03-01T23:30:00Z' } }]
+      },
+      undefined,
+      { hostContext: NEW_YORK }
+    )
+    await screen.findByText('Mar 1, 2024, 6:30 PM')
+    view.setHostContext({ ...NEW_YORK, timeZone: 'Asia/Tokyo' })
+    await screen.findByText('Mar 2, 2024, 8:30 AM')
+  })
+
+  test('keeps them when a later change names only its theme', async () => {
+    const { view, screen } = await render('find-model-app', DATED, undefined, {
+      hostContext: { theme: 'light', locale: 'de-DE', timeZone: 'Asia/Tokyo' }
+    })
+    await screen.findByRole('cell', { name: '02.03.2024, 08:30' })
+    view.setHostContext({ theme: 'dark', locale: 'de-DE', timeZone: 'Asia/Tokyo' })
+    await waitFor(() =>
+      expect(view.document.documentElement.getAttribute('data-theme')).toBe('dark')
+    )
+    expect(screen.getByRole('cell', { name: '02.03.2024, 08:30' })).toBeTruthy()
+  })
+})

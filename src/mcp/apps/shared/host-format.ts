@@ -27,7 +27,22 @@ function accepted(locale: string | undefined, timeZone: string | undefined): boo
   }
 }
 
-/** Keep what the host context says of its locale and time zone; a value `Intl` refuses is left out. */
+const listeners = new Set<() => void>()
+
+/**
+ * Call `listener` each time the locale or the time zone changes, as a host
+ * that changes either after the first paint does: what shows a date redraws
+ * it then, without waiting for the next result.
+ */
+export function onHostFormatChange(listener: () => void): void {
+  listeners.add(listener)
+}
+
+/**
+ * Keep what the host context says of its locale and time zone; a value
+ * `Intl` refuses is left out. `ctx` is the whole context, so a change that
+ * names neither keeps both.
+ */
 export function setHostFormat({
   locale,
   timeZone
@@ -40,7 +55,9 @@ export function setHostFormat({
   if (typeof timeZone === 'string' && timeZone && accepted(undefined, timeZone)) {
     next.timeZone = timeZone
   }
+  const changed = next.locale !== current.locale || next.timeZone !== current.timeZone
   current = next
+  if (changed) for (const listener of listeners) listener()
 }
 
 export function hostFormat(): HostFormat {

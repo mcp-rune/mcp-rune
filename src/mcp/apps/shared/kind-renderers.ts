@@ -19,7 +19,8 @@ import { humanize } from '#src/mcp/models/kinds/helpers.js'
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
 import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
 
-import { hostFormat } from './host-format.js'
+import { calendarDay } from './calendar-day.js'
+import { hostFormat, onHostFormatChange } from './host-format.js'
 
 export interface FormatHelpers {
   text(str: string | null | undefined): HTMLSpanElement
@@ -219,9 +220,31 @@ export function renderCellValue(
   }
   const r = getKindRenderer(column.kind || column.type, column.format)
   const callOpts: KindRenderOpts = { column, ...opts }
-  const internal = r.parse(rawApiValue, callOpts)
-  return r.render(internal, callOpts)
+  // A date-only value is the day it names, whatever shape it is stored in.
+  const value = r.htmlInputType === 'date' ? (calendarDay(rawApiValue) ?? rawApiValue) : rawApiValue
+  const node = r.render(r.parse(value, callOpts), callOpts)
+  if (DATED_INPUTS.has(r.htmlInputType) && node.nodeType === 1) {
+    ;(node as Element).setAttribute(DATED, '')
+    redraws.set(node as Element, () => renderCellValue(rawApiValue, column, opts))
+  }
+  return node
 }
+
+/** The input types of the kinds whose values are shown in the host's locale or time zone. */
+const DATED_INPUTS = new Set(['date', 'datetime-local'])
+/** Marks a cell value drawn from a dated kind, to be redrawn when the host's format changes. */
+const DATED = 'data-mr-dated'
+const redraws = new WeakMap<Element, () => Node>()
+
+// A host that changes its locale or time zone has every date the view shows
+// redrawn in place, in the find, selection and show views alike.
+onHostFormatChange(() => {
+  if (typeof document === 'undefined') return
+  for (const node of document.querySelectorAll(`[${DATED}]`)) {
+    const redraw = redraws.get(node)
+    if (redraw) node.replaceWith(redraw())
+  }
+})
 
 registerKindRenderer('text', { render: (v) => helpers.text(String(v)) })
 
