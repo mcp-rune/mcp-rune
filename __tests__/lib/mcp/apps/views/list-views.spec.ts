@@ -380,3 +380,35 @@ describe('opening a row in the find view', () => {
     expect(statusBar(view).textContent).toBe('')
   })
 })
+
+// ─── Busy, recovered and redrawn ────────────────────────────────────────────
+
+describe('a good result after an error enables the actions again', () => {
+  test('in the find view', async () => {
+    const { view, screen } = await render('find-model-app', FIND)
+    await screen.findByRole('cell', { name: 'Dune' })
+    await view.sendToolResult(failure('The list could not be read'))
+    await screen.findByRole('alert')
+    await view.sendToolResult(jsonResult(FIND))
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+    const actions = [/Filters/, /Next/, /Replace/, /^Add$/].map(
+      (name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
+    )
+    expect(actions).toEqual([false, false, false, false])
+    expect(
+      view.document.getElementById('btn-select-all-results')!.hasAttribute('aria-disabled')
+    ).toBe(false)
+  })
+
+  test('in the pick view', async () => {
+    const payload = { model: 'book', searchFields: ['title'], results: [], limit: 5 }
+    const { view, screen } = await render('pick-model-app', payload)
+    await screen.findByRole('heading', { name: 'Search Books' })
+    await view.sendToolResult(failure('The search could not run'))
+    await screen.findByRole('alert')
+    await view.sendToolResult(jsonResult(payload))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect((screen.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
+  })
+})

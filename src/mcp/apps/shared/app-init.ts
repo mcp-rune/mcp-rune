@@ -121,12 +121,15 @@ export async function connectApp(
  * has no skeleton left, and nothing changes.
  */
 function endLoading(message: string, role: 'status' | 'alert'): void {
-  for (const block of document.querySelectorAll<HTMLElement>('.mr-skeleton-block')) {
+  const blocks = document.querySelectorAll<HTMLElement>('.mr-skeleton-block')
+  for (const block of blocks) {
     block.removeAttribute('aria-busy')
     block.setAttribute('role', role)
     block.className = 'mr-empty'
     block.textContent = message
   }
+  // No result will come for the controls to act on.
+  if (blocks.length > 0) disableActions()
 }
 
 /**
@@ -191,15 +194,35 @@ export function showLoadError(
   showStatus(statusBar, message, 'error')
 }
 
+/** Marks a control `disableActions` disabled, which `enableActions` gives back. */
+const DISABLED_BY_LOAD = 'data-mr-load-disabled'
+
 function disableActions(): void {
   for (const control of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
   >('button, input, select, textarea')) {
+    if (control.disabled) continue
     control.disabled = true
+    control.setAttribute(DISABLED_BY_LOAD, '')
   }
   for (const link of document.querySelectorAll<HTMLElement>('a[href]')) {
+    if (link.getAttribute('aria-disabled') === 'true') continue
     link.setAttribute('aria-disabled', 'true')
     link.tabIndex = -1
+    link.setAttribute(DISABLED_BY_LOAD, '')
+  }
+}
+
+/** Enable again what `disableActions` disabled: a readable result has come to act on. */
+function enableActions(doc: Document): void {
+  for (const element of doc.querySelectorAll<HTMLElement>(`[${DISABLED_BY_LOAD}]`)) {
+    element.removeAttribute(DISABLED_BY_LOAD)
+    if (element.tagName === 'A') {
+      element.removeAttribute('aria-disabled')
+      element.removeAttribute('tabindex')
+    } else {
+      ;(element as HTMLButtonElement).disabled = false
+    }
   }
 }
 
@@ -222,7 +245,7 @@ export type ToolRead<T> =
  * for a view that answers one failure differently from the others, and
  * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
- * one.
+ * one, and enables again the controls that error disabled.
  *
  * `T` is the payload the view expects of the tool it renders, from
  * `app-payloads.ts`. It is the view's claim, not a check: a result may come
@@ -235,6 +258,7 @@ export function readToolResult<T extends object = Record<string, unknown>>(
 ): ToolRead<T> {
   const { data, error, code, failed } = parseToolResult(result)
   if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
+  if (!error) enableActions(statusBar.ownerDocument)
   return { data, error, ...(code && { code }), ...(failed && { failed }) } as ToolRead<T>
 }
 

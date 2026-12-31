@@ -147,6 +147,21 @@ test('a view that cannot connect says so', async ({ openApp }) => {
   await expect(frame.locator('[aria-busy="true"]')).toHaveCount(0)
 })
 
+for (const [tool, args, control] of [
+  ['find_model_app', { model: 'book' }, { role: 'button', name: 'Filters' }],
+  ['pick_model_app', { model: 'book', query: 'dune' }, { role: 'textbox', name: 'Search' }]
+] as const) {
+  test(`${tool}: a cancelled call, or a view that cannot connect, leaves no control live`, async ({
+    openApp
+  }) => {
+    for (const ending of [{ cancel: 'Stopped by the person' }, { refuseInitialize: true }]) {
+      const view = await openApp(tool, args, ending)
+      await expect(view.frame.locator('.mr-skeleton')).toHaveCount(0)
+      await expect(view.frame.getByRole(control.role, { name: control.name })).toBeDisabled()
+    }
+  })
+}
+
 test("a host's zero safe-area insets keep the view's gutter", async ({ openApp }) => {
   const zero = { top: 0, right: 0, bottom: 0, left: 0 }
   const view = await openApp(
