@@ -123,7 +123,7 @@ The typecheck prints nothing on success; the test prints `1 passed`. Both run in
 
 ## The framework
 
-The published `mcp-rune` package surfaces its capabilities through a flat list of **subpath exports** — one entry per concern, so you only pull in the surface you actually need. The authoritative list is the `"exports"` field in `package.json`; today:
+The published `mcp-rune` package surfaces its capabilities through a flat list of **subpath exports** — one entry per concern, so you only pull in the surface you actually need. The authoritative list is the `"exports"` field in `package.json`:
 
 <!-- illustration: project-structure#framework -->
 
@@ -153,7 +153,7 @@ The published `mcp-rune` package surfaces its capabilities through a flat list o
     ├─ oauth2                     OAuthService, scopes
     ├─ runtime                    Logger, tracing, error tracking, embeddings,
     │                             vectorStorage, requestContext, toolOutputAdapters
-    │   └─ vendor/pgvector        createPgvectorAdapter — pgvector-backed storage
+    │   └─ integrations/pgvector  createPgvectorAdapter — pgvector-backed storage
     └─ db                         setPool, query — minimal PG client
         └─ migrations             Versioned SQL migrations as a JS array
 ```
@@ -164,7 +164,7 @@ Each entry is a stable seam: renaming or moving an internal file does not break 
 >
 > **The `api-extensions/*` subpaths are opt-in.** Importing the module gets you the types and services (`SearchService`, etc.), but the contributed MCP tools (`search_records`, `model_action`, `get_filters_guide`) only register when you also pass the extension to `ToolRegistry({ apiExtensions: {...} })`. Pure-REST servers can omit them entirely. See [API extensions](../10-extensions/api-extensions.md) and [Authoring extensions](../10-extensions/authoring-extensions.md).
 >
-> **`core` no longer contains `BaseModel`.** Earlier releases re-exported it there; today the model-domain layer lives behind the `models` subpath, and `core` is reserved for framework primitives (helpers, env, the `ApiClient` type definition). Scaffolded projects already import from the right place; if you have older code, swap `@mcp-rune/mcp-rune/core` → `@mcp-rune/mcp-rune/models` for `BaseModel`-related symbols.
+> **`core` holds framework primitives** (helpers, env, the `ApiClient` type definition). `BaseModel` and the rest of the model domain are behind the `models` subpath.
 >
 > **Internal vs public.** The map above is the public surface. Internally the code is split across `src/core/`, `src/mcp/` (the bulk — `models/`, `model-layer/`, `data-layer/`, `analysis-layer/`, `prompts/`, `tools/`, `apps/`, `domain/`, etc.), `src/runtime/`, `src/extensions/`, `src/oauth2/`, and `src/db/`. The mapping from subpath to internal folder is in `package.json`. [Definition vs consumption](../02-the-model/definition-vs-consumption.md) explains why declaration and consumption sit in sibling folders inside `src/mcp/`.
 

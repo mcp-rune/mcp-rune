@@ -99,7 +99,7 @@ Call `validate_form` with `{ "model": "book", "fields": { "name": "Dune" } }`. T
 }
 ```
 
-**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The picker (`pick_model_app({ model: 'book', field: 'author_id' })`) is the same story; see [MCP apps](../05-apps/mcp-apps-arch.md).
+**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The picker (`pick_model_app({ model: 'author' })`) is the same story; see [MCP apps](../05-apps/mcp-apps-arch.md).
 
 ## The two shapes
 
@@ -174,7 +174,7 @@ export class Book extends BaseModel {
 A single `belongsTo` declaration causes the framework to:
 
 1. **Synthesize the FK attribute** — `project_id` shows up in `find_records({ model: 'task', filters: { project_id: 7 } })` and in the form payload. You don't list it under `attributes:`.
-2. **Wire the picker app** — `pick_model_app({ model: 'project' })` becomes the recommended UI for filling `project_id` in `new_task_app` / `edit_task_app`.
+2. **Wire the picker app** — `pick_model_app({ model: 'project' })` becomes the recommended UI for filling `project_id` in `new_model_app` / `edit_model_app`.
 3. **Validate the requirement** — `validate_form` treats the synthesized `project_id` as a first-class field: required when the association says so, checked for a well-formed value. Whether the ID points at a real `Project` is the backend's concern at write time.
 4. **Drive prompt content** — `get_prompt_guide({ guide_name: 'task' })` lists `project_id` under the _Routing_ section with the right type label and the LLM-facing prompt for using the picker.
 5. **Generate the join in docs** — auto-generated docs describe Task ↔ Project with the right cardinality.

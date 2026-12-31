@@ -4,8 +4,6 @@ This is the chapter's primer. Before you read the five guides below, this page i
 
 Everything below is what makes the "Model is the single source of truth" claim concrete.
 
-<!-- TODO(diagram): derivation fan-out — Model at center, arrows out to Prompt, Tools, Forms, Search, Apps, Docs, Validation, Analysis. -->
-
 ## Try it — see derivation in action before reading the map
 
 > Verified against rune CLI 0.11.0 · @mcp-rune/mcp-rune 0.108.0 · MCP 2026-07-28 and 2025-11-25 · Node 24.
@@ -57,7 +55,7 @@ No template lives in `src/prompts/book-prompt.ts` for this table — it's synthe
 | **9 polymorphic tools** | `MODEL_CLASSES` registry — every model gets all 9 | [Polymorphic tools](../04-tools/polymorphic-tools.md) |
 | **Form validation** | `required`, `default`, `validation`, `enumValues` | [Validation and defaults](./validation-and-defaults.md) |
 | **App forms** | `attributes` + `kinds` → `<input>` type per field | [Model form](../05-apps/model-form.md) |
-| **Picker / multi-picker** | `belongsTo` / `hasMany` → recommended picker app | [MCP apps](../05-apps/mcp-apps-arch.md), [Associations](./associations.md) |
+| **Picker / multi-picker** | a model's `lookup` search config → picker app; `belongsTo` / `hasMany` → the field a picker fills | [MCP apps](../05-apps/mcp-apps-arch.md), [Associations](./associations.md) |
 | **Display rendering** | `displayValue` + per-kind `render` | [Attributes and kinds](./attributes-and-kinds.md) |
 | **Search filters** | `attributes` + the search request shaper | [Search filters](../06-the-three-layers-up-close/search-filters.md) |
 | **API payload shape** | `api.convention` (defaults to the server-wide one) | [API convention](../06-the-three-layers-up-close/api-convention.md) |
