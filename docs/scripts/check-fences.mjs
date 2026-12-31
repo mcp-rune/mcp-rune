@@ -454,40 +454,42 @@ function relativeSpecifier(fromFile, toFile) {
 
 // The files of each page's project with the scaffold beside its fences: the
 // scaffold model, copied under SCAFFOLD_COPY, and at each template path a
-// file that re-exports the copy. A fence at a template path is that file as
-// the reader edits it: the template's locals in scope before the fence, the
-// template's other exports re-exported after it. Returns the files and, for
-// each such fence, where its text sits in its file.
+// file that re-exports the copy. A fence whose file= is a template path is
+// that file as the reader edits it: the template's locals in scope before the
+// fence and, for the fence that stands at the path, the template's other
+// exports re-exported after it; an earlier fence at the same path, compiled
+// aside, has the locals too. Returns the files and, for each such fence,
+// where its text sits in its file.
 function scaffoldProjectFiles(fences) {
   const model = readScaffoldModel()
   const files = new Map()
   const bodies = new Map()
-  const fenceAt = new Map(fences.map((fence) => [fence.projectPath, fence]))
   for (const projectDir of new Set(fences.map((fence) => fence.projectDir))) {
     for (const file of model) {
       const copy = join(projectDir, SCAFFOLD_COPY, file.path)
       const at = join(projectDir, file.path)
       files.set(copy, file.text)
       const reexport = `export * from '${relativeSpecifier(at, copy)}'\n`
-      const fence = fenceAt.get(at)
-      if (!fence) {
-        files.set(at, reexport)
-        continue
+      files.set(at, reexport)
+      const editions = fences.filter(
+        (fence) => fence.projectDir === projectDir && fence.meta.file === file.path
+      )
+      for (const fence of editions) {
+        const prelude = localsPrelude(file.locals, fence.body)
+        const text = `${prelude}${fence.body}\n`
+        bodies.set(fence.projectPath, {
+          start: prelude.length,
+          end: text.length - 1,
+          lines: prelude.split('\n').length - 1
+        })
+        files.set(fence.projectPath, fence.projectPath === at ? `${text}${reexport}` : text)
       }
-      const prelude = localsPrelude(file.locals, fence.body)
-      const text = `${prelude}${fence.body}\n`
-      bodies.set(at, {
-        start: prelude.length,
-        end: text.length - 1,
-        lines: prelude.split('\n').length - 1
-      })
-      files.set(at, `${text}${reexport}`)
     }
   }
   return { files, bodies }
 }
 
-// ── One program over every page ────────────────────────────────────
+// ── Building a program ─────────────────────────────────────────────
 
 // One program over the given fences' files, with the scaffold beside them
 // when `scaffold` is set. Returns the program and where each fence's text
