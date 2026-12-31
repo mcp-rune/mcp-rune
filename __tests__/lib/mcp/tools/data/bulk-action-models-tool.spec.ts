@@ -61,8 +61,8 @@ describe('lib/mcp/tools/data/bulk-action-models-tool', () => {
     })
 
     it('should include serverContext scope in description', () => {
-      const tool = new BulkActionModelsTool({ serverContext: { name: 'Engineer' } })
-      expect(tool.baseDescription).toContain('Engineer')
+      const tool = new BulkActionModelsTool({ serverContext: { name: 'Bookshelf' } })
+      expect(tool.baseDescription).toContain('Bookshelf')
     })
 
     it('should expose MAX_BATCH_SIZE as 25', () => {

@@ -114,7 +114,7 @@ function buildOverviewFigure() {
     size: 11.5,
     fill: colors.inkSoft
   })
-  body += panel(452, 338, 384, 96, 'Resource: ui://engineer/create-book', {
+  body += panel(452, 338, 384, 96, 'Resource: ui://bookshelf/create-book', {
     accentBar: colors.teal,
     titleOffsetX: 999
   })

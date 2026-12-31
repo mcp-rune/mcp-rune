@@ -169,7 +169,7 @@ export interface ToolHandlerExtra {
  * - inputSchema: Zod raw shape for tool parameters (e.g., { model: z.string() })
  * - execute(args): Implementation logic
  *
- * Server-specific bases (e.g., EngineerBaseTool) should extend this and:
+ * Server-specific bases (e.g., BookshelfBaseTool) should extend this and:
  * - Override getUsageRules() to add server-specific behavioral rules (e.g. multi-product disambiguation)
  * - Add server-specific helpers
  *
