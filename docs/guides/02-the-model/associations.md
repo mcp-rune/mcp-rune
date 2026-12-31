@@ -99,7 +99,7 @@ Call `validate_form` with `{ "model": "book", "fields": { "name": "Dune" } }`. T
 }
 ```
 
-**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The picker (`pick_model_app({ model: 'book', field: 'author_id' })`) is the same story; see [MCP apps](../05-apps/mcp-apps.md).
+**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The picker (`pick_model_app({ model: 'book', field: 'author_id' })`) is the same story; see [MCP apps](../05-apps/mcp-apps-arch.md).
 
 ## The two shapes
 

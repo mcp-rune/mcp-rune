@@ -38,7 +38,7 @@ interface AppFormFieldsetConfig {
  */
 ```
 
-Note what is _not_ here: there is no `layout` key. Per-group layout is a renderer capability without a declaration path today — see [the layout gap](#the-layout-gap-renderer-support-without-a-declaration-path) below.
+Note what is _not_ here: there is no `layout` key; see [the row layout](#the-row-layout-has-no-declaration-path) below.
 
 ## Declaring fields and fieldsets
 
@@ -153,7 +153,7 @@ static fieldsets          with its attribute        (each field stamped        g
 
 1. **`new_model_app` / `edit_model_app`** look up the model's form class and call `bindAppForm(FormClass, ModelClass)`, which merges each field name with its attribute definition and any association metadata into a `BoundAppForm`.
 2. **`generateAppFormSchema(boundForm)`** produces the schema — `{ model, title, fieldsets, fields }` — deriving each field's input type, options, validation, placeholder, and `group` (its fieldset key).
-3. The app's tool result carries the schema **as JSON** to the sandboxed iframe.
+3. The tool result carries the schema in `structuredContent` to the sandboxed iframe.
 4. The shared client renderer — `src/mcp/apps/shared/model-form/main.ts`, bundled into both form apps — reads `schema.fields` and `schema.fieldsets` and builds the DOM: fields grouped by `field.group`, groups emitted in `schema.fieldsets` order.
 
 One renderer detail worth knowing: `renderForm()` renders the fields directly, without `<fieldset>` / `<legend>` chrome. Fieldset `title` and `description` travel in the schema (custom apps can use them), but the stock form UI uses fieldsets only for membership and ordering.
@@ -191,9 +191,9 @@ Field types with inline option labels — `checkbox_group`, `multiselect`, and `
 └────────────────────────────────────────────┘
 ```
 
-## The layout gap: renderer support without a declaration path
+## The row layout has no declaration path
 
-The client renderer has a second layout mode that nothing currently activates. `renderForm()` reads `schema.groupLayouts?.[groupKey]` and hands it to `renderFieldGroup(fields, layout)`; when `layout.type === 'row'` the group's fields render side by side in an `.mr-field-row` flex container — equal widths, label-above positioning, vertical separators:
+The client renderer has a second layout mode that nothing activates. `renderForm()` reads `schema.groupLayouts?.[groupKey]` and hands it to `renderFieldGroup(fields, layout)`; when `layout.type === 'row'` the group's fields render side by side in an `.mr-field-row` flex container — equal widths, label-above positioning, vertical separators:
 
 <!-- illustration: model-form-customization#row -->
 
@@ -205,11 +205,7 @@ The client renderer has a second layout mode that nothing currently activates. `
 └───────────────────────────────────────────────┘
 ```
 
-Unknown layout types fall back to sequential rendering, so the hook is forward-compatible.
-
-**But no declaration reaches it.** `generateAppFormSchema` never emits a `groupLayouts` map — its output is exactly `{ model, title, fieldsets, fields }` — and `AppFormFieldsetConfig` has no `layout` key to declare one from. Today there is no supported way to get a row layout out of a `BaseAppForm` subclass; the renderer and CSS are in place, the wiring is not.
-
-If a deployment needs this, the seam is `AppFormFieldsetConfig`: add a `layout` key there, pass it through `generateAppFormSchema` into a `groupLayouts` map on the schema, and the existing renderer picks it up unchanged. That is a framework contribution (schema generation lives in `src/mcp/apps/lib/app-form-schema.ts`), not a deployer-side override — until it lands, treat `.mr-field-row` as internal.
+`generateAppFormSchema` never emits a `groupLayouts` map, since its output is exactly `{ model, title, fieldsets, fields }`, and `AppFormFieldsetConfig` has no `layout` key to declare one from. A `BaseAppForm` subclass therefore has no way to ask for a row layout, and `.mr-field-row` is internal.
 
 ## CSS class reference
 
@@ -220,7 +216,7 @@ All form classes carry the `mr-` prefix (they come from the default app theme in
 | `.mr-form` | The `<form>` container | Rounded bordered card around the field rows |
 | `.mr-field` | Every field container | Horizontal grid layout (`168px 1fr`, label left, input right) |
 | `.mr-field--stacked` | `checkbox_group`, `multiselect`, `checkbox` fields | Single-column layout for inline options |
-| `.mr-field-row` | Group wrapper when a `row` layout is passed | Flex row, equal-width children (see [the layout gap](#the-layout-gap-renderer-support-without-a-declaration-path)) |
+| `.mr-field-row` | Group wrapper when a `row` layout is passed | Flex row, equal-width children (see [the row layout](#the-row-layout-has-no-declaration-path)) |
 | `.mr-flabel` | The name of a `checkbox_group` or `multiselect` | Styled as a field label; names the group through `aria-labelledby` |
 | `.mr-select` | The wrapper of a native `<select>` | Draws the select's arrow, so the select's own background stays plain |
 | `.mr-srselect`, `.mr-srselect__input`, `.mr-srselect__dropdown`, `.mr-srselect__option` | A `select` of more than 10 options | The combobox, its listbox popup and its options; `.mr-srselect__option--active` marks the option a key moved to |
@@ -241,7 +237,7 @@ On viewports narrower than 460px (via `@media (max-width: 460px)`):
 
 ## Rebuilding the app bundles (framework contributors only)
 
-Deployers never rebuild anything — the form apps ship prebuilt in `src/mcp/apps/dist/`, and form customization happens entirely through `formClasses:`. If you are contributing to the framework itself and edit the shared renderer (`src/mcp/apps/shared/model-form/main.ts`) or its CSS, rebuild the two bundles that embed it:
+Deployers never rebuild anything: the form apps ship prebuilt, and form customization happens entirely through `formClasses:`. If you are contributing to the framework itself and edit the shared renderer (`src/mcp/apps/shared/model-form/main.ts`) or its CSS, rebuild the two bundles that embed it:
 
 ```bash
 npm run build:all-apps -- new-model-app edit-model-app
@@ -251,6 +247,5 @@ npm run build:all-apps -- new-model-app edit-model-app
 
 ## Related Guides
 
-- **[MCP Apps Guide](./mcp-apps.md)** — Architecture, protocol flow, building custom and generic apps
-- **[Apps architecture](./mcp-apps-arch.md)** — How the framework resolves `ui://` resources and wires the message channels
+- **[MCP apps](./mcp-apps-arch.md)** — the default apps, what a result carries, and how the views are built
 - **[Prompt Creation Guide](../03-the-prompt/prompt-creation.md)** — Prompt classes supply form _defaults_ (`getDefaultFormState()`); grouping comes from the form class's `fieldsets`

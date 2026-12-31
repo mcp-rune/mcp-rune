@@ -15,7 +15,7 @@ You write a **custom app** when the seven don't fit. Examples:
 
 This guide covers the `AppDefinition` shape, the three categories of app, the self-contained page every app serves, how to build it with Vite, and how it reuses the kind taxonomy.
 
-For the protocol-level deep dive — how iframe communication works, message ordering, the `@modelcontextprotocol/ext-apps` SDK — see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md). For the user-facing introduction, see [MCP Apps Guide](../05-apps/mcp-apps.md).
+For the protocol-level deep dive — how iframe communication works, message ordering, the `@modelcontextprotocol/ext-apps` SDK — see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md). For the user-facing introduction, see [MCP Apps Guide](../05-apps/mcp-apps-arch.md).
 
 ## Table of Contents
 
@@ -355,7 +355,7 @@ import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 export const loadHtml = createHtmlLoader(new URL('./dist/booking-calendar.html', import.meta.url))
 ```
 
-The framework's `index.html` files load nothing from the network: the bundle inlines every script and stylesheet, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps.md#hosts-with-and-without-views)).
+The framework's `index.html` files load nothing from the network: the bundle inlines every script and stylesheet, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps-arch.md#hosts-with-and-without-views)).
 
 ## Reusing the Kind Taxonomy
 
@@ -573,7 +573,7 @@ expect(html).toContain('en-GB')
 
 **Related guides:**
 
-- [MCP Apps Guide](../05-apps/mcp-apps.md) — user-facing overview of the apps system.
+- [MCP Apps Guide](../05-apps/mcp-apps-arch.md) — user-facing overview of the apps system.
 - [MCP Apps Architecture](../05-apps/mcp-apps-arch.md) — protocol-level reference for iframe ↔ host communication.
 - [Attribute Kinds](../02-the-model/attributes-and-kinds.md) — the kind taxonomy custom apps inherit.
 - [Model Form Customization](../05-apps/model-form.md) — layout primitives for the generic `model-form` (often enough; you may not need a custom app).

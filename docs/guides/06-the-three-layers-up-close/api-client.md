@@ -165,7 +165,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-The apps take no factory of their own. `createServer` hands each app call the `DataLayer` the `ToolRegistry` builds from this factory, so an app invocation calls it exactly as a tool invocation does. [`createDefaultAppRegistry`](../05-apps/mcp-apps.md) and `AppRegistry` have no `createApiClient` option.
+The apps take no factory of their own. `createServer` hands each app call the `DataLayer` the `ToolRegistry` builds from this factory, so an app invocation calls it exactly as a tool invocation does. [`createDefaultAppRegistry`](../05-apps/mcp-apps-arch.md) and `AppRegistry` have no `createApiClient` option.
 
 ## Worked Example: Fetch-Based Client
 

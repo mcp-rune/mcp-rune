@@ -57,7 +57,7 @@ No template lives in `src/prompts/book-prompt.ts` for this table — it's synthe
 | **9 polymorphic tools** | `MODEL_CLASSES` registry — every model gets all 9 | [Polymorphic tools](../04-tools/polymorphic-tools.md) |
 | **Form validation** | `required`, `default`, `validation`, `enumValues` | [Validation and defaults](./validation-and-defaults.md) |
 | **App forms** | `attributes` + `kinds` → `<input>` type per field | [Model form](../05-apps/model-form.md) |
-| **Picker / multi-picker** | `belongsTo` / `hasMany` → recommended picker app | [MCP apps](../05-apps/mcp-apps.md), [Associations](./associations.md) |
+| **Picker / multi-picker** | `belongsTo` / `hasMany` → recommended picker app | [MCP apps](../05-apps/mcp-apps-arch.md), [Associations](./associations.md) |
 | **Display rendering** | `displayValue` + per-kind `render` | [Attributes and kinds](./attributes-and-kinds.md) |
 | **Search filters** | `attributes` + the search request shaper | [Search filters](../06-the-three-layers-up-close/search-filters.md) |
 | **API payload shape** | `api.convention` (defaults to the server-wide one) | [API convention](../06-the-three-layers-up-close/api-convention.md) |

@@ -656,4 +656,4 @@ Integration-test through `createServer` with the extension registered, asserting
 - [Authoring Extensions](./authoring-extensions.md) — covers `HttpExtension` and `ApiExtension`. `ToolFlowExtension` is the third sibling.
 - [Extensions](./extensions-http.md) — `HttpExtension` reference.
 - [API Extensions](./api-extensions.md) — `ApiExtension` reference.
-- [MCP Apps Guide](../05-apps/mcp-apps.md) — `AppDefinition` shape (what `registerTool` accepts).
+- [MCP Apps Guide](../05-apps/mcp-apps-arch.md) — `AppDefinition` shape (what `registerTool` accepts).

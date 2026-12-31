@@ -30,7 +30,7 @@ import { configureLogging } from '#src/runtime/logger.js'
 configureLogging({ level: 'error' })
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../../../..')
-const GUIDE = path.join(REPOSITORY, 'docs/guides/05-apps/mcp-apps.md')
+const GUIDE = path.join(REPOSITORY, 'docs/guides/05-apps/mcp-apps-arch.md')
 
 function guideExample(language: 'ts' | 'js'): string {
   const guide = readFileSync(GUIDE, 'utf8')
