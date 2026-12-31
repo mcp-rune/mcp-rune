@@ -116,7 +116,7 @@ test.describe('a form with fifty authors to choose from', () => {
     await expect(frame.getByRole('alert')).toHaveText('1 field is not valid')
     await expect(rating).toBeFocused()
     await expect(rating).toHaveAttribute('aria-invalid', 'true')
-    await expect(rating).toHaveAccessibleDescription('Value must be less than or equal to 5.')
+    await expect(rating).toHaveAccessibleDescription('Rating must be at most 5')
     expect((await view.record()).toolCalls).toEqual([])
 
     await page.keyboard.press('ControlOrMeta+A')
@@ -135,6 +135,36 @@ test.describe('a form with fifty authors to choose from', () => {
     await expect
       .poll(async () => (await view.record()).messages)
       .toEqual([`Book created in the form (id ${records[0]!.id}).`])
+  })
+})
+
+/** A book with a price, a decimal the model sets no step or range for. */
+class PricedBook extends BaseModel {
+  static override api = { endpoint: 'books' }
+  static override attributes = {
+    title: { type: 'string', label: 'Title', required: true },
+    price: { type: 'decimal', label: 'Price' }
+  }
+}
+
+test.describe('a form with a decimal field', () => {
+  test.use({ apps: { fixtures: { book: {} }, models: { book: PricedBook } } })
+
+  test('a decimal value is sent as typed', async ({ openApp, page }) => {
+    const view = await openApp('new_model_app', { model: 'book', mode: 'form' })
+    const { frame } = view
+    await view.tabTo(frame.getByRole('textbox', { name: /Title/ }))
+    await page.keyboard.type('Neuromancer')
+    await view.tabTo(frame.getByRole('spinbutton', { name: 'Price' }))
+    await page.keyboard.type('9.99')
+    await view.tabTo(frame.getByRole('button', { name: /Done/ }))
+    await page.keyboard.press('Enter')
+
+    expect((await view.waitForToolCall('create_model')).arguments).toMatchObject({
+      model: 'book',
+      attributes: { title: 'Neuromancer', price: 9.99 }
+    })
+    await expect(frame.getByRole('status')).toHaveText('Book created')
   })
 })
 

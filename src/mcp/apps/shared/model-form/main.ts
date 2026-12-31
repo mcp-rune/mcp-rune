@@ -359,6 +359,8 @@ export async function initModelFormApp(): Promise<void> {
     input.type = 'number'
     input.id = field.name
     input.name = field.name
+    // Any step: a decimal is a number the field takes, not one between two steps.
+    input.step = 'any'
     if (field.placeholder) input.placeholder = field.placeholder
     if (field.validation?.min !== undefined) input.min = String(field.validation.min)
     if (field.validation?.max !== undefined) input.max = String(field.validation.max)
@@ -860,22 +862,47 @@ export async function initModelFormApp(): Promise<void> {
   }
 
   /**
-   * The visible fields whose control refuses its value, as a number outside
-   * its range or an address that is not one, with the control's own message.
+   * The visible number fields whose value breaks what the model declared of
+   * them, with the view's own message: below its `min`, above its `max`, or
+   * not a number at all. Nothing else is judged before sending: what a
+   * browser alone refuses (a step, an address it dislikes) is a value the
+   * backend may take, in the browser's language, so it is sent, and a
+   * refusal of the backend is marked on its field.
    */
-  function refusedByControls(): Array<[string, string]> {
+  function refusedBeforeSending(): Array<[string, string]> {
     const form = byId('model-form')
     const refused: Array<[string, string]> = []
     for (const field of formSchema?.fields ?? []) {
+      if (field.type !== 'number') continue
       const container = fieldContainer(form, field.name)
       if (!container || container.style.display === 'none') continue
-      const control = [...controlsIn(container)].find(
-        (el) => (el as Control).validity?.valid === false
-      ) as Control | undefined
-      if (control)
-        refused.push([field.name, control.validationMessage || `${field.label} is not valid`])
+      const input = controlOf<HTMLInputElement>(field.name)
+      const message = input && numberRefusal(field, input)
+      if (message) refused.push([field.name, message])
     }
     return refused
+  }
+
+  /** Why a number field's value is refused before sending, or null when it is not. */
+  function numberRefusal(field: AppFormFieldDefinition, input: HTMLInputElement): string | null {
+    // Text a number input cannot read leaves its value empty, and only says so here.
+    if (input.validity?.badInput) return `${field.label} must be a number`
+    const text = input.value.trim()
+    if (text === '') return null
+    const value = Number(text)
+    if (Number.isNaN(value)) return `${field.label} must be a number`
+    const min = bound(field.validation?.min)
+    const max = bound(field.validation?.max)
+    if (min !== null && value < min) return `${field.label} must be at least ${min}`
+    if (max !== null && value > max) return `${field.label} must be at most ${max}`
+    return null
+  }
+
+  /** A declared bound as a number, or null when none is declared. */
+  function bound(declared: unknown): number | null {
+    if (declared === undefined || declared === null || declared === '') return null
+    const value = Number(declared)
+    return Number.isNaN(value) ? null : value
   }
 
   // ─── Button Handlers ─────────────────────────────────────────────────────
@@ -919,7 +946,7 @@ export async function initModelFormApp(): Promise<void> {
       }
     }
 
-    const refused = refusedByControls()
+    const refused = refusedBeforeSending()
     if (refused.length > 0) {
       for (const [name, message] of refused) showFieldError(name, message)
       const n = refused.length

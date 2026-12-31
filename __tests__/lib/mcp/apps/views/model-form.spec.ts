@@ -266,17 +266,77 @@ describe('field errors', () => {
     })
     const estimate = screen.getByRole('spinbutton', { name: 'Estimate' }) as HTMLInputElement
     fireEvent.input(estimate, { target: { value: '99' } })
-    Object.defineProperty(estimate, 'validity', { value: { valid: false } })
-    Object.defineProperty(estimate, 'validationMessage', {
-      value: 'Value must be less than or equal to 40.'
-    })
 
     fireEvent.click(screen.getByRole('button', { name: /Done/ }))
 
     expect((await screen.findByRole('alert')).textContent).toBe('1 field is not valid')
-    expect(descriptionOf(view, estimate)).toBe('Value must be less than or equal to 40.')
+    expect(descriptionOf(view, estimate)).toBe('Estimate must be at most 40')
     expect(view.document.activeElement).toBe(estimate)
     expect(view.toolCalls).toEqual([])
+  })
+
+  it('the check before sending refuses only a number outside its declared range or one that is not a number', async () => {
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([
+        field('title', 'text', { required: true }),
+        field('estimate', 'number', { validation: { min: 1, max: 40 } }),
+        field('budget', 'number'),
+        field('website', 'url'),
+        field('contact', 'email')
+      ])
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    const estimate = screen.getByRole('spinbutton', { name: 'Estimate' }) as HTMLInputElement
+    const budget = screen.getByRole('spinbutton', { name: 'Budget' }) as HTMLInputElement
+    const website = screen.getByRole('textbox', { name: 'Website' }) as HTMLInputElement
+    const contact = screen.getByRole('textbox', { name: 'Contact' }) as HTMLInputElement
+    /** What a browser judges of a control's value, which happy-dom does not compute. */
+    const judged = (control: HTMLInputElement, validity: Partial<ValidityState>, message = '') => {
+      Object.defineProperty(control, 'validity', {
+        configurable: true,
+        value: { valid: false, ...validity }
+      })
+      Object.defineProperty(control, 'validationMessage', { configurable: true, value: message })
+    }
+    // What the browser refuses and the model declared no rule for is the backend's to judge.
+    fireEvent.input(budget, { target: { value: '9.99' } })
+    judged(budget, { stepMismatch: true }, 'Please enter a valid value.')
+    fireEvent.input(website, { target: { value: 'example.com' } })
+    judged(website, { typeMismatch: true }, 'Please enter a URL.')
+    fireEvent.input(contact, { target: { value: 'venue@' } })
+    judged(contact, { typeMismatch: true }, 'Please enter an email address.')
+    const done = screen.getByRole('button', { name: /Done/ })
+    const refusal = async (value: string, validity?: Partial<ValidityState>) => {
+      fireEvent.input(estimate, { target: { value } })
+      if (validity) judged(estimate, validity, 'Please enter a number.')
+      fireEvent.click(done)
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toBe('1 field is not valid')
+      expect(view.document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1)
+      return descriptionOf(view, estimate)
+    }
+
+    expect(await refusal('41')).toBe('Estimate must be at most 40')
+    expect(await refusal('0.5')).toBe('Estimate must be at least 1')
+    expect(await refusal('', { badInput: true })).toBe('Estimate must be a number')
+    expect(view.toolCalls).toEqual([])
+
+    judged(estimate, { valid: true })
+    fireEvent.input(estimate, { target: { value: '40' } })
+    fireEvent.click(done)
+    expect((await view.waitForToolCall('create_model')).arguments).toEqual({
+      model: 'task',
+      attributes: {
+        title: 'Book the venue',
+        estimate: 40,
+        budget: 9.99,
+        website: 'example.com',
+        contact: 'venue@'
+      }
+    })
   })
 })
 
