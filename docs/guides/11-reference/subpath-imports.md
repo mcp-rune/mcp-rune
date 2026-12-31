@@ -63,13 +63,13 @@ export {}
 | Subpath | What lives there |
 | --- | --- |
 | `@mcp-rune/mcp-rune` | The three base classes, `BaseModel`, `BasePrompt` and `BaseTool`, and the search config types `SearchConfig`, `QueryConfig`, `LookupConfig`. |
-| `@mcp-rune/mcp-rune/core` | Framework primitives — `ApiClient` + `ApiClientHttpError` (types), `Config`, `loadConfig`, `frameworkConfigSchema` (logging/runtime fragment to spread into your schema), env helpers, response helpers, startup tracker. **Does NOT contain `BaseModel`** — that moved to `/models`. |
+| `@mcp-rune/mcp-rune/core` | Framework primitives — `ApiClient` + `ApiClientHttpError` (types), `Config`, `loadConfig`, `frameworkConfigSchema` (logging/runtime fragment to spread into your schema), env helpers, response helpers, startup tracker. `BaseModel` lives in `/models`. |
 | `@mcp-rune/mcp-rune/models` | `BaseModel`; the kinds vocabulary — `getKind`, `kindOptsFrom`, `resolveInputType`, `registerKind`, `UnknownKindError`, `KnownKind`; `AttributeDefinition`, `AssociationConfig`; the boot validators (`validateRegistries`, `SchemaValidationError`); the 17 built-in kind descriptors. |
 | `@mcp-rune/mcp-rune/server` | `StdioServer`, `HttpServer`, `createServer` factory. |
 | `@mcp-rune/mcp-rune/tools` | `BaseTool`, `SaveModelBaseTool`, `ToolRegistry`, all five `*_TOOL_CLASSES` maps (`DATA_`, `FORM_STRATEGY_`, `ANALYSIS_`, `OPERATIONS_`, `DOMAIN_`) and their tool + family-base classes, interceptors, `wrapToolHandler`, types. |
-| `@mcp-rune/mcp-rune/data-layer` | `DataLayer` interface (type) + in-memory stub (`createInMemoryDataLayer`, `InMemoryDataLayer`); re-exports `ModelService` / `EndpointResolver` and the api-conventions; the typed error taxonomy `DataLayerError`, `RecordNotFoundError`, `ApiRequestError`, `translateApiError`. |
+| `@mcp-rune/mcp-rune/data-layer` | `DataLayer` interface (type) + in-memory stub (`createInMemoryDataLayer`, `InMemoryDataLayer`); re-exports `ModelService` / `EndpointResolver` and the api-conventions; the typed error taxonomy `DataLayerError`, `RecordNotFoundError`, `MissingRequiredFieldsError`, `ApiRequestError`, `translateApiError`. |
 | `@mcp-rune/mcp-rune/model-service` | `ModelService`, `EndpointResolver` — the default `DataLayer` adapter. |
-| `@mcp-rune/mcp-rune/api-conventions` | `BaseConvention`, `jsonApiConvention`, `defaultConvention`, `ErrorResponse` — the wire-format layer. |
+| `@mcp-rune/mcp-rune/api-conventions` | `BaseConvention`, `jsonApiConvention`, `defaultConvention`; types `ErrorResponse`, `FieldDefinition`, `NormalizedListResponse`, `PaginationInfo` — the wire-format layer. |
 | `@mcp-rune/mcp-rune/prompts` | `BasePrompt`, `BasePromptRegistry`, `PromptContentBuilder`, `derivePromptSchema`, `validatePromptClass`. |
 | `@mcp-rune/mcp-rune/apps` | `AppRegistry`, `createDefaultAppRegistry`, generic app factories (`createFindModelApp`, `createShowModelApp`, `createPickModelApp`, `createMultiPickModelApp`, `createViewSelectionApp`, `createModelFormApp`, `createWorkflowPanelApp`). |
 | `@mcp-rune/mcp-rune/apps/kind-renderers` | DOM kind renderers (`getKindRenderer`, `registerKindRenderer`, `renderCellValue`, `helpers`) for custom-app authors. |

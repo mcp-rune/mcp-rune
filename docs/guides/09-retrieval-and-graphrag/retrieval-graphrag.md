@@ -1,10 +1,8 @@
 # Retrieval & GraphRAG
 
-The architectural map for chapter IX. If you'd like to feel this working before reading the architecture, run [Analysis quickstart](./analysis-quickstart.md) first — it brings up pgvector and walks every summary strategy end to end against fixtures. Come back here when you want to know which piece does what.
+The architectural map for chapter 9. To see it working first, run the [Analysis quickstart](./analysis-quickstart.md), which brings up pgvector and walks every summary strategy.
 
-mcp-rune doesn't just hand an agent raw rows — it indexes a whole dataset three ways and lets the agent answer by _meaning_, _aggregate_, or _stratified sample_. Vectors give you semantic recall; a relationship graph and a domain registry make that recall **GraphRAG-aware**.
-
-This guide frames how they fit together and which guide owns which piece.
+mcp-rune does not hand an agent raw rows. It indexes a whole dataset three ways and lets the agent answer by meaning, aggregate, or stratified sample. Vectors give semantic recall, and a relationship graph and a domain registry make that recall GraphRAG-aware. This page shows how they fit together and which guide owns each piece.
 
 ```
 RETRIEVAL / GRAPHRAG PIPELINE                      MiniLM-L6-v2 · 384-dim · pgvector
@@ -26,26 +24,26 @@ RETRIEVAL / GRAPHRAG PIPELINE                      MiniLM-L6-v2 · 384-dim · pg
 
 ## Three indexes, one ingest
 
-A single `analysis_ingest` call auto-paginates an API model into offline storage (up to 50 pages), and — depending on how it's invoked — populates up to three indexes over the same records:
+A single `analysis_ingest` call auto-paginates an API model into offline storage (up to 50 pages) and, depending on how it is invoked, populates up to three indexes over the same records:
 
 | Index | What it stores | Lit up by | Deep dive |
 | --- | --- | --- | --- |
-| **Vectors** | every page summary + stored finding, embedded with `all-MiniLM-L6-v2` (384-dim) in local **pgvector** — plus per-record embeddings on the ingested rows themselves (`embed_records`, default on) | always | [Analysis Memories](./analysis-memories.md) |
-| **Edges** | relationships between records, followed across models, persisted in `ingested_edges` | multi-hop ingest | [Analysis Memories](./analysis-memories.md) |
+| **Vectors** | every page summary and stored finding, embedded with `all-MiniLM-L6-v2` (384 dimensions) in pgvector, plus per-record embeddings on the ingested rows (`embed_records`, default on) | always | [Analysis Memories](./analysis-memories.md) |
+| **Edges** | relationships between records, optionally followed across models, persisted in `ingested_edges` | declared associations (`hop_depth` extends them) | [Analysis Memories](./analysis-memories.md) |
 | **Domain** | concepts + business rules that ground findings in your vocabulary | a `DomainRegistry` passed at boot | [Domain Knowledge](../08-domain-knowledge/domain-knowledge.md) |
 
-The raw rows land in an `ingested_records` table (JSONB rows plus optional per-record embeddings, 7-day TTL) that the SQL query modes read directly. **The full dataset never crosses the context window** — the agent pulls only capped, filtered/sampled slices, and otherwise works from summaries and findings.
+The raw rows land in `ingested_records` (JSONB plus optional embeddings, 7-day TTL), which the SQL query modes read directly. The full dataset never crosses the context window: the agent pulls only capped, filtered, or sampled slices, and otherwise works from summaries and findings.
 
 ## Six query modes
 
-`analysis_query` answers in six modes. Five are deterministic SQL over `ingested_records` and `ingested_edges`; one embeds the query string — and with `target: "records"` ranks the records themselves:
+`analysis_query` has six modes. Five are deterministic SQL over `ingested_records` and `ingested_edges`; `semantic` embeds the query string:
 
 - **describe** — shape of the data: counts, numeric stats, date ranges.
 - **aggregate** — `GROUP BY` over fields.
 - **filter** — JSONB predicates (`@>`, range casts).
 - **sample** — random or **stratified** samples (incl. proximity buckets).
 - **path** — recursive-CTE typed edge chains between two records over `ingested_edges`: `from_model`/`from_id` → `to_model`/`to_id`, with `max_depth` defaulting to 4 (capped at 6).
-- **semantic** — embeds the _query string_ and ranks by cosine distance: stored findings and page summaries by default (`target: "findings"`), or the ingested records themselves (`target: "records"`) — the record ranking composes with `where` for hybrid semantic + filter retrieval in one SQL statement, and with `model` on multi-model sessions. Pass `rerank: true` on `target: "records"` for two-stage retrieval: over-fetch by cosine, then rerank the pool with a local cross-encoder for higher precision (slower, still no API key; [the analysis record](../../adr/analysis.md)). It degrades to cosine order when the reranker model isn't available.
+- **semantic** — ranks by cosine distance: stored findings and page summaries by default (`target: "findings"`), or the ingested records themselves (`target: "records"`), which composes with `where` for hybrid semantic and filter retrieval in one SQL statement. `rerank: true` on `target: "records"` over-fetches by cosine and reranks with a local cross-encoder ([the analysis record](../../adr/analysis.md)), degrading to cosine order when the reranker model is unavailable.
 
 On multi-model (hop-expanded) sessions, `aggregate`/`filter`/`sample` require the `model` parameter — the error names the candidate models with their record counts (see [the analysis record](../../adr/analysis.md)).
 
@@ -53,7 +51,7 @@ Only `semantic` pays for an embed (of the query, not the data). The rest are che
 
 ## Nine summary strategies
 
-Every ingested page gets a **page summary** — the agent's semantic "starter pack," searchable before it has written anything. A _summary strategy_ decides what that summary contains. The nine built-ins split by what auxiliary data they need:
+Every ingested page gets a page summary, searchable before the agent has written anything. A summary strategy decides what it contains. The nine built-ins split by the auxiliary data they need:
 
 - **Field-level (5)** — work on records alone: `distribution`, `coverage`, `anomaly`, `temporal`, `entity-extraction`.
 - **GraphRAG-aware (4)** — need an auxiliary index:
@@ -62,11 +60,11 @@ Every ingested page gets a **page summary** — the agent's semantic "starter pa
   - `rule-violation` — requires **domain**
   - `semantic-cluster` — requires **embeddings**
 
-The dispatcher loads each strategy's requirements lazily and silently skips any whose inputs aren't present. See [Summary Strategies](./summary-strategies.md).
+The tools load the slices a strategy names in `requires`, and each strategy's own `appliesTo` skips the page when its inputs are not present. `concept-touch` and `rule-violation` read `domainRegistry.knowledge` and `domainRegistry.rules`, which a `DomainRegistry` does not have, so with that registry both are skipped. See [Summary Strategies](./summary-strategies.md).
 
 ## Proximity sampling
 
-When an investigation is anchored to a date ("show me representative records around March 15th"), `sample` mode takes a `proximity` window and date buckets so the sample spreads evenly across time instead of clustering on the densest day. See [Proximity Sampling](./proximity-sampling.md).
+`sample` mode takes a `proximity` window and date buckets, so a sample around a date spreads across time instead of clustering on the densest day. See [Proximity Sampling](./proximity-sampling.md).
 
 ## The six tools
 
@@ -83,12 +81,11 @@ The LLM drives the loop; the framework provides the seams:
 
 ## Enable it
 
-Retrieval is opt-in, and the gate has three parts: build a pgvector adapter and pass it to `initVectorStorage({ adapter })`, hand `analysisStorageEnabled` to the `ToolRegistry`, and spread `ANALYSIS_TOOL_CLASSES` into its `toolClasses` map — [Analysis Memories → Setup](./analysis-memories.md#setup-integrators) shows the wiring end to end. You provide a Postgres database with the `pgvector` extension; embeddings run **locally** via MiniLM — no external vector database and no embedding API. The [Analysis Quickstart](./analysis-quickstart.md) brings pgvector up and walks every strategy end to end against a 5,000-record dataset.
+Retrieval is opt-in, with a four-part gate: a pgvector adapter passed to `initVectorStorage({ adapter })`, `ANALYSIS_TOOL_CLASSES` in the registry's `toolClasses`, `analysisStorageEnabled` on the `ToolRegistry` (five of the six tools), and `vectorStorageEnabled` (for `analysis_act`). [Analysis Memories → Setup](./analysis-memories.md#setup) shows the wiring. You provide a Postgres database with the `pgvector` extension, and embeddings run locally with MiniLM, with no external vector database and no embedding API.
 
 ## Where to go next
 
-- **[Analysis Memories](./analysis-memories.md)** — the full six-tool feature, the data-flow, lifecycle and retention.
-- **[Summary Strategies](./summary-strategies.md)** — the nine strategies and how to author your own.
-- **[Proximity Sampling](./proximity-sampling.md)** — date-windowed, bucket-stratified sampling.
-- **[Domain Knowledge](../08-domain-knowledge/domain-knowledge.md)** — the concepts and rules that ground GraphRAG-aware strategies.
-- **[Analysis Quickstart](./analysis-quickstart.md)** — hands-on, end to end.
+- [Analysis Memories](./analysis-memories.md) covers the six tools, data flow, lifecycle, and retention.
+- [Summary Strategies](./summary-strategies.md) covers the nine strategies and how to author your own.
+- [Proximity Sampling](./proximity-sampling.md) covers date-windowed sampling.
+- [Domain Knowledge](../08-domain-knowledge/domain-knowledge.md) covers the concepts and rules that ground the GraphRAG-aware strategies.

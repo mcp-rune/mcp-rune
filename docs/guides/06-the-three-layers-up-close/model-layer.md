@@ -1,19 +1,19 @@
-> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry`, which also serves the apps. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer('book')` does inside your own tools, prompts, and apps.
+> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry`, which also serves the apps. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer?.('book')` does inside your own tools, prompts, and apps.
 
 # Model layer
 
-`ModelLayer` is the synchronous, no-I/O peer of `DataLayer`. Where `DataLayer` answers "fetch me records," `ModelLayer` answers the one static question that must be re-answered per model after every fetch: which `derived: { from, field }` declarations need flattening onto the records.
+`ModelLayer` is the synchronous, no-I/O peer of `DataLayer`. Where `DataLayer` answers "fetch me records," `ModelLayer` answers the static questions about one model: which `derived: { from, field }` declarations to flatten onto fetched records, what JSON Schema a record has, whether a record's values fit their kinds, which form asks the user for some fields, and which attribute a write must not carry.
 
 Inside any tool, app, prompt, or `ApiExtension`, the call is the same:
 
 ```ts file=src/layer.ts
-const layer = this.modelLayer('book')
-layer.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
+const layer = this.modelLayer?.('book')
+layer?.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
 
 ```js file=src/layer.js
-const layer = this.modelLayer('book')
-layer.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
+const layer = this.modelLayer?.('book')
+layer?.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
 
 Its surface is deliberately small. Kind descriptors — the parse/validate/describe/input machinery per attribute type — are **not** behind this layer: kinds are shared vocabulary ([the models record](../../adr/models.md)), read directly from `src/mcp/models/kinds/`. See [Attributes & kinds](../02-the-model/attributes-and-kinds.md) for that surface.
@@ -27,22 +27,31 @@ When a model declares `derived: { from, field }` on an attribute (e.g. `author_n
 ```ts file=src/tools/show-book-tool.ts
 override async execute({ record_id }: { record_id: string }) {
   const data = this.requireDataLayer()
-  const layer = this.modelLayer('book')
+  const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
-  layer.resolveDerivedFields([record])
-  return record
+  layer?.resolveDerivedFields([record])
+  return this.structuredResponse({ model: 'book', record })
 }
 ```
 
 ```js file=src/tools/show-book-tool.js
 async execute({ record_id }) {
   const data = this.requireDataLayer()
-  const layer = this.modelLayer('book')
+  const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
-  layer.resolveDerivedFields([record])
-  return record
+  layer?.resolveDerivedFields([record])
+  return this.structuredResponse({ model: 'book', record })
 }
 ```
+
+### Check records and writes against the model
+
+The other four members answer questions the built-in data tools ask on every call:
+
+- `recordSchema` is the JSON Schema of one record as the backend sends it: `id`, each attribute typed by its kind or `null`, and the association fields. No property is required and undeclared ones are allowed.
+- `kindContradiction(record)` returns the first attribute whose value is neither `null` nor of its kind's wire shape, or `undefined` when every value fits.
+- `formFor(fields)` returns the form a client can show the user for those fields: the fields a flat form expresses and those it cannot, which include every attribute declared `secret`.
+- `writeRefusal(attributes)` returns the first supplied attribute a write must not carry, with a message naming it, or `undefined`. It checks `url` attributes against the allowed schemes (http, https, mailto).
 
 ### Kind lookups happen beside it, not through it
 
@@ -70,11 +79,11 @@ export class DescribeAttributeTool extends BaseTool {
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
     const kind = getKind(attr?.type, attr?.format)
-    return {
+    return this.structuredResponse({
       attribute,
       kind: kind.label,
       value: kind.describe(record[attribute], attr && kindOptsFrom(attr))
-    }
+    })
   }
 }
 ```
@@ -93,11 +102,11 @@ export class DescribeAttributeTool extends BaseTool {
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
     const kind = getKind(attr?.type, attr?.format)
-    return {
+    return this.structuredResponse({
       attribute,
       kind: kind.label,
       value: kind.describe(record[attribute], attr && kindOptsFrom(attr))
-    }
+    })
   }
 }
 ```
@@ -110,7 +119,7 @@ Rejecting unknown `filters:` keys at the seam is `DataLayer`'s job — call `dat
 
 ## Why `ModelLayer` is separate from `DataLayer`
 
-`ModelLayer` is sync, has no per-request state, and never reaches the network. Keeping the synchronous metadata reads on a separate interface keeps `DataLayer` honest: every method on `DataLayer` is `Promise`-typed, which signals to readers that the seam is the I/O boundary. A sync helper like `resolveDerivedFields` would muddy that signal if it lived there.
+`ModelLayer` is sync, has no per-request state, and never reaches the network. Keeping the synchronous metadata reads on a separate interface keeps `DataLayer` honest: every method on `DataLayer` is `Promise`-typed, which signals to readers that the seam is the I/O boundary. Sync helpers like `resolveDerivedFields` would muddy that signal if it lived there.
 
 ## Interface reference
 
@@ -123,22 +132,44 @@ export interface ModelLayer {
 
   /** Flatten `derived: { from, field }` declarations on a list of records (in place). */
   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+
+  /** The JSON Schema of one record of the bound model. */
+  readonly recordSchema: JsonSchema
+
+  /** The first attribute of `record` not of its kind's wire shape. */
+  kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+
+  /** The form for filling in `fields`, with the fields a flat form cannot express. */
+  formFor(fields: readonly string[]): ModelForm
+
+  /** The first attribute a write must not carry, with a message naming it. */
+  writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
 }
 ```
 
 ```js file=src/layers/model-layer.js
-/**
- * Types are a TypeScript-only artifact — no JS runtime equivalent.
- * The contract below is duck-typed at runtime.
- *
- * export interface ModelLayer {
- *   /** The Model class this layer is bound to. */
- *   readonly model: ModelClassLike
- *
- *   /** Flatten `derived: { from, field }` declarations on a list of records (in place). */
- *   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
- * }
- */
+// Types are a TypeScript-only artifact — no JS runtime equivalent.
+// The contract below is duck-typed at runtime.
+//
+// export interface ModelLayer {
+//   // The Model class this layer is bound to.
+//   readonly model: ModelClassLike
+//
+//   // Flatten `derived: { from, field }` declarations on a list of records (in place).
+//   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+//
+//   // The JSON Schema of one record of the bound model.
+//   readonly recordSchema: JsonSchema
+//
+//   // The first attribute of `record` not of its kind's wire shape.
+//   kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+//
+//   // The form for filling in `fields`, with the fields a flat form cannot express.
+//   formFor(fields: readonly string[]): ModelForm
+//
+//   // The first attribute a write must not carry, with a message naming it.
+//   writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
+// }
 ```
 
 Every method operates on the model bound at construction. There's no `(modelName, …)` first argument — that binding happens once, via the factory.
@@ -159,19 +190,17 @@ type ModelLayerFactory = (modelName: string) => ModelLayer
 ```
 
 ```js file=src/model-layer-factory.js
-/**
- * Types are a TypeScript-only artifact — no JS runtime equivalent.
- * The contract below is duck-typed at runtime.
- *
- * type ModelLayerFactory = (modelName: string) => ModelLayer
- */
+// Types are a TypeScript-only artifact — no JS runtime equivalent.
+// The contract below is duck-typed at runtime.
+//
+// type ModelLayerFactory = (modelName: string) => ModelLayer
 ```
 
 You don't construct or override this factory. The framework calls `createModelLayerFactory(models)` internally from `ToolRegistry` / `AppRegistry`, then threads `this.modelLayer` into every tool, app, prompt, and `ApiExtension` it dispatches. The customization path for "I want a different backend" is `DataLayerFactory`; the customization path for "I want to declare a new attribute kind" is `AppRegistry({ kinds })` (see [Attributes & kinds](../02-the-model/attributes-and-kinds.md)).
 
 ## For framework contributors
 
-If you are contributing to mcp-rune itself (not a deployer extending a server), and you need a new sync read against a model's static configuration, the rule is: **extend the interface**, not reach past it — and first prove the read has a real consumer. The layer once carried four speculative methods with none; they were deleted rather than left as inert surface.
+If you are contributing to mcp-rune itself (not a deployer extending a server), and you need a new sync read against a model's static configuration, the rule is: **extend the interface**, not reach past it — and first prove the read has a real consumer.
 
 1. Add the method to `src/mcp/model-layer/model-layer.ts`.
 2. Implement it in the factory.

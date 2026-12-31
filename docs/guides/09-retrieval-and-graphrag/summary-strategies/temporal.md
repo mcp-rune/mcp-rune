@@ -1,110 +1,55 @@
 # `temporal` strategy
 
-Time-bucketed counts over the first ISO-date field on the page, with **gap detection** for empty buckets inside the observed span and a recency flag for the most-recent timestamp.
+Time patterns over ISO-date fields: counts per day, week, or month, and the number of empty buckets inside the observed span.
 
-At a glance — what the strategy reads, what it computes, what it writes:
+Source: [`temporal.ts`](../../../../src/mcp/analysis-layer/summary-strategies/temporal.ts).
 
-<!-- illustration: summary-strategies#temporal -->
+## Applies when
 
-```
-┌────────────────────┐    ┌────────────────────┐    ┌────────────────────┐
-│       INPUT        │    │     ALGORITHM      │    │       OUTPUT       │
-├────────────────────┤    ├────────────────────┤    ├────────────────────┤
-│ First ISO-date     │    │ Pick bucket size:  │    │ buckets[]          │
-│ field on records:  │    │   span ≤ 14d  day  │    │   {start, count}   │
-│  2024-01-04        │ ─▶ │   span ≤ 90d  week │ ─▶ │                    │
-│  2024-02-11        │    │   else      month  │    │ gaps[]  (empty     │
-│  (60-day gap)      │    │                    │    │   buckets inside   │
-│  2024-10-22        │    │ Bucket + walk;     │    │   the span)        │
-│  ...               │    │ flag empty buckets │    │ days_since_latest  │
-└────────────────────┘    └────────────────────┘    └────────────────────┘
-```
+`appliesTo` returns `true` when the first record has at least one string field, other than `id`, that starts with an ISO date (`YYYY-MM-DD`). Otherwise the strategy is skipped and no memory is stored. It declares no `requires`.
 
-The **left** panel is a column of dates (here with a deliberate mid-span gap); the **middle** panel chooses a bucket granularity from the observed span and walks the buckets; the **right** panel surfaces the empty buckets so the LLM can spot ingestion gaps without scanning rows.
+## What it computes
 
-## When to pick
+For every such date field on the first record, over the values on the page truncated to the date part:
 
-- Any dataset with an `*_at` / `*_date` field where cadence matters: ingest activity, sessions, events.
-- Spotting **gaps** in the data — a 60-day window with zero records inside a span that has dense buckets on either side.
-- A complement to `distribution` (which only reports earliest/latest) when you need to see the shape of the time series, not just its extent.
+1. `span_days` is the distance between the earliest and latest date, at least 1.
+2. The bucket size follows the span: `day` up to 14 days, `week` up to 90 days, `month` beyond that. Week buckets start on Monday and are keyed by that date, and month buckets are keyed `YYYY-MM`.
+3. `per_bucket` counts the records in each populated bucket.
+4. `empty_buckets` counts the buckets inside the span, from the first to the last, that hold no record.
 
-## Algorithm
+The strategy does not compare against the current time, so it reports no recency.
 
-1. Find the first field on the first record whose value parses as ISO 8601 (`/^\d{4}-\d{2}-\d{2}/`). Call it `dateField`.
-2. If no such field exists, `appliesTo` returns `false` and the strategy skips.
-3. Bucket all records by `dateField`. Bucket size is chosen automatically from the observed span:
-   - **Day buckets** when span ≤ 14 days.
-   - **Week buckets** when span ≤ 90 days.
-   - **Month buckets** otherwise.
-4. Walk the buckets in order; count occurrences; flag empty buckets between the first and last populated bucket as `gaps`.
-5. Compute the recency window (days between the most-recent timestamp and now).
+## Output
 
-Source: [`src/mcp/analysis-layer/summary-strategies/temporal.ts`](../../../../src/mcp/analysis-layer/summary-strategies/temporal.ts).
-
-## Inputs consumed
-
-- `input.records` — the first ISO-date field on the first record is the temporal axis.
-- `appliesTo(input)` returns `false` when no record's first record contains an ISO-date-looking field. If your data has the date in a non-first field, the strategy will miss it — easy custom-strategy territory.
-
-## Output shape
-
-```jsonc
+```json
 {
-  "finding": "Page 1/100 of book records (50 records). Temporal field: created_at. Spans 2024-01-04 → 2025-12-30 (727 days, bucketed by month). 24 buckets, 2 gaps detected: [2024-08, 2024-09]. Recency: latest record 187 days ago.",
+  "finding": "Page 1/100 of book records (50 records). Temporal: created_at: 726d span, month-bucketed (23 buckets, 1 empty); 2024-01-04 → 2025-12-30.",
   "metadata": {
     "page": 1,
     "model": "book",
     "record_count": 50,
-    "date_field": "created_at",
-    "bucket": "month",
-    "earliest": "2024-01-04T00:00:00.000Z",
-    "latest":   "2025-12-30T00:00:00.000Z",
-    "buckets": [
-      { "start": "2024-01", "count": 3 },
-      { "start": "2024-02", "count": 2 },
-      …
-    ],
-    "gaps": ["2024-08", "2024-09"],
-    "days_since_latest": 187
+    "fields": {
+      "created_at": {
+        "bucket": "month",
+        "earliest": "2024-01-04",
+        "latest": "2025-12-30",
+        "span_days": 726,
+        "per_bucket": { "2024-01": 3, "2024-02": 2 },
+        "empty_buckets": 1
+      }
+    }
   }
 }
 ```
 
 ## Edge cases
 
-- **No ISO-date field**: skipped via `appliesTo`. No memory is stored.
-- **All records on the same day**: span = 0, bucket = day, 1 bucket, no gaps. `days_since_latest` still reports correctly.
-- **Unparseable date string**: the regex `^\d{4}-\d{2}-\d{2}/` matches the prefix; values without timezone or time-of-day still bucket correctly via `Date.parse`. Truly invalid strings (`"yesterday"`) cause that record to be silently skipped from the bucketing.
-- **Page with very few records**: still produces buckets; the gap detector is still meaningful because it walks the observed bucket sequence regardless of count.
+- Date fields are detected from the first record only, so a date that is null there is missed.
+- All records on one day give a span of 1, day buckets, one bucket, and no empty buckets.
+- A value that matches the date prefix but is otherwise not a date still counts as that prefix.
 
-## Bookshelf example
+## When to pick
 
-The bookshelf generator spreads `created_at` over a 24-month window and bakes in a 60-day gap mid-span. After ingest:
+Pick it for datasets with an `*_at` or `*_date` field where cadence matters, and to spot ingestion gaps. When you find a gap, [proximity sampling](../proximity-sampling.md) pulls records around its edges. [`distribution`](./distribution.md) reports only the earliest and latest dates.
 
-```jsonc
-analysis_summarize({
-  analysis_id: "tour",
-  strategy: "temporal",
-  max_records: 5000
-})
-```
-
-Then:
-
-```jsonc
-analysis_query({
-  analysis_id: "tour",
-  mode: "semantic",
-  category: "page_summary:temporal",
-  query: "ingest gap"
-})
-```
-
-The top finding names the gap months — exactly the dates the generator left empty.
-
-## See also
-
-- [`distribution`](./distribution.md) — earliest/latest only, no buckets or gaps.
-- [Proximity Sampling Guide](../proximity-sampling.md) — when you've found a gap, this is how to spot-sample records around its edges.
-- [`anomaly`](./anomaly.md) — a temporally-isolated record (only one in its bucket) can show up as a rare value indirectly.
-- [Summary Strategies overview](../summary-strategies.md).
+See also the [overview](../summary-strategies.md).

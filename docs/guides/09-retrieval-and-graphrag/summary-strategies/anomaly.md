@@ -1,104 +1,48 @@
 # `anomaly` strategy
 
-Surfaces the **records that don't look like everything else** on the page. Two complementary lenses:
+Surfaces the records that do not look like the rest of the page, through numeric z-score outliers and rare values in enum-like fields.
 
-- **Numeric z-score outliers** — values whose absolute z-score exceeds 2 in their field. Catches "this book has 2,500 pages" when the mean is 280.
-- **Rare enum values** — values that occur on less than 5% of records. Catches "one record has `status: 'archived'`" when 49 of 50 say `completed` or `reading`.
+Source: [`anomaly.ts`](../../../../src/mcp/analysis-layer/summary-strategies/anomaly.ts).
 
-At a glance — what the strategy reads, what it computes, what it writes:
+## Applies when
 
-<!-- illustration: summary-strategies#anomaly -->
+It has no `appliesTo` gate and always writes a memory. On a page with fewer than 4 records the memory says `Insufficient data for anomaly detection (need at least 4).` and carries `insufficient_data: true`, with no analysis.
 
-```
-┌────────────────────┐    ┌────────────────────┐    ┌────────────────────┐
-│       INPUT        │    │     ALGORITHM      │    │       OUTPUT       │
-├────────────────────┤    ├────────────────────┤    ├────────────────────┤
-│ Page of N records  │    │ Numeric fields:    │    │ outlier_records[]  │
-│ (N ≥ 4)            │    │   mean, stddev     │    │   {id, field,      │
-│                    │ ─▶ │   flag |z| > 2     │ ─▶ │    value, z_score} │
-│ e.g. pages column: │    │                    │    │                    │
-│  312, 285, 2854,   │    │ Categorical        │    │ rare_values[]      │
-│  401, 268, ...     │    │ (≤ 20 distinct):   │    │   {field, value,   │
-│                    │    │   flag share < 5%  │    │    count, share}   │
-└────────────────────┘    └────────────────────┘    └────────────────────┘
-```
+## What it computes
 
-The 2854-pages row is the outlier the **left** panel feeds in; the **middle** panel flags it via z-score; the **right** panel is what lands in `analysis_memories.metadata` for later semantic recall.
+The field lists come from the first record, and `id` is always skipped.
 
-## When to pick
+- **Numeric outliers:** for each number-valued field with at least two values and a non-zero standard deviation (population), a record is an outlier when `|value - mean| / stddev` is greater than 2. The result is sorted by `|z|`, largest first.
+- **Rare values:** for each string or boolean field with 2 to 20 distinct values, a value is rare when its share of the page is below 5%, sorted by share, smallest first.
 
-- After a `distribution` pass: you've seen what's typical, now see what isn't.
-- Triage runs over large datasets where you can only afford to inspect a handful of records by hand — the outlier IDs land in `metadata` so the LLM can stratify-sample around them.
-- Categorical drift detection — a never-before-seen status value shows up as a rare enum.
+Each list is capped at 5 entries.
 
-## Algorithm
+## Output
 
-1. Bail out if the page has fewer than **4 records** (z-scores need a meaningful population). `appliesTo` enforces this.
-2. **Numeric fields**: compute mean + standard deviation per field; flag any record whose `|value − mean| / stddev > 2`. Skip fields with stddev = 0 (all values identical).
-3. **Categorical fields** (≤ 20 distinct values, by the same heuristic as `distribution`): flag any value whose share is < 5% (rounded).
-4. Collect `numeric_outliers` as an array of `{id, field, value, z_score}` entries and `rare_values` as `{field, value, count, share}` entries (each list limited to 5 per page — `MAX_REPORTED` — to keep the memory row size bounded).
-
-Source: [`src/mcp/analysis-layer/summary-strategies/anomaly.ts`](../../../../src/mcp/analysis-layer/summary-strategies/anomaly.ts).
-
-## Inputs consumed
-
-- `input.records` — all fields of all records.
-- `appliesTo` returns `false` when `records.length < 4`.
-- No `edges`, `embeddings`, or `domainRegistry` required.
-
-## Output shape
-
-```jsonc
+```json
 {
-  "finding": "Page 7/100 of book records (50 records). Numeric outliers: pages records [2147, 13] (|z|≈3.4, mean 278). Rare enum values: status=archived (1/50, 2%). Total outlier records: 3.",
+  "finding": "Page 7/100 of book records (50 records). Numeric outliers (|z|>2): pages=2854 (id=2147) z=3.41. Rare values (<5%): status=\"archived\" 1/50 (2%).",
   "metadata": {
     "page": 7,
     "model": "book",
     "record_count": 50,
-    "numeric_outliers": [
-      { "id": "2147", "field": "pages", "value": 2854, "z_score": 3.41 },
-      { "id": "13", "field": "pages", "value": 2241, "z_score": 2.45 }
-    ],
-    "rare_values": [{ "field": "status", "value": "archived", "count": 1, "share": 0.02 }]
+    "z_threshold": 2,
+    "rare_value_rate": 0.05,
+    "numeric_outliers": [{ "field": "pages", "id": "2147", "value": 2854, "z": 3.41 }],
+    "rare_values": [{ "field": "status", "value": "archived", "count": 1, "rate": 0.02 }]
   }
 }
 ```
 
+An outlier carries `id` only when the record's `id` is a string. With nothing to report, the finding ends with `No anomalies detected.`
+
 ## Edge cases
 
-- **< 4 records**: `appliesTo` returns false. The strategy is silently skipped; no memory is stored.
-- **All identical values** in a numeric field: skipped (zero variance). The field contributes nothing.
-- **Very small page where a 1-occurrence enum is technically rare**: the threshold is 5%, so on a 50-record page a single occurrence (2%) flags. On a 10-record page (10%), it doesn't. That's intentional: a single occurrence on a tiny page is normal.
-- **Missing values**: ignored for z-score (the mean is computed over present values). For categorical, missing values are not counted toward the share.
+- The 5% threshold is relative to the page, so on a 50-record page one occurrence (2%) is rare, and on a 10-record page (10%) it is not.
+- A numeric field with identical values is skipped, and missing values are left out of the mean, while each share is a count divided by all the records on the page.
 
-## Bookshelf example
+## When to pick
 
-The bookshelf graph fixture deliberately gives ~1% of records a `pages` value of 2,000–3,500 (most are 120–520). After ingest:
+Pick it after a [`distribution`](./distribution.md) pass, to triage a large dataset when only a handful of records can be inspected, or to catch a new status value as a rare enum. The outlier IDs in `metadata` let the model sample around them.
 
-```jsonc
-analysis_summarize({
-  analysis_id: "tour-graph",
-  strategy: "anomaly",
-  max_records: 5000
-})
-```
-
-Then ask:
-
-```jsonc
-analysis_query({
-  analysis_id: "tour-graph",
-  mode: "semantic",
-  category: "page_summary:anomaly",
-  query: "extreme page count outliers"
-})
-```
-
-The top hit names the specific outlier record IDs so you can `analysis_query mode:"filter" where:{id: ["<id>"]}` straight to them.
-
-## See also
-
-- [`distribution`](./distribution.md) — the typical-shape counterpart.
-- [`coverage`](./coverage.md) — coverage gaps can manufacture spurious z-scores; the anomaly strategy guards against this by skipping zero-variance fields, but very-sparse fields produce noisy outlier flags.
-- [`semantic-cluster`](./semantic-cluster.md) — soft clustering reveals "groups that look different from each other"; anomaly reveals "individuals that look different from the page".
-- [Summary Strategies overview](../summary-strategies.md).
+See also [`semantic-cluster`](./semantic-cluster.md), which finds groups that differ from each other rather than individuals that differ from the page, and the [overview](../summary-strategies.md).
