@@ -109,35 +109,40 @@ npm run docs:fences -- --chapter=06-the-three-layers-up-close        # one chapt
 
 A fence imports every name it uses. The check adds no import and no prelude, because the import is part of what a reader needs to copy.
 
-An import resolves as it would in a reader's project, and no further. A relative path resolves to a fence of the same page, and a bare import resolves only for `@mcp-rune/mcp-rune` and its subpaths, Node's built-ins, and the packages `READER_PACKAGES` in the script lists, each with the reason a reader has it. An import of `#src/` fails, since only this repository resolves it. A property on its own, such as `steps: [...]`, fails rather than passing as a labelled statement, and a `ts` fence the parser cannot read (indented in a list, quoted, tagged `tsx`, or with a space before its tag) fails at its line.
+An import resolves as it would in a reader's project, and no further. A relative path resolves to a fence of the same page, and one that leaves the page's project fails. A bare import resolves only for `@mcp-rune/mcp-rune` and its subpaths, Node's built-ins, and the packages `READER_PACKAGES` in the script lists: each is a package the scaffold installs, or one that every page importing it tells the reader to install. An import of `#src/` fails, since only this repository resolves it. A property on its own, such as `steps: [...]`, fails rather than passing as a labelled statement, and a `ts` fence the parser cannot read (indented in a list, quoted, tagged `tsx`, or with a space before its tag) fails at its line.
 
 Each failure is one line at the markdown line it comes from, with the compiler's code and message:
 
 ```text
 docs/guides/02-the-model/defining-a-model.md:12 TS2305 Module '"@mcp-rune/mcp-rune"' has no exported member 'BookModel'.
 
-<fences> fences: <own> compiled, <scaffold> compiled with the scaffold's names, <marked> marked (member <n>, elision <n>, output <n>, shape <n>, scaffold <n>), <failing> failing
+<fences> fences: <own> compiled, <scaffold> compiled with the scaffold, <marked> marked (member <n>, elision <n>, output <n>, shape <n>, scaffold <n>), <failing> failing
 ```
 
-The last line counts the fences, those compiled on their own with no diagnostic, those compiled with the scaffold's names, those marked by reason, and those failing. The command exits 1 when any fence fails. Each fence is asked for its syntax and its type errors apart, so a syntax error in one fence hides nothing in another.
+The last line counts the fences, those compiled on their own with no diagnostic, those marked `check=scaffold` and compiled beside the scaffold, those marked by reason, and those failing. The command exits 1 when any fence fails. Each fence is asked for its syntax and its type errors apart, so a syntax error in one fence hides nothing in another.
 
 ### A fence that leans on the scaffold
 
-A fence written into a file a scaffolded project already has, such as `src/config.ts`, uses names that file owns: `MODEL_CLASSES`, `toolRegistry`, `createApiClient`, `apiUrl`, `oauth`, `mcpConfig` and the registries. Such a fence says `check=scaffold` after its `file=`, and is compiled with [`scripts/scaffold-names.d.ts`](./scripts/scaffold-names.d.ts) in scope, which declares each of those names as the scaffold's templates type it. The file holds declarations only, so the fence still imports every package name it uses, and a wrong option passed to one of those names fails as it would in the reader's project. A fence without the marker never sees those names.
+A fence that leans on a scaffolded project says `check=scaffold` after its `file=`, and is compiled beside that project. The project is modelled by the declaration files under [`scripts/scaffold/`](./scripts/scaffold/), one at each path a template of the advanced preset has (rendered with domain, apps and OAuth enabled), each declaring exactly what its template exports, typed as the template types it; the header of each names the template it mirrors.
+
+- The fence imports what a template exports by the relative path a reader writes from the fence's `file=`, as `MODEL_CLASSES` from `../models/index.js` or `mcpConfig` from `../config.js`. No name is global.
+- A module-level local of a template file, such as `toolRegistry` in `src/config.ts`, is in scope only for a fence whose `file=` is that file. A local of a function, such as `createApiClient` inside `createToolRegistry` in `src/tools/index.ts`, is in scope for no fence.
+- A fence at a template path is that file as the reader edits it: a local or an export the fence declares replaces the template's, and the template's other exports stay, so another fence of the page still imports them.
+- No name exists that the templates do not define. The models `book` and `author` stand for the reader's own.
 
 ````markdown
 ```ts file=src/config.ts check=scaffold
-import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
 
-export const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient
-})
+export const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request: McpServerRequest) =>
+    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+}
 ```
 ````
 
-A name the scaffold's templates do not define is not declared there: a fence that needs a file the scaffold does not have is marked `check=skip reason=scaffold`.
+The fence still imports every package name it uses, and a wrong option fails as it would in the reader's project. A fence that needs a file or a name no scaffold has, or a local it cannot reach from its `file=`, is marked `check=skip reason=scaffold`.
 
 ### Marking a fence that cannot stand alone
 
@@ -159,7 +164,7 @@ The reason is one of five, and a marker with no reason or another one fails the 
 | `elision` | leaves part of its code out with `// ...`, so what remains is not a whole file |
 | `output` | shows what code prints, returns or renders, not code a reader writes |
 | `shape` | states a type or a call's shape for reading, such as a signature with no body |
-| `scaffold` | needs a file the scaffolded project does not have, or a name an earlier step of the page defines, which the fence does not show |
+| `scaffold` | needs a file or a name the scaffolded project does not have, a local of a scaffold file it cannot reach from its `file=`, or a name an earlier step of the page defines |
 
 The site's renderer and the dualize tool read only `file=`, so the marker changes nothing a reader sees. The marker lives on the `ts` half of a pair only, and the dualize tool keeps it there and leaves it off the `js` half it writes.
 

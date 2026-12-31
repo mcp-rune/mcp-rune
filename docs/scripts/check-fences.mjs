@@ -13,18 +13,21 @@
 //
 //   docs/guides/02-the-model/defining-a-model.md:12 TS2305 Module '…' has no exported member 'BookModel'.
 //
-// A fence that leans only on names a scaffolded project owns, such as
-// `MODEL_CLASSES` or `toolRegistry`, carries `check=scaffold` and is compiled
-// with scaffold-names.d.ts in scope, which declares those names as the
-// scaffold's templates type them. A fence that cannot stand alone carries
+// A fence that leans on a scaffolded project carries `check=scaffold` and is
+// compiled beside that project, modelled by the declaration files under
+// scaffold/ at the paths the scaffold's templates have: the fence imports
+// what a template exports by the relative path a reader writes, and a
+// module-level local of a template file is in scope only for a fence at that
+// file. A fence that cannot stand alone carries
 // `check=skip reason=<reason>` and is not compiled; the reasons are
 // SKIP_REASONS. The site's renderer and dualize.mjs read only `file=`, so
 // neither marker changes anything a reader sees.
 //
 // The check is no more lenient than a reader's project: a bare import
 // resolves only for the package itself, Node's built-ins and READER_PACKAGES;
-// an import of `#src/` fails; a property on its own is not a labelled
-// statement; and a `ts` fence the parser cannot read fails.
+// an import of `#src/`, or a relative import that leaves the page's project,
+// fails; a property on its own is not a labelled statement; and a `ts` fence
+// the parser cannot read fails.
 //
 // Usage:
 //   node docs/scripts/check-fences.mjs                       # every guide
@@ -35,7 +38,7 @@
 // It prints every failure, then the counts, and exits 1 when any fence fails.
 // The convention is stated in docs/README.md, beside the pairing convention.
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -72,15 +75,15 @@ const SCAFFOLD_COMPILER_OPTIONS = {
   allowUnusedLabels: false
 }
 
-// The packages other than mcp-rune and Node's built-ins a guide may import,
-// each one a reader's project has:
-//   pg                        — the Postgres driver the database pages tell the reader to install
-//   vitest                    — the test runner of a scaffolded project, in its devDependencies
-//   @modelcontextprotocol/client — the MCP client a scaffold with apps lists in its devDependencies
-//   zod                       — the schema library of a tool's input schema; a reader has it as
-//                               a dependency of @mcp-rune/mcp-rune, not of the project itself
-//   @modelcontextprotocol/ext-apps — the MCP Apps helpers of a custom view; also reached only as a
-//                               dependency of @mcp-rune/mcp-rune
+// The packages other than mcp-rune and Node's built-ins a guide may import.
+// A package belongs here only when the scaffold installs it, or when every
+// page that imports it tells the reader to install it; a package a reader
+// reaches only because a dependency of the framework is hoisted does not.
+//   pg                        — in the advanced scaffold's dependencies
+//   vitest                    — in a scaffold's devDependencies
+//   @modelcontextprotocol/client — in the devDependencies of a scaffold with apps
+//   zod                       — each page that imports it says `npm install zod`
+//   @modelcontextprotocol/ext-apps — each page that imports it says `npm install @modelcontextprotocol/ext-apps`
 const READER_PACKAGES = new Set([
   'pg',
   'vitest',
@@ -89,15 +92,21 @@ const READER_PACKAGES = new Set([
   '@modelcontextprotocol/ext-apps'
 ])
 
-// The names a scaffolded project owns, for a fence that says `check=scaffold`.
-const SCAFFOLD_NAMES_FILE = join(HERE, 'scaffold-names.d.ts')
+// The scaffolded project, for a fence that says `check=scaffold`: one
+// declaration file per template file that exports something, at the path the
+// template has. A file's module-level locals follow LOCALS_MARKER.
+const SCAFFOLD_DIR = join(HERE, 'scaffold')
+const LOCALS_MARKER = /^\/\/ ── Module-level locals.*$/m
+// Where each page's project holds its copy of the scaffold model; every
+// scaffold path of the project re-exports from it.
+const SCAFFOLD_COPY = '.scaffold'
 
 // Why a fence is not compiled. Each is the right one when:
 //   member   — the fence is a class member or object property on its own
 //   elision  — the fence leaves part of its code out with `// ...`
 //   output   — the fence shows what the code prints or returns, not code
 //   shape    — the fence states a type or call shape for reading, not a file
-//   scaffold — the fence needs a file the scaffold does not have, or a name an earlier step defines
+//   scaffold — the fence needs a file or a name no scaffold has, or a local it cannot reach
 export const SKIP_REASONS = ['member', 'elision', 'output', 'shape', 'scaffold']
 
 const TS_TAGS = new Set(['ts', 'typescript'])
@@ -136,9 +145,9 @@ function pageLabel(page) {
   return `docs/guides/${page.split(sep).join('/')}`
 }
 
-// The marker's verdict for one fence: compile it, on its own or with the
-// scaffold's names, skip it for a listed reason, or fail it with the message
-// that says what is wrong.
+// The marker's verdict for one fence: compile it, on its own or beside the
+// scaffold, skip it for a listed reason, or fail it with the message that
+// says what is wrong.
 function markerVerdict(meta) {
   if (meta.check === undefined) return { compile: true }
   if (meta.check === 'scaffold') return { compile: true, scaffold: true }
@@ -216,9 +225,10 @@ function readPageFences(guidesRoot, page) {
     if (!file) return
     const path =
       lastIndexOfFile.get(file) === index ? file : file.replace(TS_FILE, `.earlier-${index}.$1`)
+    fence.projectDir = projectDir
     fence.projectPath = join(projectDir, path)
   })
-  return { fences, unread }
+  return { fences, unread, projectDir }
 }
 
 // ── One program over every page ────────────────────────────────────
@@ -263,18 +273,22 @@ function compilerHost(options, virtualFiles) {
   return host
 }
 
+const WHOLE_FILE = { start: 0, end: Number.POSITIVE_INFINITY, lines: 0 }
+
 function flatMessage(diagnostic) {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').replace(/\s+/g, ' ').trim()
 }
 
 // A diagnostic's line in its fence's file, counted from zero, plus the
 // markdown line of the fence's first body line, is its line in the page.
-function fenceDiagnostic(fence, sourceFile, diagnostic) {
-  const lineInFile =
-    diagnostic.start === undefined
-      ? 0
-      : sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line
-  const line = fence.bodyLine + lineInFile
+// `body` says where the fence's text sits in its file: after the locals of a
+// scaffold file, when the fence is at one, and before the line that
+// re-exports the rest of that file.
+function fenceDiagnostic(fence, sourceFile, diagnostic, body = WHOLE_FILE) {
+  const start = diagnostic.start ?? body.start
+  const lineInFile = sourceFile.getLineAndCharacterOfPosition(start).line - body.lines
+  const line =
+    start < body.start || start > body.end ? fence.fenceLine : fence.bodyLine + lineInFile
   const code = `TS${diagnostic.code}`
   const message = flatMessage(diagnostic)
   return { page: fence.page, line, code, message, text: `${fence.page}:${line} ${code} ${message}` }
@@ -299,10 +313,16 @@ function importedSpecifiers(sourceFile) {
 }
 
 // Why a reader's project could not import the specifier, or null when it
-// could: a relative path, Node's built-ins, the package itself and
-// READER_PACKAGES resolve; `#src/` and every other package do not.
-function importRefusal(specifier, packageName) {
-  if (specifier.startsWith('.') || isBuiltin(specifier)) return null
+// could: a relative path inside the page's project, Node's built-ins, the
+// package itself and READER_PACKAGES resolve; a relative path that leaves the
+// project, `#src/` and every other package do not.
+function importRefusal(specifier, packageName, fence) {
+  if (specifier.startsWith('.')) {
+    const target = resolve(dirname(fence.projectPath), specifier)
+    if (target.startsWith(fence.projectDir + sep)) return null
+    return `imports '${specifier}', a path that leaves the page's project: a reader's project has no file there`
+  }
+  if (isBuiltin(specifier)) return null
   if (specifier.startsWith('#src/')) {
     return `imports '${specifier}': #src/ resolves only inside this repository, a reader imports '${packageName}' and its subpaths`
   }
@@ -312,12 +332,16 @@ function importRefusal(specifier, packageName) {
   return `imports '${name}', which is not a package a reader's project has: add it to READER_PACKAGES in docs/scripts/check-fences.mjs only if a page tells the reader to install it`
 }
 
-function importFailures(fence, sourceFile, packageName) {
+function importFailures(fence, sourceFile, packageName, body = WHOLE_FILE) {
+  const inBody = (node) => node.getStart() >= body.start && node.getStart() <= body.end
   return importedSpecifiers(sourceFile).flatMap((specifier) => {
-    const refusal = importRefusal(specifier.text, packageName)
+    if (!inBody(specifier)) return []
+    const refusal = importRefusal(specifier.text, packageName, fence)
     if (!refusal) return []
     const line =
-      fence.bodyLine + sourceFile.getLineAndCharacterOfPosition(specifier.getStart()).line
+      fence.bodyLine +
+      sourceFile.getLineAndCharacterOfPosition(specifier.getStart()).line -
+      body.lines
     return [
       {
         page: fence.page,
@@ -352,11 +376,136 @@ function selectPages(guidesRoot, { guide, chapter }) {
   return pages
 }
 
-// One program over the given fences' files, with `extraRoots` beside them.
-function buildProgram(options, fences, extraRoots = []) {
+// ── The scaffolded project ─────────────────────────────────────────
+
+let scaffoldModel
+
+// The declaration files under scaffold/, each with the path its template has
+// in a scaffolded project and the text of its module-level locals.
+function readScaffoldModel() {
+  if (scaffoldModel) return scaffoldModel
+  const files = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.name.endsWith('.d.ts')) files.push(full)
+    }
+  }
+  walk(SCAFFOLD_DIR)
+  scaffoldModel = files.sort().map((full) => {
+    const text = readFileSync(full, 'utf8')
+    const marker = LOCALS_MARKER.exec(text)
+    return {
+      path: relative(SCAFFOLD_DIR, full).replace(/\.d\.ts$/, '.ts'),
+      text,
+      locals: marker ? text.slice(marker.index + marker[0].length) : ''
+    }
+  })
+  return scaffoldModel
+}
+
+function bindingNames(name) {
+  if (ts.isIdentifier(name)) return [name.text]
+  return name.elements.flatMap((element) =>
+    ts.isOmittedExpression(element) ? [] : bindingNames(element.name)
+  )
+}
+
+// The names a top-level statement declares or imports.
+function statementNames(statement) {
+  if (ts.isImportDeclaration(statement)) {
+    const clause = statement.importClause
+    if (!clause) return []
+    const names = clause.name ? [clause.name.text] : []
+    const bindings = clause.namedBindings
+    if (bindings && ts.isNamespaceImport(bindings)) names.push(bindings.name.text)
+    if (bindings && ts.isNamedImports(bindings))
+      names.push(...bindings.elements.map((element) => element.name.text))
+    return names
+  }
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations.flatMap((declaration) =>
+      bindingNames(declaration.name)
+    )
+  }
+  return statement.name && ts.isIdentifier(statement.name) ? [statement.name.text] : []
+}
+
+// The module-level locals of a scaffold file that a fence at that file has in
+// scope: each one but those the fence declares or imports itself, as a
+// reader's edit replaces them. A local of a function is never among them.
+function localsPrelude(locals, fenceBody) {
+  if (!locals) return ''
+  const fenceFile = ts.createSourceFile('fence.ts', fenceBody, ts.ScriptTarget.Latest, true)
+  const own = new Set(fenceFile.statements.flatMap(statementNames))
+  const localsFile = ts.createSourceFile('locals.ts', locals, ts.ScriptTarget.Latest, true)
+  const kept = localsFile.statements.filter(
+    (statement) =>
+      !ts.isExportDeclaration(statement) && !statementNames(statement).some((name) => own.has(name))
+  )
+  return kept.map((statement) => `${statement.getText(localsFile)}\n`).join('')
+}
+
+function relativeSpecifier(fromFile, toFile) {
+  const path = relative(dirname(fromFile), toFile).split(sep).join('/').replace(TS_FILE, '.js')
+  return path.startsWith('.') ? path : `./${path}`
+}
+
+// The files of each page's project with the scaffold beside its fences: the
+// scaffold model, copied under SCAFFOLD_COPY, and at each template path a
+// file that re-exports the copy. A fence at a template path is that file as
+// the reader edits it: the template's locals in scope before the fence, the
+// template's other exports re-exported after it. Returns the files and, for
+// each such fence, where its text sits in its file.
+function scaffoldProjectFiles(fences) {
+  const model = readScaffoldModel()
+  const files = new Map()
+  const bodies = new Map()
+  const fenceAt = new Map(fences.map((fence) => [fence.projectPath, fence]))
+  for (const projectDir of new Set(fences.map((fence) => fence.projectDir))) {
+    for (const file of model) {
+      const copy = join(projectDir, SCAFFOLD_COPY, file.path)
+      const at = join(projectDir, file.path)
+      files.set(copy, file.text)
+      const reexport = `export * from '${relativeSpecifier(at, copy)}'\n`
+      const fence = fenceAt.get(at)
+      if (!fence) {
+        files.set(at, reexport)
+        continue
+      }
+      const prelude = localsPrelude(file.locals, fence.body)
+      const text = `${prelude}${fence.body}\n`
+      bodies.set(at, {
+        start: prelude.length,
+        end: text.length - 1,
+        lines: prelude.split('\n').length - 1
+      })
+      files.set(at, `${text}${reexport}`)
+    }
+  }
+  return { files, bodies }
+}
+
+// ── One program over every page ────────────────────────────────────
+
+// One program over the given fences' files, with the scaffold beside them
+// when `scaffold` is set. Returns the program and where each fence's text
+// sits in a file that holds more than the fence.
+function buildProgram(options, fences, { scaffold = false } = {}) {
   const virtualFiles = new Map(fences.map((fence) => [fence.projectPath, `${fence.body}\n`]))
+  let bodies = new Map()
+  let copies = []
+  if (scaffold) {
+    const project = scaffoldProjectFiles(fences)
+    for (const [file, text] of project.files) virtualFiles.set(file, text)
+    bodies = project.bodies
+    copies = [...project.files.keys()].filter((file) =>
+      file.startsWith(join(fences[0].projectDir, SCAFFOLD_COPY) + sep)
+    )
+  }
   const program = ts.createProgram({
-    rootNames: [...virtualFiles.keys(), ...extraRoots],
+    rootNames: [...virtualFiles.keys()],
     options,
     host: compilerHost(options, virtualFiles)
   })
@@ -368,7 +517,21 @@ function buildProgram(options, fences, extraRoots = []) {
       `The compiler options are refused: TS${diagnostic.code} ${flatMessage(diagnostic)}`
     )
   }
-  return program
+  // The scaffold model itself compiles, or every fence that leans on it
+  // would be checked against a broken project.
+  for (const file of copies) {
+    const sourceFile = program.getSourceFile(file)
+    const [diagnostic] = [
+      ...program.getSyntacticDiagnostics(sourceFile),
+      ...program.getSemanticDiagnostics(sourceFile)
+    ]
+    if (diagnostic) {
+      throw new Error(
+        `The scaffold model does not compile: ${relative(fences[0].projectDir, file)} TS${diagnostic.code} ${flatMessage(diagnostic)}`
+      )
+    }
+  }
+  return { program, bodies }
 }
 
 /**
@@ -376,7 +539,7 @@ function buildProgram(options, fences, extraRoots = []) {
  * `guide` names its slug, of one chapter when `chapter` names its folder.
  * Returns the counts — `fences`, `compiled` (compiled on its own with no
  * diagnostic), `compiledWithScaffold` (marked `check=scaffold` and compiled
- * with the scaffold's names and no diagnostic), `marked` by reason and
+ * beside the scaffold and no diagnostic), `marked` by reason and
  * `markedTotal`, and `failing` (fences with at least one failure) — and
  * every failure, ordered by page and line.
  */
@@ -415,10 +578,10 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
   if (compiledFences.length > 0) {
     const options = compilerOptions()
     const { name: packageName } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'))
-    // A fence on its own is compiled without the scaffold's names; a fence
-    // marked check=scaffold is compiled in a second program that holds every
+    // A fence on its own is compiled without the scaffold; a fence marked
+    // check=scaffold is compiled in a second program that holds every
     // compiled fence of its page, so it still reaches its siblings, and the
-    // declarations of scaffold-names.d.ts.
+    // scaffolded project beside them.
     const programOf = new Map()
     const ownProgram = buildProgram(options, compiledFences)
     const scaffoldPages = new Set(
@@ -429,21 +592,22 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
         ? buildProgram(
             options,
             compiledFences.filter((fence) => scaffoldPages.has(fence.page)),
-            [SCAFFOLD_NAMES_FILE]
+            { scaffold: true }
           )
         : null
     for (const fence of compiledFences) {
       programOf.set(fence, fence.meta.check === 'scaffold' ? scaffoldProgram : ownProgram)
     }
     for (const fence of compiledFences) {
-      const program = programOf.get(fence)
+      const { program, bodies } = programOf.get(fence)
       const sourceFile = program.getSourceFile(fence.projectPath)
+      const body = bodies.get(fence.projectPath)
       const fenceFailures = [
-        ...importFailures(fence, sourceFile, packageName),
+        ...importFailures(fence, sourceFile, packageName, body),
         ...[
           ...program.getSyntacticDiagnostics(sourceFile),
           ...program.getSemanticDiagnostics(sourceFile)
-        ].map((diagnostic) => fenceDiagnostic(fence, sourceFile, diagnostic))
+        ].map((diagnostic) => fenceDiagnostic(fence, sourceFile, diagnostic, body))
       ]
       failures.push(...fenceFailures)
       if (fenceFailures.length > 0) failingFences.add(fence)
@@ -475,7 +639,7 @@ function summaryLine(result) {
   const byReason = SKIP_REASONS.map((reason) => `${reason} ${result.marked[reason] ?? 0}`).join(
     ', '
   )
-  return `${result.fences} fences: ${result.compiled} compiled, ${result.compiledWithScaffold} compiled with the scaffold's names, ${result.markedTotal} marked (${byReason}), ${result.failing} failing`
+  return `${result.fences} fences: ${result.compiled} compiled, ${result.compiledWithScaffold} compiled with the scaffold, ${result.markedTotal} marked (${byReason}), ${result.failing} failing`
 }
 
 function main() {

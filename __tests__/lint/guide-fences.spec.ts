@@ -279,38 +279,120 @@ describe('the guide fence check', () => {
   })
 
   test(
-    "a fence marked check=scaffold compiles against the scaffold's declared names and still fails on a wrong option",
+    'a fence marked check=scaffold imports what the scaffold exports and still fails on a wrong option',
     () => {
-      const registry = (modelsKey: string, meta: string) =>
+      const appRegistry = (option: string, meta: string, withImport = true) =>
         page(
-          `\`\`\`ts file=src/registry.ts${meta}`,
-          "import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'",
+          `\`\`\`ts file=src/registries/app-registry.ts${meta}`,
+          "import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'",
+          withImport ? "import { MODEL_CLASSES } from '../models/index.js'" : '',
           '',
-          'export const toolRegistry = new ToolRegistry({',
-          '  toolClasses: DATA_TOOL_CLASSES,',
-          `  ${modelsKey}: MODEL_CLASSES,`,
-          '  createApiClient',
+          'export const appRegistry = createDefaultAppRegistry({',
+          `  ${option}: MODEL_CLASSES,`,
+          "  namespace: 'bookshelf'",
           '})',
           '```'
         )
       const guidesRoot = guidesFixture({
-        '04-tools/scaffold-names.md': registry('models', ' check=scaffold'),
-        '04-tools/wrong-option.md': registry('modelClasses', ' check=scaffold'),
-        '04-tools/no-scaffold.md': registry('models', '')
+        '05-apps/scaffold-export.md': appRegistry('modelClasses', ' check=scaffold'),
+        '05-apps/wrong-option.md': appRegistry('models', ' check=scaffold'),
+        '05-apps/not-global.md': appRegistry('modelClasses', ' check=scaffold', false),
+        '05-apps/no-scaffold.md': appRegistry('modelClasses', '')
       })
 
       const result = checkGuideFences({ guidesRoot })
 
       expect(result.failures.map((failure) => failure.text)).toEqual([
-        expect.stringMatching(/^docs\/guides\/04-tools\/no-scaffold\.md:6 TS2304 .*MODEL_CLASSES/),
         expect.stringMatching(
-          /^docs\/guides\/04-tools\/no-scaffold\.md:7 TS18004 .*createApiClient/
+          /^docs\/guides\/05-apps\/no-scaffold\.md:3 TS2307 .*'\.\.\/models\/index\.js'/
         ),
-        expect.stringMatching(
-          /^docs\/guides\/04-tools\/wrong-option\.md:6 TS(2353|2561) .*modelClasses/
-        )
+        expect.stringMatching(/^docs\/guides\/05-apps\/not-global\.md:6 TS2304 .*MODEL_CLASSES/),
+        expect.stringMatching(/^docs\/guides\/05-apps\/wrong-option\.md:6 TS(2353|2561) .*'models'/)
       ])
       expect(result.compiledWithScaffold).toBe(1)
+      expect(result.compiled).toBe(0)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a local of a scaffold file is in scope only for a fence at that file',
+    () => {
+      const mcpConfig = (file: string) =>
+        page(
+          `\`\`\`ts file=${file} check=scaffold`,
+          "import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'",
+          '',
+          'export const mcpConfig = {',
+          "  name: 'bookshelf',",
+          '  createServer: (request: McpServerRequest) =>',
+          "    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })",
+          '}',
+          '```'
+        )
+      const guidesRoot = guidesFixture({
+        '07-auth-and-transport/at-config.md':
+          mcpConfig('src/config.ts') +
+          page(
+            '',
+            '```ts file=src/servers/remote.ts check=scaffold',
+            "import { HttpServer } from '@mcp-rune/mcp-rune/server'",
+            "import { createOAuthService, mcpConfig } from '../config.js'",
+            '',
+            'await new HttpServer({',
+            '  port: 3000,',
+            "  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),",
+            '  mcp: mcpConfig',
+            '}).start()',
+            '```'
+          ),
+        '07-auth-and-transport/elsewhere.md': mcpConfig('src/servers/mcp.ts'),
+        '04-tools/function-local.md': page(
+          '```ts file=src/tools/index.ts check=scaffold',
+          "import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'",
+          '',
+          'export const registry = new ToolRegistry({',
+          '  toolClasses: DATA_TOOL_CLASSES,',
+          '  models: {},',
+          '  createApiClient',
+          '})',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(
+          /^docs\/guides\/04-tools\/function-local\.md:7 TS18004 .*createApiClient/
+        ),
+        expect.stringMatching(
+          /^docs\/guides\/07-auth-and-transport\/elsewhere\.md:7 TS(18004|2304|2552) .*'toolRegistry'/
+        )
+      ])
+      expect(result.compiledWithScaffold).toBe(2)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    "a relative import that leaves the page's project fails",
+    () => {
+      const guidesRoot = guidesFixture({
+        '02-the-model/defining-a-model.md': page(
+          '```ts file=src/book.ts',
+          "import { BaseModel } from '../../../../src/index.js'",
+          '',
+          'export class Book extends BaseModel {}',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:2 .*leaves/)
+      ])
       expect(result.compiled).toBe(0)
     },
     COMPILE_TIMEOUT
@@ -323,6 +405,7 @@ describe('the guide fence check', () => {
         '04-tools/registry.md': page(
           '```ts file=src/registry.ts check=scaffold',
           "import { DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'",
+          "import { MODEL_CLASSES } from './models/index.js'",
           '',
           'export const toolRegistry = new ToolRegistry({',
           '  toolClasses: DATA_TOOL_CLASSES,',
@@ -336,7 +419,7 @@ describe('the guide fence check', () => {
 
       expect(result.failures.map((failure) => failure.text)).toEqual([
         expect.stringMatching(
-          /^docs\/guides\/04-tools\/registry\.md:4 TS(2304|2552) .*'ToolRegistry'/
+          /^docs\/guides\/04-tools\/registry\.md:5 TS(2304|2552) .*'ToolRegistry'/
         )
       ])
     },
