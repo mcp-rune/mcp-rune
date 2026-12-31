@@ -544,7 +544,8 @@ test("a selection sent while a load error arrives leaves the view's controls dis
     'btn-clear-filters': true,
     'btn-apply-filters': true
   })
-  expect(screen.getByRole('alert').textContent).toBe('The list could not be read')
+  // The load error first; the selection stored, said at once, under it.
+  expect(alertLines(view)).toEqual(['The list could not be read', '1 Book selected'])
 })
 
 test('a record whose id is not a plain identifier is never sent as the user', async () => {
@@ -593,6 +594,13 @@ const LOAD_ERROR = 'The list could not be read'
 /** What the status bar shows as an alert, or null when it shows none. */
 const alertText = (view: MountedView) =>
   view.document.querySelector('[role="alert"]')?.textContent || null
+/** The lines of the view's alert, first to last, or none when there is no alert. */
+const alertLines = (view: MountedView) => {
+  const alert = view.document.querySelector('[role="alert"]')
+  if (!alert) return []
+  const lines = [...alert.children].map((line) => line.textContent)
+  return lines.length > 0 ? lines : [alert.textContent]
+}
 /** The controls a load error disabled that are disabled still. */
 const loadDisabled = (view: MountedView) =>
   view.document.querySelectorAll('[data-mr-load-disabled]').length
@@ -986,8 +994,9 @@ describe('a status raised while a load error stands is shown once the content is
     await view.sendToolResult(failure(LOAD_ERROR))
     answer()
     await settle()
-    // While the load error stands, it is what the status bar says.
-    expect(alertText(view)).toBe(LOAD_ERROR)
+    // At once, as a second line: the load error stays the first, and the alert.
+    expect(alertLines(view)).toEqual([LOAD_ERROR, 'Asked to show Dune'])
+    expect(loadDisabled(view)).toBeGreaterThan(0)
 
     await view.sendToolResult(jsonResult(FIND))
     await screen.findByRole('cell', { name: 'Dune' })
@@ -1012,7 +1021,7 @@ describe('a status raised while a load error stands is shown once the content is
     await view.sendToolResult(failure(LOAD_ERROR))
     host.calls[0]!.answer(SELECTED)
     await settle()
-    expect(alertText(view)).toBe(LOAD_ERROR)
+    expect(alertLines(view)).toEqual([LOAD_ERROR, '1 Book selected'])
 
     await view.sendToolResult(jsonResult(FIND))
     await screen.findByRole('cell', { name: 'Dune' })

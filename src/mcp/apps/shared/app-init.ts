@@ -104,10 +104,10 @@ export function initApp(
 // draw of the view's content ends it (`drawContent`), whoever fetched the
 // data: the host's delivered result, or the view's own fetch of a page, a
 // filter, a search or a refresh. A helper tool's answer (a select, a remove,
-// a workflow's launch) never ends it: its failure is a line under the
-// alert, its success or any other status is kept and shown once the content
-// is drawn, and clearing the status bar leaves the alert, so a view whose
-// controls a load error disabled always says why.
+// a workflow's launch) never ends it: its answer, a failure or a success, is
+// said at once as a line under the alert, a success is said again once the
+// content is drawn, and clearing the status bar leaves the alert, so a view
+// whose controls a load error disabled always says why.
 
 /** The message of the load error that stands, or null when the view's content is loaded. */
 let loadError: string | null = null
@@ -213,6 +213,10 @@ function showHeaderIcon(): void {
 /**
  * Show a message in the status bar, the live region `initApp` made of it. An
  * error is announced as an alert; any other message as a polite status.
+ * While a load error stands, every message is a second line under it, the
+ * alert unchanged and the controls still disabled, a later line replacing an
+ * earlier one; the latest message that is not an error is shown again, as
+ * itself, once the content is drawn (`drawContent`).
  */
 export function showStatus(
   statusBar: HTMLElement,
@@ -220,14 +224,10 @@ export function showStatus(
   type: StatusType = 'info'
 ): void {
   if (loadError !== null) {
-    // The load error stays the alert: other news waits for the content, the
-    // latest of it replacing the one before, and a failure is a line under
-    // the alert, which replaces what waited.
-    if (type !== 'error') {
-      deferred = { message, type }
-      return
-    }
-    deferred = null
+    // The load error stays the alert and its first line; the message is said
+    // at once as the second. Other news than a failure is kept for the draw,
+    // the latest replacing the one before; a failure replaces what was kept.
+    deferred = type === 'error' ? null : { message, type }
     const line = (text: string) => {
       const div = document.createElement('div')
       div.textContent = text
