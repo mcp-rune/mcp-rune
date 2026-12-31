@@ -93,7 +93,7 @@ static {
 }
 ```
 
-**Key principle**: The model's `attributes` is the single source of truth. `derivePromptSchema()` reads `type`, `description`, `examples`, `enumValues`, `enumDescriptions`, `default`, `validation`, `conditional`, and `required` from the model and assembles them into `fieldDefinitions`.
+**Key principle**: The model's `attributes` is the single source of truth. `derivePromptSchema()` reads `type`, `description`, `examples`, `enumValues`, `enumDescriptions`, `default`, `validation`, `format`, `max`, `completion` and `required` from the model and assembles them into `fieldDefinitions`; it never reads a `conditional`, which a prompt's own field overrides carry.
 
 ## Layer 2: Grouping
 
@@ -343,7 +343,7 @@ PromptContentBuilder.for(PromptClass, 'model_name')
 
 ## Composing a prompt's content
 
-A prompt's `promptContent` is a builder pipeline. Domain text enters through `.add()`, and everything derivable from the model comes from one builder call:
+A prompt's `promptContent` is a builder pipeline. Domain text enters through `.add()`, and everything derivable from the model and the prompt's static declarations comes from builder calls, `.standard()`, `.toolUsage()` and `.attributeReference()`; `.toolUsage()` reads the prompt's `static toolUsage`, not the model:
 
 ```js file=examples/prompt-derivation-framework-guide-09.js
 import { PromptContentBuilder } from '@mcp-rune/mcp-rune/prompts'
@@ -378,7 +378,7 @@ Classify each piece of content:
 | Category | Description | Action |
 | --- | --- | --- |
 | **A: Auto-generatable** | Summary templates, attribute references | Use `.summary()`, `.attributeReference()` |
-| **B: Config-generatable** | Section documentation, enum tables | Use `.allSections()` or `.section()`, enrich `content.notes` |
-| **C: Custom** | Intro text, tool usage, domain-specific logic | Keep as `.add()` calls |
+| **B: Config-generatable** | Section documentation, enum tables, tool usage | Use `.allSections()` or `.section()`, enrich `content.notes`; declare `static toolUsage` and call `.toolUsage()` |
+| **C: Custom** | Intro text, domain-specific logic | Keep as `.add()` calls |
 
 **Rule of thumb**: If the content depends only on `fieldDefinitions`, `fieldGroups`, or `sections`, it's auto-generatable. If it requires runtime state or domain knowledge, keep it as `.add()`.

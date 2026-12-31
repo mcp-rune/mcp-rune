@@ -167,7 +167,7 @@ The most common type. Tell the LLM which tool to call and provide example argume
   tool: 'find_records',
   toolArgs: {
     model: 'theme',
-    search: { name: '<topic_name>' }
+    filters: { name: '<topic_name>' }
   },
   tips: [
     'Common themes: "Software Engineering", "Machine Learning", "DevOps"',
@@ -186,7 +186,7 @@ The most common type. Tell the LLM which tool to call and provide example argume
   tool: 'find_records',
   toolArgs: {
     model: 'theme',
-    search: { name: '<topic_name>' }
+    filters: { name: '<topic_name>' }
   },
   tips: [
     'Common themes: "Software Engineering", "Machine Learning", "DevOps"',
@@ -337,7 +337,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 2,
   title: 'Fetch themes',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
   tips: ['...']
@@ -345,7 +345,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
   dependsOn: [],
@@ -357,7 +357,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 2,
   title: 'Fetch themes',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
   tips: ['...']
@@ -365,7 +365,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
   dependsOn: [],
@@ -444,7 +444,7 @@ Data tools and app tools occupy overlapping semantic space:
 
 | Data tool        | App tool         | Shared semantics              |
 | ---------------- | ---------------- | ----------------------------- |
-| `list_models`    | `find_model_app` | "list", "show", "browse"      |
+| `find_records`   | `find_model_app` | "list", "show", "browse"      |
 | `search_records` | `find_model_app` | "search", "find", "filter"    |
 | `find_records`   | `show_model_app` | "view", "see", "show details" |
 
@@ -454,14 +454,14 @@ The LLM treats `_app` tools as strictly better (same data + visual UI), so it wi
 
 **1. Use data tools in workflow steps, not `_app` tools.**
 
-Data tools (`list_models`, `search_records`, `find_records`) return raw JSON for programmatic use. App tools (`find_model_app`, `show_model_app`, `view_selection_app`) render interactive MCP Apps. Workflows need data, not UI.
+Data tools (`find_records`, `search_records`) return raw JSON for programmatic use. App tools (`find_model_app`, `show_model_app`, `view_selection_app`) render interactive MCP Apps. Workflows need data, not UI.
 
 ```js file=examples/workflow-creation-guide-09.js
 // WRONG — opens an interactive table when you just need the data
 tool: 'find_model_app'
 
 // CORRECT — returns raw JSON for the LLM to process
-tool: 'list_models'
+tool: 'find_records'
 ```
 
 ```ts file=examples/workflow-creation-guide-09.ts
@@ -469,7 +469,7 @@ tool: 'list_models'
 tool: 'find_model_app'
 
 // CORRECT — returns raw JSON for the LLM to process
-tool: 'list_models'
+tool: 'find_records'
 ```
 
 **2. Step descriptions must use data-tool vocabulary, not app-tool vocabulary.**
@@ -746,7 +746,7 @@ The `plan_id` integrates with the MCP client's changeset system — a human-in-t
 
 When mutations include a `plan_id`, the MCP client groups them in the changeset panel so the user can approve or reject the entire plan with one click. The contract is minimal: MCP servers include `plan_id` as a top-level tool argument, and the MCP client reads it — no coordination or shared state required.
 
-`preview_mutation_plan` is a built-in local tool provided by the MCP client — all connected MCP servers get it for free without any registration.
+The package registers no `preview_mutation_plan` tool. A step that names it needs a client that provides one; the package only accepts the `plan_id` it returns, as an optional argument of `create_model`, `update_model`, `delete_model` and `bulk_action_models`.
 
 ## Registration
 
@@ -814,7 +814,7 @@ export function createDomainRegistry() {
 - [ ] `models` lists all models the workflow touches
 - [ ] Steps have sequential `order` values starting from 1
 - [ ] Each step has a clear `title` (short) and `description` (what the LLM should do)
-- [ ] Data-fetching steps use data tools (`list_models`, `search_records`, `find_records`), not `_app` tools
+- [ ] Data-fetching steps use data tools (`find_records`, `search_records`), not `_app` tools
 - [ ] Step descriptions use data-tool vocabulary ("fetch", "retrieve") — not "browse", "display", "view"
 - [ ] Data-fetching steps that need ALL records use `exhaustive: true`
 - [ ] Steps that loop per page use `loopGroup` with a shared group ID (adjacent steps only)

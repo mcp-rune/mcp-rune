@@ -158,8 +158,8 @@ When a section contains multiple groups (`groups: ['group_a', 'group_b']`), each
 
 - `context` defaults to title-cased group name if absent (`snake_case_name` → "Snake Case Name")
 - Groups without `content` render just a heading and field table (no intro/notes)
-- Single-group sections are completely unchanged — they read from `section.content` as before
-- `context` and `content` on fieldGroups are ignored by `StatefulFormStrategy` (no breaking changes to validation)
+- Single-group sections read from `section.content`
+- `context` and `content` on fieldGroups are ignored by `StatefulFormStrategy`, which validates the same either way
 
 ## Defining fieldGroups (simplified)
 

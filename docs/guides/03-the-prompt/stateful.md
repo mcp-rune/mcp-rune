@@ -210,7 +210,7 @@ Rendering helpers are generator functions reached through `PromptContentBuilder`
 | `getStrategyIntro()` | Strategy-appropriate intro fragment for `static description` |
 | `getSectionForGroup(groupName)` | Reverse lookup: section for a fieldGroup |
 | `getDefaults()` | Default values across all field definitions |
-| `toFormSchema()` | Transport-safe schema serialization for `prompts/getFormSchema` |
+| `toFormSchema()` | Transport-safe schema serialization, which the prompt registry's `getFormSchema` returns |
 
 Everything rendered — flow diagram, guidance, section docs, tool usage, attribute reference — comes from builder steps:
 
