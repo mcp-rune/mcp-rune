@@ -130,13 +130,11 @@ createServer({
 })
 ```
 
-The key is your choice — log lines reference it, and you'll use it again in client code that talks to the extension's tools. Built-in extensions document their conventional key (Center-of-Control uses `centerOfControl`).
-
 The key is your choice: log lines reference it. Built-in extensions document their conventional key (`centerOfControl`).
 
 ## Capability requirements
 
-`requires` lists capabilities the host must have configured. The only one is `'apps'`: the host must have an `AppRegistry`. If an extension declares `requires: ['apps']` and the host has none, registration **throws at boot**, before the server accepts connections. Omit `requires` only if you neither register tools nor read state; declare it whenever you call `registerTool`, `getApp` or `setFormSubmitMode`, since all three act on the `AppRegistry`.
+`requires` lists capabilities the host must have configured. The only one is `'apps'`: the host must have an `AppRegistry`. `createServer` does not read the field. What fails at boot is the `appRegistry` check itself: any non-empty `toolFlowExtensions` without an `appRegistry` throws before the server accepts connections, whatever `requires` says. Declare `requires: ['apps']` whenever you call `registerTool`, `getApp` or `setFormSubmitMode`, since all three act on the `AppRegistry`; it states the dependency and changes nothing at runtime.
 
 ## The context methods
 

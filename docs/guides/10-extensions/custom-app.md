@@ -2,7 +2,7 @@
 
 # Writing a Custom MCP App
 
-`createDefaultAppRegistry` returns the seven bundled **MCP App tools**: `new_model_app`, `edit_model_app`, `find_model_app`, `show_model_app`, `pick_model_app`, `multi_pick_model_app` and `view_selection_app`. `createWorkflowPanelApp` builds an eighth, `workflow_panel_app`, which you register yourself. They share the [kind taxonomy](../02-the-model/attributes-and-kinds.md), the renderer registry in `apps/shared/kind-renderers.ts`, the form-schema generator, the selection store and theming.
+`createDefaultAppRegistry` returns the seven bundled **MCP App tools**: `new_model_app`, `edit_model_app`, `find_model_app`, `show_model_app`, `pick_model_app`, `multi_pick_model_app` and `view_selection_app`, together with the selection tools their views call (`get_selection`, `add_to_selection`, `remove_from_selection`, `clear_selection`, `materialize_selection`). `createWorkflowPanelApp` returns two definitions you register yourself: `workflow_panel_app` and its app-only data tool `workflow_panel_app_data`. They share the [kind taxonomy](../02-the-model/attributes-and-kinds.md), the renderer registry in `apps/shared/kind-renderers.ts`, the form-schema generator, the selection store and theming.
 
 > **Projection-layer rule.** App handlers consume only the `DataLayer` interface: `context.dataLayer` is the single data-access seam, and handlers never receive `searchClient`, `apiClient` or a concrete adapter. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
 

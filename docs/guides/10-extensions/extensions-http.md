@@ -142,8 +142,6 @@ Extensions mount **after** the built-in OAuth router and the status router, and 
 
 Consequences:
 
-- An extension that registers `/oauth/client-metadata.json` will **never** be reached — the built-in OAuth router matches first.
-- An extension that registers `/mcp` cannot take over MCP traffic: the transport endpoint is mounted after extensions and authenticates before them, so the MCP transport is protected.
 - Two extensions registering the same path: the one declared first in the object wins.
 
 ## A worked example

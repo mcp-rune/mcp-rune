@@ -67,7 +67,7 @@ The data path: HTTP transport, response normalization, model-aware CRUD, project
 | **`SearchRequestShaper`** | Filter shaping: turn `filters: { author_id: 7 }` into Ransack `q[author_id_eq]=7` or Elasticsearch `term: { author_id: 7 }`. | [Custom Search Adapter](../06-the-three-layers-up-close/search-request-shaper.md) |
 | **Kinds (`KindDescriptor` + `KindRenderHint`)** | Attribute taxonomy: parse/serialize/toInput/fromInput/describe/validate. Drives forms, prompts, summaries, and display. Extend via `AppRegistry({ kinds })`. | [Attribute Kinds](../02-the-model/attributes-and-kinds.md) |
 
-The composition is `DataLayer ← ModelService ← (ApiClient, BaseConvention)`. For text search and typeahead, the `search` extension ships a `SearchEnabledDataLayer` decorator that composes a `SearchService` and implements `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` on the `DataLayer` interface; `AppRegistry` wraps the factory output automatically. Kinds are orthogonal: they describe attribute values, not transport.
+The composition is `DataLayer ← ModelService ← (ApiClient, BaseConvention)`. For text search and typeahead, the `search` extension ships a `SearchEnabledDataLayer` decorator that composes a `SearchService` and implements `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` on the `DataLayer` interface; `ToolRegistry` wraps the factory output automatically, and the apps use that data layer. Kinds are orthogonal: they describe attribute values, not transport.
 
 > **Projection-layer rule.** Tools, apps, prompts and domain workflows consume only the `DataLayer` interface, never `SearchService`, `ApiClient` or `ModelService` directly. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
 
@@ -102,12 +102,12 @@ For "I want to do X, which seam?", start at the [extension recipes](./extension-
 
 Multiple extensions coexist in one server:
 
-- **`HttpExtension`s** are keyed by user-chosen names in the `extensions` map. They register routes on a `pathPrefix` you control. Two extensions on different prefixes don't conflict; on the same prefix, ordering matters (first-registered wins). See [Authoring Extensions](./authoring-extensions.md) for the assembly contract.
+- **`HttpExtension`s** are keyed by user-chosen names in the `extensions` map. Every extension's router is mounted under the one `pathPrefix` the `HttpServer` was given. Two extensions that register the same path conflict, and the first registered wins. See [Authoring Extensions](./authoring-extensions.md) for the assembly contract.
 - **`ApiExtension`s** are keyed in `apiExtensions` on `ToolRegistry`. They contribute MCP tools and `ModelService` mixins; tool names must be unique, mixins are merged in registration order.
 - **`ToolFlowExtension`s** are keyed in `toolFlowExtensions` on the server factory. They register app tools and can call `setFormSubmitMode` and `provideContext`. If two extensions set the submit mode, last-write-wins — typically you compose Center-of-Control with auxiliary extensions, not with each other. See [Tool Flow Extension](./tool-flow-extension.md).
 - **`provideContext`** is additive. Two extensions can each contribute a context key as long as the keys differ. The context bag is passed to every app tool's `handleToolCall`.
 
-Capability declarations (`requires: ['apps']`) are validated **at boot**, before the server accepts connections: an extension that needs `apps` on a host with no `AppRegistry` refuses to start. Failures are loud and early on purpose.
+Boot-time checks are loud and early on purpose: an `HttpExtension` that declares `requires: ['oauth']` on a host without an `OAuthService` refuses to start, and `createServer` throws when `toolFlowExtensions` are given without an `appRegistry`.
 
 ## Conventions
 
@@ -115,7 +115,7 @@ Every seam follows the same shape:
 
 1. **Typed interface or base class.** The contract is in the codebase (`DataLayer`, `BaseConvention`, `ToolFlowExtension`, `ApiClient`, `KindDescriptor`).
 2. **Single registration point.** No discovery, auto-loading or plugin scanning: you pass your extension to the relevant registry.
-3. **Opt-in capabilities.** Extensions declare what they need (`requires: ['apps']`) and the host validates at boot.
+3. **Opt-in capabilities.** `HttpExtension`s declare what they need (`requires: ['oauth']`) and the host validates it at boot; `ApiExtension` and `ToolFlowExtension` carry the field as a declaration.
 4. **Composable, not subsumed.** Composition adds methods to context bags, prepends to lists or layers decorators, never inheritance chains. The Center-of-Control extension does not subclass `ToolRegistry`; it threads a `FormDataStore` into the context.
 
 If a seam's shape feels wrong, open an issue with a concrete code sample: it is probably misnamed, missing a method, or scoped wrongly.
