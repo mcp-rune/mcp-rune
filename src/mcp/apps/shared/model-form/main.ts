@@ -28,9 +28,11 @@ import {
 } from '../app-init.js'
 import { createApp } from '../apps-client.js'
 import { byId, humanize, required } from '../helpers.js'
+import { hostFormat, onHostFormatChange } from '../host-format.js'
 import { getKindRenderer } from '../kind-renderers.js'
 import { isPlainIdentifier } from '../plain-identifier.js'
 import { type Combobox, comboboxInputId, createCombobox } from './combobox.js'
+import { dayToInput, inputToMoment, momentToInput } from './date-inputs.js'
 
 /** The value of each field, by field name. */
 type FieldValues = Record<string, unknown>
@@ -68,6 +70,9 @@ export async function initModelFormApp(): Promise<void> {
   const edited = new Set<string>() // the fields the user changed since the form was drawn
   const searchables = new Map<string, Combobox>() // the searchable selects, by field
   let visibilityRules: Array<() => void> = [] // re-evaluates each field's visibleWhen
+  // The zone the datetime inputs show their moments in: the host's, or the
+  // browser's when it names none (`date-inputs.ts`).
+  let shownZone: string | undefined
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
@@ -695,6 +700,12 @@ export async function initModelFormApp(): Promise<void> {
             break
           }
 
+          // A moment is the one its wall time names in the zone it is shown in.
+          if (field.type === 'datetime-local') {
+            data[field.name] = inputToMoment(val, shownZone)?.toISOString() ?? val
+            break
+          }
+
           // Route through the bidirectional kind descriptor when the field's
           // model kind is known. Falls back to the legacy number/text coercion
           // when the schema didn't propagate `kind` (e.g. association selects).
@@ -753,6 +764,10 @@ export async function initModelFormApp(): Promise<void> {
         input.checked = val === true || val === 'true'
       } else if (empty) {
         input.value = ''
+      } else if (input.type === 'date') {
+        input.value = dayToInput(val)
+      } else if (input.type === 'datetime-local') {
+        input.value = momentToInput(val, shownZone)
       } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))
@@ -763,6 +778,26 @@ export async function initModelFormApp(): Promise<void> {
     // A prefill fires no event: the fields that depend on one are shown anew here.
     for (const evaluate of visibilityRules) evaluate()
   }
+
+  // ─── Time Zone ───────────────────────────────────────────────────────────
+
+  // The host context was applied on connecting, before any result is drawn.
+  shownZone = hostFormat().timeZone
+
+  // A host that changes its time zone while the form is open: each datetime
+  // input keeps the moment it shows, written as that moment reads in the new
+  // zone, so a field left alone still holds the stored moment.
+  onHostFormatChange(() => {
+    const before = shownZone
+    shownZone = hostFormat().timeZone
+    if (before === shownZone) return
+    for (const input of byId('model-form').querySelectorAll<HTMLInputElement>(
+      'input[type="datetime-local"]'
+    )) {
+      const moment = inputToMoment(input.value, before)
+      if (moment) input.value = momentToInput(moment, shownZone)
+    }
+  })
 
   // ─── Lookups ─────────────────────────────────────────────────────────────
 

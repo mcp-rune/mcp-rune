@@ -214,6 +214,97 @@ test.describe('a backend that refuses the first save with a message naming no fi
   })
 })
 
+/** A book with the day it was published and the moment it was shelved. */
+class DatedBook extends BaseModel {
+  static override api = { endpoint: 'books' }
+  static override attributes = {
+    title: { type: 'string', label: 'Title', required: true },
+    published_on: { type: 'date', label: 'Published' },
+    shelved_at: { type: 'datetime', label: 'Shelved' }
+  }
+}
+
+/**
+ * Dune, published on 1 August 1965, stored as a day with a time and no zone,
+ * which a browser east of UTC reads as the evening before in UTC; shelved at
+ * 23:30 UTC on 1 March 2024, which is the next morning in Kolkata.
+ */
+const DATED_BOOKS = {
+  models: { book: DatedBook },
+  fixtures: {
+    book: {
+      '1': {
+        id: '1',
+        title: 'Dune',
+        published_on: '1965-08-01T00:00:00',
+        shelved_at: '2024-03-01T23:30:00Z'
+      }
+    }
+  }
+}
+
+/** The host's zone, what the stored moment reads as there, and what 23:30 typed there is. */
+const HOST_ZONES: Array<[string, string, string]> = [
+  ['Asia/Kolkata', '2024-03-02T05:00', '2024-03-01T18:00:00.000Z'],
+  ['America/Los_Angeles', '2024-03-01T15:30', '2024-03-02T07:30:00.000Z']
+]
+
+test.describe("a form's dates, in a browser in Pacific/Auckland", () => {
+  test.use({ apps: DATED_BOOKS, timezoneId: 'Pacific/Auckland' })
+
+  for (const [timeZone, shown, sent] of HOST_ZONES) {
+    test(`a datetime is read and sent in the host's time zone: ${timeZone}`, async ({
+      openApp
+    }) => {
+      const view = await openApp(
+        'edit_model_app',
+        { model: 'book', record_id: '1' },
+        { hostContext: { ...LIGHT_HOST, timeZone } }
+      )
+      const { frame } = view
+      const shelved = frame.getByLabel('Shelved')
+      await expect(shelved).toHaveValue(shown)
+      // A date is the day stored, in the browser's zone and the host's alike.
+      await expect(frame.getByLabel('Published')).toHaveValue('1965-08-01')
+
+      await shelved.fill('2024-03-01T23:30')
+      await frame.getByRole('button', { name: /Done/ }).click()
+
+      expect((await view.waitForToolCall('update_model')).arguments).toEqual({
+        model: 'book',
+        record_id: '1',
+        attributes: { shelved_at: sent }
+      })
+    })
+  }
+
+  test('a host that changes its time zone while an edit is open shows the untouched moment in the new zone', async ({
+    openApp
+  }) => {
+    const view = await openApp(
+      'edit_model_app',
+      { model: 'book', record_id: '1' },
+      { hostContext: { ...LIGHT_HOST, timeZone: 'Asia/Kolkata' } }
+    )
+    const { frame } = view
+    const shelved = frame.getByLabel('Shelved')
+    await expect(shelved).toHaveValue('2024-03-02T05:00')
+
+    await view.setHostContext({ ...LIGHT_HOST, timeZone: 'America/Los_Angeles' })
+    await expect(shelved).toHaveValue('2024-03-01T15:30')
+    await expect(frame.getByLabel('Published')).toHaveValue('1965-08-01')
+
+    // The moment is the one stored, so a save of the title alone sends the title alone.
+    await frame.getByRole('textbox', { name: /Title/ }).fill('Dune Messiah')
+    await frame.getByRole('button', { name: /Done/ }).click()
+    expect((await view.waitForToolCall('update_model')).arguments).toEqual({
+      model: 'book',
+      record_id: '1',
+      attributes: { title: 'Dune Messiah' }
+    })
+  })
+})
+
 const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
 const HOSTS: Array<[string, McpUiHostContext]> = [
