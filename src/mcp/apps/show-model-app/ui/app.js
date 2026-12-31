@@ -5,17 +5,17 @@
  * received via the MCP Apps protocol.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import { pluralize } from '../../shared/helpers.js'
-import { initApp, showLoadError, readToolResult } from '../../shared/app-init.js'
+import { initApp, connectApp, showLoadError, readToolResult } from '../../shared/app-init.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
 
 // ─── MCP App Connection ─────────────────────────────────────────────────────
 
-const app = new App({ name: 'Show Record', version: '1.0.0' })
+const app = createApp({ name: 'Show Record', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.addEventListener('toolresult', (result) => {
   const { data, error } = readToolResult(result, statusBar)
   if (error || !data.schema || !data.records) {
     showLoadError(statusBar, error || 'The tool returned no records to show', {
@@ -26,10 +26,10 @@ app.ontoolresult = (result) => {
   }
 
   renderRecords(data.schema, data.records, data.cappedMessage)
-}
+})
 
-await app.connect()
 initApp(app)
+await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 

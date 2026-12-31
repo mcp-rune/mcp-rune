@@ -22,31 +22,6 @@ export interface KnownFinding {
 }
 
 /**
- * Every view: the Zod copy bundled with the Apps client probes whether it may
- * compile validators by calling `Function('')` in a `try`; under a policy
- * without `'unsafe-eval'`, which the specification's default is, the browser
- * blocks it and reports a `script-src` violation the first time the view
- * validates a message. The view goes on working on the slower path, but a
- * host that reports violations sees one from every view. Evidence: the
- * minified bundle's `try{return Function(``),!0}catch{return!1}` behind
- * `jitless`. The fix configures Zod `jitless` in the view client.
- *
- * It matches that probe only: an `eval` violation whose reported source
- * location, read from the served document, is the probe's `Function(``)`.
- * Any other `eval` or `new Function` in a view fails the test, and the policy
- * spec asserts the probe is reported exactly once per view load.
- */
-export const ZOD_EVAL_PROBE: KnownFinding = {
-  views: 'every view',
-  rule: "script-src without 'unsafe-eval' (the policy a host applies by default)",
-  owner: 'axis 3 of #482 (the view client on its current API)',
-  matches: (failure) =>
-    failure.kind === 'policy violation' &&
-    failure.message === 'script-src blocked eval' &&
-    failure.code?.startsWith('Function(``),!0}catch{return!1}') === true
-}
-
-/**
  * The pickers: the pick view focuses its search input, and the multi-pick view
  * its filter input, on every tool result, without a user gesture. In a
  * cross-origin frame the browser refuses a focus the user did not cause (the
@@ -74,22 +49,6 @@ export const FOCUS_WITHOUT_ACTIVATION: KnownFinding = {
 }
 
 /**
- * Every view: the teardown handler `initApp` installs (`shared/app-init.js`)
- * answers `ui/resource-teardown` and does nothing else, so work a view has
- * pending goes on after it told the host it was ready to be unmounted.
- * Evidence: the pick view, torn down with its debounced search pending, sends
- * `pick_model_app` after answering (`a view stops its work when the host tears
- * it down`). It raises no failure the harness catches, so it matches none;
- * it is listed here so every finding of the suite is in one place.
- */
-export const TEARDOWN_KEEPS_WORKING: KnownFinding = {
-  views: 'every view (seen in pick)',
-  rule: 'a view stops its work when the host tears it down (MCP Apps, ui/resource-teardown)',
-  owner: 'axis 3 of #482 (the view client on its current API)',
-  matches: () => false
-}
-
-/**
  * The workflow panel: each card is a button named "Run <title>" by its
  * `aria-label`, while its visible text reads "<title> run workflow → …", so
  * the name does not contain the visible label (axe `label-content-name-mismatch`,
@@ -105,12 +64,7 @@ export const WORKFLOW_CARD_NAME: KnownFinding = {
   matches: () => false
 }
 
-export const KNOWN_FINDINGS: KnownFinding[] = [
-  WORKFLOW_CARD_NAME,
-  ZOD_EVAL_PROBE,
-  FOCUS_WITHOUT_ACTIVATION,
-  TEARDOWN_KEEPS_WORKING
-]
+export const KNOWN_FINDINGS: KnownFinding[] = [WORKFLOW_CARD_NAME, FOCUS_WITHOUT_ACTIVATION]
 
 /** An axe result a person must judge, with the axis of #482 that owns the view. */
 export interface ManualCheck {

@@ -6,6 +6,7 @@
 
 import { DARK_HOST, LIGHT_HOST } from '../__fixtures__/bookshelf-apps.js'
 import { expect, test } from './harness/index.js'
+import { EVERY_VIEW_APPS } from './harness/views.js'
 
 test('a view whose content grows tells the host its new size', async ({ openApp, page }) => {
   const view = await openApp('find_model_app', { model: 'book' })
@@ -52,12 +53,70 @@ test('a view stops its work when the host tears it down', async ({ openApp, page
   expect(await view.teardown()).toEqual({})
   const calls = (await view.record()).toolCalls.length
 
-  // Expected failure, owned by axis 3 of #482 (the view client, whose
-  // teardown handler in shared/app-init.js answers and does nothing): the
-  // search the view had pending is still sent after it answered the teardown
-  // (TEARDOWN_KEEPS_WORKING in harness/findings.ts). Red the day it is fixed:
-  // then wait past the view's 300 ms debounce and assert no call was made.
-  await expect
-    .poll(async () => (await view.record()).toolCalls.slice(calls).map((call) => call.name))
-    .toEqual(['pick_model_app'])
+  // The debounce is 300 ms: wait past it, then nothing was sent.
+  await page.waitForTimeout(600)
+  expect((await view.record()).toolCalls).toHaveLength(calls)
+})
+
+test.describe('after the host has torn a view down', () => {
+  test.use({ apps: EVERY_VIEW_APPS })
+
+  /** Long enough for a call the view makes at once, or after its 300 ms debounce, to reach the host. */
+  const SETTLE_MS = 700
+
+  test('a workflow launch in flight sends the host nothing once the view is torn down', async ({
+    openApp,
+    page
+  }) => {
+    const view = await openApp('workflow_panel_app', {})
+    const { frame } = view
+    await expect(frame.getByRole('heading', { name: 'Workflow Panel' })).toBeVisible()
+    const release = await view.holdToolCall('suggest_workflow')
+
+    await view.tabTo(frame.getByRole('button', { name: 'Run Reading review' }))
+    await page.keyboard.press('Enter')
+    await view.waitForToolCall('suggest_workflow')
+    expect(await view.teardown()).toEqual({})
+    await release()
+
+    await page.waitForTimeout(SETTLE_MS)
+    const { modelContext, messages } = await view.record()
+    expect({ modelContext, messages }).toEqual({ modelContext: [], messages: [] })
+  })
+
+  test('a search typed after the view is torn down is never sent', async ({ openApp, page }) => {
+    const view = await openApp('pick_model_app', { model: 'book' })
+    const { frame } = view
+    await expect(frame.getByRole('heading', { name: 'Search Books' })).toBeVisible()
+    await view.tabTo(frame.getByRole('textbox', { name: 'Search Books' }))
+    expect(await view.teardown()).toEqual({})
+    const calls = (await view.record()).toolCalls.length
+
+    await page.keyboard.type('dune')
+
+    await page.waitForTimeout(SETTLE_MS)
+    expect((await view.record()).toolCalls).toHaveLength(calls)
+  })
+
+  test('a selection stored as the view is torn down is not handed to the model', async ({
+    openApp,
+    page
+  }) => {
+    const view = await openApp('multi_pick_model_app', { model: 'book' })
+    const { frame } = view
+    await expect(frame.getByRole('heading', { name: 'Select Books' })).toBeVisible()
+    const selectAll = frame.getByRole('checkbox', { name: 'Select all' })
+    await view.tabTo(selectAll)
+    await page.keyboard.press('Space')
+    await expect(selectAll).toBeChecked()
+    const release = await view.holdToolCall('select_multi_records')
+    await view.tabTo(frame.getByRole('button', { name: /Send selection/ }))
+    await page.keyboard.press('Enter')
+    await view.waitForToolCall('select_multi_records')
+    expect(await view.teardown()).toEqual({})
+    await release()
+
+    await page.waitForTimeout(SETTLE_MS)
+    expect((await view.record()).modelContext).toEqual([])
+  })
 })

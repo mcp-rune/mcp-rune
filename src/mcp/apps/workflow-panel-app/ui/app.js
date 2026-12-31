@@ -6,9 +6,10 @@
  * execute the workflow.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import {
   initApp,
+  connectApp,
   showStatus,
   clearStatus,
   showLoadError,
@@ -27,19 +28,19 @@ const CATEGORIES = [
 
 // ─── MCP App connection ─────────────────────────────────────────────────────
 
-const app = new App({ name: 'Workflow Panel', version: '1.0.0' })
+const app = createApp({ name: 'Workflow Panel', version: '1.0.0' })
 
 const statusBar = document.getElementById('status-bar')
 const panel = document.getElementById('wf-panel')
 const countEl = document.getElementById('wf-count')
 
-app.ontoolinput = () => {}
-app.ontoolresult = () => {
+app.addEventListener('toolinput', () => {})
+app.addEventListener('toolresult', () => {
   // Tool result is a text summary for the LLM only; data is fetched after connect.
-}
+})
 
-await app.connect()
 initApp(app)
+await connectApp(app)
 
 // ─── Data fetch ─────────────────────────────────────────────────────────────
 

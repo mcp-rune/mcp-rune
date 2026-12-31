@@ -103,6 +103,11 @@ export interface AppView {
   /** Resolves with the view's next call to `name`: its first, then, on each later wait, the one after. */
   waitForToolCall(name: string): Promise<ToolCallRecord>
   setHostContext(hostContext: McpUiHostContext): Promise<void>
+  /**
+   * Hold the view's calls to `tool` at the host until the returned function
+   * is called, so a test can tear the view down while one is in flight.
+   */
+  holdToolCall(tool: string): Promise<() => Promise<void>>
   /** Send `ui/resource-teardown` and resolve with the view's answer. */
   teardown(): Promise<unknown>
   /**
@@ -358,6 +363,13 @@ export const test = base.extend<Fixtures>({
         },
         async setHostContext(next) {
           await page.evaluate((context) => window.mcpHost.setHostContext(context), next)
+        },
+        async holdToolCall(tool) {
+          await page.evaluate((name) => {
+            ;(window as unknown as { __release?: () => void }).__release = window.mcpHost.hold(name)
+          }, tool)
+          return () =>
+            page.evaluate(() => (window as unknown as { __release: () => void }).__release())
         },
         teardown: () => page.evaluate(() => window.mcpHost.teardown()),
         async tabTo(target, { backward = false, maxPresses = 40 } = {}) {

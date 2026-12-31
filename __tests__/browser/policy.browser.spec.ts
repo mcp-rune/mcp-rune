@@ -10,7 +10,6 @@
 import type { Page } from '@playwright/test'
 
 import { appsWithViews, bundleHtml } from '../lib/mcp/apps/views/view-harness.js'
-import { ZOD_EVAL_PROBE } from './harness/findings.js'
 import { type AppView, expect, HOST_ORIGIN, SANDBOX_ORIGIN, test } from './harness/index.js'
 import { EVERY_VIEW, EVERY_VIEW_APPS } from './harness/views.js'
 
@@ -117,20 +116,10 @@ test.describe('every bundled view', () => {
       expect(await loads(view, `https://undeclared.mcp-rune.test/${bundle}.png`)).toBe('blocked')
       await harness.expectPolicyViolation(new RegExp(`undeclared\\.mcp-rune\\.test/${bundle}`))
 
-      // Expected failure, owned by axis 3 of #482: the view's Zod probes eval,
-      // which its policy blocks (`ZOD_EVAL_PROBE` in harness/findings.ts).
-      // Red the day it is fixed: then remove this assertion and the finding.
-      await expect
-        .poll(
-          () =>
-            harness
-              .known()
-              .filter(
-                ({ finding, failure }) =>
-                  finding === ZOD_EVAL_PROBE && failure.frame === frame.url()
-              ).length
-        )
-        .toBe(1)
+      // The policy has no 'unsafe-eval', and no view needs it: none causes an
+      // eval violation, not even the probe Zod makes unless told to stay jitless.
+      expect(harness.failures().filter((failure) => /eval/.test(failure.message))).toEqual([])
+      expect(harness.known().filter(({ failure }) => /eval/.test(failure.message))).toEqual([])
     }
   })
 })

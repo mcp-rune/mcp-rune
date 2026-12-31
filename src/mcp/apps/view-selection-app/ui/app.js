@@ -12,10 +12,11 @@
  * to views, then re-invoke view_selection_app to refresh.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import { humanize, shownSummary } from '../../shared/helpers.js'
 import {
   initApp,
+  connectApp,
   showStatus,
   clearStatus,
   showLoadError,
@@ -35,9 +36,9 @@ let filterDefinitions = {}
 let currentView = null
 let currentTotal = 0
 
-const app = new App({ name: 'View Selection', version: '1.0.0' })
+const app = createApp({ name: 'View Selection', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.addEventListener('toolresult', (result) => {
   const { data, error } = readToolResult(result, statusBar)
   if (error) {
     showLoadError(statusBar, error, {
@@ -47,10 +48,10 @@ app.ontoolresult = (result) => {
     return
   }
   render(data)
-}
+})
 
-await app.connect()
 initApp(app)
+await connectApp(app)
 
 function render(data) {
   currentView = data.view

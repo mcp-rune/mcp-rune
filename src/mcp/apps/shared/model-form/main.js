@@ -7,10 +7,11 @@
  * `initModelFormApp()` with no per-app variant logic.
  */
 
-import { App } from '../apps-client.js'
+import { createApp } from '../apps-client.js'
 
 import {
   initApp,
+  connectApp,
   showStatus,
   clearStatus,
   showLoadError,
@@ -42,15 +43,15 @@ export async function initModelFormApp() {
 
   // ─── MCP App Connection ───────────────────────────────────────────────────
 
-  const app = new App({ name: 'Model Form', version: '1.0.0' })
+  const app = createApp({ name: 'Model Form', version: '1.0.0' })
 
-  app.ontoolinput = (params) => {
+  app.addEventListener('toolinput', (params) => {
     if (params?.arguments) {
       prefillForm(params.arguments)
     }
-  }
+  })
 
-  app.ontoolresult = (result) => {
+  app.addEventListener('toolresult', (result) => {
     const { data, error } = readToolResult(result, statusBar)
     if (error) {
       showLoadError(statusBar, error, {
@@ -81,10 +82,10 @@ export async function initModelFormApp() {
       updateSubmitGate()
     }
     baseline = formMode === 'update' ? readFields() : null
-  }
+  })
 
-  await app.connect()
   initApp(app)
+  await connectApp(app)
 
   // ─── Form Rendering ───────────────────────────────────────────────────────
 

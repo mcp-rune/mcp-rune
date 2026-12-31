@@ -4,9 +4,15 @@
  * All records loaded upfront, instant client-side text filter, checkable list.
  */
 
-import { App } from '../../shared/apps-client.js'
+import { createApp } from '../../shared/apps-client.js'
 import { humanize, shownSummary } from '../../shared/helpers.js'
-import { initApp, showLoadError, readToolResult, announce } from '../../shared/app-init.js'
+import {
+  initApp,
+  connectApp,
+  showLoadError,
+  readToolResult,
+  announce
+} from '../../shared/app-init.js'
 import { storeSelection } from '../../shared/selection.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -19,9 +25,9 @@ let sent = null // the selection the last send stored, with its selectionId
 
 // ─── MCP App Connection ─────────────────────────────────────────────────────
 
-const app = new App({ name: 'Multi-Pick Records', version: '1.0.0' })
+const app = createApp({ name: 'Multi-Pick Records', version: '1.0.0' })
 
-app.ontoolresult = (result) => {
+app.addEventListener('toolresult', (result) => {
   const { data, error } = readToolResult(result, statusBar)
   if (error || !data.model || data.records === undefined) {
     showLoadError(statusBar, error || 'The tool returned no records to pick from', {
@@ -38,10 +44,10 @@ app.ontoolresult = (result) => {
   renderHeader()
   renderResults()
   document.getElementById('filter-input').focus()
-}
+})
 
-await app.connect()
 initApp(app)
+await connectApp(app)
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 

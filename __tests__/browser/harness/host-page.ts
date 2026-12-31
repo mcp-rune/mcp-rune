@@ -23,6 +23,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import {
   AppBridge,
   buildAllowAttribute,
+  type McpUiAppCapabilities,
   type McpUiHostContext,
   type McpUiResourceMeta,
   PostMessageTransport
@@ -47,6 +48,8 @@ export interface HostRecord {
   sizes: Array<{ width?: number; height?: number }>
   /** Every link the view asked the host to open. */
   links: string[]
+  /** The capabilities the view declared at `ui/initialize`, once it initialized. */
+  appCapabilities?: McpUiAppCapabilities
 }
 
 export interface OpenOptions {
@@ -62,6 +65,12 @@ export interface McpHost {
   teardown(): Promise<unknown>
   /** Remove the open view's iframe. */
   unmount(): void
+  /**
+   * Hold every call the view makes to `tool` before it reaches the server,
+   * as a slow backend does, until the returned `release` is called; a call
+   * is recorded when it arrives.
+   */
+  hold(tool: string): () => void
   record: HostRecord
 }
 
@@ -87,6 +96,22 @@ function client(): Promise<Client> {
     return mcp
   })()
   return connected
+}
+
+const held = new Map<string, Promise<void>>()
+
+function hold(tool: string): () => void {
+  let release!: () => void
+  held.set(
+    tool,
+    new Promise<void>((resolve) => {
+      release = resolve
+    })
+  )
+  return () => {
+    release()
+    held.delete(tool)
+  }
 }
 
 const record: HostRecord = { toolCalls: [], modelContext: [], messages: [], sizes: [], links: [] }
@@ -118,6 +143,7 @@ async function open(
   record.messages = []
   record.sizes = []
   record.links = []
+  delete record.appCapabilities
 
   const mcp = await client()
   const { tools } = await mcp.listTools()
@@ -151,6 +177,7 @@ async function open(
   )
   appBridge.oncalltool = async (params) => {
     record.toolCalls.push({ name: params.name, arguments: params.arguments ?? {} })
+    await held.get(params.name)
     return mcp.callTool(params) as ReturnType<NonNullable<AppBridge['oncalltool']>>
   }
   appBridge.onupdatemodelcontext = async ({ content }) => {
@@ -170,7 +197,10 @@ async function open(
     if (height !== undefined) iframe.style.height = `${height}px`
   }
   const initialized = new Promise<void>((resolve) => {
-    appBridge.oninitialized = () => resolve()
+    appBridge.oninitialized = () => {
+      record.appCapabilities = appBridge.getAppCapabilities()
+      resolve()
+    }
   })
   await appBridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!))
   bridge = appBridge
@@ -202,7 +232,7 @@ function unmount(): void {
   frame = undefined
 }
 
-window.mcpHost = { open, setHostContext, teardown, unmount, record }
+window.mcpHost = { open, setHostContext, teardown, unmount, hold, record }
 
 /** The page a person opens: the app the address names, or a list of the app tools. */
 async function openFromAddress(): Promise<void> {
