@@ -408,15 +408,17 @@ export class AppRegistry {
   private _toolPlans = new BoundedMemo<string, ToolPlanEntry[]>(APP_PLANS_PER_REGISTRY)
   /** Resource registrations, by the facets of the requests they serve. */
   private _resourcePlans = new BoundedMemo<string, ResourcePlanEntry[]>(APP_PLANS_PER_REGISTRY)
-  /** Each view as served, by its resource URI, for the servers of the current generation. */
+  /** Each view as served, by its resource URI, for the servers of its current generation. */
   private _views = new Map<string, string>()
   /**
-   * How many times an app was registered after construction. A plan records
-   * the generation it was derived in, and only a plan of the current one
-   * reads or fills `_views`, so a server built before a re-registration
-   * neither serves a view kept for the new apps nor puts its own back.
+   * Each view's generation, by its resource URI: how many times an app
+   * serving it, before or after, was registered after construction. A plan
+   * records each view's generation as it was derived, and only a plan holding
+   * the current one reads or fills `_views` for that view, so a server built
+   * before an app was registered again neither serves the view kept for the
+   * new app nor puts its own back, and the views of the other apps stay kept.
    */
-  private _generation = 0
+  private _viewGenerations = new Map<string, number>()
   /**
    * Each app's input shape as it was when the app was registered, by tool
    * name: a copy, so the protocol seam, which keeps a schema by its shape
@@ -501,12 +503,17 @@ export class AppRegistry {
         { service: 'mcp-app', app: app.toolName }
       )
     }
+    const replaced = this._apps.get(app.toolName)
     this.keep(app as AppDefinition & { toolName: string })
-    // What was derived from the earlier apps no longer holds.
+    // What was derived from the earlier apps no longer holds, and of the views
+    // only those the app serves now or served before.
     this._toolPlans.clear()
     this._resourcePlans.clear()
-    this._views.clear()
-    this._generation++
+    for (const uri of new Set([replaced?.resourceUri, app.resourceUri])) {
+      if (uri === undefined) continue
+      this._views.delete(uri)
+      this._viewGenerations.set(uri, this.viewGeneration(uri) + 1)
+    }
     return this
   }
 
@@ -708,12 +715,12 @@ export class AppRegistry {
   ): ResourcePlanEntry[] {
     const plan: ResourcePlanEntry[] = []
     const registered = new Set<string>()
-    const generation = this._generation
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue
       if (!granted(app, grantedScopes)) continue
       const resourceUri = app.resourceUri
       registered.add(resourceUri)
+      const generation = this.viewGeneration(resourceUri)
       const ui = this.declaredPolicy(resourceUri)
       plan.push({
         app,
@@ -739,12 +746,12 @@ export class AppRegistry {
    * deployment's overrides injected, derived on the first read and kept. It
    * depends only on the app's bundle and the registry's theme and kinds,
    * which are the same for every caller. A read by a server built in an
-   * earlier `generation`, before an app was registered again, derives the
-   * view of the app that server was built with on each read and keeps
-   * nothing.
+   * earlier `generation` of this view, before an app serving it was
+   * registered again, derives the view of the app that server was built with
+   * on each read and keeps nothing; the other views it serves stay kept.
    */
   private viewHtml(app: AppDefinition, resourceUri: string, generation: number): string {
-    const current = generation === this._generation
+    const current = generation === this.viewGeneration(resourceUri)
     const kept = current ? this._views.get(resourceUri) : undefined
     if (kept !== undefined) return kept
     try {
@@ -760,6 +767,11 @@ export class AppRegistry {
       })
       throw err
     }
+  }
+
+  /** The generation of the view at `resourceUri`: 0 until an app serving it is registered again. */
+  private viewGeneration(resourceUri: string): number {
+    return this._viewGenerations.get(resourceUri) ?? 0
   }
 
   /** The policy the view at `resourceUri` declares: that of the first app serving it that sets `ui`. */

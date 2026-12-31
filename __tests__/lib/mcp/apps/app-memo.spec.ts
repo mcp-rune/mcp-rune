@@ -368,3 +368,92 @@ it('a server built before an app is registered again serves the view it was buil
   await older.close()
   await newer.close()
 })
+
+describe('registering one app again leaves the views of the others kept', () => {
+  const app = (
+    name: string,
+    body: string,
+    getHtml = () => `<html><head></head><body>${body}</body></html>`
+  ) =>
+    ({
+      name,
+      description: `Shows a ${name}`,
+      toolName: `show_${name}_app`,
+      resourceUri: `ui://bookshelf/${name}`,
+      handleToolCall: async () => ({ content: [{ type: 'text' as const, text: body }] }),
+      getHtml
+    }) satisfies AppDefinition
+
+  it('registering one app again leaves the views of the others kept, on older servers and newer ones', async () => {
+    const authorHtml = vi.fn(() => '<html><head></head><body>authors</body></html>')
+    const registry = new AppRegistry([
+      app('shelf', 'first shelf'),
+      app('author', 'authors', authorHtml)
+    ])
+    const serve = () =>
+      connect(
+        createServer({
+          name: 'bookshelf',
+          version: '1.0.0',
+          transport: 'in-memory',
+          client: { name: 'host', rendersViews: true },
+          toolRegistry,
+          appRegistry: registry,
+          getAccessToken: async () => 'token'
+        })
+      )
+    const read = async (client: Client, name: string) =>
+      (
+        (await client.readResource({ uri: `ui://bookshelf/${name}` })).contents[0] as {
+          text: string
+        }
+      ).text
+
+    const older = await serve()
+    expect(await read(older, 'author')).toContain('authors')
+    registry.registerApp(app('shelf', 'second shelf'))
+    const newer = await serve()
+    for (let i = 0; i < 5; i++) {
+      expect(await read(older, 'author')).toContain('authors')
+      expect(await read(newer, 'author')).toContain('authors')
+    }
+    // Only the app registered again is served apart on the older server.
+    expect(await read(older, 'shelf')).toContain('first shelf')
+    expect(await read(newer, 'shelf')).toContain('second shelf')
+    await older.close()
+    await newer.close()
+    expect(authorHtml).toHaveBeenCalledTimes(1)
+  })
+
+  it('an app registered again 2,000 times leaves one entry per app in every map the registry keeps', async () => {
+    const registry = new AppRegistry([app('shelf', 'shelf 0'), app('author', 'authors')])
+    const serveAndRead = async () => {
+      const client = await connect(
+        createServer({
+          name: 'bookshelf',
+          version: '1.0.0',
+          transport: 'in-memory',
+          client: { name: 'host', rendersViews: true },
+          toolRegistry,
+          appRegistry: registry,
+          getAccessToken: async () => 'token'
+        })
+      )
+      await client.readResource({ uri: 'ui://bookshelf/shelf' })
+      await client.readResource({ uri: 'ui://bookshelf/author' })
+      await client.close()
+    }
+    await serveAndRead()
+    for (let i = 1; i <= 2000; i++) registry.registerApp(app('shelf', `shelf ${i}`))
+    await serveAndRead()
+    // Every Map the registry holds, whatever its name: none holds more than one entry per app.
+    const sizes = Object.fromEntries(
+      Object.entries(registry as unknown as Record<string, unknown>)
+        .filter(([, value]) => value instanceof Map)
+        .map(([name, value]) => [name, (value as Map<unknown, unknown>).size])
+    )
+    expect(Object.keys(sizes).length).toBeGreaterThan(0)
+    expect(Object.values(sizes).every((size) => size <= 2)).toBe(true)
+    expect(sizes).toMatchObject({ _apps: 2, _views: 2 })
+  })
+})
