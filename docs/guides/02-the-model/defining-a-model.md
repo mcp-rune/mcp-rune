@@ -74,7 +74,7 @@ A one-line human description. The framework surfaces it in `list_models`, in the
 
 Tells the `DataLayer` which endpoint backs this model and, optionally, which wire convention to use.
 
-```ts file=examples/defining-a-model-02.ts
+```ts file=examples/defining-a-model-02.ts check=skip reason=member
 static override api = { endpoint: 'tags' }
 // or
 static override api = { endpoint: 'tasks', convention: jsonApiConvention }
@@ -98,7 +98,7 @@ The framework reads `static attributes` only. If a generated file carries a `sta
 
 An instance getter that returns the human-readable label for one record. It's what `pick_model_app` and `multi_pick_model_app` render in the picker, what `view_selection_app` echoes back, and what the framework falls back to when summarizing a record in any context.
 
-```ts file=examples/defining-a-model-03.ts
+```ts file=examples/defining-a-model-03.ts check=skip reason=member
 override get displayValue(): string {
   return `${this.data.title} by ${this.data.author}`
 }
@@ -222,6 +222,13 @@ When a model has associations, the declaration grows by one field. `Task` from t
 File: `tasks/models/task.ts`
 
 ```ts file=src/task.ts
+import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import {
+  BaseModel,
+  type AssociationConfig,
+  type AttributeDefinition
+} from '@mcp-rune/mcp-rune/models'
+
 export class Task extends BaseModel {
   static override description = 'A single unit of work, scoped to a project, optionally tagged'
   static override api = { endpoint: 'tasks', convention: jsonApiConvention }
@@ -252,6 +259,9 @@ export class Task extends BaseModel {
 ```
 
 ```js file=src/task.js
+import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 export class Task extends BaseModel {
   static description = 'A single unit of work, scoped to a project, optionally tagged'
   static api = { endpoint: 'tasks', convention: jsonApiConvention }

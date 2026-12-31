@@ -136,7 +136,7 @@ export class MyIngestTool extends BaseAnalysisTool {
 
 When multiple MCP servers are connected to the same AI agent, tool names may overlap and the LLM needs a hint about which product a tool belongs to. mcp-rune does not bake an opinionated disambiguation paragraph into core; instead, deployers add it themselves by overriding `getUsageRules()` in their server-specific base tool class.
 
-```ts file=examples/tool-creation-guide-03.ts
+```ts file=examples/tool-creation-guide-03.ts check=skip reason=member
 override getUsageRules(): string[] {
   const rules = super.getUsageRules()
   const { name } = this.serverContext
@@ -183,7 +183,7 @@ static associations = {
 }
 ```
 
-```ts file=examples/tool-creation-guide-02.ts
+```ts file=examples/tool-creation-guide-02.ts check=skip reason=member
 static associations = {
   belongsTo: {
     theme: { target_model: 'theme' }
@@ -235,7 +235,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import {
   DATA_TOOL_CLASSES,
   FORM_STRATEGY_TOOL_CLASSES,
@@ -279,6 +279,8 @@ For each tool, ToolRegistry automatically:
 Interceptors add cross-cutting concerns to all tool executions. ToolRegistry applies built-in interceptors automatically and accepts custom ones:
 
 ```js file=src/audit-interceptor.js
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+
 const auditInterceptor = {
   name: 'audit',
   before(ctx) {
@@ -288,7 +290,7 @@ const auditInterceptor = {
     auditLog.write({
       tool: ctx.toolName,
       args: ctx.args,
-      duration: Date.now() - ctx.meta.startedAt
+      duration: Date.now() - Number(ctx.meta.startedAt)
     })
     return result
   },
@@ -306,8 +308,10 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/audit-interceptor.ts
-const auditInterceptor = {
+```ts file=src/audit-interceptor.ts check=skip reason=scaffold
+import { DATA_TOOL_CLASSES, ToolRegistry, type ToolInterceptor } from '@mcp-rune/mcp-rune/tools'
+
+const auditInterceptor: ToolInterceptor = {
   name: 'audit',
   before(ctx) {
     ctx.meta.startedAt = Date.now()
@@ -316,7 +320,7 @@ const auditInterceptor = {
     auditLog.write({
       tool: ctx.toolName,
       args: ctx.args,
-      duration: Date.now() - ctx.meta.startedAt
+      duration: Date.now() - Number(ctx.meta.startedAt)
     })
     return result
   },
@@ -364,7 +368,7 @@ const handler = wrapToolHandler(
 )
 ```
 
-```ts file=src/handler.ts
+```ts file=src/handler.ts check=skip reason=scaffold
 import { wrapToolHandler, loggingInterceptor, errorInterceptor } from '@mcp-rune/mcp-rune/tools'
 
 const handler = wrapToolHandler(
@@ -422,7 +426,7 @@ Include:
 }
 ```
 
-```ts file=src/tools/my-new-tool.ts
+```ts file=src/tools/my-new-tool.ts check=skip reason=scaffold
 import { z } from 'zod'
 
 import { ServerBaseTool } from './base-tool.js'
@@ -448,13 +452,13 @@ Include:
     }
   }
 
-  async execute(args) {
+  async execute(args: { required_param: string }) {
     try {
       const dataLayer = this.requireDataLayer()
       const data = await dataLayer.find('book', args.required_param)
       return this.formatResponse(data)
     } catch (error) {
-      return this.formatError(error)
+      return this.formatError(error as Error)
     }
   }
 }
@@ -465,6 +469,9 @@ Include:
 Add to the `toolClasses` map in your `ToolRegistry` configuration:
 
 ```js file=src/registries/tool-registry.js
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { MyNewTool } from '../tools/my-new-tool.js'
+
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
@@ -474,7 +481,10 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts
+```ts file=src/registries/tool-registry.ts check=skip reason=elision
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { MyNewTool } from '../tools/my-new-tool.js'
+
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
@@ -769,14 +779,14 @@ async execute(args) {
 }
 ```
 
-```ts file=examples/tool-creation-guide-09.ts
-async execute(args) {
+```ts file=examples/tool-creation-guide-09.ts check=skip reason=member
+async execute(args: Record<string, unknown>) {
   try {
     this.requireDataLayer()
     // ... tool logic
     return this.formatResponse(data)
   } catch (error) {
-    return this.formatError(error)
+    return this.formatError(error as Error)
   }
 }
 ```
@@ -803,7 +813,7 @@ this.storeToolMemory({
 })
 ```
 
-```ts file=src/data.ts
+```ts file=src/data.ts check=skip reason=member
 const data = await service.create(model, attributes, options)
 
 this.storeToolMemory({

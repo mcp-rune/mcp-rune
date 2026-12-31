@@ -121,7 +121,7 @@ const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-```ts file=examples/model-form-guide-02.ts
+```ts file=examples/model-form-guide-02.ts check=skip reason=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
 import { MODEL_CLASSES } from './models/index.js'

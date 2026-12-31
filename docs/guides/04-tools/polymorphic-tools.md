@@ -43,7 +43,7 @@ All six are wired in via `DATA_TOOL_CLASSES` from `@mcp-rune/mcp-rune/tools`. In
 
 File: `bookshelf/config.ts`
 
-```ts file=examples/polymorphic-tools-01.ts
+```ts file=examples/polymorphic-tools-01.ts check=skip reason=scaffold
 import {
   DATA_TOOL_CLASSES,
   FORM_STRATEGY_TOOL_CLASSES,

@@ -148,8 +148,6 @@ The `htmlInputType` column is the kind's own default; any attribute definition c
 ## The `KindDescriptor` Contract
 
 ```ts file=examples/kind-descriptor-contract.ts
-import type { KindDescriptor, KindOpts } from '@mcp-rune/mcp-rune/models'
-
 interface KindOpts {
   format?: string
   enumValues?: string[]
@@ -298,10 +296,10 @@ Suppose your books have an `isbn` attribute and you want:
 - The LLM-facing prompt docs to say "ISBN" instead of "string."
 - A clear label in the form.
 
-```ts file=src/config.ts
+```ts file=src/config.ts check=skip reason=scaffold
 // your-server/config.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models'
+import { MODEL_CLASSES } from './models/index.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
@@ -326,7 +324,7 @@ export const appRegistry = createDefaultAppRegistry({
 ```js file=src/config.js
 // your-server/config.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models'
+import { MODEL_CLASSES } from './models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf',
@@ -350,6 +348,8 @@ export const appRegistry = createDefaultAppRegistry({
 Declare the kind on the model attribute:
 
 ```ts file=src/book.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static attributes = {
     isbn: { type: 'string', format: 'isbn', label: 'ISBN' }
@@ -359,6 +359,8 @@ class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static attributes = {
     isbn: { type: 'string', format: 'isbn', label: 'ISBN' }
@@ -380,7 +382,7 @@ One declaration, four surfaces.
 
 Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path:
 
-```ts file=examples/attribute-kinds-guide-06.ts
+```ts file=examples/attribute-kinds-guide-06.ts check=skip reason=scaffold
 // your-server/registries/app-registry.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
@@ -475,7 +477,7 @@ import { registerKindRenderer, helpers } from '@mcp-rune/mcp-rune/apps/kind-rend
 
 registerKindRenderer('rating', {
   render: (value, opts) => {
-    const max = opts?.column?.max ?? 5
+    const max = Number(opts?.column?.max ?? 5)
     const span = document.createElement('span')
     span.textContent = `${value}/${max}`
     span.style.background = 'linear-gradient(to right, gold, gold)'
@@ -491,7 +493,7 @@ registerKindRenderer('rating', {
 import { registerKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
 registerKindRenderer('rating', {
   render: (value, opts) => {
-    const max = opts?.column?.max ?? 5
+    const max = Number(opts?.column?.max ?? 5)
     const span = document.createElement('span')
     span.textContent = `${value}/${max}`
     span.style.background = 'linear-gradient(to right, gold, gold)'
@@ -532,9 +534,10 @@ Same kind, eight call sites, one descriptor.
 
 Test the descriptor's pure functions directly:
 
-```ts file=examples/attribute-kinds-guide-09.ts
+```ts file=examples/attribute-kinds-guide-09.ts check=skip reason=scaffold
 import { getKind } from '@mcp-rune/mcp-rune/models'
-import './kinds/currency' // ← side-effect import to register
+import { describe, expect, it } from 'vitest'
+import './kinds/currency.js' // ← side-effect import to register
 
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
@@ -553,7 +556,8 @@ describe('currency kind', () => {
 
 ```js file=examples/attribute-kinds-guide-09.js
 import { getKind } from '@mcp-rune/mcp-rune/models'
-import './kinds/currency' // ← side-effect import to register
+import { describe, expect, it } from 'vitest'
+import './kinds/currency.js' // ← side-effect import to register
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
     expect(getKind('currency').parse('$1,234.56')).toBe(1234.56)
@@ -570,6 +574,9 @@ describe('currency kind', () => {
 Round-trips:
 
 ```ts file=test/currency-kind.test.ts
+import { getKind } from '@mcp-rune/mcp-rune/models'
+import { expect, it } from 'vitest'
+
 it('round-trips through input', () => {
   const k = getKind('currency')
   const api = '$42.99'
@@ -581,6 +588,9 @@ it('round-trips through input', () => {
 ```
 
 ```js file=test/currency-kind.test.js
+import { getKind } from '@mcp-rune/mcp-rune/models'
+import { expect, it } from 'vitest'
+
 it('round-trips through input', () => {
   const k = getKind('currency')
   const api = '$42.99'
@@ -598,6 +608,7 @@ The DOM `render()` is tested in `happy-dom`:
  * @vitest-environment happy-dom
  */
 import { getKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
+import { expect, it } from 'vitest'
 
 it('rating renders a custom widget after override', () => {
   // your registerKindRenderer override must run before this test

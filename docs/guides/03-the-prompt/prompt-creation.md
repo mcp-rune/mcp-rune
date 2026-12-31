@@ -80,7 +80,7 @@ Field definitions are derived from model classes via `derivePromptSchema()`. Thi
 ### How It Works
 
 ```js file=src/prompts/activity-prompt.js
-import { derivePromptSchema } from '@mcp-rune/mcp-rune/prompts'
+import { BasePrompt, derivePromptSchema } from '@mcp-rune/mcp-rune/prompts'
 import { Activity } from '../models/index.js'
 
 export class ActivityPrompt extends BasePrompt {
@@ -100,7 +100,7 @@ export class ActivityPrompt extends BasePrompt {
         theme_id: { required: true }
       },
       promptFields: {
-        book_ids: { name: 'book_ids', type: 'array', required: false }
+        book_ids: { type: 'array', required: false, description: 'Books read during the activity' }
       }
     })
 
@@ -110,12 +110,12 @@ export class ActivityPrompt extends BasePrompt {
 }
 ```
 
-```ts file=src/prompts/activity-prompt.ts
-import { derivePromptSchema } from '@mcp-rune/mcp-rune/prompts'
+```ts file=src/prompts/activity-prompt.ts check=skip reason=scaffold
+import { BasePrompt, derivePromptSchema, type FieldGroup } from '@mcp-rune/mcp-rune/prompts'
 import { Activity } from '../models/index.js'
 
 export class ActivityPrompt extends BasePrompt {
-  static fieldGroups = {
+  static override fieldGroups: Record<string, FieldGroup> = {
     basics: {
       fields: ['title', 'description'],
       context: 'Basic Information',
@@ -131,7 +131,7 @@ export class ActivityPrompt extends BasePrompt {
         theme_id: { required: true }
       },
       promptFields: {
-        book_ids: { name: 'book_ids', type: 'array', required: false }
+        book_ids: { type: 'array', required: false, description: 'Books read during the activity' }
       }
     })
 
@@ -170,7 +170,7 @@ get promptContent() {
 }
 ```
 
-```ts file=examples/prompt-creation-guide-02.ts
+```ts file=examples/prompt-creation-guide-02.ts check=skip reason=member
 import { PromptContentBuilder } from '@mcp-rune/mcp-rune/prompts'
 
 get promptContent() {
@@ -222,7 +222,7 @@ PromptContentBuilder.for(ActivityPrompt, 'activity')
   .build()
 ```
 
-```ts file=examples/prompt-creation-guide-03.ts
+```ts file=examples/prompt-creation-guide-03.ts check=skip reason=scaffold
 PromptContentBuilder.for(ActivityPrompt, 'activity')
   .add(intro)
   .standard() // Enforces canonical ordering
@@ -245,7 +245,7 @@ PromptContentBuilder.for(MyPrompt, 'model')
   .build()
 ```
 
-```ts file=examples/prompt-creation-guide-04.ts
+```ts file=examples/prompt-creation-guide-04.ts check=skip reason=scaffold
 PromptContentBuilder.for(MyPrompt, 'model')
   .add(intro)
   .standard({
@@ -268,6 +268,8 @@ For mode configuration, the prompt class structure, the `BasePrompt` helpers, th
 For simple models (< 10 fields), use stateless strategy:
 
 ```js file=src/prompts/theme-prompt.js
+import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
+
 export class ThemePrompt extends BasePrompt {
   static formStrategy = 'stateless'
 
@@ -284,8 +286,10 @@ export class ThemePrompt extends BasePrompt {
 ```
 
 ```ts file=src/prompts/theme-prompt.ts
+import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
+
 export class ThemePrompt extends BasePrompt {
-  static formStrategy = 'stateless'
+  static override formStrategy = 'stateless' as const
 
   static fieldGroups = {
     theme_identity: {
@@ -375,7 +379,7 @@ promptRegistry.register('create_activity', ActivityPrompt, {
 })
 ```
 
-```ts file=examples/prompt-creation-guide-06.ts
+```ts file=examples/prompt-creation-guide-06.ts check=skip reason=scaffold
 import { BasePromptRegistry } from '@mcp-rune/mcp-rune/prompts'
 
 const promptRegistry = new BasePromptRegistry()
@@ -398,6 +402,8 @@ promptRegistry.register('create_activity', ActivityPrompt, {
 Test files should verify sections architecture. `BasePromptRegistry.getDefinitions()` lists a prompt's `static arguments` in `prompts/list`; a registry you write yourself lists them only if it adds them.
 
 ```js file=src/arg-names.js
+import { describe, expect, it } from 'vitest'
+
 describe('ActivityPrompt', () => {
   describe('static properties', () => {
     it('should have formStrategy of stateful', () => {
@@ -437,7 +443,9 @@ describe('ActivityPrompt', () => {
 })
 ```
 
-```ts file=src/arg-names.ts
+```ts file=src/arg-names.ts check=skip reason=scaffold
+import { describe, expect, it } from 'vitest'
+
 describe('ActivityPrompt', () => {
   describe('static properties', () => {
     it('should have formStrategy of stateful', () => {
@@ -482,6 +490,7 @@ describe('ActivityPrompt', () => {
 Use `toMatchFileSnapshot()` to capture the complete rendered `promptContent` as individual `.prompt.md` files:
 
 ```js file=src/snap.js
+import { describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 
 const SNAP_DIR = join(import.meta.dirname, '__file_snapshots__')
@@ -500,11 +509,12 @@ describe('Prompt Snapshots', () => {
 })
 ```
 
-```ts file=src/snap.ts
+```ts file=src/snap.ts check=skip reason=scaffold
+import { describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 
 const SNAP_DIR = join(import.meta.dirname, '__file_snapshots__')
-const snap = (name) => join(SNAP_DIR, `${name}.prompt.md`)
+const snap = (name: string) => join(SNAP_DIR, `${name}.prompt.md`)
 
 describe('Prompt Snapshots', () => {
   it('ActivityPrompt renders full output', async () => {

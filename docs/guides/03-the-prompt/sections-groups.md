@@ -95,7 +95,7 @@ static sections = {
 }
 ```
 
-```ts file=examples/sections-groups-guide-01.ts
+```ts file=examples/sections-groups-guide-01.ts check=skip reason=member
 static sections = {
   basics: {
     title: 'Basic Information',
@@ -182,7 +182,7 @@ static fieldGroups = {
 }
 ```
 
-```ts file=examples/sections-groups-guide-02.ts
+```ts file=examples/sections-groups-guide-02.ts check=skip reason=member
 static fieldGroups = {
   basics: {
     fields: ['title', 'description'],
@@ -215,17 +215,7 @@ For section enumeration with metadata (fields, numbering, progress), use `Statef
 
 The builder's `.flowDiagram()` step (backed by `generateFlowDiagram` in `generators/flow-diagram-generator.ts`) uses sections to create a compact flow overview:
 
-```js file=examples/sections-groups-guide-03.js
-// Auto-generated from sections config
-**Flow:** (● required, ○ optional)
-● 1. BASIC INFORMATION - title, description
-● 2. CLASSIFICATION - theme_id, category_id
-○ 3. TIMING - started_at, ended_at, duration_minutes
-○ 4. RESOURCES - book_ids, notes_generated
-● 5. SUMMARY
-```
-
-```ts file=examples/sections-groups-guide-03.ts
+```text
 // Auto-generated from sections config
 **Flow:** (● required, ○ optional)
 ● 1. BASIC INFORMATION - title, description

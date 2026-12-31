@@ -82,7 +82,7 @@ new WorkflowDefinition({
 })
 ```
 
-```ts file=examples/workflow-creation-guide-01.ts
+```ts file=examples/workflow-creation-guide-01.ts check=skip reason=shape
 import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 
 new WorkflowDefinition({
@@ -130,7 +130,7 @@ new WorkflowDefinition({
 }
 ```
 
-```ts file=examples/workflow-creation-guide-02.ts
+```ts file=examples/workflow-creation-guide-02.ts check=skip reason=shape
 {
   order,           // number — step number (1-based, sequential)
   title,           // string — short step title
@@ -177,7 +177,7 @@ The most common type. Tell the LLM which tool to call and provide example argume
 }
 ```
 
-```ts file=examples/workflow-creation-guide-03.ts
+```ts file=examples/workflow-creation-guide-03.ts check=skip reason=member
 {
   order: 1,
   title: 'Find or create the theme',
@@ -225,7 +225,7 @@ Present the user with choices that affect workflow direction:
 }
 ```
 
-```ts file=examples/workflow-creation-guide-04.ts
+```ts file=examples/workflow-creation-guide-04.ts check=skip reason=member
 {
   order: 4,
   title: 'Link learning resources',
@@ -266,7 +266,7 @@ Steps with no `tool` or `decision` — the LLM uses its own judgment:
 }
 ```
 
-```ts file=examples/workflow-creation-guide-05.ts
+```ts file=examples/workflow-creation-guide-05.ts check=skip reason=member
 {
   order: 5,
   title: 'Plan next week',
@@ -306,7 +306,7 @@ Steps that modify data. Use `changeset` to integrate with the MCP client's chang
 }
 ```
 
-```ts file=examples/workflow-creation-guide-06.ts
+```ts file=examples/workflow-creation-guide-06.ts check=skip reason=member
 {
   order: 7,
   title: 'Apply reclassifications',
@@ -337,6 +337,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 2,
   title: 'Fetch themes',
+  description: 'Retrieve the themes the activities can be filed under.',
   tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
@@ -345,6 +346,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
+  description: 'Retrieve the categories each theme is divided into.',
   tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
@@ -353,10 +355,11 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 }
 ```
 
-```ts file=examples/workflow-creation-guide-07.ts
+```ts file=examples/workflow-creation-guide-07.ts check=skip reason=member
 {
   order: 2,
   title: 'Fetch themes',
+  description: 'Retrieve the themes the activities can be filed under.',
   tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
@@ -365,6 +368,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
+  description: 'Retrieve the categories each theme is divided into.',
   tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
@@ -400,7 +404,7 @@ Adjacent steps with the same `loopGroup` iterate together per page. Use this whe
 }
 ```
 
-```ts file=examples/workflow-creation-guide-08.ts
+```ts file=examples/workflow-creation-guide-08.ts check=skip reason=member
 {
   order: 2,
   title: 'Fetch activities for reclassification',
@@ -603,7 +607,7 @@ decision: {
 }
 ```
 
-```ts file=examples/workflow-creation-guide-12.ts
+```ts file=examples/workflow-creation-guide-12.ts check=skip reason=member
 decision: {
   question: 'How would you like to handle status updates?',
   options: [
@@ -629,6 +633,8 @@ Use mutation plans when a workflow makes bulk changes that should be previewed b
 On the `WorkflowDefinition`:
 
 ```js file=examples/workflow-creation-guide-13.js
+import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
 new WorkflowDefinition({
   name: 'reclassify_activities',
   // ...
@@ -646,6 +652,7 @@ new WorkflowDefinition({
     {
       order: 6,
       title: 'Preview the reclassification plan',
+      description: 'Show every proposed theme and category change for approval before applying it.',
       tool: 'preview_mutation_plan',
       toolArgs: {
         plan_title: 'Activity Reclassification',
@@ -666,6 +673,7 @@ new WorkflowDefinition({
     {
       order: 7,
       title: 'Apply reclassifications',
+      description: 'Apply the approved reclassification plan with bulk_action_models.',
       tool: 'bulk_action_models',
       toolArgs: {
         model: 'activity',
@@ -680,7 +688,9 @@ new WorkflowDefinition({
 })
 ```
 
-```ts file=examples/workflow-creation-guide-13.ts
+```ts file=examples/workflow-creation-guide-13.ts check=skip reason=elision
+import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
 new WorkflowDefinition({
   name: 'reclassify_activities',
   // ...
@@ -698,6 +708,7 @@ new WorkflowDefinition({
     {
       order: 6,
       title: 'Preview the reclassification plan',
+      description: 'Show every proposed theme and category change for approval before applying it.',
       tool: 'preview_mutation_plan',
       toolArgs: {
         plan_title: 'Activity Reclassification',
@@ -718,6 +729,7 @@ new WorkflowDefinition({
     {
       order: 7,
       title: 'Apply reclassifications',
+      description: 'Apply the approved reclassification plan with bulk_action_models.',
       tool: 'bulk_action_models',
       toolArgs: {
         model: 'activity',
@@ -764,7 +776,8 @@ import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 export const myWorkflows = [
   new WorkflowDefinition({
     name: 'my_workflow',
-    title: 'My Workflow'
+    title: 'My Workflow',
+    description: 'What this workflow accomplishes'
     // ...
   })
 ]
@@ -776,7 +789,8 @@ import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
 export const myWorkflows = [
   new WorkflowDefinition({
     name: 'my_workflow',
-    title: 'My Workflow'
+    title: 'My Workflow',
+    description: 'What this workflow accomplishes'
     // ...
   })
 ]
@@ -789,6 +803,8 @@ A file can export multiple workflow definitions in the array.
 Add the import and spread into the `WorkflowRegistry` in `src/<server>/domain/registry.js`:
 
 ```js file=src/registries/create-domain-registry.js
+import { WorkflowRegistry } from '@mcp-rune/mcp-rune/domain'
+
 import { myWorkflows } from './workflows/my-workflow.js'
 
 export function createDomainRegistry() {
@@ -797,7 +813,9 @@ export function createDomainRegistry() {
 }
 ```
 
-```ts file=src/registries/create-domain-registry.ts
+```ts file=src/registries/create-domain-registry.ts check=skip reason=scaffold
+import { WorkflowRegistry } from '@mcp-rune/mcp-rune/domain'
+
 import { myWorkflows } from './workflows/my-workflow.js'
 
 export function createDomainRegistry() {
