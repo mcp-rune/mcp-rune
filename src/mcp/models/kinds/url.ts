@@ -1,10 +1,16 @@
 import type { KindDescriptor } from './registry.js'
 
 /**
- * The schemes a link may have: a `url` value is refused on write with any
- * other, and a view renders any other as text. The one list both read.
+ * The schemes a view may link: `helpers.link` renders an anchor for these and
+ * text for any other. It includes `mailto:` so an `email` value is a mail link.
  */
 export const LINK_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:', 'mailto:'])
+
+/**
+ * The schemes a `url` attribute may hold: the `url` kind's `validate` and
+ * `ModelLayer.writeRefusal` refuse a value with any other.
+ */
+export const URL_ATTRIBUTE_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:'])
 
 export const url: Partial<KindDescriptor> = {
   label: 'URL',
@@ -21,6 +27,6 @@ export const url: Partial<KindDescriptor> = {
     } catch {
       return 'must be a valid URL'
     }
-    return LINK_SCHEMES.has(protocol) ? null : 'must be an http, https or mailto URL'
+    return URL_ATTRIBUTE_SCHEMES.has(protocol) ? null : 'must be an http or https URL'
   }
 }

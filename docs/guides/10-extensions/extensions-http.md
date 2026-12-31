@@ -1,6 +1,6 @@
 # HTTP Extensions
 
-mcp-rune supports **opt-in HTTP extensions** that add routes and route-scoped middleware on top of the framework's built-in OAuth, status, and MCP transport endpoints. Use extensions to ship optional features (a built-in example is [CIMD](../../../src/extensions/cimd.ts)) without pulling them into the framework's core surface.
+mcp-rune supports **opt-in HTTP extensions** that add routes and route-scoped middleware beside the framework's built-in OAuth, status, and MCP transport endpoints, never in front of them ([Mount ordering and isolation guarantees](#mount-ordering-and-isolation-guarantees)). Use extensions to ship optional features (a built-in example is [CIMD](../../../src/extensions/cimd.ts)) without pulling them into the framework's core surface.
 
 `HttpExtension` is the HTTP-level seam. MCP protocol concerns (tools, prompts, resources) belong to the registries passed to `createServer()`.
 
@@ -135,20 +135,31 @@ Currently the only capability is `'oauth'`, which asserts that the host was cons
 
 ## Mount ordering and isolation guarantees
 
-Extensions mount **after** the built-in OAuth router and the status router, and **before** the MCP transport endpoint:
+Extensions mount **after** the built-in OAuth and status routers and the MCP transport route, and **before** the error handlers. Express tries the layers in this order:
 
 ```
-1. Global middleware (Origin check, CORS, security headers, body parsers, request ID, logger)
-2. OAuth router (well-known endpoints, /oauth/*)              -- built-in
-3. Status router (/health, /cache-stats)                       -- built-in
-4. Your extensions, in object insertion order                  -- opt-in
-5. /mcp transport route (auth + handler)                       -- built-in
-6. Error handler                                               -- built-in
+1. Global middleware                              -- built-in
+2. OAuth router (/.well-known/*, /oauth/*)        -- built-in
+3. Status router (/health, /cache-stats)          -- built-in
+4. MCP transport route (auth + handler)           -- built-in
+5. Your extensions, in object insertion order     -- opt-in
+6. Error handlers                                 -- built-in
 ```
+
+The global middleware is, in order, the Origin check, the security headers, CORS, MCP authentication (on the MCP paths only), the rate limiter (on every path but `/health`), the body parsers, the request ID and the request logger. The OAuth router is mounted in OAuth mode only. The error handlers are the authorization-server-unavailable handler, which answers 503, then the server's error handler.
+
+The MCP paths are `/mcp`, or under a `pathPrefix` `${pathPrefix}/mcp` and the prefix itself, matched in any letter case and with or without a trailing slash.
 
 Consequences:
 
-- Two extensions registering the same path: the one declared first in the object wins.
+- An extension route on an MCP path is never reached. The transport route answers every request on an MCP path that the global middleware lets through, with the MCP reply, a 401 or 403 challenge, a 400 for an `access_token` query parameter, or an error passed to the error handlers, so it never hands one on to an extension. Under a `pathPrefix`, this includes a route on `/`: the prefix itself is the base-path MCP endpoint.
+- An extension's path-less middleware (`ctx.router.use(fn)`) never runs for a request on an MCP path, nor for a request a built-in route answers. It runs for every other request that reaches the extension's router, including those for paths no route serves.
+- An extension cannot mask a route the OAuth or status router serves: that router answers first. A path those routers do not serve, such as `/oauth/client-metadata.json` that the built-in `cimd` extension serves, is the extension's to take. In token mode there is no OAuth router, so `/oauth/*` is free.
+- An extension route answers behind the global middleware of step 1: the Origin check, the security headers, CORS, the rate limiter and the body limits apply to it as to every route.
+- An error an extension route throws, or passes to `next(err)`, reaches the server's error handlers, which answer an ordinary error with a 500 and a JSON body, unless the extension's own four-argument error middleware on its router (`ctx.router.use((err, req, res, next) => ...)`) answers it first.
+- Two extensions registering the same path: the one declared first in the object answers, unless it calls `next()`.
+
+Middleware in front of the MCP endpoint is not offered to extensions; [the authorization record](../../adr/authorization.md#an-http-extension-neither-answers-nor-observes-a-request-on-an-mcp-path) states why.
 
 ## A worked example
 

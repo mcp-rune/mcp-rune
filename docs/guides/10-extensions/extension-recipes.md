@@ -294,7 +294,7 @@ server.start().catch((err) => {
 })
 ```
 
-The extension owns its `Router` but cannot mutate global middleware, error handlers or the MCP transport, so it can break its own routes and not the host. Full reference: [HTTP extensions](./extensions-http.md). Worked example with capabilities: the built-in [CIMD extension](../../../src/extensions/cimd.ts).
+The extension owns its `Router` but cannot mutate global middleware, error handlers or the MCP transport, and a route it registers on `/mcp` is never reached, so it can break its own routes and not the host. Full reference: [HTTP extensions](./extensions-http.md#mount-ordering-and-isolation-guarantees). Worked example with capabilities: the built-in [CIMD extension](../../../src/extensions/cimd.ts).
 
 ---
 
