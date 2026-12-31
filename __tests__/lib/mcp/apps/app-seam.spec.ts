@@ -524,3 +524,35 @@ describe('an app that declares no hints is listed as writing, and destructive', 
     })
   })
 })
+
+describe('a tool a repeat leaves unchanged says it is idempotent', () => {
+  it('a tool a repeat leaves unchanged says it is idempotent, and one that reads only the server says it reaches nothing outside', async () => {
+    const server = createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      transport: 'in-memory',
+      client: { name: 'host', rendersViews: true },
+      toolRegistry: registries.toolRegistry,
+      appRegistry: registries.appRegistry,
+      ...(registries.toolFlowExtensions && { toolFlowExtensions: registries.toolFlowExtensions }),
+      getAccessToken: async () => 'token'
+    })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    const client = new Client({ name: 'host', version: '1.0.0' })
+    await client.connect(clientTransport)
+    const hints = new Map(
+      (await client.listTools()).tools.map((tool) => [tool.name, tool.annotations ?? {}])
+    )
+    await client.close()
+    expect({
+      add_to_selection: hints.get('add_to_selection')?.idempotentHint,
+      materialize_selection: hints.get('materialize_selection')?.idempotentHint,
+      workflow_panel_app_data: hints.get('workflow_panel_app_data')?.openWorldHint
+    }).toEqual({
+      add_to_selection: true,
+      materialize_selection: true,
+      workflow_panel_app_data: false
+    })
+  })
+})

@@ -303,11 +303,13 @@ export function createSharedSelectionTools(
     name: 'Add to Selection',
     description: 'Append record IDs to an existing selection',
     title: 'Add to Selection',
-    // It writes, and only adds: the union keeps every ID already stored.
+    // It writes, and only adds: the union keeps every ID already stored, so a
+    // repeat into the same selection changes nothing. A repeat without a
+    // selectionId starts another selection.
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
-      idempotentHint: false,
+      idempotentHint: true,
       openWorldHint: false
     },
 
@@ -445,11 +447,12 @@ export function createSharedSelectionTools(
     name: 'Materialize Selection',
     description: 'Resolve a filter-mode selection into explicit record IDs',
     title: 'Materialize Selection',
-    // It writes: the filter it stored is replaced by the IDs the backend answers.
+    // It writes: the filter it stored is replaced by the IDs the backend
+    // answers. A repeat finds an ids-mode selection and changes nothing.
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
-      idempotentHint: false,
+      idempotentHint: true,
       openWorldHint: true
     },
 

@@ -110,7 +110,8 @@ export function createWorkflowPanelApp({
     toolDescription:
       'Internal: returns workflow data for a copy of the panel view a host cached before the panel result carried it.',
     visibility: ['app'],
-    annotations: { readOnlyHint: true, idempotentHint: true },
+    // It reads the workflows the panel was built with, and reaches nothing outside the server.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     toolInputSchema: {},
 
     handleToolCall(): Promise<ToolResult> {
