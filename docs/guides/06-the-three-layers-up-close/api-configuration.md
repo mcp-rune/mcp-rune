@@ -1,48 +1,6 @@
 # API configuration
 
-This guide is the reference for the `static api` block on a `BaseModel` — `endpoint`, `convention`, `namespace`, `readOnly`, per-action overrides, and compound IDs — plus the `custom-actions` extension that layers non-CRUD verbs on top of it. It pairs with three sibling guides in this chapter — [Model service](./model-service.md) routes against the `api` block, [API client](./api-client.md) ships the requests, and [API convention](./api-convention.md) decides the wire format. Read this one when you're ready to point a model at a real backend.
-
-> **Custom actions (non-CRUD verbs) moved to the [`custom-actions` ApiExtension](../10-extensions/api-extensions.md) in v0.44.0.** Sections in this guide that reference `api.actions`, `ActionDefinition`, or `ModelActionTool` describe behavior that now lives in the extension. The configuration shape is unchanged — only the registration site moved. Register `customActionsExtension()` on `ToolRegistry` and declare actions on `static extensions['custom-actions']` via the `customActionsConfig()` helper.
->
-> **The `search_records` and `get_filters_guide` MCP tools moved to the [`search` ApiExtension](../10-extensions/api-extensions.md) in v0.45.0.** Register `searchExtension()` on `ToolRegistry` to expose them.
->
-> **`SearchService` and all search-related types moved to the search extension in v0.47.0** (`@mcp-rune/mcp-rune/api-extensions/search`); import from there.
->
-> **Per-model search config moved from `static search` on `BaseModel` to `extensions['search']` via `searchConfig({...})` helper in v0.48.0.** Identical structure to `customActionsConfig`. See the migration diff in the v0.48.0 CHANGELOG.
-
-## Table of Contents
-
-- [Overview](#overview)
-- [ApiConfig Reference](#apiconfig-reference)
-  - [endpoint](#endpoint)
-  - [convention](#convention)
-  - [readOnly](#readonly)
-  - [parent / standalone](#parent--standalone)
-  - [namespace](#namespace)
-  - [endpoints (CRUD overrides)](#endpoints-crud-overrides)
-  - [Custom actions (extension)](#custom-actions-extension)
-- [ActionDefinition Reference](#actiondefinition-reference)
-  - [method](#method)
-  - [path](#path)
-  - [Path Parameter Substitution](#path-parameter-substitution)
-  - [recordLevel](#recordlevel)
-  - [description](#description)
-  - [rawPayload](#rawpayload)
-- [EndpointResolver](#endpointresolver)
-  - [CRUD Resolution Chain](#crud-resolution-chain)
-  - [Action Resolution Chain](#action-resolution-chain)
-  - [Namespace Resolution](#namespace-resolution)
-  - [Custom pathForType](#custom-pathfortype)
-- [ModelService](#modelservice)
-  - [CRUD Operations](#crud-operations)
-  - [Custom Actions](#custom-actions)
-  - [Domain Errors](#domain-errors)
-- [ModelActionTool](#modelactiontool)
-- [Convention Integration](#convention-integration)
-- [Compound IDs and Nested Resources](#compound-ids-and-nested-resources)
-- [Examples](#examples)
-
----
+This guide is the reference for the `static api` block on a `BaseModel`: `endpoint`, `convention`, `namespace`, `readOnly`, `parent`, `standalone`, per-action `endpoints` overrides, and compound IDs. It pairs with three sibling guides in this chapter: [Model service](./model-service.md) routes against the `api` block, [API client](./api-client.md) ships the requests, and [API convention](./api-convention.md) decides the wire format. Non-CRUD verbs (publish, archive, bulk actions) are not part of `static api`: they are the [`custom-actions` extension](../10-extensions/api-extensions.md#the-custom-actions-extension).
 
 ## Overview
 
@@ -80,12 +38,11 @@ This guide is the reference for the `static api` block on a `BaseModel` — `end
    └────────────────────────────┘
 ```
 
-Later steps only fire when the prior one declined to provide a path. Record operations (find, update, delete) swap the parent-path step for a compound-ID check: a `recordId` containing `/` is used as the full path. Custom actions (publish, archive) never consult `api.endpoints` — the `custom-actions` extension resolves the action's own `path` template, prepends the model's base endpoint unless the record ID is compound, and applies the namespace.
+Later steps only fire when the prior one declined to provide a path. Record operations (find, update, delete) swap the parent-path step for a compound-ID check: a `recordId` containing `/` is used as the full path.
 
-Every model declares a `static api` configuration that describes how it maps to a REST API. Custom actions are **not** part of `static api` — they are declared under `static extensions['custom-actions']` via the `customActionsConfig()` helper:
+Every model declares a `static api` configuration that describes how it maps to a REST API:
 
 ```ts file=src/models/book.ts
-import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
 import { type ApiConfig, BaseModel } from '@mcp-rune/mcp-rune/models'
 
@@ -96,17 +53,10 @@ class Book extends BaseModel {
     namespace: 'api/v1',
     endpoints: { create: 'books/draft' }
   }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: { publish: { path: ':id/publish' } }
-    })
-  }
 }
 ```
 
 ```js file=src/models/book.js
-import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
 
@@ -117,55 +67,18 @@ class Book extends BaseModel {
     namespace: 'api/v1',
     endpoints: { create: 'books/draft' }
   }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: { publish: { path: ':id/publish' } }
-    })
-  }
 }
-```
-
-The extension itself is registered once, on the registry — this enables the `model_action` MCP tool and the `ModelService.action()` mixin method. Every custom-action example in this guide assumes this wiring:
-
-```ts file=src/server.ts
-import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
-import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
-const registry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: { book: Book },
-  createApiClient,
-  apiExtensions: {
-    'custom-actions': customActionsExtension()
-  }
-})
-```
-
-```js file=src/server.js
-import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
-import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
-const registry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: { book: Book },
-  createApiClient,
-  apiExtensions: {
-    'custom-actions': customActionsExtension()
-  }
-})
 ```
 
 This configuration is consumed by:
 
-- **EndpointResolver** — builds URLs from model config + action context
-- **ModelService** — orchestrates CRUD and custom actions through the resolver + convention + ApiClient pipeline
-- **ModelActionTool** — MCP tool surface (registered by the `custom-actions` extension) that exposes custom actions to LLMs
-- **Convention** — formats request payloads and normalizes responses
+- **`EndpointResolver`** builds URLs from the model config and the action context.
+- **`ModelService`** orchestrates CRUD through the resolver, the convention and the `ApiClient`.
+- **The convention** formats request payloads and normalizes responses.
 
 ---
 
-## ApiConfig Reference
+## ApiConfig reference
 
 ```ts file=src/config/api-config.ts
 interface ApiConfig {
@@ -203,9 +116,9 @@ interface ApiConfig {
 
 ### endpoint
 
-**Type:** `string` — **Required**
+**Type:** `string`, required.
 
-The base API path for this model. Used by `EndpointResolver.pathForType()` as the default path segment.
+The base API path for this model, used by `EndpointResolver.pathForType()` as the default path segment. Nothing pluralizes it: the value is used verbatim.
 
 ```ts file=examples/api-config-guide-02.ts
 static api = { endpoint: 'books' }
@@ -219,15 +132,9 @@ api = { endpoint: 'books' }
 
 ### convention
 
-**Type:** `BaseConvention` — **Optional**
+**Type:** `BaseConvention`, optional.
 
-Fallback chain: model `api.convention` → registry `defaultConvention` → `jsonApiConvention`.
-
-Controls how request payloads are built and responses are normalized. The convention determines:
-
-- How attributes are wrapped for create/update (`buildRequestPayload`)
-- How association values are transformed (`resolveAssociationValues`)
-- How list responses are extracted and paginated (`normalizeListResponse`)
+Fallback chain: model `api.convention`, then the registry's `defaultConvention`, then `jsonApiConvention`. The convention controls how request payloads are built (`buildRequestPayload`), how association values are transformed (`resolveAssociationValues`), and how list responses are extracted and paginated (`normalizeListResponse`).
 
 ```ts file=examples/api-config-guide-03.ts
 static api = { endpoint: 'books', convention: jsonApiConvention }
@@ -244,24 +151,22 @@ api = { endpoint: 'books', convention: flatRestConvention }
 // create payload: { "title": "Test" }
 ```
 
-`flatRestConvention` is a custom convention — the framework only ships `jsonApiConvention`. See the [flat REST worked example](./api-convention.md#worked-example-flat-rest-convention) for its full implementation.
+`flatRestConvention` is a custom convention: the framework only ships `jsonApiConvention`. See the [flat REST worked example](./api-convention.md#worked-example-flat-rest-convention) for its full implementation.
 
 ### readOnly
 
-**Type:** `boolean` — **Optional** (defaults to `false`)
+**Type:** `boolean`, optional (default `false`).
 
-When `true`, ModelService blocks write operations (create, update, delete) on this model with a `ModelReadOnlyError`. Custom actions are **not** blocked by `readOnly` — the `custom-actions` mixin only checks that the model exists, so read-only models can still expose actions.
+When `true`, `ModelService` refuses create, update and delete on this model with a `ModelReadOnlyError`. Custom actions are not blocked by `readOnly`: the `custom-actions` mixin only checks that the model exists, so a read-only model can still expose a GET action.
 
 ```ts file=examples/api-config-guide-04.ts
 static api = { endpoint: 'reports', readOnly: true }
 // create/update/delete → throws ModelReadOnlyError
-// action('export', { recordId: '1' }) → allowed
 ```
 
 ```js file=examples/api-config-guide-04.js
 api = { endpoint: 'reports', readOnly: true }
 // create/update/delete → throws ModelReadOnlyError
-// action('export', { recordId: '1' }) → allowed
 ```
 
 ### parent / standalone
@@ -339,7 +244,7 @@ api = { endpoint: 'books', namespace: 'api/v2' }
 
 ### endpoints (CRUD overrides)
 
-**Type:** `EndpointOverrides` — **Optional**
+**Type:** `EndpointOverrides`, optional.
 
 Per-action endpoint overrides for APIs with non-standard CRUD paths.
 
@@ -417,279 +322,61 @@ api = {
 
 **Note:** Explicit overrides bypass namespace — they are treated as full paths.
 
-### Custom actions (extension)
-
-**Type:** `CustomActionsConfig` (`{ actions: Record<string, ActionDefinition> }`) — **Opt-in**, declared under `static extensions['custom-actions']`, not on `ApiConfig`
-
-Custom actions beyond CRUD. Each key under `actions` is the action name, each value defines the HTTP method, URL path template, and behavior options. See [ActionDefinition Reference](#actiondefinition-reference) and the registry wiring in [Overview](#overview).
-
-```ts file=examples/api-config-guide-10.ts
-static extensions = {
-  'custom-actions': customActionsConfig({
-    actions: {
-      publish:         { path: ':id/publish', description: 'Publish a draft book' },
-      archive:         { path: ':id/archive', method: 'PATCH' },
-      export:          { path: ':id/export', method: 'GET' },
-      approve_chapter: { path: ':id/chapters/:chapter_id/approve' },
-      bulk_publish:    { path: 'bulk-publish', recordLevel: false, rawPayload: true }
-    }
-  })
-}
-```
-
-```js file=examples/api-config-guide-10.js
-static extensions = {
-  'custom-actions': customActionsConfig({
-    actions: {
-      publish: { path: ':id/publish', description: 'Publish a draft book' },
-      archive: { path: ':id/archive', method: 'PATCH' },
-      export: { path: ':id/export', method: 'GET' },
-      approve_chapter: { path: ':id/chapters/:chapter_id/approve' },
-      bulk_publish: { path: 'bulk-publish', recordLevel: false, rawPayload: true }
-    }
-  })
-}
-```
-
----
-
-## ActionDefinition Reference
-
-`ActionDefinition` is exported from `@mcp-rune/mcp-rune/api-extensions/custom-actions`.
-
-```ts file=src/action-definition.ts
-interface ActionDefinition {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  path: string
-  recordLevel?: boolean
-  description?: string
-  rawPayload?: boolean
-}
-```
-
-```js file=src/action-definition.js
-/**
- * A custom action declared under `extensions['custom-actions']` via
- * `customActionsConfig()`. The path supports `:id` and arbitrary
- * `:param` substitution.
- *
- * @typedef {Object} ActionDefinition
- * @property {'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'} [method]
- * @property {string} path
- * @property {boolean} [recordLevel]
- * @property {string} [description]
- * @property {boolean} [rawPayload]
- */
-```
-
-### method
-
-**Type:** `string` — **Optional** (defaults to `'POST'`)
-
-The HTTP method used for this action. Any standard method is supported.
-
-### path
-
-**Type:** `string` — **Required**
-
-URL path template with Rails-style named parameters. Relative paths are resolved against the model's base endpoint by the extension's `ActionResolver`.
-
-Supports two kinds of placeholders:
-
-- `:id` — substituted from `recordId` (the primary record parameter)
-- `:param_name` — substituted from `pathParams` (additional named parameters)
-
-```ts file=examples/api-config-guide-12.ts
-// Single record action
-path: ':id/publish'
-
-// Nested action with extra parameter
-path: ':id/chapters/:chapter_id/approve'
-
-// Collection action with parameters
-path: 'reports/:report_type/:year/generate'
-
-// Simple collection action
-path: 'bulk-publish'
-```
-
-```js file=examples/api-config-guide-12.js
-// Single record action
-path: ':id/publish'
-
-// Nested action with extra parameter
-path: ':id/chapters/:chapter_id/approve'
-
-// Collection action with parameters
-path: 'reports/:report_type/:year/generate'
-
-// Simple collection action
-path: 'bulk-publish'
-```
-
-### Path Parameter Substitution
-
-`ActionResolver.resolveAction()` substitutes path parameters in this order:
-
-1. `:id` is replaced with `recordId` (if present in both path and context)
-2. All remaining `:param_name` placeholders are replaced from `pathParams`
-3. If any placeholders remain unresolved, an error is thrown
-
-```ts file=examples/api-config-guide-13.ts
-// recordId='42', pathParams={ chapter_id: '5' }
-':id/chapters/:chapter_id/approve' → 'books/42/chapters/5/approve'
-
-// No recordId, pathParams={ report_type: 'sales', year: '2026' }
-'reports/:report_type/:year/generate' → 'books/reports/sales/2026/generate'
-
-// recordId='42', no pathParams with :chapter_id
-':id/chapters/:chapter_id/approve' → Error: "Unresolved path parameters in action 'approve_chapter' on 'book': :chapter_id. Provide values via recordId or pathParams."
-```
-
-```js file=examples/api-config-guide-13.js
-// recordId='42', pathParams={ chapter_id: '5' }
-':id/chapters/:chapter_id/approve'
-'books/42/chapters/5/approve'
-// No recordId, pathParams={ report_type: 'sales', year: '2026' }
-'reports/:report_type/:year/generate'
-'books/reports/sales/2026/generate'
-// recordId='42', no pathParams with :chapter_id
-':id/chapters/:chapter_id/approve'
-Error: "Unresolved path parameters in action 'approve_chapter' on 'book': :chapter_id. Provide values via recordId or pathParams."
-```
-
-**Compound IDs:** When `recordId` contains `/` (e.g., `'titles/42/assets/7'`), it is treated as a compound ID. After `:id` substitution, the base endpoint is **not** prepended — the compound ID already encodes the full resource hierarchy.
-
-```ts file=examples/api-config-guide-14.ts
-// recordId='titles/42/assets/7', path=':id/publish'
-// → 'titles/42/assets/7/publish' (no base prepend)
-```
-
-```js file=examples/api-config-guide-14.js
-// recordId='titles/42/assets/7', path=':id/publish'
-// → 'titles/42/assets/7/publish' (no base prepend)
-```
-
-### recordLevel
-
-**Type:** `boolean` — **Optional** (defaults to `true`)
-
-Indicates whether this action operates on a specific record. Used for documentation and tooling hints. Does not affect resolution — `:id` substitution only happens when `recordId` is actually provided.
-
-### description
-
-**Type:** `string` — **Optional**
-
-Human-readable description. Included in the `model_action` tool description so LLMs understand what each action does.
-
-### rawPayload
-
-**Type:** `boolean` — **Optional** (defaults to `false`)
-
-When `true`, `ModelService.action()` sends attributes as-is without convention wrapping. Useful for actions that accept a non-standard payload format.
-
-```ts file=examples/api-config-guide-15.ts
-// rawPayload: false (default) → convention wraps payload
-// POST /books/42/publish with { "book": { "publish_date": "2026-01-01" } }
-
-// rawPayload: true → attributes sent directly
-// POST /books/bulk-publish with { "ids": [1, 2, 3] }
-```
-
-```js file=examples/api-config-guide-15.js
-// rawPayload: false (default) → convention wraps payload
-// POST /books/42/publish with { "book": { "publish_date": "2026-01-01" } }
-// rawPayload: true → attributes sent directly
-// POST /books/bulk-publish with { "ids": [1, 2, 3] }
-```
-
 ---
 
 ## EndpointResolver
 
-`EndpointResolver` consolidates URL building into a single class with layered resolution chains.
+`EndpointResolver` consolidates URL building into one class with layered resolution chains.
 
-### CRUD Resolution Chain
+### CRUD resolution chain
 
 **Collection operations** (list, create):
 
 1. Per-action override (`endpoints.create` for create)
 2. Collection override (`endpoints.collection`)
-3. Parent path (explicit `parentPath` for nested collections)
-4. Namespace + `pathForType` (default endpoint)
+3. Parent path (the `parentPath` given at the call site, for nested collections)
+4. Namespace plus `pathForType` (the default endpoint)
 
 **Record operations** (find, update, delete):
 
 1. Per-action override (`endpoints.update`, `endpoints.delete`) with `:id` substitution
 2. Record override (`endpoints.record`) with `:id` substitution
-3. Compound ID (if `recordId` contains `/`) — used as full path
-4. Namespace + `pathForType` + `/recordId`
+3. Compound ID (a `recordId` containing `/`), used as the path with only the namespace applied
+4. Namespace plus `pathForType` plus `/recordId`
 
-### Action Resolution Chain
+A collection or record that hits a per-action or collection/record override is used as written, without the namespace. A nested-only model (`standalone: false`) with no `parentPath` throws `MissingParentError`.
 
-Custom-action URLs are resolved by `ActionResolver` (from the `custom-actions` extension), which composes `pathForType()` and `applyNamespace()` from `EndpointResolver`. Its `resolveAction()` method:
+### Namespace resolution
 
-1. Look up the `ActionDefinition` from the model's `extensions['custom-actions']` slice
-2. Substitute `:id` with `recordId`
-3. Substitute remaining `:param_name` from `pathParams`
-4. Validate no unresolved placeholders remain
-5. Compound ID → skip base prepend; Simple/collection → prepend `pathForType`
-6. Apply namespace
-
-Returns `{ url: string, method: string }`.
-
-### Namespace Resolution
-
-Effective namespace: model-level > server-wide > none.
+The effective namespace is the model's `api.namespace`, else the one the resolver was constructed with, else none.
 
 ```ts file=src/resolver.ts
-import { ActionResolver } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
 
 const resolver = new EndpointResolver({ namespace: 'api/v1' })
 
-// Server-wide:
 resolver.resolveCollection({ model: 'book', modelConfig }) // → 'api/v1/books'
 
-// Model override:
 // modelConfig.api.namespace = 'api/v2'
 resolver.resolveCollection({ model: 'book', modelConfig }) // → 'api/v2/books'
-
-// Actions also respect namespace — ActionResolver composes the resolver:
-new ActionResolver(resolver).resolveAction({
-  model: 'book',
-  modelConfig,
-  action: 'publish',
-  recordId: '42'
-})
-// → { url: 'api/v1/books/42/publish', method: 'POST' }
 ```
 
 ```js file=src/resolver.js
-import { ActionResolver } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
 
 const resolver = new EndpointResolver({ namespace: 'api/v1' })
-// Server-wide:
+
 resolver.resolveCollection({ model: 'book', modelConfig }) // → 'api/v1/books'
-// Model override:
+
 // modelConfig.api.namespace = 'api/v2'
 resolver.resolveCollection({ model: 'book', modelConfig }) // → 'api/v2/books'
-// Actions also respect namespace — ActionResolver composes the resolver:
-new ActionResolver(resolver).resolveAction({
-  model: 'book',
-  modelConfig,
-  action: 'publish',
-  recordId: '42'
-})
-// → { url: 'api/v1/books/42/publish', method: 'POST' }
 ```
 
-**Note:** CRUD endpoint overrides bypass namespace (they are treated as full paths). Action paths do apply namespace after base prepending.
+Extensions that resolve their own URLs compose the same logic through the resolver's public `pathForType()` and `applyNamespace()`.
 
 ### Custom pathForType
 
-Override in a subclass for APIs with different naming conventions:
+Override it in a subclass for APIs with different naming conventions:
 
 ```ts file=src/dasherized-resolver.ts
 class DasherizedResolver extends EndpointResolver {
@@ -711,9 +398,9 @@ class DasherizedResolver extends EndpointResolver {
 
 ## ModelService
 
-`ModelService` composes EndpointResolver + Convention + ApiClient. It is the single orchestrator for all data operations — both CRUD and custom actions.
+`ModelService` composes `EndpointResolver`, the convention and `ApiClient`. It is the orchestrator for CRUD, and the base that API extensions add methods to.
 
-### CRUD Operations
+### CRUD operations
 
 ```ts file=examples/api-config-guide-18.ts
 await modelService.create('book', { title: 'Test', author: 'Author' })
@@ -738,147 +425,67 @@ await modelService.create('asset', { name: 'HD' }, { parentPath: 'titles/42/asse
 await modelService.find('asset', 'titles/42/assets/7') // compound ID
 ```
 
-### Custom Actions
-
-`action()` is contributed by the `custom-actions` extension's `ModelService` mixin — register the extension as shown in [Overview](#overview) before calling it.
-
-```ts file=examples/api-config-guide-19.ts
-// Simple record action (POST)
-await modelService.action('book', 'publish', { recordId: '42' })
-// → POST books/42/publish
-
-// Record action with payload (convention-wrapped)
-await modelService.action('book', 'archive', {
-  recordId: '42',
-  attributes: { reason: 'outdated' }
-})
-// → PATCH books/42/archive with { "book": { "reason": "outdated" } }
-
-// GET action with query params
-await modelService.action('book', 'export', {
-  recordId: '42',
-  params: { format: 'pdf' }
-})
-// → GET books/42/export?format=pdf
-
-// Multi-param action (Rails-style)
-await modelService.action('book', 'approve_chapter', {
-  recordId: '42',
-  pathParams: { chapter_id: '5' }
-})
-// → POST books/42/chapters/5/approve
-
-// Collection-level action with raw payload
-await modelService.action('book', 'bulk_publish', {
-  attributes: { ids: [1, 2, 3] }
-})
-// → POST books/bulk-publish with { ids: [1, 2, 3] }
-
-// Compound ID (nested resource action)
-await modelService.action('asset', 'publish', {
-  recordId: 'titles/42/assets/7'
-})
-// → POST titles/42/assets/7/publish
-```
-
-```js file=examples/api-config-guide-19.js
-// Simple record action (POST)
-await modelService.action('book', 'publish', { recordId: '42' })
-// → POST books/42/publish
-// Record action with payload (convention-wrapped)
-await modelService.action('book', 'archive', {
-  recordId: '42',
-  attributes: { reason: 'outdated' }
-})
-// → PATCH books/42/archive with { "book": { "reason": "outdated" } }
-// GET action with query params
-await modelService.action('book', 'export', {
-  recordId: '42',
-  params: { format: 'pdf' }
-})
-// → GET books/42/export?format=pdf
-// Multi-param action (Rails-style)
-await modelService.action('book', 'approve_chapter', {
-  recordId: '42',
-  pathParams: { chapter_id: '5' }
-})
-// → POST books/42/chapters/5/approve
-// Collection-level action with raw payload
-await modelService.action('book', 'bulk_publish', {
-  attributes: { ids: [1, 2, 3] }
-})
-// → POST books/bulk-publish with { ids: [1, 2, 3] }
-// Compound ID (nested resource action)
-await modelService.action('asset', 'publish', {
-  recordId: 'titles/42/assets/7'
-})
-// → POST titles/42/assets/7/publish
-```
-
-### Domain Errors
+### Domain errors
 
 | Error | When | Properties |
 | --- | --- | --- |
 | `UnknownModelError` | Model name not in registry | `availableModels: string[]` |
-| `ModelReadOnlyError` | Write CRUD on read-only model | — |
-| `MissingParentError` | Nested-only model without parentPath | `model`, `childEndpoint`, `parentModels: string[]` |
+| `ModelReadOnlyError` | Write CRUD on a read-only model | none |
+| `MissingParentError` | Nested-only model without `parentPath` | `model`, `childEndpoint`, `parentModels: string[]` |
 | `DataLayerError` | Base class for every backend-failure error the seam throws | `model?: string` |
 | `RecordNotFoundError` | Record-scoped call the backend answered with 404 | `recordId?: string` (extends `DataLayerError`) |
 | `ApiRequestError` | Any other backend failure with an HTTP response | `status?: number`, `messages: string[]` (extends `DataLayerError`) |
-| `MissingRequiredFieldsError` | Create missing required attrs, thrown by every adapter | `missingFields: string[]` (extends `DataLayerError`) |
-| `UnknownActionError`\* | Action not declared on model | — |
+| `MissingRequiredFieldsError` | Create missing required attributes, thrown by every adapter | `missingFields: string[]` (extends `DataLayerError`) |
 
-The typed seam-error taxonomy — `DataLayerError`, `RecordNotFoundError`, `ApiRequestError`, `MissingRequiredFieldsError`, and the `translateApiError` helper — is exported from `@mcp-rune/mcp-rune/data-layer`.
-
-\* `UnknownActionError` is owned by the `custom-actions` extension (`@mcp-rune/mcp-rune/api-extensions/custom-actions`), not by `ModelService`.
-
-**Note:** `ModelReadOnlyError` only applies to CRUD write operations (create, update, delete). The `custom-actions` mixin only validates that the model exists and never checks `readOnly`, so read-only models can still expose custom actions (e.g., GET export).
+The typed seam-error taxonomy (`DataLayerError`, `RecordNotFoundError`, `ApiRequestError`, `MissingRequiredFieldsError`, and the `translateApiError` helper) is exported from `@mcp-rune/mcp-rune/data-layer`. `UnknownActionError` belongs to the [`custom-actions` extension](../10-extensions/api-extensions.md#the-custom-actions-extension).
 
 ---
 
-## ModelActionTool
+## Server-wide defaults
 
-The `model_action` MCP tool exposes custom actions to LLMs.
+The server-wide namespace and the default convention are set on `ToolRegistry`, which forwards them into the data layer's factory context; a model's own `api.namespace` and `api.convention` win over both.
 
-**Input schema:**
+```ts file=src/registry.ts
+import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
-| Parameter     | Type                     | Required | Description                           |
-| ------------- | ------------------------ | -------- | ------------------------------------- |
-| `model`       | enum                     | Yes      | Model name (only models with actions) |
-| `action`      | string                   | Yes      | Action name as declared on the model  |
-| `record_id`   | string                   | No       | Record ID (supports compound IDs)     |
-| `attributes`  | object                   | No       | Payload attributes                    |
-| `path_params` | `Record<string, string>` | No       | Named path parameters                 |
-| `params`      | object                   | No       | Query parameters (for GET actions)    |
+const registry = new ToolRegistry({
+  toolClasses: DATA_TOOL_CLASSES,
+  models: { book: Book },
+  createApiClient,
+  namespace: 'api/v1',
+  defaultConvention: jsonApiConvention
+})
+```
 
-The tool description dynamically includes a summary of all available actions per model, showing action names, HTTP methods, and descriptions for LLM discoverability.
+```js file=src/registry.js
+import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+
+const registry = new ToolRegistry({
+  toolClasses: DATA_TOOL_CLASSES,
+  models: { book: Book },
+  createApiClient,
+  namespace: 'api/v1',
+  defaultConvention: jsonApiConvention
+})
+```
 
 ---
 
-## Convention Integration
+## Convention integration
 
-ModelService uses the model's convention for payload building in both CRUD and custom actions:
+`ModelService` uses the model's convention to wrap `create()` and `update()` payloads via `convention.buildRequestPayload(model, attrs)`. The convention also transforms association values (for example `_id` fields into the shape the API expects), normalizes list responses with `normalizeListResponse()`, and parses errors with `parseErrorResponse()`.
 
-1. **CRUD** — `create()` and `update()` always wrap payloads via `convention.buildRequestPayload(model, attrs)`
-2. **Custom actions** — `action()` wraps by default; set `rawPayload: true` to skip wrapping
+### Error parsing
 
-The convention also handles:
+Each convention knows its API's error response shape, and parsing happens once, at the adapter boundary, not in the tool layer. `ModelService` wraps every `ApiClient` call in `_call`, which routes transport failures through `translateApiError` using the failing model's convention (`api.convention`, falling back to the service's `defaultConvention`). A record-scoped 404 becomes `RecordNotFoundError`; any other HTTP failure becomes `ApiRequestError` with `messages` already parsed through the convention. `BaseTool.formatError()` renders `error.message` and logs `ApiRequestError.status`; it never touches the convention. See [the data access record](../../adr/data-access.md) for the position.
 
-- **Association values** — transforms `_id` fields to convention-specific formats (e.g., `_link` for HAL)
-- **Response normalization** — `normalizeListResponse()` extracts records and pagination
-- **Error parsing** — `parseErrorResponse()` extracts structured error messages from HTTP error responses
-
-### Error Parsing
-
-Each convention knows its API's error response shape, but parsing happens exactly once — at the adapter boundary, not in the tool layer. `ModelService` wraps every `ApiClient` call in `_call`, which routes transport failures through `translateApiError` using the failing model's convention (`api.convention`, falling back to the service's `defaultConvention`). A record-scoped 404 becomes `RecordNotFoundError`; any other HTTP failure becomes `ApiRequestError` with `messages` already parsed through the convention. `BaseTool.formatError()` then just renders `error.message` and logs `ApiRequestError.status` — it never touches the convention. See [the data access record](../../adr/data-access.md) for the full reasoning.
-
-The convention method receives an `ErrorResponse` object (`{ status?, data? }`) and returns a flat `string[]` of error messages:
+The convention method receives an `ErrorResponse` object (`{ status?, data? }`) and returns a flat `string[]` of messages. The base implementation passes strings through, stringifies other primitives and JSON-dumps objects:
 
 ```ts file=src/data.ts
 import type { ErrorResponse } from '@mcp-rune/mcp-rune/api-conventions'
 
-// Base implementation: strings pass through, other primitives are
-// stringified, objects are JSON-dumped
 parseErrorResponse(response: ErrorResponse): string[] {
   const data = response.data
   if (data === undefined || data === null) return []
@@ -889,8 +496,6 @@ parseErrorResponse(response: ErrorResponse): string[] {
 ```
 
 ```js file=src/data.js
-// Base implementation: strings pass through, other primitives are
-// stringified, objects are JSON-dumped
 parseErrorResponse(response) {
   const data = response.data
   if (data === undefined || data === null) return []
@@ -900,69 +505,49 @@ parseErrorResponse(response) {
 }
 ```
 
-**JSON API convention** handles Rails error shapes:
+`jsonApiConvention` handles the Rails error shapes:
 
-| API Response Shape                          | Parsed Output               |
+| API response shape                          | Parsed output               |
 | ------------------------------------------- | --------------------------- |
 | `{ error: "Not found" }`                    | `["Not found"]`             |
 | `{ errors: { title: ["can't be blank"] } }` | `["title: can't be blank"]` |
 | `{ errors: ["msg1", "msg2"] }`              | `["msg1", "msg2"]`          |
 
-**Custom conventions** should override to handle their API's specific error envelope. For example, a HAL convention might extract errors from `_embedded.errors` or a different structure.
-
-`ApiRequestError`'s constructor joins the parsed messages with semicolons and appends the HTTP status inline (falling back to `Unknown error` when the convention returned nothing):
+A custom convention overrides `parseErrorResponse` to read its API's own error envelope. `ApiRequestError` joins the parsed messages with semicolons and appends the HTTP status, falling back to `Unknown error` when the convention returned nothing:
 
 ```
 title: can't be blank; status: is not included in the list (422)
 ```
 
-This format is optimized for LLM consumption: `isError: true` already signals the error, so no "Error:" prefix or "Status:" label is needed.
+The format is built for an LLM reader: `isError: true` already signals the failure, so no "Error:" prefix is added.
 
 ---
 
-## Compound IDs and Nested Resources
+## Compound IDs and nested resources
 
-Nested resources are handled through **compound IDs** and `parentPath`:
+Nested resources are handled through compound IDs and `parentPath`.
 
 ```ts file=src/asset.ts
-// Model configuration
 class Asset extends BaseModel {
   static api = {
     endpoint: 'assets',
     parent: 'title',
     standalone: false
-  }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish' }
-      }
-    })
   }
 }
 ```
 
 ```js file=src/asset.js
-// Model configuration
 class Asset extends BaseModel {
   static api = {
     endpoint: 'assets',
     parent: 'title',
     standalone: false
   }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish' }
-      }
-    })
-  }
 }
 ```
 
-**Collection operations** use `parentPath`:
+Collection operations take a `parentPath`:
 
 ```ts file=examples/api-config-guide-22.ts
 await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
@@ -974,7 +559,7 @@ await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
 await modelService.create('asset', attrs, { parentPath: 'titles/42/assets' })
 ```
 
-**Record operations** use compound IDs:
+Record operations take a compound ID:
 
 ```ts file=examples/api-config-guide-23.ts
 await modelService.find('asset', 'titles/42/assets/7')
@@ -988,19 +573,7 @@ await modelService.update('asset', 'titles/42/assets/7', attrs)
 await modelService.delete('asset', 'titles/42/assets/7')
 ```
 
-**Custom actions** on nested resources:
-
-```ts file=examples/api-config-guide-24.ts
-await modelService.action('asset', 'publish', { recordId: 'titles/42/assets/7' })
-// → POST titles/42/assets/7/publish (compound ID — no base prepend)
-```
-
-```js file=examples/api-config-guide-24.js
-await modelService.action('asset', 'publish', { recordId: 'titles/42/assets/7' })
-// → POST titles/42/assets/7/publish (compound ID — no base prepend)
-```
-
-The `compound-id` module provides utilities:
+The compound-ID helpers are exported from `@mcp-rune/mcp-rune/model-service`:
 
 ```ts file=examples/api-config-guide-25.ts
 import { buildCompoundId, buildCollectionPath, parseId } from '@mcp-rune/mcp-rune/model-service'
@@ -1021,7 +594,7 @@ parseId('titles/42/assets/7', 'assets') // → { isCompound: true, leafId: '7', 
 
 ## Examples
 
-### Standard REST Model
+### Standard REST model
 
 ```ts file=src/book.ts
 class Book extends BaseModel {
@@ -1045,182 +618,7 @@ class Book extends BaseModel {
 // delete → DELETE /books/123
 ```
 
-### Non-Standard CRUD Paths
-
-```ts file=src/book.ts
-class Book extends BaseModel {
-  static api = {
-    endpoint: 'books',
-    endpoints: {
-      collection: 'catalogue/book-items',
-      create: 'books/draft',
-      update: 'books/:id/revise',
-      delete: 'books/:id/archive'
-    }
-  }
-}
-// list   → GET /catalogue/book-items
-// create → POST /books/draft
-// find   → GET /catalogue/book-items/123
-// update → PATCH /books/123/revise
-// delete → DELETE /books/123/archive
-```
-
-```js file=src/book.js
-class Book extends BaseModel {
-  static api = {
-    endpoint: 'books',
-    endpoints: {
-      collection: 'catalogue/book-items',
-      create: 'books/draft',
-      update: 'books/:id/revise',
-      delete: 'books/:id/archive'
-    }
-  }
-}
-// list   → GET /catalogue/book-items
-// create → POST /books/draft
-// find   → GET /catalogue/book-items/123
-// update → PATCH /books/123/revise
-// delete → DELETE /books/123/archive
-```
-
-### Custom Actions (Publish, Archive, Export)
-
-```ts file=src/book.ts
-class Book extends BaseModel {
-  static api = {
-    endpoint: 'books',
-    convention: jsonApiConvention
-  }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish', description: 'Publish a draft book' },
-        archive: { path: ':id/archive', method: 'PATCH', description: 'Archive a book' },
-        export: { path: ':id/export', method: 'GET', description: 'Export book data' }
-      }
-    })
-  }
-}
-
-await modelService.action('book', 'publish', { recordId: '42' })
-// → POST /books/42/publish
-
-await modelService.action('book', 'archive', {
-  recordId: '42',
-  attributes: { reason: 'outdated' }
-})
-// → PATCH /books/42/archive { "book": { "reason": "outdated" } }
-
-await modelService.action('book', 'export', {
-  recordId: '42',
-  params: { format: 'pdf' }
-})
-// → GET /books/42/export?format=pdf
-```
-
-```js file=src/book.js
-class Book extends BaseModel {
-  static api = {
-    endpoint: 'books',
-    convention: jsonApiConvention
-  }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish', description: 'Publish a draft book' },
-        archive: { path: ':id/archive', method: 'PATCH', description: 'Archive a book' },
-        export: { path: ':id/export', method: 'GET', description: 'Export book data' }
-      }
-    })
-  }
-}
-await modelService.action('book', 'publish', { recordId: '42' })
-// → POST /books/42/publish
-await modelService.action('book', 'archive', {
-  recordId: '42',
-  attributes: { reason: 'outdated' }
-})
-// → PATCH /books/42/archive { "book": { "reason": "outdated" } }
-await modelService.action('book', 'export', {
-  recordId: '42',
-  params: { format: 'pdf' }
-})
-// → GET /books/42/export?format=pdf
-```
-
-### Multi-Param Actions (Rails-Style)
-
-```ts file=src/book.ts
-class Book extends BaseModel {
-  static api = { endpoint: 'books' }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        approve_chapter: {
-          path: ':id/chapters/:chapter_id/approve',
-          description: 'Approve a specific chapter'
-        },
-        generate_report: {
-          path: 'reports/:report_type/:year/generate',
-          method: 'GET',
-          recordLevel: false,
-          description: 'Generate a report'
-        }
-      }
-    })
-  }
-}
-
-await modelService.action('book', 'approve_chapter', {
-  recordId: '42',
-  pathParams: { chapter_id: '5' }
-})
-// → POST /books/42/chapters/5/approve
-
-await modelService.action('book', 'generate_report', {
-  pathParams: { report_type: 'sales', year: '2026' }
-})
-// → GET /books/reports/sales/2026/generate
-```
-
-```js file=src/book.js
-class Book extends BaseModel {
-  static api = { endpoint: 'books' }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        approve_chapter: {
-          path: ':id/chapters/:chapter_id/approve',
-          description: 'Approve a specific chapter'
-        },
-        generate_report: {
-          path: 'reports/:report_type/:year/generate',
-          method: 'GET',
-          recordLevel: false,
-          description: 'Generate a report'
-        }
-      }
-    })
-  }
-}
-await modelService.action('book', 'approve_chapter', {
-  recordId: '42',
-  pathParams: { chapter_id: '5' }
-})
-// → POST /books/42/chapters/5/approve
-await modelService.action('book', 'generate_report', {
-  pathParams: { report_type: 'sales', year: '2026' }
-})
-// → GET /books/reports/sales/2026/generate
-```
-
-### Nested-Only Model with Custom Actions
+### Nested-only model
 
 ```ts file=src/asset.ts
 class Asset extends BaseModel {
@@ -1229,30 +627,15 @@ class Asset extends BaseModel {
     parent: 'title',
     standalone: false
   }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish', description: 'Publish an asset' },
-        transcode: { path: ':id/transcode', method: 'POST', description: 'Start transcoding' }
-      }
-    })
-  }
 }
 
-// CRUD uses compound IDs / parentPath:
-await modelService.find('asset', 'titles/42/assets/7')
+// List and create need a parentPath:
 await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
+// → GET titles/42/assets
 
-// Actions use compound IDs:
-await modelService.action('asset', 'publish', { recordId: 'titles/42/assets/7' })
-// → POST /titles/42/assets/7/publish
-
-await modelService.action('asset', 'transcode', {
-  recordId: 'titles/42/assets/7',
-  attributes: { format: 'h265', resolution: '4k' }
-})
-// → POST /titles/42/assets/7/transcode { "asset": { "format": "h265", "resolution": "4k" } }
+// Find, update and delete take the compound ID:
+await modelService.find('asset', 'titles/42/assets/7')
+// → GET titles/42/assets/7
 ```
 
 ```js file=src/asset.js
@@ -1262,130 +645,30 @@ class Asset extends BaseModel {
     parent: 'title',
     standalone: false
   }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        publish: { path: ':id/publish', description: 'Publish an asset' },
-        transcode: { path: ':id/transcode', method: 'POST', description: 'Start transcoding' }
-      }
-    })
-  }
 }
-// CRUD uses compound IDs / parentPath:
-await modelService.find('asset', 'titles/42/assets/7')
+// List and create need a parentPath:
 await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
-// Actions use compound IDs:
-await modelService.action('asset', 'publish', { recordId: 'titles/42/assets/7' })
-// → POST /titles/42/assets/7/publish
-await modelService.action('asset', 'transcode', {
-  recordId: 'titles/42/assets/7',
-  attributes: { format: 'h265', resolution: '4k' }
-})
-// → POST /titles/42/assets/7/transcode { "asset": { "format": "h265", "resolution": "4k" } }
+// → GET titles/42/assets
+// Find, update and delete take the compound ID:
+await modelService.find('asset', 'titles/42/assets/7')
+// → GET titles/42/assets/7
 ```
 
-### Read-Only Model with GET Actions
+### Read-only model
 
 ```ts file=src/report.ts
 class Report extends BaseModel {
-  static api = {
-    endpoint: 'reports',
-    readOnly: true
-  }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        download: { path: ':id/download', method: 'GET', description: 'Download report' },
-        preview: { path: ':id/preview', method: 'GET', description: 'Preview report' }
-      }
-    })
-  }
+  static api = { endpoint: 'reports', readOnly: true }
 }
 
-// CRUD writes blocked:
+await modelService.find('report', '42') // → GET /reports/42
 await modelService.create('report', {}) // → throws ModelReadOnlyError
-
-// Custom GET actions allowed:
-await modelService.action('report', 'download', {
-  recordId: '42',
-  params: { format: 'csv' }
-})
-// → GET /reports/42/download?format=csv
 ```
 
 ```js file=src/report.js
 class Report extends BaseModel {
-  static api = {
-    endpoint: 'reports',
-    readOnly: true
-  }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        download: { path: ':id/download', method: 'GET', description: 'Download report' },
-        preview: { path: ':id/preview', method: 'GET', description: 'Preview report' }
-      }
-    })
-  }
+  static api = { endpoint: 'reports', readOnly: true }
 }
-// CRUD writes blocked:
+await modelService.find('report', '42') // → GET /reports/42
 await modelService.create('report', {}) // → throws ModelReadOnlyError
-// Custom GET actions allowed:
-await modelService.action('report', 'download', {
-  recordId: '42',
-  params: { format: 'csv' }
-})
-// → GET /reports/42/download?format=csv
-```
-
-### Collection-Level Action with Raw Payload
-
-```ts file=src/book.ts
-class Book extends BaseModel {
-  static api = { endpoint: 'books' }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        bulk_publish: {
-          path: 'bulk-publish',
-          recordLevel: false,
-          rawPayload: true,
-          description: 'Publish multiple books at once'
-        }
-      }
-    })
-  }
-}
-
-await modelService.action('book', 'bulk_publish', {
-  attributes: { ids: [1, 2, 3], publish_date: '2026-01-01' }
-})
-// → POST /books/bulk-publish { "ids": [1, 2, 3], "publish_date": "2026-01-01" }
-```
-
-```js file=src/book.js
-class Book extends BaseModel {
-  static api = { endpoint: 'books' }
-
-  static extensions = {
-    'custom-actions': customActionsConfig({
-      actions: {
-        bulk_publish: {
-          path: 'bulk-publish',
-          recordLevel: false,
-          rawPayload: true,
-          description: 'Publish multiple books at once'
-        }
-      }
-    })
-  }
-}
-await modelService.action('book', 'bulk_publish', {
-  attributes: { ids: [1, 2, 3], publish_date: '2026-01-01' }
-})
-// → POST /books/bulk-publish { "ids": [1, 2, 3], "publish_date": "2026-01-01" }
 ```
