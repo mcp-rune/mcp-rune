@@ -48,15 +48,15 @@ type HostAnswer = { isError?: boolean | undefined; [key: string]: unknown }
 const NOT_TOLD = 'but the host did not take the message, so the assistant was not told'
 
 /**
- * The host's id of the tool call a form is drawn for (`toolInfo.id`), or
- * null for every call of a host that gives none, which is taken to draw one.
+ * Which form a result is for (`formOf`): the host's id of its tool call, or,
+ * for a host that gives none, the mode, model and record the result names.
  */
-type CallKey = string | null
+type FormKey = string
 
 /**
- * What a call's form has saved, kept for the view's life and applied by
- * every draw of that call's form, whatever came in between: a load error,
- * the same result again, or another call's form.
+ * What a form has saved, kept for the view's life and applied by every draw
+ * of that form, whatever came in between: a load error, the same result
+ * again, or another form.
  */
 interface SavedByForm {
   /** A create succeeded: the record exists, and Done stays off. */
@@ -87,11 +87,11 @@ export async function initModelFormApp(): Promise<void> {
   let parentContext: ParentContextPayload | null = null // when nested
   let baseline: FieldValues | null = null // the stored record an edit diffs against, as field values
   let submitting = false // a submit call is in flight
-  // The call the form is drawn for; undefined until the form is drawn, and
-  // again once a load error takes it away.
-  let drawnFor: CallKey | undefined
-  const saved = new Map<CallKey, SavedByForm>() // what each call's form saved
-  const edited = new Set<string>() // the fields the user changed since the form was drawn
+  // The form drawn last (`formOf`), kept through a load error; undefined
+  // until a form is drawn.
+  let drawnFor: FormKey | undefined
+  const saved = new Map<FormKey, SavedByForm>() // what each form saved
+  const edited = new Set<string>() // the fields the user changed and no save has settled
   const searchables = new Map<string, Combobox>() // the searchable selects, by field
   let visibilityRules: Array<() => void> = [] // re-evaluates each field's visibleWhen
   // The zone the datetime inputs show their moments in: the host's, or the
@@ -117,17 +117,16 @@ export async function initModelFormApp(): Promise<void> {
         container: byId('model-form')
       })
       // The form is gone: the next result that carries its schema draws it
-      // anew, the same call's included, and only that ends the error.
-      drawnFor = undefined
+      // anew, the same form's included, and only that ends the error.
       return
     }
 
-    // A host may deliver a call's result again, as when it re-renders the
-    // conversation: the form already drawn for that call keeps what the user
-    // typed, and takes only the values of the fields they left alone.
-    const call = toolCallId()
-    const redelivered =
-      drawnFor !== undefined && call === drawnFor && data.schema?.model === modelName
+    // A host may deliver a form's result again, as when it re-renders the
+    // conversation: the form already drawn keeps what the user typed, and
+    // takes only the values of the fields they left alone. A result that
+    // carries no schema fills in the form drawn.
+    const form = data.schema ? formOf(data) : drawnFor
+    const redelivered = form === drawnFor && !loadErrorStands()
     const before = baseline
 
     if (data.schema && !redelivered) {
@@ -138,14 +137,14 @@ export async function initModelFormApp(): Promise<void> {
       recordId = data.recordId || null
       hiddenValues = data.hiddenValues || {}
       parentContext = data.parentContext || null
-      drawnFor = call
+      drawnFor = form
       edited.clear()
       const { schema } = data
       drawContent(statusBar, () => renderForm(schema))
-      // The status bar says what this call's form last saved, or nothing:
-      // never what another call's form said, whenever it was said.
-      // The status bar may already say it, kept by `drawContent`: once is enough.
-      const said = saved.get(call)?.said
+      // The status bar says what this form last saved, or nothing: never
+      // what another form said, whenever it was said. It may already say it,
+      // kept by `drawContent`: once is enough.
+      const said = saved.get(form!)?.said
       if (!said) clearStatus(statusBar)
       else if (statusBar.textContent !== said.message)
         showStatus(statusBar, said.message, said.type)
@@ -160,7 +159,7 @@ export async function initModelFormApp(): Promise<void> {
     } else {
       prefillForm(data.defaults || data)
     }
-    // What the form saved for its call is shown over what the result carries.
+    // What the form saved is shown over what the result carries.
     if (drawnFor !== undefined) prefillForm(saved.get(drawnFor)?.values)
     updateSubmitGate()
     // An edit diffs against the stored record: a field the user changed keeps
@@ -169,15 +168,29 @@ export async function initModelFormApp(): Promise<void> {
     baseline = formMode === 'update' ? { ...readFields(), ...kept } : null
   })
 
-  /** Whether the form drawn is for a call whose record its form created. */
+  /** Whether the form drawn created its record. */
   function createdHere(): boolean {
     return drawnFor !== undefined && saved.get(drawnFor)?.created === true
   }
 
-  /** The host's id of the tool call this view renders, or null when it gives none. */
-  function toolCallId(): string | null {
+  /**
+   * Which form a result that carries a schema is for, the one answer the
+   * view gives to "same form or another": the re-delivery decision, the key
+   * of what a form saved and a submit all read it. With the host's id of the
+   * tool call (`toolInfo.id`), the call; without one, what the result names:
+   * its mode, its model and, for an edit, its record, so a result for another
+   * model or record is another form and a second result for the same one is
+   * the same form.
+   */
+  function formOf(data: Partial<FormPayload>): FormKey {
     const id = app.getHostContext()?.toolInfo?.id
-    return id === undefined || id === null ? null : String(id)
+    if (id !== undefined && id !== null) return JSON.stringify(['call', String(id)])
+    const mode = data.mode || 'create'
+    return JSON.stringify([
+      mode,
+      data.schema?.model ?? null,
+      mode === 'update' ? (data.recordId ?? null) : null
+    ])
   }
 
   initApp(app)
@@ -1078,27 +1091,33 @@ export async function initModelFormApp(): Promise<void> {
     }
 
     // Standard flow: form submission calls create_model / update_model directly.
-    // What it saves is written for the call the form is drawn for now, even
-    // if a load error takes the form away before the answer.
-    const key: CallKey = drawnFor ?? null
-    const record = saved.get(key) ?? { created: false, values: {} }
-    delete record.said // a save that is refused says nothing on a later draw
+    // The form, its model and its record are taken before anything is awaited:
+    // what the save answers is of that form, whichever form is drawn by then.
+    const form = required(drawnFor, 'form')
+    const model = modelName
+    const record = recordId
     const isUpdate = formMode === 'update'
+    const kept = saved.get(form) ?? { created: false, values: {} }
+    delete kept.said // a save that is refused says nothing on a later draw
     const toolName = isUpdate ? 'update_model' : 'create_model'
     const verbing = isUpdate ? 'Updating' : 'Creating'
     showStatus(statusBar, `${verbing} ${label.toLowerCase()}…`, 'info')
+    // The status bar is the form's on screen: another form drawn since says
+    // nothing of this save, which is kept and said when its form is drawn.
+    const onScreen = () => drawnFor === form
 
     try {
       const attributes = { ...hiddenValues, ...fields }
-      const toolArgs: Record<string, unknown> = { model: modelName, attributes }
-      if (isUpdate && recordId) {
-        toolArgs.record_id = String(recordId)
+      const toolArgs: Record<string, unknown> = { model, attributes }
+      if (isUpdate && record) {
+        toolArgs.record_id = String(record)
       }
       const result = await app.callServerTool({ name: toolName, arguments: toolArgs })
 
       // Surface server-side validation errors (422) as inline field errors when possible.
       const errorPayload = parseToolError(result)
       if (errorPayload) {
+        if (!onScreen()) return
         const { fieldErrors, message } = errorPayload
         for (const [name, msg] of Object.entries(fieldErrors)) {
           showFieldError(name, msg)
@@ -1109,26 +1128,30 @@ export async function initModelFormApp(): Promise<void> {
       }
 
       // What was sent is saved: the form shows it and an edit diffs against it
-      // (update_model's result carries no record, only its id), and no field
-      // is edited any more. A form drawn again reads all of it from `saved`.
+      // (update_model's result carries no record, only its id). A field the
+      // person changed after the submit started stays edited, and is sent by
+      // the next Done. A form drawn again reads all of it from `saved`.
       const summary = isUpdate ? `${label} updated` : `${label} created`
-      record.values = { ...record.values, ...fields }
-      record.created ||= !isUpdate
-      record.said = { message: summary, type: 'success' }
-      saved.set(key, record)
-      if (drawnFor === key) {
+      kept.values = { ...kept.values, ...fields }
+      kept.created ||= !isUpdate
+      kept.said = { message: summary, type: 'success' }
+      saved.set(form, kept)
+      if (onScreen()) {
         if (isUpdate) baseline = { ...baseline, ...fields }
-        edited.clear()
+        const now = readFields()
+        for (const [name, value] of Object.entries(fields)) {
+          if (JSON.stringify(now[name] ?? null) === JSON.stringify(value)) edited.delete(name)
+        }
+        showStatus(statusBar, summary, 'success')
       }
-      showStatus(statusBar, summary, 'success')
-      const id = isUpdate ? recordId : readToolResult<{ id?: unknown }>(result, statusBar).data?.id
+      const id = isUpdate ? record : readToolResult<{ id?: unknown }>(result, statusBar).data?.id
       // What is sent as the user names the record's id only when it is a plain
       // identifier: an id is backend text, which must not speak for the person.
       const named = isPlainIdentifier(id) ? ` (id ${String(id)})` : ''
       // The save is done: Done does not wait on the host to take the message.
-      void tellModel(`${summary} in the form${named}.`, summary, record)
+      void tellModel(`${summary} in the form${named}.`, summary, kept, onScreen)
     } catch (err) {
-      showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+      if (onScreen()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     }
   }
 
@@ -1138,10 +1161,15 @@ export async function initModelFormApp(): Promise<void> {
    * takes only context updates holds it for the model's next turn; one that
    * takes neither is sent a log, which reaches no model, and the status bar
    * says so. A host that refuses the message, or the context update, is told
-   * the next way down. What the status bar said is kept in the call's
-   * `record` for a later draw.
+   * the next way down. What the status bar said is kept in the form's
+   * `record` for a later draw, and said now only while `onScreen`.
    */
-  async function tellModel(text: string, summary: string, record: SavedByForm): Promise<void> {
+  async function tellModel(
+    text: string,
+    summary: string,
+    record: SavedByForm,
+    onScreen: () => boolean
+  ): Promise<void> {
     const host = app.getHostCapabilities()
     const content = [{ type: 'text' as const, text }]
     if (host?.message && (await delivered(() => app.sendMessage({ role: 'user', content })))) {
@@ -1154,7 +1182,7 @@ export async function initModelFormApp(): Promise<void> {
     // the workflow panel says a refused message, and the log is all that is left.
     const message = `${summary}, ${NOT_TOLD}`
     record.said = { message, type: 'error' }
-    showStatus(statusBar, message, 'error')
+    if (onScreen()) showStatus(statusBar, message, 'error')
     app.sendLog({ level: 'info', data: { type: 'completed', summary } })
   }
 

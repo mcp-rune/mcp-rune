@@ -763,6 +763,198 @@ describe('a re-delivered tool result', () => {
   })
 })
 
+describe('which form a result is for, and what a save settles', () => {
+  const tool = { name: 'edit_model_app', inputSchema: { type: 'object' as const } }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const doneOf = (view: MountedView) =>
+    within(view.document.body).getByRole('button', { name: /Done/ }) as HTMLButtonElement
+  const textbox = (view: MountedView, name: RegExp | string) =>
+    within(view.document.body).getByRole('textbox', { name }) as HTMLInputElement
+  const statusOf = (view: MountedView) => view.document.getElementById('status-bar')!.textContent
+  const UPDATED = jsonResult({ status: 'updated', model: 'task', id: '5' })
+  const CREATED = jsonResult({ status: 'created', model: 'task', id: '9' })
+  const editOf = (id: string, title: string) =>
+    taskForm([field('title', 'text', { required: true }), field('notes', 'text')], {
+      mode: 'update',
+      recordId: id,
+      defaults: { title, notes: 'Draft' }
+    })
+  /** A host whose tools answer when the test says. */
+  function heldTools() {
+    const answers: Array<(result: CallToolResult) => void> = []
+    const callTool: CallTool = () => new Promise((answer) => answers.push(answer))
+    return { answers, callTool }
+  }
+
+  it('what a person types while a save is in flight is kept, and sent by the next Done', async () => {
+    // An edit, on a host that gives no call id.
+    const edit = editOf('5', 'Dune')
+    const held = heldTools()
+    const { view } = await render('edit-model-app', edit, held.callTool)
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Dune Messiah' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(held.answers).toHaveLength(1), { container: view.document.body })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Children of Dune' } })
+    held.answers[0]!(UPDATED)
+    await waitFor(() => expect(statusOf(view)).toBe('Task updated'), {
+      container: view.document.body
+    })
+    await view.sendToolResult(jsonResult(edit))
+    await settle()
+    expect(textbox(view, /Title/).value).toBe('Children of Dune')
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(held.answers).toHaveLength(2), { container: view.document.body })
+    expect(view.toolCalls[1]!.arguments).toEqual({
+      model: 'task',
+      record_id: '5',
+      attributes: { title: 'Children of Dune' }
+    })
+
+    // A create: Done is off once it has created, and the text stays on screen.
+    const create = taskForm([field('notes', 'text')])
+    const second = heldTools()
+    const created = await render('new-model-app', create, second.callTool)
+    const notes = () => textbox(created.view, 'Notes')
+    await created.screen.findByRole('textbox', { name: 'Notes' })
+    fireEvent.input(notes(), { target: { value: 'Bring the keys' } })
+    fireEvent.click(doneOf(created.view))
+    await waitFor(() => expect(second.answers).toHaveLength(1), {
+      container: created.view.document.body
+    })
+    fireEvent.input(notes(), { target: { value: 'Bring the keys and the map' } })
+    second.answers[0]!(CREATED)
+    await waitFor(() => expect(statusOf(created.view)).toBe('Task created'), {
+      container: created.view.document.body
+    })
+    await created.view.sendToolResult(jsonResult(create))
+    await settle()
+    expect(notes().value).toBe('Bring the keys and the map')
+    expect(doneOf(created.view).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('a second Done after a save sends only what changed since', async () => {
+    const { view } = await render('edit-model-app', editOf('5', 'Dune'), async () => UPDATED)
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Dune Messiah' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(statusOf(view)).toBe('Task updated'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, 'Notes'), { target: { value: 'Final' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(view.toolCalls).toHaveLength(2), { container: view.document.body })
+    expect(view.toolCalls[1]!.arguments).toEqual({
+      model: 'task',
+      record_id: '5',
+      attributes: { notes: 'Final' }
+    })
+  })
+
+  it('a host that gives no call id delivering the same form again keeps what the user typed', async () => {
+    const edit = editOf('5', 'Dune')
+    const { view } = await render('edit-model-app', edit)
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Dune Messiah' } })
+    await view.sendToolResult(
+      jsonResult({ ...edit, defaults: { title: 'Dune', notes: 'Revised' } })
+    )
+    await waitFor(() => expect(textbox(view, 'Notes').value).toBe('Revised'), {
+      container: view.document.body
+    })
+    expect(textbox(view, /Title/).value).toBe('Dune Messiah')
+  })
+
+  it('a form drawn for another record sends its save to that record', async () => {
+    // No call id: the record the result names says which form it is.
+    const { view } = await render('edit-model-app', editOf('5', 'Dune'))
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Dune Messiah' } })
+    await view.sendToolResult(jsonResult(editOf('6', 'Emma')))
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Emma'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Emma, revised' } })
+    fireEvent.click(doneOf(view))
+    expect((await view.waitForToolCall('update_model')).arguments).toEqual({
+      model: 'task',
+      record_id: '6',
+      attributes: { title: 'Emma, revised' }
+    })
+  })
+
+  it('a form drawn for another model shows nothing the first form saved', async () => {
+    const task = taskForm([field('title', 'text', { required: true })])
+    const project = {
+      ...task,
+      schema: { ...task.schema, model: 'project', title: 'Create Project' }
+    }
+    const { view } = await render('new-model-app', task, async () => CREATED)
+    await waitFor(() => textbox(view, /Title/), { container: view.document.body })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'A' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(statusOf(view)).toBe('Task created'), {
+      container: view.document.body
+    })
+
+    await view.sendToolResult(jsonResult(project))
+    await waitFor(
+      () => expect(view.document.getElementById('form-title')!.textContent).toContain('Project'),
+      {
+        container: view.document.body
+      }
+    )
+    await settle()
+    expect(textbox(view, /Title/).value).toBe('')
+    expect(statusOf(view)).toBe('')
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Shelving' } })
+    expect(doneOf(view).disabled).toBe(false)
+    expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('a save that answers after another form is drawn is said of its own record', async () => {
+    const held = heldTools()
+    const { view } = await render('edit-model-app', editOf('5', 'Dune'), held.callTool, {
+      hostContext: { toolInfo: { id: 41, tool } }
+    })
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, /Title/), { target: { value: 'Dune Messiah' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(held.answers).toHaveLength(1), { container: view.document.body })
+
+    // Call 42's form, for record 6, is drawn before record 5's update answers.
+    view.setHostContext({ toolInfo: { id: 42, tool } })
+    await view.sendToolResult(jsonResult(editOf('6', 'Emma')))
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Emma'), {
+      container: view.document.body
+    })
+    held.answers[0]!(UPDATED)
+    await waitFor(() => expect(view.modelContext).toEqual(['Task updated in the form (id 5).']), {
+      container: view.document.body
+    })
+    await settle()
+    expect(statusOf(view)).not.toContain('updated')
+
+    // Call 41's form drawn again says what its save did, and shows what it saved.
+    view.setHostContext({ toolInfo: { id: 41, tool } })
+    await view.sendToolResult(jsonResult(editOf('5', 'Dune')))
+    await waitFor(() => expect(statusOf(view)).toBe('Task updated'), {
+      container: view.document.body
+    })
+    expect(textbox(view, /Title/).value).toBe('Dune Messiah')
+  })
+})
+
 describe('conditional fields', () => {
   it('a field shown when another has a value is shown when an edit opens with it', async () => {
     const { view, screen } = await render(
