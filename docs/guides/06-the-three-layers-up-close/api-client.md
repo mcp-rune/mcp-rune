@@ -44,7 +44,7 @@ The factory is the only contract the framework cares about: `ToolRegistry` calls
 ## The Interface
 
 ```ts file=src/request-options.ts check=skip reason=shape
-import type { ApiClient, RequestOptions } from '@mcp-rune/mcp-rune/core'
+// import type { ApiClient, RequestOptions } from '@mcp-rune/mcp-rune/core'
 
 interface RequestOptions {
   signal?: AbortSignal
@@ -112,7 +112,7 @@ Errors, though, have a declared contract: `ApiClientHttpError` (import it from `
 The framework never holds onto a single `ApiClient` instance. Tools that require authentication receive a fresh one **per request**, produced by a factory you provide:
 
 ```ts file=src/api-client-factory.ts check=skip reason=shape
-import type { ApiClientFactory } from '@mcp-rune/mcp-rune/tools'
+// import type { ApiClientFactory } from '@mcp-rune/mcp-rune/tools'
 
 type ApiClientFactory = (token: string) => ApiClient
 ```
@@ -279,7 +279,7 @@ The factory closes over `apiUrl` and `tenant` at startup; the token rotates per 
 
 When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a request whose `getAccessToken` callback resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option. Spread the request into `createServer`, which hands `getAccessToken` to `ToolRegistry.registerTools`:
 
-```ts file=src/oauth.ts check=skip reason=scaffold
+```ts file=src/oauth.ts check=scaffold
 import { createServer as createServerFactory, HttpServer } from '@mcp-rune/mcp-rune/server'
 
 const httpServer = new HttpServer({
@@ -314,7 +314,7 @@ const httpServer = new HttpServer({
 `SearchApiClient` is a narrower type for a client that serves only reads:
 
 ```ts file=src/clients/search-api-client.ts check=skip reason=shape
-import type { SearchApiClient } from '@mcp-rune/mcp-rune/core'
+// import type { SearchApiClient } from '@mcp-rune/mcp-rune/core'
 
 type SearchApiClient = Pick<ApiClient, 'get' | 'post'>
 ```

@@ -147,7 +147,9 @@ The `htmlInputType` column is the kind's own default; any attribute definition c
 
 ## The `KindDescriptor` Contract
 
-```ts file=examples/kind-descriptor-contract.ts
+```ts file=examples/kind-descriptor-contract.ts check=skip reason=shape
+// import type { KindDescriptor, KindOpts } from '@mcp-rune/mcp-rune/models'
+
 interface KindOpts {
   format?: string
   enumValues?: string[]
@@ -164,6 +166,8 @@ interface KindDescriptor {
   serialize(internal: unknown, opts?: KindOpts): unknown
   toInput(internal: unknown, opts?: KindOpts): string
   fromInput(raw: string, opts?: KindOpts): unknown
+  // The JSON Schema of the value as the backend sends it; optional.
+  jsonSchema?(opts?: KindOpts): JsonSchema
 }
 ```
 
@@ -193,6 +197,7 @@ interface KindDescriptor {
  * @property {(internal: unknown, opts?: KindOpts) => unknown} serialize
  * @property {(internal: unknown, opts?: KindOpts) => string} toInput
  * @property {(raw: string, opts?: KindOpts) => unknown} fromInput
+ * @property {(opts?: KindOpts) => JsonSchema} [jsonSchema]
  */
 ```
 
@@ -382,7 +387,7 @@ One declaration, four surfaces.
 
 Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path:
 
-```ts file=examples/attribute-kinds-guide-06.ts check=skip reason=scaffold
+```ts file=examples/attribute-kinds-guide-06.ts check=scaffold
 // your-server/registries/app-registry.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
@@ -622,6 +627,8 @@ it('rating renders a custom widget after override', () => {
  * @vitest-environment happy-dom
  */
 import { getKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
+import { expect, it } from 'vitest'
+
 it('rating renders a custom widget after override', () => {
   // your registerKindRenderer override must run before this test
   const node = getKindRenderer('rating').render(3, { column: { max: 5 } })

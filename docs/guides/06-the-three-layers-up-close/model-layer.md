@@ -25,8 +25,7 @@ Its surface is deliberately small. Kind descriptors — the parse/validate/descr
 When a model declares `derived: { from, field }` on an attribute (e.g. `author_name` derived from `author.name`), the API payload arrives nested. `resolveDerivedFields` walks each record and promotes the nested value to the top level — in place, for performance. Call it after fetching and before handing records to the LLM.
 
 ```ts file=src/tools/show-book-tool.ts check=skip reason=member
-override async execute(args: Record<string, unknown>) {
-  const { record_id } = args as { record_id: string }
+override async execute({ record_id }: { record_id: string }) {
   const data = this.requireDataLayer()
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
@@ -36,8 +35,7 @@ override async execute(args: Record<string, unknown>) {
 ```
 
 ```js file=src/tools/show-book-tool.js
-async execute(args) {
-  const { record_id } = args
+async execute({ record_id }) {
   const data = this.requireDataLayer()
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
@@ -68,12 +66,15 @@ export class DescribeAttributeTool extends BaseTool {
     return 'describe_attribute'
   }
 
-  override async execute(args: Record<string, unknown>) {
-    const { model, record_id, attribute } = args as {
-      model: string
-      record_id: string
-      attribute: string
-    }
+  override async execute({
+    model,
+    record_id,
+    attribute
+  }: {
+    model: string
+    record_id: string
+    attribute: string
+  }) {
     const data = this.requireDataLayer()
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
@@ -96,8 +97,7 @@ export class DescribeAttributeTool extends BaseTool {
     return 'describe_attribute'
   }
 
-  async execute(args) {
-    const { model, record_id, attribute } = args
+  async execute({ model, record_id, attribute }) {
     const data = this.requireDataLayer()
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]

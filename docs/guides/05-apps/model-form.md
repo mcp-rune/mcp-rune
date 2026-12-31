@@ -15,7 +15,7 @@
 
 Each fieldset entry is an `AppFormFieldsetConfig` — a purely presentational grouping:
 
-```ts file=src/config/app-form-fieldset-config.ts
+```ts file=src/config/app-form-fieldset-config.ts check=skip reason=shape
 interface AppFormFieldsetConfig {
   title?: string // defaults to the humanized fieldset key
   description?: string

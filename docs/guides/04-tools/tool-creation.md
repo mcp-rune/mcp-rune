@@ -212,22 +212,25 @@ import {
   FORM_STRATEGY_TOOL_CLASSES,
   ToolRegistry
 } from '@mcp-rune/mcp-rune/tools'
+import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+
+import { MyIngestTool } from '../tools/my-ingest-tool.js'
 
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     ...FORM_STRATEGY_TOOL_CLASSES,
-    my_custom_tool: MyCustomTool
+    my_ingest_tool: MyIngestTool
   },
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server' },
   namespace: 'my-server',
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   // Gating is implicit: tools with requiresPromptRegistry register because
   // promptRegistry is present; tools with requiresDomainRegistry register
   // because domainRegistry is present.
   promptRegistry,
-  domainRegistry,
+  domainRegistry: domainRegistry ?? undefined,
   // Tools with requiresVectorStorage (core operation memory) register only
   // when this is true; analysis-family tools gate on analysisStorageEnabled.
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled(),
@@ -235,28 +238,31 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
+```ts file=src/registries/tool-registry.ts check=scaffold
 import {
   DATA_TOOL_CLASSES,
   FORM_STRATEGY_TOOL_CLASSES,
   ToolRegistry
 } from '@mcp-rune/mcp-rune/tools'
+import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+
+import { MyIngestTool } from '../tools/my-ingest-tool.js'
 
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     ...FORM_STRATEGY_TOOL_CLASSES,
-    my_custom_tool: MyCustomTool
+    my_ingest_tool: MyIngestTool
   },
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server' },
   namespace: 'my-server',
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   // Gating is implicit: tools with requiresPromptRegistry register because
   // promptRegistry is present; tools with requiresDomainRegistry register
   // because domainRegistry is present.
   promptRegistry,
-  domainRegistry,
+  domainRegistry: domainRegistry ?? undefined,
   // Tools with requiresVectorStorage (core operation memory) register only
   // when this is true; analysis-family tools gate on analysisStorageEnabled.
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled(),
@@ -303,7 +309,7 @@ const auditInterceptor = {
 const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   interceptors: [auditInterceptor]
 })
 ```
@@ -333,7 +339,7 @@ const auditInterceptor: ToolInterceptor = {
 const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   interceptors: [auditInterceptor]
 })
 ```
@@ -389,11 +395,10 @@ For tools with server-specific logic:
 #### 1. Create the Tool Class
 
 ```js file=src/tools/my-new-tool.js
+import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { z } from 'zod'
 
-import { ServerBaseTool } from './base-tool.js'
-
-export class MyNewTool extends ServerBaseTool {
+export class MyNewTool extends BaseTool {
   get name() {
     return 'my_new_tool'
   }
@@ -426,12 +431,11 @@ Include:
 }
 ```
 
-```ts file=src/tools/my-new-tool.ts check=skip reason=scaffold
+```ts file=src/tools/my-new-tool.ts
+import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { z } from 'zod'
 
-import { ServerBaseTool } from './base-tool.js'
-
-export class MyNewTool extends ServerBaseTool {
+export class MyNewTool extends BaseTool {
   get name() {
     return 'my_new_tool'
   }
@@ -476,12 +480,13 @@ const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     my_new_tool: MyNewTool
-  }
-  // ...
+  },
+  models: MODEL_CLASSES,
+  createApiClient
 })
 ```
 
-```ts file=src/registries/tool-registry.ts check=skip reason=elision
+```ts file=src/registries/tool-registry.ts check=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { MyNewTool } from '../tools/my-new-tool.js'
 
@@ -489,8 +494,9 @@ const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     my_new_tool: MyNewTool
-  }
-  // ...
+  },
+  models: MODEL_CLASSES,
+  createApiClient
 })
 ```
 

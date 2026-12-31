@@ -41,7 +41,7 @@ The projection layer never imports `ApiClient`, `SearchService`, or a `Conventio
 ## The Interface
 
 ```ts file=src/layers/data-layer.ts check=skip reason=shape
-import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
+// import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
 
 interface DataLayer {
   // CRUD
@@ -193,7 +193,7 @@ import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 const registry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, custom_tool: MyTool },
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   dataLayer: createInMemoryDataLayer({
     fixtures: {
       book: {
@@ -211,7 +211,7 @@ import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 const registry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, custom_tool: MyTool },
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   dataLayer: createInMemoryDataLayer({
     fixtures: {
       book: {
@@ -267,8 +267,7 @@ export class ArchiveProjectTool extends BaseTool {
     return 'archive_project'
   }
 
-  override async execute(args: Record<string, unknown>) {
-    const { project_id } = args as { project_id: string }
+  override async execute({ project_id }: { project_id: string }) {
     const dataLayer = this.requireDataLayer()
     const archived = await dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
     return this.formatResponse(archived)
@@ -286,8 +285,7 @@ export class ArchiveProjectTool extends BaseTool {
     return 'archive_project'
   }
 
-  async execute(args) {
-    const { project_id } = args
+  async execute({ project_id }) {
     const dataLayer = this.requireDataLayer()
     const archived = await dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
     return this.formatResponse(archived)

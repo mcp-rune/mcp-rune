@@ -76,7 +76,7 @@ new WorkflowDefinition({
   description, // string — what this workflow accomplishes (1-2 sentences)
   tags, // string[] — filtering tags (e.g., ['activity', 'onboarding'])
   models, // string[] — models involved (e.g., ['activity', 'theme', 'category'])
-  steps, // WorkflowStep[] — ordered steps (see below)
+  steps, // WorkflowStepConfig[] — ordered steps (see below)
   draftRequired, // boolean — must call preview_mutation_plan before mutations?
   mutationPlans // object — plan definitions (see Mutation Plans section)
 })
@@ -91,7 +91,7 @@ new WorkflowDefinition({
   description, // string — what this workflow accomplishes (1-2 sentences)
   tags, // string[] — filtering tags (e.g., ['activity', 'onboarding'])
   models, // string[] — models involved (e.g., ['activity', 'theme', 'category'])
-  steps, // WorkflowStep[] — ordered steps (see below)
+  steps, // WorkflowStepConfig[] — ordered steps (see below)
   draftRequired, // boolean — must call preview_mutation_plan before mutations?
   mutationPlans // object — plan definitions (see Mutation Plans section)
 })
@@ -159,7 +159,7 @@ Each step should have either `tool` (with optional `toolArgs`) or `decision`, no
 The most common type. Tell the LLM which tool to call and provide example arguments:
 
 ```js file=examples/workflow-creation-guide-03.js
-{
+export const step = {
   order: 1,
   title: 'Find or create the theme',
   description:
@@ -177,8 +177,10 @@ The most common type. Tell the LLM which tool to call and provide example argume
 }
 ```
 
-```ts file=examples/workflow-creation-guide-03.ts check=skip reason=member
-{
+```ts file=examples/workflow-creation-guide-03.ts
+import type { WorkflowStepConfig } from '@mcp-rune/mcp-rune/domain'
+
+export const step: WorkflowStepConfig = {
   order: 1,
   title: 'Find or create the theme',
   description:
@@ -204,11 +206,10 @@ The most common type. Tell the LLM which tool to call and provide example argume
 Present the user with choices that affect workflow direction:
 
 ```js file=examples/workflow-creation-guide-04.js
-{
+export const step = {
   order: 4,
   title: 'Link learning resources',
-  description:
-    'Optionally associate books or repositories with this activity.',
+  description: 'Optionally associate books or repositories with this activity.',
   decision: {
     question: 'Would you like to link any learning resources to this session?',
     options: [
@@ -225,12 +226,13 @@ Present the user with choices that affect workflow direction:
 }
 ```
 
-```ts file=examples/workflow-creation-guide-04.ts check=skip reason=member
-{
+```ts file=examples/workflow-creation-guide-04.ts
+import type { WorkflowStepConfig } from '@mcp-rune/mcp-rune/domain'
+
+export const step: WorkflowStepConfig = {
   order: 4,
   title: 'Link learning resources',
-  description:
-    'Optionally associate books or repositories with this activity.',
+  description: 'Optionally associate books or repositories with this activity.',
   decision: {
     question: 'Would you like to link any learning resources to this session?',
     options: [
@@ -254,7 +256,7 @@ Each option may also set `nextStep` (a step `order` number) to jump the workflow
 Steps with no `tool` or `decision` — the LLM uses its own judgment:
 
 ```js file=examples/workflow-creation-guide-05.js
-{
+export const step = {
   order: 5,
   title: 'Plan next week',
   description:
@@ -266,8 +268,10 @@ Steps with no `tool` or `decision` — the LLM uses its own judgment:
 }
 ```
 
-```ts file=examples/workflow-creation-guide-05.ts check=skip reason=member
-{
+```ts file=examples/workflow-creation-guide-05.ts
+import type { WorkflowStepConfig } from '@mcp-rune/mcp-rune/domain'
+
+export const step: WorkflowStepConfig = {
   order: 5,
   title: 'Plan next week',
   description:
@@ -284,18 +288,15 @@ Steps with no `tool` or `decision` — the LLM uses its own judgment:
 Steps that modify data. Use `changeset` to integrate with the MCP client's changeset system — a human-in-the-loop layer that intercepts mutating tool calls for user approval:
 
 ```js file=examples/workflow-creation-guide-06.js
-{
+export const step = {
   order: 7,
   title: 'Apply reclassifications',
-  description:
-    'Execute the approved reclassification plan using bulk_action_models.',
+  description: 'Execute the approved reclassification plan using bulk_action_models.',
   tool: 'bulk_action_models',
   toolArgs: {
     model: 'activity',
     action: 'update',
-    records: [
-      { record_id: '<id>', theme_id: '<new_theme_id>', category_id: '<new_category_id>' }
-    ],
+    records: [{ record_id: '<id>', theme_id: '<new_theme_id>', category_id: '<new_category_id>' }],
     plan_id: '<plan_id_from_step_6>'
   },
   changeset: { mutating: true },
@@ -306,19 +307,18 @@ Steps that modify data. Use `changeset` to integrate with the MCP client's chang
 }
 ```
 
-```ts file=examples/workflow-creation-guide-06.ts check=skip reason=member
-{
+```ts file=examples/workflow-creation-guide-06.ts
+import type { WorkflowStepConfig } from '@mcp-rune/mcp-rune/domain'
+
+export const step: WorkflowStepConfig = {
   order: 7,
   title: 'Apply reclassifications',
-  description:
-    'Execute the approved reclassification plan using bulk_action_models.',
+  description: 'Execute the approved reclassification plan using bulk_action_models.',
   tool: 'bulk_action_models',
   toolArgs: {
     model: 'activity',
     action: 'update',
-    records: [
-      { record_id: '<id>', theme_id: '<new_theme_id>', category_id: '<new_category_id>' }
-    ],
+    records: [{ record_id: '<id>', theme_id: '<new_theme_id>', category_id: '<new_category_id>' }],
     plan_id: '<plan_id_from_step_6>'
   },
   changeset: { mutating: true },
@@ -468,7 +468,7 @@ tool: 'find_model_app'
 tool: 'find_records'
 ```
 
-```ts file=examples/workflow-creation-guide-09.ts
+```ts file=examples/workflow-creation-guide-09.ts check=skip reason=member
 // WRONG — opens an interactive table when you just need the data
 tool: 'find_model_app'
 
@@ -488,7 +488,7 @@ description: 'Browse all activities to identify misclassified ones.'
 description: 'Retrieve activity data to identify records with incorrect assignments.'
 ```
 
-```ts file=examples/workflow-creation-guide-10.ts
+```ts file=examples/workflow-creation-guide-10.ts check=skip reason=member
 // WRONG — "browse" semantically matches find_model_app
 description: 'Browse all activities to identify misclassified ones.'
 
@@ -512,7 +512,7 @@ title: 'Browse activities to reclassify'
 title: 'Fetch activities for reclassification'
 ```
 
-```ts file=examples/workflow-creation-guide-11.ts
+```ts file=examples/workflow-creation-guide-11.ts check=skip reason=member
 // WRONG
 title: 'Browse activities to reclassify'
 

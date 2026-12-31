@@ -220,7 +220,7 @@ The data layer picks the shaper from `Model.extensions.search.query.shaper` per 
 
 If most of your models share a shaper, declare it once as `defaultShaper` on `ToolRegistry`. `createServer` gives the MCP apps the data layer that registry builds, so `search_records` (tools) and the apps shape requests identically; the app registries take no `defaultShaper` of their own:
 
-```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
+```ts file=src/registries/tool-registry.ts check=scaffold
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
@@ -262,7 +262,7 @@ POST /search { type: ['book'], q: 'clean code', page: 1 }
 
 `SearchGroup` lets you route multiple models to one endpoint:
 
-```ts file=src/registries/registries.ts check=skip reason=scaffold
+```ts file=src/registries/registries.ts check=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 import { ransackShaper } from '../shapers/ransack-shaper.js'

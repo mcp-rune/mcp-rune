@@ -252,7 +252,7 @@ api = { endpoint: 'books', namespace: 'api/v2' }
 
 Per-action endpoint overrides for APIs with non-standard CRUD paths.
 
-```ts file=src/endpoint-overrides.ts
+```ts file=src/endpoint-overrides.ts check=skip reason=shape
 interface EndpointOverrides {
   collection?: string // list + create (unless overridden)
   record?: string // find + update + delete (unless overridden), :id substituted
