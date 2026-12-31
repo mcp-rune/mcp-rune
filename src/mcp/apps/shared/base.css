@@ -649,6 +649,14 @@ a[aria-disabled='true'] {
   color: var(--ink);
 }
 
+/* ── the lists' and pickers' skeleton says it is loading ────── */
+/* The skeleton's "Loading" is shown, not only announced: the note on the
+   bars above rests on a text a person can read. */
+.mr-skeleton-label {
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
 /* ── a link in a list cell or a detail value ────────────────── */
 /* A link alone in a cell is no inline link of a sentence, so it gets the
    44 by 44 target every other control has (WCAG 2.5.8 without its inline
