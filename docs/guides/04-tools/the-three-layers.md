@@ -41,8 +41,6 @@ export interface ToolDependencies {
 
 `ToolRegistry` constructs each layer per request, threads them in, and `BaseTool` exposes them as instance fields. From the tool's point of view they are simply `this.dataLayer`, `this.modelLayer`, `this.analysisLayer`.
 
-<!-- TODO(diagram): three-layer DI fan-out — Tool/App box at top, three arrows down to DataLayer / ModelLayer(name) / AnalysisLayer(name), each terminating at the Model declaration in src/mcp/models/. -->
-
 ```
               ┌──────────────────────────┐
               │  Tool / App / Prompt     │  (projection layer — what you write)
@@ -95,7 +93,7 @@ async execute(args) {
 }
 ```
 
-`requireDataLayer()` throws when the tool ran without auth — the form-strategy tools (`get_prompt_guide`, `validate_form`, `get_form_summary`) declare `static requiresAuth = false`, because they're stateless and have no business hitting the backend.
+`requireDataLayer()` throws when the tool ran without auth — the form-strategy tools declare `static requiresAuth = false`, because they're stateless and have no business hitting the backend.
 
 **What's behind it:** built-in implementations are `createInMemoryDataLayer` (the stub used in the quickstart), `ModelService` (the default HTTP adapter, wrapping `ApiClient` + `EndpointResolver` + convention), and `SearchEnabledDataLayer` (the wrapper that adds search/lookup methods on top of either base). `ToolRegistry` wraps every per-request `DataLayer` in `SearchEnabledDataLayer` automatically, so tools always see the `*Normalized` methods. [Part II, chapter 6](../06-the-three-layers-up-close/data-layer.md) covers them in detail.
 
@@ -137,13 +135,11 @@ async execute(args) {
 
 **Lifetime:** per-model-bound _and_ per-request, because its methods do I/O and need the authenticated `DataLayer`. `this.analysisLayer('book')` returns a layer bound to `Book` plus this request's data layer.
 
-**Surface today:**
+**Surface:**
 
 - `extractEdges(record, options?)` → graph edges derived from associations
 - `buildEmbeddingText(record, options?)` → text used by vector-embedding tools
 - `walkHops(rootRecords, options)` → async-generator BFS across declared associations, fetching destination records through this request's `DataLayer` (cycle-safe, per-hop fan-out capped)
-
-Designed to host `summarize` and `buildStratifier` in follow-up releases.
 
 **In a tool:**
 
@@ -163,7 +159,7 @@ async execute(args) {
 }
 ```
 
-**Why it exists:** edge extraction and embedding-text assembly are analysis concerns that, like `ModelLayer`'s reads, were previously scattered helpers. Promoting them to a per-model layer makes them swappable per deployment and prevents projection-layer code from poking at the internals. The `analysis_*` tool family (covered in Part III) is the principal consumer.
+**Why it exists:** edge extraction and embedding-text assembly are analysis concerns that, like `ModelLayer`'s reads, belong behind one per-model interface, which keeps projection-layer code from poking at the internals. The `analysis_*` tool family (covered in Part III) is the principal consumer.
 
 ## Why domain knowledge isn't a fourth layer
 
@@ -175,19 +171,24 @@ async execute(args) {
 
 The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/adapters/`), following the adapter pattern rather than the layer pattern.
 
-## The eslint guard
+## The lint guard
 
-`eslint.config.js` declares a `no-restricted-imports` block scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. From those folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`) or the analysis-layer helpers fails the build. In apps, tools and prompts, though not in api-extensions, which compose the concrete adapters, `DATA_LAYER_ADAPTER_GUARD` in the same file also refuses the files that hold `ModelService`, `EndpointResolver` and `SearchService`; `ApiClient` is kept out by review. Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately _not_ restricted — kinds are shared vocabulary ([the models record](../../adr/models.md)).
+Projection code (`src/mcp/apps`, `src/mcp/tools`, `src/mcp/prompts` and `src/mcp/data-layer/api-extensions`) reaches model config and analysis only through these interfaces, and apps, tools and prompts reach the backend only through `DataLayer`. `ABSTRACTION_SCOPES` in `eslint.config.js` holds the rule as `no-restricted-imports` blocks:
 
-If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. The interfaces are designed to grow; the projection layer is designed to stay narrow.
+- In all four folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema` and the validators) or the analysis-layer helpers (edge extraction, embedding text, multi-hop fetch, the graph stratifiers) fails the build.
+- In apps, tools and prompts, though not in api-extensions, which compose the concrete adapters, the files that hold `ModelService`, `EndpointResolver` and `SearchService` are refused too. `ApiClient` is kept behind the `DataLayer` interface by review.
+- `ABSTRACTION_EXEMPT` lists the two boot-time validators, which run before any layer is constructed, and the tool registry, which builds the default adapter. A new boot-time validator is added there.
+- Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately not restricted, since kinds are shared vocabulary ([the models record](../../adr/models.md)).
 
-[`AGENTS.md`](../../../AGENTS.md) at the repo root states these rules and names the guard that holds each; the forbidden imports are the patterns in `eslint.config.js`.
+If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. A new helper file is open to import until its pattern is added to the guard, and `__tests__/lint/layer-guard.spec.ts` keeps the blocks from going inert.
+
+The same table orders the whole source tree. Every folder of `src` belongs to a layer in `LAYERS` (foundation, runtime, vocabulary, the three layers, projection, server, entry), imports only from its own layer and those below it, and `__tests__/lint/import-direction.spec.ts` fails an upward import or a cycle. [`AGENTS.md`](../../../AGENTS.md) states the rules and names the guard that holds each.
 
 ## When each layer is `undefined`
 
 `ToolDependencies` declares all three as optional because not every tool needs all three:
 
-- **`requiresAuth = false` tools** (the form-strategy family: `get_prompt_guide`, `validate_form`, `get_form_summary`) get no `dataLayer` and no `analysisLayer`. They're stateless and the framework wouldn't have a token for them anyway. They get `modelLayer` because it's synchronous and stateless — useful for derived-field flattening even at validate time.
+- **`requiresAuth = false` tools** (the form-strategy tools) get no `dataLayer` and no `analysisLayer`. They're stateless and the framework wouldn't have a token for them anyway. They get `modelLayer` because it's synchronous and stateless — useful for derived-field flattening even at validate time.
 - **CRUD tools** get all three.
 - **Bare unit tests** that instantiate a tool with `new MyTool({})` get none, which is by design — every dependency is constructor-injected, so test setup is explicit.
 
@@ -195,4 +196,4 @@ Inside a tool, `this.requireDataLayer()` is the idiomatic way to assert presence
 
 ## What's next
 
-You now know what every tool actually sees at runtime. The next chapter, [Polymorphic tools](./polymorphic-tools.md), looks at the nine bundled tools — six CRUD plus three form-strategy — what they are, how they use the three layers, and why so few tools are enough to serve every model you define.
+You now know what every tool actually sees at runtime. The next chapter, [Polymorphic tools](./polymorphic-tools.md), looks at the nine bundled tools: what they are, how they use the three layers, and why so few tools are enough to serve every model you define.
