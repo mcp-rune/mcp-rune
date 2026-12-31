@@ -648,3 +648,14 @@ a[aria-disabled='true'] {
   border-color: var(--line-2);
   color: var(--ink);
 }
+
+/* ── a link in a list cell or a detail value ────────────────── */
+/* A link alone in a cell is no inline link of a sentence, so it gets the
+   44 by 44 target every other control has (WCAG 2.5.8 without its inline
+   exception), the text drawn in its middle. */
+.mr-detail-link[href] {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}

@@ -7,10 +7,37 @@
 
 import type { Page } from '@playwright/test'
 
+import { Book, BOOKS } from '../__fixtures__/bookshelf-apps.js'
 import { type AppView, callTool, expect, test } from './harness/index.js'
 import { EVERY_VIEW_APPS } from './harness/views.js'
 
-test.use({ apps: EVERY_VIEW_APPS })
+/** The bookshelf's book, with a link in its table: its page on the web and its editor's address. */
+class LinkedBook extends Book {
+  static override attributes = {
+    ...Book.attributes,
+    website: { type: 'url', label: 'Website' },
+    editor: { type: 'email', label: 'Editor' }
+  }
+  static override defaultColumns = ['title', 'author', 'website', 'editor']
+}
+
+const links = (slug: string) => ({
+  website: `https://books.example/${slug}`,
+  editor: `${slug}@books.example`
+})
+
+test.use({
+  apps: {
+    ...EVERY_VIEW_APPS,
+    models: { book: LinkedBook },
+    fixtures: {
+      book: {
+        '1': { ...BOOKS.book!['1'], ...links('dune') },
+        '2': { ...BOOKS.book!['2'], ...links('hyperion') }
+      }
+    }
+  }
+})
 
 /** Every control the view shows now that is smaller than 44 by 44, with its size. */
 async function smallControls(view: AppView, state: string): Promise<string[]> {
@@ -45,6 +72,7 @@ test('every control in a list or picker is at least 44 by 44 points', async ({
 
   const find = await openApp('find_model_app', { model: 'book', per_page: 1 })
   await expect(find.frame.getByRole('cell', { name: 'Dune', exact: true })).toBeVisible()
+  await expect(find.frame.getByRole('link', { name: 'dune@books.example' })).toBeVisible()
   await find.frame.getByRole('checkbox', { name: 'Select Dune' }).check()
   await expect(find.frame.getByRole('link', { name: /Select all/ })).toBeVisible()
   await press(page, find, 'Filters')
@@ -70,6 +98,7 @@ test('every control in a list or picker is at least 44 by 44 points', async ({
   small.push(...(await smallControls(summary, 'selection view, listing selections')))
   const shown = await openApp('view_selection_app', { selectionId: selection.selectionId })
   await expect(shown.frame.getByRole('button', { name: 'Remove Dune' })).toBeVisible()
+  await expect(shown.frame.getByRole('link', { name: 'https://books.example/dune' })).toBeVisible()
   small.push(...(await smallControls(shown, 'selection view, showing a selection')))
 
   const panel = await openApp('workflow_panel_app', {})
