@@ -10,7 +10,7 @@
  * bundle predating the source.
  *
  * We check both `new-model-app.html` and `edit-model-app.html` even though
- * they both wrap the same `shared/model-form/main.js` — a future change
+ * they both wrap the same `shared/model-form/main.ts` — a future change
  * could legitimately fork the bundles, and the cost of two regex scans is
  * negligible. This spec deliberately doesn't jsdom-execute the bundles — a
  * textual check is enough to catch drift and stays robust to minifier output
@@ -87,7 +87,7 @@ describe('bundle coverage', () => {
               `field.type "${fieldType}" is emitted by the server (src/mcp/models/kinds/ or form-schema.ts) ` +
                 `but has no \`case "${fieldType}":\` arm in the bundled ${appName}.html. ` +
                 `It will silently fall back to <input type="text">. Add a case to renderField() ` +
-                `in src/mcp/apps/shared/model-form/main.js and rebuild.`
+                `in src/mcp/apps/shared/model-form/main.ts and rebuild.`
             )
           })
         }

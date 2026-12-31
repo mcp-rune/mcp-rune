@@ -10,17 +10,14 @@
  * `render` function. `renderCellValue` is the single consumption point for
  * list, detail, and search cell rendering. Deployers extend rendering
  * through the `kinds: { <name>: { render: { … } } }` option on
- * `AppRegistry`, which the iframe runtime in `kind-renderers.runtime.js`
+ * `AppRegistry`, which the iframe runtime in `kind-renderers.runtime.ts`
  * translates into `registerKindRenderer` calls before the bundled app code
  * runs.
  */
 
+import { humanize } from '#src/mcp/models/kinds/helpers.js'
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
 import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
-
-function humanize(str: string): string {
-  return str.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 export interface FormatHelpers {
   text(str: string | null | undefined): HTMLSpanElement
@@ -186,13 +183,21 @@ export function getKindRenderer(kind: string | undefined, format?: string): Kind
   return { ...descriptor, render }
 }
 
+/** What picks a cell's renderer: the column's kind (or `type`) and its format. */
+type CellColumn = { kind?: string; type?: string; format?: string }
+
 /**
  * Single consumption point for list/detail/search cell rendering.
  * Returns a DOM Node ready to append. Null/undefined renders as an em-dash.
+ *
+ * `column` is the column or field the cell belongs to: one a list or detail
+ * schema declares, passed as it is, or any object that names a kind. A
+ * renderer reads whatever else it carries (`enumHints`, `max`) from
+ * `opts.column`.
  */
 export function renderCellValue(
   rawApiValue: unknown,
-  column: { kind?: string; type?: string; format?: string; [k: string]: unknown } = {},
+  column: CellColumn | (CellColumn & { [k: string]: unknown }) = {},
   opts: KindRenderOpts = {}
 ): Node {
   if (rawApiValue === null || rawApiValue === undefined || rawApiValue === '') {

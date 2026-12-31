@@ -29,9 +29,17 @@ export interface KindOptsSource {
   max?: number
 }
 
-/** Extract the `KindOpts` a definition carries for its kind's facets. */
+/**
+ * Extract the `KindOpts` a definition carries for its kind's facets: each of
+ * the fields the definition sets, and no key for one it leaves out, so the
+ * result is a `KindOpts` under `exactOptionalPropertyTypes` too.
+ */
 export function kindOptsFrom(def: KindOptsSource): KindOpts {
-  return { format: def.format, enumValues: def.enumValues, max: def.max }
+  const opts: KindOpts = {}
+  if (def.format !== undefined) opts.format = def.format
+  if (def.enumValues !== undefined) opts.enumValues = def.enumValues
+  if (def.max !== undefined) opts.max = def.max
+  return opts
 }
 
 export interface KindDescriptor {

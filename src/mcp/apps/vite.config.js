@@ -7,11 +7,19 @@ import { defineConfig } from 'vite'
 
 const isDevelopment = process.env.NODE_ENV === 'development'
 
-// Build target maps directly to a sibling app directory: every app under
-// src/mcp/apps/ ships its iframe entry at <app>/ui/index.html and bundles
-// to dist/<app>.html. No per-app config map — adding a new app is a
-// filesystem-only change.
-const target = process.env.BUILD_TARGET || 'new-model-app'
+// One invocation builds one view, the one BUILD_TARGET names, and
+// `scripts/build-all.mjs` (`npm run build:all-apps`) is the one entry that
+// sets it: for every view, or for the views named after `--`. The target maps
+// directly to a sibling app directory: every app under src/mcp/apps/ ships
+// its iframe entry at <app>/ui/index.html and bundles to dist/<app>.html. No
+// per-app config map — a new app's build is a filesystem-only change.
+const target = process.env.BUILD_TARGET
+if (!target) {
+  throw new Error(
+    'vite-apps: BUILD_TARGET is not set. Build the views with `npm run build:all-apps`, ' +
+      'or one of them with `npm run build:all-apps -- <name>`.'
+  )
+}
 const targetRoot = path.resolve(import.meta.dirname, target, 'ui')
 const targetIndex = path.join(targetRoot, 'index.html')
 if (!fs.existsSync(targetIndex)) {

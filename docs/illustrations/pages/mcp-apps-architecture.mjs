@@ -268,12 +268,12 @@ function buildTreeFigure() {
 │   ├── index.ts                       # Server factory
 │   └── ui/                            # Iframe entry
 │       ├── index.html
-│       ├── app.js                     # Thin shim → shared/model-form/main.js
+│       ├── app.ts                     # Thin shim → shared/model-form/main.ts
 │       └── (no per-app CSS — shared)
 │
 ├── edit-model-app/                    # Edit-record form
 │   ├── index.ts
-│   └── ui/                            # Thin shim → shared/model-form/main.js
+│   └── ui/                            # Thin shim → shared/model-form/main.ts
 │
 ├── find-model-app/                    # Browseable table + query + filter popover
 │   ├── index.ts
@@ -288,12 +288,12 @@ function buildTreeFigure() {
 │   └── ui/
 │
 ├── shared/                            # Cross-app iframe code
-│   ├── app-init.js
+│   ├── app-init.ts
 │   ├── base.css
-│   ├── helpers.js
+│   ├── helpers.ts
 │   ├── formatters.js / .runtime.js
 │   └── model-form/                    # Shared form UI consumed by new + edit
-│       ├── main.js                    # initModelFormApp() — bulk of form code
+│       ├── main.ts                    # initModelFormApp() — bulk of form code
 │       └── styles.css
 │
 ├── vite.config.js                     # Multi-target build config

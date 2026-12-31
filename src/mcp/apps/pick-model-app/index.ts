@@ -7,12 +7,12 @@
  * `DataLayer.groupSearchNormalized`. The handler never imports
  * `SearchService`; routing decisions live in the DataLayer adapter
  * (`SearchEnabledDataLayer` for HTTP deployments).
- *
- * Build: npm run build:apps:lib
  */
 
 import { z } from 'zod'
 
+import type { Built, PickPayload } from '#src/mcp/apps/app-payloads.js'
+import { PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
   extractIds,
@@ -24,12 +24,13 @@ import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import { getSearchConfig, hasLookup } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
-const getHtml = createHtmlLoader('pick-model-app')
+const view = appView('pick-model-app')
+const getHtml = view.getHtml
 
 /**
  * The most results one search asks the backend for. A type-ahead list is
@@ -38,27 +39,6 @@ const getHtml = createHtmlLoader('pick-model-app')
  */
 const MAX_LIMIT = 50
 const DEFAULT_LIMIT = 10
-
-/** What the picker shows: one model's or one search group's results for the query. */
-const PICK_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    model: { type: 'string' },
-    searchFields: { type: 'array', items: { type: 'string' } },
-    group: { type: 'string' },
-    groupLabel: { type: 'string' },
-    typeField: { type: 'string' },
-    typeToModel: { type: 'object' },
-    results: {
-      type: 'array',
-      items: { type: 'object' },
-      description: "Each result's id and the text it is shown by"
-    },
-    query: { type: 'string' },
-    limit: { type: 'number' }
-  },
-  required: ['results', 'query', 'limit']
-}
 
 const PICK_VIEW_CONTEXT =
   'The user picks records and sends them; when they refer to what they picked, call get_selection to read the stored IDs.'
@@ -114,7 +94,7 @@ export function createPickModelApp({
 
   if (modelNames.length === 0 && !hasGroups) return []
 
-  const resourceUri = `ui://${namespace}/pick-model-app`
+  const resourceUri = view.resourceUri(namespace)
 
   // Build typeToModel mapping for group mode
   const typeToModel = hasGroups ? buildTypeToModelMap(eligible) : {}
@@ -292,7 +272,7 @@ export function createPickModelApp({
 
 /** The picker's result: what it shows, and the shared summary of it. */
 function pickResult(
-  payload: { results: Array<Record<string, unknown>>; query: string } & Record<string, unknown>,
+  payload: Omit<PickPayload, 'results'> & { results: Array<Record<string, unknown>> },
   searched: string,
   rendersViews: boolean | undefined
 ): ToolResult {
@@ -308,7 +288,7 @@ function pickResult(
   })
   return {
     content: [{ type: 'text', text: summary }],
-    structuredContent: { ...payload, summary },
+    structuredContent: { ...payload, summary } satisfies Built<PickPayload, 'results'>,
     ...appResponseMeta(summary, rendersViews)
   }
 }

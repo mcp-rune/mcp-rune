@@ -203,7 +203,7 @@ Each method has a precise role. Read them as a contract between three caller gro
 
 - **`src/mcp/apps/lib/app-form-schema.ts` (server)** resolves each field's widget through `resolveInputType(attr.type, attr.format, kindOptsFrom(attr))` when generating `FormFieldDefinition.type`, so the iframe knows which `<input>` widget to render.
 - **`schema-derivation.ts` (server)** reads `promptType` to populate the "Type" column of LLM-facing attribute reference tables.
-- **`shared/model-form/main.js` (iframe)** calls `parse(apiValue)` to hydrate the form from a record, then `toInput(internal)` to write the `<input value="…">`. On submit, it calls `fromInput(rawString)` then `serialize(internal)` to produce the API payload.
+- **`shared/model-form/main.ts` (iframe)** calls `parse(apiValue)` to hydrate the form from a record, then `toInput(internal)` to write the `<input value="…">`. On submit, it calls `fromInput(rawString)` then `serialize(internal)` to produce the API payload.
 - **`find-model-app-ui` / `show-model-app-ui` / `view-selection-app-ui`** call `parse` then `render` (the DOM-returning function from `kind-renderers.ts`, which is layered on top of the descriptor and not part of it).
 - **`HybridFormStrategy.generateSummary` (server)** delegates to the `DefaultFormSummaryRenderer`, which calls `getKind().describe` for every populated field so the LLM-facing summary mirrors the iframe's rendering.
 - **`BaseFormStrategy.validateField` (server)** calls `validate(value)` for kind-aware error messages. Range / length / pattern checks from `FieldValidation` are orthogonal and live in `src/mcp/prompts/form-strategies/base-form-strategy.ts`.
@@ -370,7 +370,7 @@ class Book extends BaseModel {
 Now:
 
 - `show-model-app-ui` and `find-model-app-ui` render `ISBN: 978-0-13-235088-4`.
-- `new-model-app` / `edit-model-app` render `<input type="text">` for the create/update form (via shared `shared/model-form/main.js`).
+- `new-model-app` / `edit-model-app` render `<input type="text">` for the create/update form (via shared `shared/model-form/main.ts`).
 - `validate_form` rejects values that don't match the pattern or are outside 10–17 chars.
 - The prompt's attribute reference table says **ISBN** in the "Type" column.
 
@@ -516,11 +516,11 @@ Trace a single `published_at` attribute (`type: 'datetime'`) from definition to 
 
 3. **Form schema**: `src/mcp/apps/lib/app-form-schema.ts` calls `resolveInputType(attr.type, attr.format, kindOptsFrom(attr))` → `'datetime-local'`. Renders as `<input type="datetime-local">` in the form-app iframes.
 
-4. **Form prefill**: `shared/model-form/main.js` receives an API value `"2026-05-28T14:30:00Z"`, calls `getKindRenderer('datetime').parse(...)` → `Date`, then `.toInput(date)` → `"2026-05-28T14:30"`. Sets the `<input value="…">`.
+4. **Form prefill**: `shared/model-form/main.ts` receives an API value `"2026-05-28T14:30:00Z"`, calls `getKindRenderer('datetime').parse(...)` → `Date`, then `.toInput(date)` → `"2026-05-28T14:30"`. Sets the `<input value="…">`.
 
 5. **Cell rendering** in find-model-app: `renderCellValue(apiValue, column)` calls `getKindRenderer('datetime').render(parsedDate)` → a `<span>` with a localized "May 28, 2026, 2:30 PM" (locale overridable via `kinds.datetime.render.locale`).
 
-6. **Form submit**: user changes the input to `"2026-06-01T09:00"`. `shared/model-form/main.js` calls `getKindRenderer('datetime').fromInput(raw)` → `Date`, then `.serialize(date)` → `"2026-06-01T09:00:00.000Z"`. Sent to the API.
+6. **Form submit**: user changes the input to `"2026-06-01T09:00"`. `shared/model-form/main.ts` calls `getKindRenderer('datetime').fromInput(raw)` → `Date`, then `.serialize(date)` → `"2026-06-01T09:00:00.000Z"`. Sent to the API.
 
 7. **`validate_form`**: if the user instead pasted `"garbage"`, `BaseFormStrategy.validateField` calls `getKind('datetime').validate('garbage')` → `'must be a valid datetime'`. The tool returns the error before any API call.
 

@@ -5,45 +5,54 @@
  * text query, structured filters, columns, and pagination. Selection
  * sends with explicit Replace vs Add strategy.
  *
- * The interactive filter editor lives in shared/filter-popover.js; this
+ * The interactive filter editor lives in shared/filter-popover.ts; this
  * module wires it to the title-bar Filters button and re-issues the
  * find_model_app tool call whenever filters change.
  */
 
-import { createApp } from '../../shared/apps-client.js'
-import { escapeHtml, shownSummary } from '../../shared/helpers.js'
-import {
-  initApp,
-  connectApp,
-  showStatus,
-  clearStatus,
-  showLoadError,
-  readToolResult,
-  announce
-} from '../../shared/app-init.js'
-import { renderFilterChips } from '../../shared/filter-chips.js'
-import { createFilterPopover } from '../../shared/filter-popover.js'
-import { createTableSelection } from '../../shared/selection.js'
-import { renderCellValue } from '../../shared/kind-renderers.js'
 import '../../shared/kind-renderers.runtime.js'
 
-let listSchema = null
-let currentRecords = []
+import type {
+  FilterDefinition,
+  FilterValues,
+  FindPayload,
+  ListSchema,
+  PagePayload
+} from '#src/mcp/apps/app-payloads.js'
+
+import {
+  announce,
+  clearStatus,
+  connectApp,
+  initApp,
+  readToolResult,
+  showLoadError,
+  showStatus
+} from '../../shared/app-init.js'
+import { createApp } from '../../shared/apps-client.js'
+import { renderFilterChips } from '../../shared/filter-chips.js'
+import { createFilterPopover } from '../../shared/filter-popover.js'
+import { byId, escapeHtml, shownSummary } from '../../shared/helpers.js'
+import { buildRecordTable } from '../../shared/record-table.js'
+import { createTableSelection } from '../../shared/selection.js'
+
+let listSchema: ListSchema | null = null
+let currentRecords: Record<string, unknown>[] = []
 let currentPage = 1
-let modelName = null
-let currentQuery = null
-let activeFilters = {}
-let filterDefinitions = {}
-let currentPagination = null
+let modelName: string | null = null
+let currentQuery: string | null = null
+let activeFilters: FilterValues = {}
+let filterDefinitions: Record<string, FilterDefinition> = {}
+let currentPagination: PagePayload | null = null
 
 const app = createApp({ name: 'Find Records', version: '1.0.0' })
 
 app.addEventListener('toolresult', (result) => {
-  const { data, error } = readToolResult(result, statusBar)
-  if (error || !data.schema) {
+  const { data, error } = readToolResult<FindPayload>(result, statusBar)
+  if (!data?.schema) {
     showLoadError(statusBar, error || 'The tool returned no list to show', {
-      title: document.getElementById('list-title'),
-      container: document.getElementById('table-container')
+      title: byId('list-title'),
+      container: byId('table-container')
     })
     return
   }
@@ -67,12 +76,12 @@ app.addEventListener('toolresult', (result) => {
 initApp(app)
 await connectApp(app)
 
-function renderHeader(schema) {
-  document.getElementById('list-title').textContent = schema.title
+function renderHeader(schema: ListSchema): void {
+  byId('list-title').textContent = schema.title
 }
 
-function renderChips() {
-  const container = document.getElementById('filter-chips')
+function renderChips(): void {
+  const container = byId('filter-chips')
   const hasQuery = currentQuery && currentQuery.trim().length > 0
   const hasFilters = Object.keys(activeFilters).length > 0
 
@@ -88,15 +97,15 @@ function renderChips() {
     const chip = document.createElement('span')
     chip.className = 'mr-badge acc'
     chip.innerHTML =
-      `<span class="pk">Search</span> ` + `<span class="v">${escapeHtml(currentQuery)}</span>`
+      `<span class="pk">Search</span> ` + `<span class="v">${escapeHtml(currentQuery!)}</span>`
     container.appendChild(chip)
   }
 
   renderFilterChips(container, activeFilters, filterDefinitions, { append: true })
 }
 
-function updateFilterButton() {
-  const badge = document.getElementById('filter-count-badge')
+function updateFilterButton(): void {
+  const badge = byId('filter-count-badge')
   const count = Object.keys(activeFilters).length
   if (count > 0) {
     badge.textContent = String(count)
@@ -106,8 +115,8 @@ function updateFilterButton() {
   }
 }
 
-function renderTable(schema, records) {
-  const container = document.getElementById('table-container')
+function renderTable(schema: ListSchema, records: Record<string, unknown>[]): void {
+  const container = byId('table-container')
 
   selection.clear()
 
@@ -116,12 +125,6 @@ function renderTable(schema, records) {
     return
   }
 
-  const table = document.createElement('table')
-  table.className = 'mr-table'
-
-  const thead = document.createElement('thead')
-  const headerRow = document.createElement('tr')
-
   const selectAllTh = document.createElement('th')
   selectAllTh.className = 'check'
   const selectAllCb = document.createElement('input')
@@ -129,88 +132,61 @@ function renderTable(schema, records) {
   selectAllCb.id = 'select-all'
   selectAllCb.className = 'mr-check'
   selectAllCb.setAttribute('aria-label', `Select all ${schema.title.toLowerCase()} on this page`)
-  selectAllCb.addEventListener('change', (e) => selection.toggleAll(e.target.checked))
+  selectAllCb.addEventListener('change', () => selection.toggleAll(selectAllCb.checked))
   selectAllTh.appendChild(selectAllCb)
-  headerRow.appendChild(selectAllTh)
 
-  for (const col of schema.columns) {
-    const th = document.createElement('th')
-    th.textContent = col.label
-    headerRow.appendChild(th)
-  }
-  const openTh = document.createElement('th')
-  openTh.className = 'open'
-  const openThLabel = document.createElement('span')
-  openThLabel.className = 'mr-visually-hidden'
-  openThLabel.textContent = 'Open'
-  openTh.appendChild(openThLabel)
-  headerRow.appendChild(openTh)
-  thead.appendChild(headerRow)
-  table.appendChild(thead)
+  const table = buildRecordTable(schema, records, {
+    action: { className: 'open', label: 'Open' },
+    leadingHeader: selectAllTh,
+    row: (record, tr) => {
+      const label = recordLabel(record, schema)
 
-  const tbody = document.createElement('tbody')
-  for (const record of records) {
-    const tr = document.createElement('tr')
-    tr.dataset.id = record.id
-    const label = recordLabel(record, schema)
+      const cbTd = document.createElement('td')
+      cbTd.className = 'check'
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.className = 'mr-check'
+      cb.dataset.id = String(record.id)
+      cb.setAttribute('aria-label', `Select ${label}`)
+      cb.addEventListener('change', () => {
+        selection.toggleRecord(record.id, cb.checked)
+      })
+      cbTd.addEventListener('click', (e) => e.stopPropagation())
+      cbTd.appendChild(cb)
 
-    const cbTd = document.createElement('td')
-    cbTd.className = 'check'
-    const cb = document.createElement('input')
-    cb.type = 'checkbox'
-    cb.className = 'mr-check'
-    cb.dataset.id = record.id
-    cb.setAttribute('aria-label', `Select ${label}`)
-    cb.addEventListener('change', (e) => {
-      selection.toggleRecord(record.id, e.target.checked)
-    })
-    cbTd.addEventListener('click', (e) => e.stopPropagation())
-    cbTd.appendChild(cb)
-    tr.appendChild(cbTd)
+      const openBtn = document.createElement('button')
+      openBtn.type = 'button'
+      openBtn.className = 'mr-open'
+      openBtn.textContent = '→'
+      openBtn.setAttribute('aria-label', `Open ${label}`)
+      openBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        openEditForm(record.id)
+      })
 
-    for (const col of schema.columns) {
-      const td = document.createElement('td')
-      td.appendChild(renderCellValue(record[col.name], col))
-      tr.appendChild(td)
+      tr.addEventListener('click', () => {
+        openEditForm(record.id)
+      })
+
+      return { leading: cbTd, action: openBtn }
     }
-
-    const openTd = document.createElement('td')
-    openTd.className = 'open'
-    const openBtn = document.createElement('button')
-    openBtn.type = 'button'
-    openBtn.className = 'mr-open'
-    openBtn.textContent = '→'
-    openBtn.setAttribute('aria-label', `Open ${label}`)
-    openBtn.addEventListener('click', (e) => {
-      e.stopPropagation()
-      openEditForm(record.id)
-    })
-    openTd.appendChild(openBtn)
-    tr.appendChild(openTd)
-
-    tr.addEventListener('click', () => {
-      openEditForm(record.id)
-    })
-
-    tbody.appendChild(tr)
-  }
-  table.appendChild(tbody)
+  })
 
   container.innerHTML = ''
   container.appendChild(table)
 }
 
 /** The name a row's controls give its record: the first column's value, or its id. */
-function recordLabel(record, schema) {
+function recordLabel(record: Record<string, unknown>, schema: ListSchema): string {
   const first = schema.columns[0] && record[schema.columns[0].name]
   if (typeof first === 'string' && first.trim()) return first
   if (typeof first === 'number') return String(first)
   return `record ${record.id}`
 }
 
-function renderPagination(pagination) {
+function renderPagination(pagination: PagePayload | undefined): void {
   if (!pagination) return
-  const container = document.getElementById('pagination')
+  const container = byId('pagination')
   container.style.display = 'flex'
 
   // The backend's values are coerced to counts and set as text.
@@ -218,8 +194,8 @@ function renderPagination(pagination) {
   const perPage = count(pagination.per_page, 0) || 20
   const totalPages = Math.ceil(total / perPage) || 1
 
-  const pageInfo = document.getElementById('page-info')
-  const bold = (value) => {
+  const pageInfo = byId('page-info')
+  const bold = (value: number) => {
     const b = document.createElement('b')
     b.textContent = String(value)
     return b
@@ -230,18 +206,21 @@ function renderPagination(pagination) {
       : ['Page ', bold(currentPage)])
   )
 
-  document.getElementById('btn-prev').disabled = currentPage <= 1
-  document.getElementById('btn-next').disabled = currentPage >= totalPages
+  byId<HTMLButtonElement>('btn-prev').disabled = currentPage <= 1
+  byId<HTMLButtonElement>('btn-next').disabled = currentPage >= totalPages
 }
 
 /** `value` as a whole number of at least zero, or `fallback` when it is none. */
-function count(value, fallback) {
+function count(value: unknown, fallback: number): number {
   const n = Math.floor(Number(value))
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
-async function fetchPage(page, overrides = {}) {
-  if (!modelName) return
+async function fetchPage(
+  page: number,
+  overrides: { filters?: FilterValues; query?: string | null } = {}
+): Promise<void> {
+  if (!modelName || !listSchema) return
   clearStatus(statusBar)
   showStatus(statusBar, 'Loading…', 'info')
 
@@ -249,9 +228,9 @@ async function fetchPage(page, overrides = {}) {
   const nextQuery = overrides.query !== undefined ? overrides.query : currentQuery
 
   try {
-    const args = { model: modelName, page }
+    const args: Record<string, unknown> = { model: modelName, page }
     // The columns the view was opened with, which may not be the model's defaults.
-    if (listSchema?.columns?.length) args.columns = listSchema.columns.map((col) => col.name)
+    if (listSchema.columns?.length) args.columns = listSchema.columns.map((col) => col.name)
     if (currentPagination?.per_page) args.per_page = currentPagination.per_page
     if (nextQuery) args.query = nextQuery
     if (Object.keys(nextFilters).length > 0) args.filters = nextFilters
@@ -261,8 +240,8 @@ async function fetchPage(page, overrides = {}) {
       arguments: args
     })
 
-    const { data, error } = readToolResult(result, statusBar)
-    if (error) {
+    const { data, error } = readToolResult<FindPayload>(result, statusBar)
+    if (!data) {
       showStatus(statusBar, error, 'error')
       return
     }
@@ -287,11 +266,11 @@ async function fetchPage(page, overrides = {}) {
       })
     )
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + err.message, 'error')
+    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
   }
 }
 
-async function openEditForm(recordId) {
+async function openEditForm(recordId: unknown): Promise<void> {
   if (!modelName) return
 
   try {
@@ -308,12 +287,12 @@ async function openEditForm(recordId) {
         arguments: { model: modelName, record_id: String(recordId) }
       })
     } catch (err) {
-      showStatus(statusBar, 'Error opening record: ' + err.message, 'error')
+      showStatus(statusBar, 'Error opening record: ' + (err as Error).message, 'error')
     }
   }
 }
 
-const statusBar = document.getElementById('status-bar')
+const statusBar = byId('status-bar')
 
 const selection = createTableSelection({
   app,
@@ -323,12 +302,12 @@ const selection = createTableSelection({
 })
 
 const popover = createFilterPopover({
-  trigger: document.getElementById('btn-filters'),
-  panel: document.getElementById('filter-popover'),
-  rowsContainer: document.getElementById('filter-rows'),
-  addBtn: document.getElementById('btn-add-filter'),
-  clearBtn: document.getElementById('btn-clear-filters'),
-  applyBtn: document.getElementById('btn-apply-filters'),
+  trigger: byId('btn-filters'),
+  panel: byId('filter-popover'),
+  rowsContainer: byId('filter-rows'),
+  addBtn: byId('btn-add-filter'),
+  clearBtn: byId('btn-clear-filters'),
+  applyBtn: byId('btn-apply-filters'),
   getDefinitions: () => filterDefinitions,
   getCurrentFilters: () => activeFilters,
   // The active filters change only when the read made with them succeeds
@@ -336,20 +315,18 @@ const popover = createFilterPopover({
   onApply: (filters) => fetchPage(1, { filters })
 })
 
-document.getElementById('btn-prev').addEventListener('click', () => {
+byId('btn-prev').addEventListener('click', () => {
   if (currentPage > 1) fetchPage(currentPage - 1)
 })
 
-document.getElementById('btn-next').addEventListener('click', () => {
+byId('btn-next').addEventListener('click', () => {
   fetchPage(currentPage + 1)
 })
 
-document
-  .getElementById('btn-send-replace')
-  .addEventListener('click', () => selection.send('replace'))
-document.getElementById('btn-send-add').addEventListener('click', () => selection.send('add'))
+byId('btn-send-replace').addEventListener('click', () => selection.send('replace'))
+byId('btn-send-add').addEventListener('click', () => selection.send('add'))
 
-document.getElementById('btn-select-all-results').addEventListener('click', (e) => {
+byId('btn-select-all-results').addEventListener('click', (e) => {
   e.preventDefault()
   selection.selectAllResults()
 })
@@ -358,9 +335,10 @@ document.getElementById('btn-select-all-results').addEventListener('click', (e) 
 // checked before any click handler inside the panel detaches its row (e.g.
 // the per-row remove button) and makes `e.target` ineligible.
 document.addEventListener('mousedown', (e) => {
-  const panel = document.getElementById('filter-popover')
-  const trigger = document.getElementById('btn-filters')
+  const panel = byId('filter-popover')
+  const trigger = byId('btn-filters')
+  const target = e.target as Node | null
   if (panel.style.display === 'none') return
-  if (panel.contains(e.target) || trigger.contains(e.target)) return
+  if (panel.contains(target) || trigger.contains(target)) return
   popover.close()
 })

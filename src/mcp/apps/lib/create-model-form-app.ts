@@ -3,7 +3,7 @@
  *
  * The two apps share ~70% of their setup: eligibility filter, schema
  * generation, defaults composition, association-options resolution, and
- * the iframe HTML bundle (src/mcp/apps/shared/model-form/main.js). This
+ * the iframe HTML bundle (src/mcp/apps/shared/model-form/main.ts). This
  * factory parameterizes the diverging concerns by mode:
  *
  *   create  — `new_model_app` tool; requires mode: "form" arg; runs the
@@ -17,6 +17,8 @@
 
 import { z } from 'zod'
 
+import type { Built, FormPayload } from '#src/mcp/apps/app-payloads.js'
+import { FORM_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   buildAssociationInstructions,
   resolveFormAssociations
@@ -26,7 +28,7 @@ import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { AppFormClass } from './app-form-entities.js'
@@ -36,8 +38,8 @@ import {
   resolveAssociationOptions
 } from './app-form-helpers.js'
 import type { AppModelClass } from './app-shared-entities.js'
+import { appView } from './app-view.js'
 import { bindAppForm } from './bind-app-form.js'
-import { createHtmlLoader } from './html-loader.js'
 import type { FormSubmitMode } from './registry.js'
 import type { AppDefinition } from './registry.js'
 
@@ -63,23 +65,8 @@ interface BuildContext {
   namespace: string
 }
 
-const getNewAppHtml = createHtmlLoader('new-model-app')
-const getEditAppHtml = createHtmlLoader('edit-model-app')
-
-/** The form a form view renders, the values it opens with, and how it submits. */
-const FORM_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    schema: { type: 'object', description: 'The fields and fieldsets the form renders' },
-    defaults: { type: 'object', description: 'The value each field opens with' },
-    mode: { type: 'string', enum: ['create', 'update'] },
-    submitMode: { type: 'string', enum: ['direct', 'collect'] },
-    recordId: { type: 'string' },
-    hiddenValues: { type: 'object' },
-    parentContext: { type: 'object' }
-  },
-  required: ['schema', 'defaults', 'mode', 'submitMode']
-}
+const newView = appView('new-model-app')
+const editView = appView('edit-model-app')
 
 export function createModelFormApp(options: CreateModelFormAppOptions): AppDefinition {
   const { mode, modelClasses, formClasses, promptClasses = {}, namespace } = options
@@ -105,7 +92,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
   const { modelClasses, eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: `ui://${namespace}/new-model-app`,
+    resourceUri: newView.resourceUri(namespace),
     toolName: 'new_model_app',
     needsAuth: true,
     name: 'New Record',
@@ -245,11 +232,11 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           ...(Object.keys(hiddenValues).length > 0 && { hiddenValues }),
           ...(parentContext && { parentContext }),
           summary
-        }
+        } satisfies Built<FormPayload>
       }
     },
 
-    getHtml: getNewAppHtml
+    getHtml: newView.getHtml
   }
 }
 
@@ -257,7 +244,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
   const { eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: `ui://${namespace}/edit-model-app`,
+    resourceUri: editView.resourceUri(namespace),
     toolName: 'edit_model_app',
     needsAuth: true,
     name: 'Edit Record',
@@ -339,11 +326,11 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
           submitMode: formSubmitMode,
           ...(record_id ? { recordId: String(record_id) } : {}),
           summary
-        }
+        } satisfies Built<FormPayload>
       }
     },
 
-    getHtml: getEditAppHtml
+    getHtml: editView.getHtml
   }
 }
 

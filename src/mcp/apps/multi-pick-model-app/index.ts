@@ -6,12 +6,12 @@
  * result carries the total the backend reports, so the view says how many of
  * it it shows when the model holds more.
  * Best suited for small-to-medium sets (tags, categories, themes, locations).
- *
- * Build: npm run build:engineer:apps
  */
 
 import { z } from 'zod'
 
+import type { Built, MultiPickPayload } from '#src/mcp/apps/app-payloads.js'
+import { MULTI_PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
   extractIds,
@@ -25,28 +25,14 @@ import {
   isListableAlone
 } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 const MAX_RECORDS = 200
-const getHtml = createHtmlLoader('multi-pick-model-app')
-
-/** What the multi-picker lists: the first records of the model, and how many it holds. */
-const MULTI_PICK_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    model: { type: 'string' },
-    records: {
-      type: 'array',
-      items: { type: 'object' },
-      description: "Each record's id and the text it is shown by"
-    },
-    total: { type: 'number' }
-  },
-  required: ['model', 'records', 'total']
-}
+const view = appView('multi-pick-model-app')
+const getHtml = view.getHtml
 
 interface MultiSelectOptions {
   modelClasses: Record<string, AppModelClass>
@@ -69,7 +55,7 @@ export function createMultiPickModelApp({
 
   if (modelNames.length === 0) return []
 
-  const resourceUri = `ui://${namespace}/multi-pick-model-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const multiSelectTool = {
     resourceUri,
@@ -138,7 +124,7 @@ export function createMultiPickModelApp({
       })
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { model, records, total, summary },
+        structuredContent: { model, records, total, summary } satisfies Built<MultiPickPayload>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

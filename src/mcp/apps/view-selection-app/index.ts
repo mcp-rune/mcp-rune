@@ -16,12 +16,12 @@
  * The app never imports SearchService directly — record resolution flows
  * through `DataLayer.find`, one read per row: a backend need not filter a
  * list by id.
- *
- * Build: npm run build:apps:view-selection-app
  */
 
 import { z } from 'zod'
 
+import type { Built, ViewSelectionPayload } from '#src/mcp/apps/app-payloads.js'
+import { VIEW_SELECTION_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError } from '#src/mcp/apps/lib/helpers.js'
@@ -34,10 +34,10 @@ import {
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 /** The records of a selection the view reads and shows, at most. */
 const ROWS = 50
@@ -45,31 +45,8 @@ const ROWS = 50
 /** The reasons a record could not be read the summary names, at most. */
 const REASONS = 5
 
-/**
- * What the selection view renders: every live selection (`summary`), a
- * selection that is gone (`empty`), a filter-mode selection's filters
- * (`filter`), or the first page of an ids-mode selection's records (`ids`).
- */
-const VIEW_SELECTION_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    view: { type: 'string', enum: ['summary', 'empty', 'filter', 'ids'] },
-    selections: { type: 'array', items: { type: 'object' } },
-    selectionId: { type: 'string' },
-    model: { type: 'string' },
-    schema: { type: 'object' },
-    filterDefinitions: { type: 'object' },
-    filters: { type: 'object' },
-    query: { type: ['string', 'null'] },
-    records: { type: 'array', items: { type: 'object' } },
-    errors: { type: 'object' },
-    total: { type: 'number' },
-    createdAt: { type: 'number' }
-  },
-  required: ['view']
-}
-
-const getHtml = createHtmlLoader('view-selection-app')
+const view = appView('view-selection-app')
+const getHtml = view.getHtml
 
 interface ViewSelectionOptions {
   modelClasses: Record<string, AppModelClass>
@@ -81,7 +58,7 @@ export function createViewSelectionApp({
   namespace
 }: ViewSelectionOptions): unknown[] {
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
-  const resourceUri = `ui://${namespace}/view-selection-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)
@@ -153,7 +130,11 @@ export function createViewSelectionApp({
         }.`
         return {
           content: [{ type: 'text', text: summaryText }],
-          structuredContent: { view: 'summary', selections: summary, summary: summaryText },
+          structuredContent: {
+            view: 'summary',
+            selections: summary,
+            summary: summaryText
+          } satisfies Built<ViewSelectionPayload>,
           ...appResponseMeta(summaryText, rendersViews)
         }
       }
@@ -163,7 +144,11 @@ export function createViewSelectionApp({
         const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
         return {
           content: [{ type: 'text', text }],
-          structuredContent: { view: 'empty', selectionId, summary: text },
+          structuredContent: {
+            view: 'empty',
+            selectionId,
+            summary: text
+          } satisfies Built<ViewSelectionPayload>,
           ...appResponseMeta(text, rendersViews)
         }
       }
@@ -203,7 +188,7 @@ export function createViewSelectionApp({
             total: entry.total,
             createdAt: entry.createdAt,
             summary
-          },
+          } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
           ...appResponseMeta(summary, rendersViews)
         }
       }
@@ -259,7 +244,7 @@ export function createViewSelectionApp({
           total: entry.total,
           createdAt: entry.createdAt,
           summary
-        },
+        } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

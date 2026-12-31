@@ -141,7 +141,7 @@ Models absent from `formClasses` fall back to the synthesized default; models wh
 <!-- illustration: model-form-customization#flow -->
 
 ```
-BaseAppForm subclass      bindAppForm()             generateAppFormSchema()    shared/model-form/main.js
+BaseAppForm subclass      bindAppForm()             generateAppFormSchema()    shared/model-form/main.ts
 ────────────────────      ─────────────             ───────────────────────    ─────────────────────────
 
 static fields        →    merges each field    →    schema.fields          →   renderForm(schema)
@@ -154,7 +154,7 @@ static fieldsets          with its attribute        (each field stamped        g
 1. **`new_model_app` / `edit_model_app`** look up the model's form class and call `bindAppForm(FormClass, ModelClass)`, which merges each field name with its attribute definition and any association metadata into a `BoundAppForm`.
 2. **`generateAppFormSchema(boundForm)`** produces the schema — `{ model, title, fieldsets, fields }` — deriving each field's input type, options, validation, placeholder, and `group` (its fieldset key).
 3. The app's tool result carries the schema **as JSON** to the sandboxed iframe.
-4. The shared client renderer — `src/mcp/apps/shared/model-form/main.js`, bundled into both form apps — reads `schema.fields` and `schema.fieldsets` and builds the DOM: fields grouped by `field.group`, groups emitted in `schema.fieldsets` order.
+4. The shared client renderer — `src/mcp/apps/shared/model-form/main.ts`, bundled into both form apps — reads `schema.fields` and `schema.fieldsets` and builds the DOM: fields grouped by `field.group`, groups emitted in `schema.fieldsets` order.
 
 One renderer detail worth knowing: `renderForm()` renders the fields directly, without `<fieldset>` / `<legend>` chrome. Fieldset `title` and `description` travel in the schema (custom apps can use them), but the stock form UI uses fieldsets only for membership and ordering.
 
@@ -238,14 +238,13 @@ On viewports narrower than 460px (via `@media (max-width: 460px)`):
 
 ## Rebuilding the app bundles (framework contributors only)
 
-Deployers never rebuild anything — the form apps ship prebuilt in `src/mcp/apps/dist/`, and form customization happens entirely through `formClasses:`. If you are contributing to the framework itself and edit the shared renderer (`src/mcp/apps/shared/model-form/main.js`) or its CSS, rebuild the two bundles that embed it:
+Deployers never rebuild anything — the form apps ship prebuilt in `src/mcp/apps/dist/`, and form customization happens entirely through `formClasses:`. If you are contributing to the framework itself and edit the shared renderer (`src/mcp/apps/shared/model-form/main.ts`) or its CSS, rebuild the two bundles that embed it:
 
 ```bash
-npm run build:apps:new-model-app
-npm run build:apps:edit-model-app
+npm run build:all-apps -- new-model-app edit-model-app
 ```
 
-(`npm run build:all-apps` rebuilds every app bundle; `npm run build:apps` builds one, named by `BUILD_TARGET`.)
+(`npm run build:all-apps` alone rebuilds every app bundle.)
 
 ## Related Guides
 

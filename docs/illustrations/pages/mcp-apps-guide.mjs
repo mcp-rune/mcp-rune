@@ -230,9 +230,9 @@ function buildTreeFigure() {
   const ascii = `src/mcp/apps/
 ├── new-model-app/              # Create-record form
 │   ├── index.ts                # Factory + handleToolCall (server)
-│   └── ui/                     # Thin shim → shared/model-form/main.js
+│   └── ui/                     # Thin shim → shared/model-form/main.ts
 │       ├── index.html
-│       └── app.js
+│       └── app.ts
 ├── edit-model-app/             # Edit-record form (mirrors new-model-app)
 │   ├── index.ts
 │   └── ui/
@@ -261,9 +261,9 @@ function buildTreeFigure() {
 │   ├── registry.ts             # AppRegistry + createAppRegistry
 │   └── …                       # types, helpers, formatters, etc.
 ├── shared/                     # Shared client-side JS/CSS for ui/ folders
-│   ├── base.css, app-init.js, helpers.js, formatters.{js,runtime.js}, …
+│   ├── base.css, app-init.ts, helpers.ts, formatters.{js,runtime.js}, …
 │   └── model-form/             # Shared form UI consumed by new + edit
-│       ├── main.js             # initModelFormApp() — bulk of form code
+│       ├── main.ts             # initModelFormApp() — bulk of form code
 │       └── styles.css
 ├── vite.config.js              # Build config (multi-target single-file HTML)
 └── dist/                       # Built outputs (one HTML per app)

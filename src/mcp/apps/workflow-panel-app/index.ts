@@ -15,36 +15,22 @@
  * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
+import type { Built, WorkflowPanelPayload } from '#src/mcp/apps/app-payloads.js'
+import { WORKFLOW_PANEL_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 import type { AppDefinition } from '../lib/registry.js'
 
-const getHtml = createHtmlLoader('workflow-panel-app')
+const view = appView('workflow-panel-app')
+const getHtml = view.getHtml
 
-/** The workflows the panel renders as cards. */
-const WORKFLOW_PANEL_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    workflows: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          title: { type: 'string' },
-          description: { type: 'string' },
-          tags: { type: 'array', items: { type: 'string' } },
-          draftRequired: { type: 'boolean' }
-        },
-        required: ['name', 'title']
-      }
-    }
-  },
-  required: ['workflows']
-}
-
+/**
+ * A workflow a deployer gives the panel. The panel's result carries each as
+ * given, and its `outputSchema` promises a host only the `name` and `title`
+ * of one, so the view reads the rest as optional (`WorkflowCardPayload`).
+ */
 export interface WorkflowPanelEntry {
   /** Stable identifier passed back to `suggest_workflow` on click. */
   name: string
@@ -84,7 +70,7 @@ export function createWorkflowPanelApp({
   namespace,
   requiredScopes
 }: WorkflowPanelOptions): AppDefinition[] {
-  const resourceUri = `ui://${namespace}/workflow-panel-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const panelApp: AppDefinition = {
     resourceUri,
@@ -116,7 +102,7 @@ export function createWorkflowPanelApp({
             `${workflows.map((w) => `${w.title} (${w.name})`).join('; ') || 'none'}.`
       return Promise.resolve({
         content: [{ type: 'text', text }],
-        structuredContent: { workflows, summary: text }
+        structuredContent: { workflows, summary: text } satisfies Built<WorkflowPanelPayload>
       })
     },
 

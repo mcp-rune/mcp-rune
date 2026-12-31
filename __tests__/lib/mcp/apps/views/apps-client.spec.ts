@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The options every view's App is created with (`createApp` in
- * `src/mcp/apps/shared/apps-client.js`), each held by a test that fails when
+ * `src/mcp/apps/shared/apps-client.ts`), each held by a test that fails when
  * it is dropped: no suite of a view's journey notices an option that only
  * makes a misuse loud or keeps an optional feature off.
  */

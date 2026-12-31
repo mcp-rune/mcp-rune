@@ -172,8 +172,8 @@ function buildAnatomyFigure() {
   const ascii = `src/mcp/apps/
 ├── show-model-app/
 │   ├── index.ts              ← server-side AppDefinition factory + handleToolCall
-│   └── ui/                   ← iframe source (HTML + app.js + styles)
-│       ├── app.js
+│   └── ui/                   ← iframe source (HTML + app.ts + styles)
+│       ├── app.ts
 │       ├── index.html
 │       └── styles.css
 └── dist/
@@ -182,7 +182,7 @@ function buildAnatomyFigure() {
   const altText =
     'Directory tree of show-model-app: a server-side index.ts (the ' +
     'AppDefinition factory and handleToolCall), a ui/ folder with the ' +
-    'iframe source (app.js, index.html, styles.css), and a sibling dist/ ' +
+    'iframe source (app.ts, index.html, styles.css), and a sibling dist/ ' +
     'with the bundled show-model-app.html iframe.'
 
   return { svg: colorizeTree(ascii), alt: altText }

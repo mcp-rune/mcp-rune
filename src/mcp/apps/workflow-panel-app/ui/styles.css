@@ -126,11 +126,3 @@
   line-height: 1.5;
   white-space: nowrap;
 }
-
-.mr-wf-loading {
-  text-align: center;
-  padding: 24px;
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}

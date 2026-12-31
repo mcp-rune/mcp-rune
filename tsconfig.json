@@ -22,6 +22,7 @@
       "#src/*": ["./src/*"]
     }
   },
+  "files": ["src/mcp/apps/shared/kind-renderers.ts"],
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "__tests__", "src/mcp/apps/*-ui/**"]
+  "exclude": ["node_modules", "dist", "__tests__", "src/mcp/apps/*/ui/**", "src/mcp/apps/shared/**"]
 }

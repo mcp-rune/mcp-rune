@@ -61,6 +61,7 @@ import { createShowModelApp } from '../show-model-app/index.js'
 import { createViewSelectionApp } from '../view-selection-app/index.js'
 import type { AppFormClass } from './app-form-entities.js'
 import type { AppModelClass } from './app-shared-entities.js'
+import type { AppViewName } from './app-view.js'
 import { createModelFormApp } from './create-model-form-app.js'
 import type { AppDefinition, KindExtension, ThemeOverrides } from './registry.js'
 import { AppRegistry } from './registry.js'
@@ -77,7 +78,7 @@ export const DEFAULT_APP_NAMES = [
   'view-selection-app',
   'new-model-app',
   'edit-model-app'
-] as const
+] as const satisfies readonly AppViewName[]
 
 export type DefaultAppName = (typeof DEFAULT_APP_NAMES)[number]
 

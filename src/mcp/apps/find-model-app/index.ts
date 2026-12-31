@@ -10,12 +10,12 @@
  * The handler never imports `SearchService` directly; everything goes
  * through the `DataLayer` seam, which `ToolRegistry.createDataLayer` wraps
  * with `SearchEnabledDataLayer` to add text-search routing transparently.
- *
- * Build: npm run build:apps:find-model-app
  */
 
 import { z } from 'zod'
 
+import type { Built, FindPayload } from '#src/mcp/apps/app-payloads.js'
+import { FIND_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
   appResponseMeta,
   extractIds,
@@ -37,31 +37,14 @@ import {
 } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass, ListSchema } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 const MAX_PER_PAGE = 20
-const getHtml = createHtmlLoader('find-model-app')
-
-/** The page of records the find view shows, with the columns and the filters it offers. */
-const FIND_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    schema: { type: 'object', description: 'The columns the table shows' },
-    records: {
-      type: 'array',
-      items: { type: 'object' },
-      description: "Each record's id and the values of the columns shown"
-    },
-    pagination: { type: 'object', description: 'The page shown, the page size and the total' },
-    query: { type: ['string', 'null'] },
-    activeFilters: { type: 'object' },
-    filterDefinitions: { type: 'object' }
-  },
-  required: ['schema', 'records', 'pagination']
-}
+const view = appView('find-model-app')
+const getHtml = view.getHtml
 
 interface FindModelAppOptions {
   modelClasses: Record<string, AppModelClass>
@@ -80,7 +63,7 @@ export function createFindModelApp({
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
   if (modelNames.length === 0) return []
 
-  const resourceUri = `ui://${namespace}/find-model-app`
+  const resourceUri = view.resourceUri(namespace)
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)
@@ -249,7 +232,7 @@ export function createFindModelApp({
           activeFilters: filters,
           filterDefinitions,
           summary
-        },
+        } satisfies Built<FindPayload, 'filterDefinitions'>,
         ...appResponseMeta(summary, rendersViews)
       }
     },

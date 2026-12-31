@@ -24,20 +24,39 @@
  * Any unknown type falls back to a plain text input.
  */
 
-import { humanize, escapeHtml } from './helpers.js'
+import type { FilterDefinition, FilterValues } from '#src/mcp/apps/app-payloads.js'
 
-/**
- * @param {Object} options
- * @param {HTMLElement} options.trigger - Button that toggles the panel.
- * @param {HTMLElement} options.panel - Container element for the popover.
- * @param {HTMLElement} options.rowsContainer - Where filter rows are rendered.
- * @param {HTMLElement} options.addBtn - "Add filter" button.
- * @param {HTMLElement} options.clearBtn - "Clear all" button.
- * @param {HTMLElement} options.applyBtn - "Apply" button.
- * @param {() => Object} options.getDefinitions - Returns the current filterDefinitions map.
- * @param {() => Object} options.getCurrentFilters - Returns the currently applied filters.
- * @param {(filters: Object) => void} options.onApply - Called with the gathered filter values.
- */
+import { escapeHtml, humanize } from './helpers.js'
+
+type FilterDefinitions = Record<string, FilterDefinition>
+
+export interface FilterPopoverOptions {
+  /** Button that toggles the panel. */
+  trigger: HTMLElement
+  /** Container element for the popover. */
+  panel: HTMLElement
+  /** Where filter rows are rendered. */
+  rowsContainer: HTMLElement
+  /** "Add filter" button. */
+  addBtn: HTMLElement
+  /** "Clear all" button. */
+  clearBtn: HTMLElement
+  /** "Apply" button. */
+  applyBtn: HTMLElement
+  /** Returns the current filterDefinitions map. */
+  getDefinitions: () => FilterDefinitions | null | undefined
+  /** Returns the currently applied filters. */
+  getCurrentFilters: () => FilterValues | null | undefined
+  /** Called with the gathered filter values. */
+  onApply: (filters: FilterValues) => void
+}
+
+export interface FilterPopover {
+  open(): void
+  close(): void
+  toggle(): void
+}
+
 export function createFilterPopover({
   trigger,
   panel,
@@ -48,7 +67,7 @@ export function createFilterPopover({
   getDefinitions,
   getCurrentFilters,
   onApply
-}) {
+}: FilterPopoverOptions): FilterPopover {
   function open() {
     syncRowsFromCurrentFilters()
     panel.style.display = 'flex'
@@ -89,7 +108,11 @@ export function createFilterPopover({
     }
   }
 
-  function appendRow(initialName, definitions, currentFilters) {
+  function appendRow(
+    initialName: string | null,
+    definitions: FilterDefinitions,
+    currentFilters: FilterValues
+  ): void {
     const row = document.createElement('div')
     row.className = 'mr-popover-row'
 
@@ -99,7 +122,7 @@ export function createFilterPopover({
     const usedKeys = new Set(getUsedKeys(rowsContainer))
     const allKeys = Object.keys(definitions)
     const optionKeys = allKeys.filter((k) => k === initialName || !usedKeys.has(k))
-    if (optionKeys.length === 0 && allKeys.length > 0) optionKeys.push(allKeys[0])
+    if (optionKeys.length === 0 && allKeys.length > 0) optionKeys.push(allKeys[0]!)
 
     for (const key of optionKeys) {
       const opt = document.createElement('option')
@@ -120,13 +143,14 @@ export function createFilterPopover({
     removeBtn.textContent = '×'
     removeBtn.addEventListener('click', (e) => {
       e.stopPropagation()
-      const nextFocus = row.nextElementSibling?.querySelector('select.field-type') ?? addBtn
+      const nextFocus =
+        row.nextElementSibling?.querySelector<HTMLElement>('select.field-type') ?? addBtn
       row.remove()
       nextFocus.focus()
     })
     row.appendChild(removeBtn)
 
-    function renderValueInput(filterName) {
+    function renderValueInput(filterName: string): void {
       valueWrap.innerHTML = ''
       const def = definitions[filterName] || {}
       const fieldLabel = def.label || (filterName ? humanize(filterName) : 'Filter value')
@@ -142,11 +166,17 @@ export function createFilterPopover({
     rowsContainer.appendChild(row)
   }
 
-  function getUsedKeys(container) {
-    return Array.from(container.querySelectorAll('select.field-type')).map((s) => s.value)
+  function getUsedKeys(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll<HTMLSelectElement>('select.field-type')).map(
+      (s) => s.value
+    )
   }
 
-  function buildInput(definition, initialValue, fieldLabel) {
+  function buildInput(
+    definition: FilterDefinition,
+    initialValue: unknown,
+    fieldLabel: string
+  ): HTMLElement {
     const type = definition.type || 'text'
 
     if (Array.isArray(definition.enumValues)) {
@@ -182,10 +212,11 @@ export function createFilterPopover({
       to.setAttribute('aria-label', `${fieldLabel} to`)
 
       if (initialValue && typeof initialValue === 'object') {
-        const fromKey = initialValue.from !== undefined ? 'from' : 'min'
-        const toKey = initialValue.to !== undefined ? 'to' : 'max'
-        if (initialValue[fromKey] != null) from.value = String(initialValue[fromKey])
-        if (initialValue[toKey] != null) to.value = String(initialValue[toKey])
+        const range = initialValue as Record<string, unknown>
+        const fromKey = range.from !== undefined ? 'from' : 'min'
+        const toKey = range.to !== undefined ? 'to' : 'max'
+        if (range[fromKey] != null) from.value = String(range[fromKey])
+        if (range[toKey] != null) to.value = String(range[toKey])
       }
 
       wrap.appendChild(from)
@@ -205,11 +236,11 @@ export function createFilterPopover({
     return input
   }
 
-  function collectFilters() {
-    const filters = {}
+  function collectFilters(): FilterValues {
+    const filters: FilterValues = {}
     const rows = rowsContainer.querySelectorAll('.mr-popover-row')
     for (const row of rows) {
-      const select = row.querySelector('select.field-type')
+      const select = row.querySelector<HTMLSelectElement>('select.field-type')
       if (!select) continue
       const name = select.value
       if (!name) continue
@@ -221,19 +252,21 @@ export function createFilterPopover({
     return filters
   }
 
-  function readRowValue(row) {
-    const range = row.querySelector('.field-range')
+  function readRowValue(row: Element): unknown {
+    const range = row.querySelector<HTMLElement>('.field-range')
     if (range) {
       const inputs = range.querySelectorAll('input')
       const from = inputs[0]?.value || ''
       const to = inputs[1]?.value || ''
       if (!from && !to) return undefined
-      const obj = {}
+      const obj: { from?: string | number; to?: string | number } = {}
       if (from) obj.from = range.dataset.kind === 'date_range' ? from : Number(from)
       if (to) obj.to = range.dataset.kind === 'date_range' ? to : Number(to)
       return obj
     }
-    const valueEl = row.querySelector('.field-value select, .field-value input')
+    const valueEl = row.querySelector<HTMLSelectElement | HTMLInputElement>(
+      '.field-value select, .field-value input'
+    )
     if (!valueEl) return undefined
     return valueEl.value
   }

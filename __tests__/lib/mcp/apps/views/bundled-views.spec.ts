@@ -566,7 +566,7 @@ describe('tool visibility', () => {
  */
 describe('reading tool results', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
-  const HELPER = path.join(APPS_DIR, 'shared', 'app-init.js')
+  const HELPER = path.join(APPS_DIR, 'shared', 'app-init.ts')
   const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
   const DIRECT_READ = /\.(?:content|isError)\b/g
   const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
@@ -597,7 +597,7 @@ describe('reading tool results', () => {
       .flatMap((root) =>
         fs
           .readdirSync(root, { withFileTypes: true, recursive: true })
-          .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+          .filter((entry) => entry.isFile() && /\.(js|ts)$/.test(entry.name))
           .map((entry) => path.join(entry.parentPath, entry.name))
       )
       .filter((file) => file !== HELPER)

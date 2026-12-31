@@ -8,18 +8,18 @@
  *   show_model_app(model, ids: ['1','2','3'])  -- explicit IDs
  *   show_model_app(model, selectionId)         -- reads IDs from a stored selection
  *   show_model_app(model, ids: ['1'])          -- single record
- *
- * Build: npm run build:engineer:apps
  */
 
 import { z } from 'zod'
 
+import type { Built, ShowPayload } from '#src/mcp/apps/app-payloads.js'
+import { SHOW_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
 import { appError, errorMeta } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type {
@@ -27,25 +27,10 @@ import type {
   AppToolContext,
   DetailFieldDefinition
 } from '../lib/app-shared-entities.js'
-import { createHtmlLoader } from '../lib/html-loader.js'
+import { appView } from '../lib/app-view.js'
 
 const MAX_RECORDS = 20
-const getHtml = createHtmlLoader('show-model-app')
-
-/** The detail cards the show view renders: each record read, or why it could not be. */
-const SHOW_OUTPUT_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    schema: { type: 'object', description: 'The fields each card shows' },
-    records: {
-      type: 'array',
-      items: { type: 'object' },
-      description: 'Each record as `{ data }`, or `{ id, error }` when it could not be read'
-    },
-    cappedMessage: { type: 'string' }
-  },
-  required: ['schema', 'records']
-}
+const view = appView('show-model-app')
 
 /**
  * Resolve association field IDs to human-readable labels across multiple records.
@@ -126,7 +111,7 @@ export function createShowModelApp({
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
 
   return {
-    resourceUri: `ui://${namespace}/show-model-app`,
+    resourceUri: view.resourceUri(namespace),
     toolName: 'show_model_app',
     needsAuth: true,
     name: 'Show Record',
@@ -225,7 +210,7 @@ export function createShowModelApp({
         await resolveAssociationLabelsBatch(schema.fields, successfulRecords, dataLayer)
       }
 
-      const response: Record<string, unknown> = { schema, records }
+      const response: ShowPayload = { schema, records }
       if (cappedMessage) response.cappedMessage = cappedMessage
 
       const successIds = records
@@ -245,11 +230,11 @@ export function createShowModelApp({
 
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { ...response, summary },
+        structuredContent: { ...response, summary } satisfies Built<ShowPayload>,
         ...appResponseMeta(summary, rendersViews)
       }
     },
 
-    getHtml
+    getHtml: view.getHtml
   }
 }

@@ -10,7 +10,7 @@ The framework speaks MCP through the SDK's 2.x packages (`@modelcontextprotocol/
 
 ### One Node module imports the SDK, and the view bundles have a seam of their own.
 
-`src/mcp/protocol/index.ts` imports the SDK and the Apps server helpers and offers a typed function, written in framework types, for each thing the framework does with the protocol; it re-exports no SDK type, and a need it does not meet is met by a new function there. The views run in the host's iframe and are inlined by Vite, so `src/mcp/apps/shared/apps-client.js` re-exports the Apps client names they use, and nothing else in `src` imports the `@modelcontextprotocol/` scope. A lint rule refuses the scope elsewhere, `@typescript-eslint/explicit-module-boundary-types` holds every export of the seam to declared types, and two tests read what lint cannot: every import under `src`, dynamic and type-only included, and the emitted declarations of every public subpath.
+`src/mcp/protocol/index.ts` imports the SDK and the Apps server helpers and offers a typed function, written in framework types, for each thing the framework does with the protocol; it re-exports no SDK type, and a need it does not meet is met by a new function there. The views run in the host's iframe and are inlined by Vite, so `src/mcp/apps/shared/apps-client.ts` re-exports the Apps client names they use, and nothing else in `src` imports the `@modelcontextprotocol/` scope. A lint rule refuses the scope elsewhere, `@typescript-eslint/explicit-module-boundary-types` holds every export of the seam to declared types, and two tests read what lint cannot: every import under `src`, dynamic and type-only included, and the emitted declarations of every public subpath.
 
 ### The framework declares the public protocol types.
 
@@ -85,4 +85,4 @@ A tool sends a log message through `ToolHandlerExtra.sendNotification`, so a ser
 
 ## References
 
-`src/mcp/protocol/`, `src/mcp/http-server.ts`, `src/mcp/stdio-server.ts`, `src/mcp/server-factory.ts`, `src/mcp/request-state.ts`, `src/mcp/tools/base-tool.ts`, `src/mcp/apps/shared/apps-client.js`; `__tests__/lint/protocol-seam.spec.ts`, `__tests__/lint/public-types.spec.ts`, `__tests__/lib/mcp/input-required.spec.ts`, `__tests__/lib/mcp/tool-surface.spec.ts`, `__tests__/lib/mcp/cancellation.spec.ts`, `__tests__/lib/mcp/resource-not-found.spec.ts`, `__tests__/conformance/`.
+`src/mcp/protocol/`, `src/mcp/http-server.ts`, `src/mcp/stdio-server.ts`, `src/mcp/server-factory.ts`, `src/mcp/request-state.ts`, `src/mcp/tools/base-tool.ts`, `src/mcp/apps/shared/apps-client.ts`; `__tests__/lint/protocol-seam.spec.ts`, `__tests__/lint/public-types.spec.ts`, `__tests__/lib/mcp/input-required.spec.ts`, `__tests__/lib/mcp/tool-surface.spec.ts`, `__tests__/lib/mcp/cancellation.spec.ts`, `__tests__/lib/mcp/resource-not-found.spec.ts`, `__tests__/conformance/`.

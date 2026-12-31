@@ -29,9 +29,16 @@
  * subpath, so a deployer can name each type a public signature carries.
  * `HttpServer.sessions` held a transport type no subpath exported, leaving a
  * helper that named the SDK's transport class nothing to move to.
+ *
+ * `KindOpts`, which a deployer's kind and a deployer's renderer are both
+ * handed, is the plain optional shape under `exactOptionalPropertyTypes`: a
+ * deployer who compiles with that flag passes it to, and builds it from,
+ * their own `{ format?: string }`. Widened to `format?: string | undefined`
+ * it reported five errors in such a deployer's code. A deployer's file is
+ * compiled here against the emitted declarations, under that flag.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -168,6 +175,32 @@ function definitionsExportedPublicly(program: ts.Program): {
   return { declared: declared.sort(), exported: [...exported].sort() }
 }
 
+/**
+ * The messages of compiling `source` as a deployer's file beside the emitted
+ * declarations, under `strict` and `exactOptionalPropertyTypes`.
+ */
+function deployerDiagnostics(outDir: string, name: string, source: string): string[] {
+  const file = path.join(outDir, name)
+  writeFileSync(file, source)
+  const deployer = ts.createProgram([file], {
+    strict: true,
+    exactOptionalPropertyTypes: true,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    paths: { '#src/*': [path.join(outDir, '*')] }
+  })
+  return ts
+    .getPreEmitDiagnostics(deployer)
+    .filter((diagnostic) => diagnostic.file?.fileName === file)
+    .map(
+      (diagnostic) =>
+        `TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').split(' with ')[0]}`
+    )
+}
+
 describe('lint/public-types', () => {
   let outDir: string
   let program: ts.Program
@@ -209,6 +242,36 @@ describe('lint/public-types', () => {
     expect(
       specifiersIn(seamDeclaration).filter((specifier) => specifier.startsWith(PROTOCOL_SCOPE))
     ).toEqual([])
+  })
+
+  it("KindOpts is the plain optional shape under exactOptionalPropertyTypes, to and from a deployer's own", () => {
+    const mine = `
+      import type { KindOpts } from './models.js'
+      import { kindOptsFrom } from './models.js'
+      import type { KindRenderer } from './mcp/apps/shared/kind-renderers.js'
+
+      interface Mine { format?: string; enumValues?: string[]; max?: number }
+      declare const given: KindOpts
+      declare const own: Mine
+    `
+    const agrees = `${mine}
+      export const taken: Mine = given
+      export const handed: KindOpts = own
+      export const built: Mine = kindOptsFrom({ format: 'rating' })
+      export const render: KindRenderer = (value, opts = {}) => {
+        const facets: Mine = opts
+        return document.createTextNode(String(value) + (facets.format ?? ''))
+      }
+    `
+    // The flag is at work and the type is the declared one: an explicit `undefined` is refused.
+    const control = `${mine}
+      export const widened: KindOpts = { format: undefined }
+    `
+
+    expect(deployerDiagnostics(outDir, 'deployer-agrees.ts', agrees)).toEqual([])
+    expect(deployerDiagnostics(outDir, 'deployer-control.ts', control)).toEqual([
+      expect.stringMatching(/^TS2375: /)
+    ])
   })
 
   it('every type the definitions file declares is exported by name from a public subpath', () => {

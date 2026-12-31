@@ -360,8 +360,7 @@ body {
 .mr-check:hover {
   border-color: var(--acc);
 }
-.mr-check:checked,
-.mr-check.indet {
+.mr-check:checked {
   background: var(--acc);
   border-color: var(--acc);
 }
@@ -374,14 +373,6 @@ body {
   border-right: 0;
   transform: rotate(-45deg) translateY(-1px);
 }
-.mr-check.indet::after {
-  content: '';
-  width: 9px;
-  height: 2px;
-  background: #fff;
-  border-radius: 1px;
-}
-
 input[type='checkbox']:not(.mr-check) {
   accent-color: var(--acc);
 }
@@ -502,21 +493,6 @@ input[type='checkbox']:not(.mr-check) {
 .mr-table tbody tr.sel:hover {
   background: var(--acc-tint);
 }
-.mr-cell-title {
-  color: var(--ink);
-  font-weight: 450;
-  letter-spacing: -0.01em;
-  max-width: 360px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mr-cell-mute {
-  color: var(--ink-4);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-}
-
 /* ── pagination ──────────────────────────────────────────────── */
 .mr-pager {
   display: flex;
@@ -562,49 +538,6 @@ input[type='checkbox']:not(.mr-check) {
 }
 .mr-pgbtn .a {
   font-family: var(--font-mono);
-}
-
-/* ── selection footer (list/search multi-select confirm) ─────── */
-.mr-selbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 18px;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  border: var(--border-width) solid var(--mint-line);
-  background: var(--mint-tint);
-}
-.mr-selbar .lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--mint);
-  font-weight: var(--weight-medium);
-}
-.mr-selbar .lead .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 4px;
-  background: var(--mint);
-}
-.mr-selbar .send {
-  margin-left: auto;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-pill);
-  border: var(--border-width) solid var(--mint-line);
-  background: var(--app-bg);
-  color: var(--mint);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  font-family: var(--font-mono);
-  transition: background 0.15s;
-}
-.mr-selbar .send:hover {
-  background: var(--mint-tint);
 }
 
 /* "Select all N results" inline link (sits next to .mr-selcount). */

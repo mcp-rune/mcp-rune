@@ -1,43 +1,57 @@
 /**
  * Generic Model Form MCP App — Client-side shared bootstrap.
  *
- * Used by both `new-model-app/ui/app.js` and `edit-model-app/ui/app.js`. The
+ * Used by both `new-model-app/ui/app.ts` and `edit-model-app/ui/app.ts`. The
  * mode (create vs update) is set at runtime from the `mode` field on the
  * server's tool result, so the per-app entry point is a thin call into
  * `initModelFormApp()` with no per-app variant logic.
  */
 
-import { createApp } from '../apps-client.js'
+import '../kind-renderers.runtime.js'
+
+import type {
+  AppFormFieldDefinition,
+  AppFormSchema,
+  FormPayload,
+  ParentContextPayload
+} from '#src/mcp/apps/app-payloads.js'
 
 import {
-  initApp,
-  connectApp,
-  showStatus,
   clearStatus,
-  showLoadError,
+  connectApp,
+  handResultToModel,
+  initApp,
+  parseToolError,
   readToolResult,
-  handResultToModel
+  showLoadError,
+  showStatus
 } from '../app-init.js'
+import { createApp } from '../apps-client.js'
+import { byId, humanize, required } from '../helpers.js'
 import { getKindRenderer } from '../kind-renderers.js'
-import '../kind-renderers.runtime.js'
-import { humanize } from '../helpers.js'
+
+/** The value of each field, by field name. */
+type FieldValues = Record<string, unknown>
+
+/** A control a field's value is read from and written to. */
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
 
 /**
  * Wire up the form app: connects to the MCP host, registers tool-result
  * handlers, renders the form on first result, and routes Done to the
  * appropriate server-side tool.
  */
-export async function initModelFormApp() {
+export async function initModelFormApp(): Promise<void> {
   // ─── State ────────────────────────────────────────────────────────────────
 
-  let formSchema = null
-  let modelName = null
-  let formMode = 'create' // 'create' or 'update'
-  let submitMode = 'direct' // 'direct' or 'collect' — server-advertised
-  let recordId = null // populated in update mode
-  let hiddenValues = {} // server-side prefill not rendered as fields
-  let parentContext = null // { parentModel, parentId, label } when nested
-  let baseline = null // the stored record an edit diffs against, as field values
+  let formSchema: AppFormSchema | null = null
+  let modelName: string | null = null
+  let formMode: FormPayload['mode'] = 'create'
+  let submitMode: FormPayload['submitMode'] = 'direct' // server-advertised
+  let recordId: string | null = null // populated in update mode
+  let hiddenValues: FieldValues = {} // server-side prefill not rendered as fields
+  let parentContext: ParentContextPayload | null = null // when nested
+  let baseline: FieldValues | null = null // the stored record an edit diffs against, as field values
   let submitting = false // a submit call is in flight
   let created = false // a create succeeded: the record exists, Done stays off
 
@@ -52,11 +66,12 @@ export async function initModelFormApp() {
   })
 
   app.addEventListener('toolresult', (result) => {
-    const { data, error } = readToolResult(result, statusBar)
-    if (error) {
+    // Partial: a later result may carry only the values to fill in.
+    const { data, error } = readToolResult<Partial<FormPayload>>(result, statusBar)
+    if (!data) {
       showLoadError(statusBar, error, {
-        title: document.getElementById('form-title'),
-        container: document.getElementById('model-form')
+        title: byId('form-title'),
+        container: byId('model-form')
       })
       return
     }
@@ -99,43 +114,38 @@ export async function initModelFormApp() {
    * handful of characters that can occur defensively. Avoids reaching for
    * the browser-only `CSS.escape` global which ESLint's node env doesn't know.
    */
-  function cssEscape(value) {
+  function cssEscape(value: string): string {
     return String(value).replace(/(["\\])/g, '\\$1')
   }
 
-  /**
-   * Render the entire form from a schema
-   * @param {Object} schema - Form schema with fieldsets and fields
-   */
-  function renderForm(schema) {
-    const form = document.getElementById('model-form')
+  /** Render the entire form from a schema, with its fieldsets and fields. */
+  function renderForm(schema: AppFormSchema): void {
+    const form = byId('model-form')
     form.innerHTML = ''
 
     // Update header based on mode
     const isUpdate = formMode === 'update'
-    document.getElementById('form-title').textContent = isUpdate
-      ? `Edit ${humanize(schema.model)}`
-      : schema.title
-    document.getElementById('form-subtitle').textContent = isUpdate
+    byId('form-title').textContent = isUpdate ? `Edit ${humanize(schema.model)}` : schema.title
+    byId('form-subtitle').textContent = isUpdate
       ? `Update ${schema.model} details`
       : `Add a new ${schema.model} to your library`
 
     renderParentContextBanner(form)
 
     // Group fields by their group key
-    const fieldsByGroup = new Map()
+    const fieldsByGroup = new Map<string, AppFormFieldDefinition[]>()
     for (const field of schema.fields) {
       if (!fieldsByGroup.has(field.group)) {
         fieldsByGroup.set(field.group, [])
       }
-      fieldsByGroup.get(field.group).push(field)
+      fieldsByGroup.get(field.group)!.push(field)
     }
 
     // Render fields directly (no fieldset/legend wrappers)
     for (const fieldset of schema.fieldsets) {
       for (const groupKey of fieldset.groups) {
         const groupFields = fieldsByGroup.get(groupKey) || []
-        const layout = schema.groupLayouts?.[groupKey]
+        const layout = schema.groupLayouts?.[groupKey] as GroupLayout | undefined
         form.appendChild(renderFieldGroup(groupFields, layout))
       }
     }
@@ -147,17 +157,15 @@ export async function initModelFormApp() {
     setupSubmitGating(schema.fields)
 
     // Show action buttons
-    document.getElementById('form-actions').style.display = 'flex'
+    byId('form-actions').style.display = 'flex'
   }
 
   /**
    * Render the nested-parent context banner above the form when the server
    * resolved a parent record. The server already humanized the parent label;
    * we just frame it as "Adding {modelName} to {label}".
-   *
-   * @param {HTMLElement} form
    */
-  function renderParentContextBanner(form) {
+  function renderParentContextBanner(form: HTMLElement): void {
     if (!parentContext || !parentContext.label) return
     const banner = document.createElement('div')
     banner.className = 'mr-banner'
@@ -175,13 +183,14 @@ export async function initModelFormApp() {
     form.appendChild(banner)
   }
 
-  /**
-   * Render a group of fields with optional layout
-   * @param {Object[]} fields - Field definitions
-   * @param {Object} [layout] - Layout config (e.g., { type: 'row' })
-   * @returns {DocumentFragment|HTMLElement}
-   */
-  function renderFieldGroup(fields, layout) {
+  /** How a group lays its fields out, e.g. `{ type: 'row' }`; the deployer's, so read loosely. */
+  type GroupLayout = { type?: unknown }
+
+  /** Render a group of fields, in a row when its layout asks for one. */
+  function renderFieldGroup(
+    fields: AppFormFieldDefinition[],
+    layout: GroupLayout | undefined
+  ): DocumentFragment | HTMLElement {
     if (layout?.type === 'row') {
       const row = document.createElement('div')
       row.className = 'mr-field-row'
@@ -195,12 +204,8 @@ export async function initModelFormApp() {
     return fragment
   }
 
-  /**
-   * Render a single form field
-   * @param {Object} field - Field definition from schema
-   * @returns {HTMLElement} Field container element
-   */
-  function renderField(field) {
+  /** Render a single form field, from its definition in the schema, into its container. */
+  function renderField(field: AppFormFieldDefinition): HTMLElement {
     const container = document.createElement('div')
     container.className = STACKED_TYPES.has(field.type) ? 'mr-field mr-field--stacked' : 'mr-field'
     container.dataset.field = field.name
@@ -261,7 +266,7 @@ export async function initModelFormApp() {
         // someone added a new kind in src/mcp/models/kinds/ but forgot to wire it here.
         console.warn(
           `[mcp-rune] Unknown field.type "${field.type}" for field "${field.name}". ` +
-            `Rendering as <input type="text">. Add a case to renderField() in shared/model-form/main.js.`
+            `Rendering as <input type="text">. Add a case to renderField() in shared/model-form/main.ts.`
         )
         container.appendChild(createInput(field))
     }
@@ -271,7 +276,7 @@ export async function initModelFormApp() {
       hint.className = 'mr-fhint'
       hint.textContent = field.optionsError
         ? `The options could not be read: ${field.optionsError}`
-        : `Showing ${field.options.length} of ${field.optionsTotal}`
+        : `Showing ${required(field.options, 'options').length} of ${field.optionsTotal}`
       container.appendChild(hint)
     }
 
@@ -292,30 +297,30 @@ export async function initModelFormApp() {
     'color'
   ])
 
-  function createInput(field) {
+  function createInput(field: AppFormFieldDefinition): HTMLInputElement {
     const input = document.createElement('input')
     input.type = NATIVE_INPUT_TYPES.has(field.type) ? field.type : 'text'
     input.id = field.name
     input.name = field.name
     if (field.placeholder) input.placeholder = field.placeholder
     if (field.required) input.required = true
-    if (field.default) input.value = field.default
+    if (field.default) input.value = String(field.default)
     return input
   }
 
-  function createNumberInput(field) {
+  function createNumberInput(field: AppFormFieldDefinition): HTMLInputElement {
     const input = document.createElement('input')
     input.type = 'number'
     input.id = field.name
     input.name = field.name
     if (field.placeholder) input.placeholder = field.placeholder
-    if (field.validation?.min !== undefined) input.min = field.validation.min
-    if (field.validation?.max !== undefined) input.max = field.validation.max
-    if (field.default !== undefined) input.value = field.default
+    if (field.validation?.min !== undefined) input.min = String(field.validation.min)
+    if (field.validation?.max !== undefined) input.max = String(field.validation.max)
+    if (field.default !== undefined) input.value = String(field.default ?? '')
     return input
   }
 
-  function createTextarea(field) {
+  function createTextarea(field: AppFormFieldDefinition): HTMLTextAreaElement {
     const textarea = document.createElement('textarea')
     textarea.id = field.name
     textarea.name = field.name
@@ -324,7 +329,7 @@ export async function initModelFormApp() {
     return textarea
   }
 
-  function createSelect(field) {
+  function createSelect(field: AppFormFieldDefinition): HTMLSelectElement {
     const select = document.createElement('select')
     select.id = field.name
     select.name = field.name
@@ -351,7 +356,8 @@ export async function initModelFormApp() {
     return select
   }
 
-  function createSearchableSelect(field) {
+  function createSearchableSelect(field: AppFormFieldDefinition): HTMLElement {
+    const options = field.options ?? []
     const wrapper = document.createElement('div')
     wrapper.className = 'mr-srselect'
 
@@ -359,7 +365,7 @@ export async function initModelFormApp() {
     hidden.type = 'hidden'
     hidden.id = field.name
     hidden.name = field.name
-    if (field.default !== undefined) hidden.value = field.default
+    if (field.default !== undefined) hidden.value = String(field.default ?? '')
 
     const search = document.createElement('input')
     search.type = 'text'
@@ -372,14 +378,14 @@ export async function initModelFormApp() {
 
     // Set initial display text from default value
     if (field.default !== undefined && field.options) {
-      const match = field.options.find((o) => String(o.value) === String(field.default))
+      const match = options.find((o) => String(o.value) === String(field.default))
       if (match) search.value = match.label
     }
 
-    function renderOptions(query) {
+    function renderOptions(query: string): void {
       dropdown.innerHTML = ''
       const q = (query || '').toLowerCase()
-      const filtered = field.options.filter((o) => o.label.toLowerCase().includes(q))
+      const filtered = options.filter((o) => o.label.toLowerCase().includes(q))
 
       if (filtered.length === 0) {
         const empty = document.createElement('div')
@@ -418,7 +424,7 @@ export async function initModelFormApp() {
     return wrapper
   }
 
-  function createMultiselect(field) {
+  function createMultiselect(field: AppFormFieldDefinition): HTMLElement {
     const wrapper = document.createElement('div')
     wrapper.className = 'mr-multi'
     wrapper.dataset.field = field.name
@@ -460,7 +466,7 @@ export async function initModelFormApp() {
     return wrapper
   }
 
-  function createCheckboxGroup(field) {
+  function createCheckboxGroup(field: AppFormFieldDefinition): HTMLElement {
     const wrapper = document.createElement('div')
     wrapper.className = 'mr-checks'
 
@@ -478,7 +484,7 @@ export async function initModelFormApp() {
     return wrapper
   }
 
-  function createCheckbox(field) {
+  function createCheckbox(field: AppFormFieldDefinition): HTMLElement {
     const label = document.createElement('label')
     label.className = 'mr-checks__opt'
     const cb = document.createElement('input')
@@ -498,21 +504,19 @@ export async function initModelFormApp() {
    * A field with `visibleWhen: { field: 'status', equals: 'active' }` is
    * shown only when the controlling field has the specified value. The rule
    * also supports `notEquals` for inverse conditions.
-   *
-   * @param {Object[]} fields - Field definitions from schema
    */
-  function setupConditionalVisibility(fields) {
+  function setupConditionalVisibility(fields: AppFormFieldDefinition[]): void {
     const conditionalFields = fields.filter((f) => f.visibleWhen)
     if (conditionalFields.length === 0) return
 
-    const form = document.getElementById('model-form')
+    const form = byId('model-form')
 
     for (const field of conditionalFields) {
-      const rule = field.visibleWhen
-      const controlEl = form.querySelector(`[name="${rule.field}"]`)
+      const rule = field.visibleWhen!
+      const controlEl = form.querySelector<Control>(`[name="${rule.field}"]`)
       if (!controlEl) continue
 
-      const container = form.querySelector(`.mr-field[data-field="${field.name}"]`)
+      const container = fieldContainer(form, field.name)
       if (!container) continue
 
       const evaluate = () => {
@@ -535,11 +539,9 @@ export async function initModelFormApp() {
    * Wire `input` / `change` listeners on every required-field control so the
    * submit button reflects validity in real time. Idempotent — each call wipes
    * the existing listeners by recreating the button (cheap and avoids leaks).
-   *
-   * @param {Object[]} fields - Field definitions from schema
    */
-  function setupSubmitGating(fields) {
-    const form = document.getElementById('model-form')
+  function setupSubmitGating(fields: AppFormFieldDefinition[]): void {
+    const form = byId('model-form')
     for (const field of fields) {
       if (!field.required) continue
       // multiselect / checkbox_group have one input per option — bind to all.
@@ -559,8 +561,8 @@ export async function initModelFormApp() {
    * Done is also off while a submit is in flight, and for good once a create
    * has succeeded, so a second click never sends the record again.
    */
-  function updateSubmitGate() {
-    const btn = document.getElementById('btn-done')
+  function updateSubmitGate(): void {
+    const btn = document.getElementById('btn-done') as HTMLButtonElement | null
     if (!btn) return
     if (submitting || created) {
       btn.disabled = true
@@ -570,11 +572,11 @@ export async function initModelFormApp() {
       btn.disabled = false
       return
     }
-    const form = document.getElementById('model-form')
+    const form = byId('model-form')
     const requiredFields = formSchema.fields.filter((f) => f.required)
     for (const field of requiredFields) {
       // Skip fields hidden by visibleWhen — they're not part of "required" right now.
-      const container = form.querySelector(`.mr-field[data-field="${field.name}"]`)
+      const container = fieldContainer(form, field.name)
       if (container && container.style.display === 'none') continue
       if (!hasValue(form, field)) {
         btn.disabled = true
@@ -589,15 +591,15 @@ export async function initModelFormApp() {
    * Handles the special shapes (multiselect / checkbox_group, checkbox) without
    * routing through the slow `collectFormData` pipeline.
    */
-  function hasValue(form, field) {
+  function hasValue(form: HTMLElement, field: AppFormFieldDefinition): boolean {
     switch (field.type) {
       case 'multiselect':
       case 'checkbox_group':
         return form.querySelectorAll(`input[name="${field.name}"]:checked`).length > 0
       case 'checkbox':
-        return form.querySelector(`#${cssEscape(field.name)}`)?.checked === true
+        return form.querySelector<HTMLInputElement>(`#${cssEscape(field.name)}`)?.checked === true
       default: {
-        const el = form.querySelector(`#${cssEscape(field.name)}`)
+        const el = form.querySelector<Control>(`#${cssEscape(field.name)}`)
         if (!el) return false
         return el.value !== undefined && el.value !== null && String(el.value).trim() !== ''
       }
@@ -606,18 +608,18 @@ export async function initModelFormApp() {
 
   // ─── Form Data Collection ────────────────────────────────────────────────
 
-  const isEmpty = (val) => val === null || val === false || (Array.isArray(val) && !val.length)
+  const isEmpty = (val: unknown): boolean =>
+    val === null || val === false || (Array.isArray(val) && !val.length)
 
   /**
    * The fields to submit. A create sends the fields the user filled; an edit
    * sends every field whose value differs from the stored record, a
    * cleared one as `null`, which the update tool passes through to the
    * backend to clear the attribute.
-   * @returns {Object} Form data
    */
-  function collectFormData() {
+  function collectFormData(): FieldValues {
     const values = readFields()
-    const data = {}
+    const data: FieldValues = {}
     for (const [name, val] of Object.entries(values)) {
       const changed = baseline && JSON.stringify(val) !== JSON.stringify(baseline[name] ?? null)
       if (baseline ? changed : !isEmpty(val)) data[name] = val
@@ -628,33 +630,33 @@ export async function initModelFormApp() {
   /**
    * Every visible field's current value: `null` when empty, a boolean for a
    * checkbox, an array for a multiselect or checkbox group.
-   * @returns {Object}
    */
-  function readFields() {
+  function readFields(): FieldValues {
     if (!formSchema) return {}
 
-    const data = {}
+    const data: FieldValues = {}
 
-    const form = document.getElementById('model-form')
+    const form = byId('model-form')
 
     for (const field of formSchema.fields) {
       // Skip conditionally hidden fields
-      const container = form.querySelector(`.mr-field[data-field="${field.name}"]`)
+      const container = fieldContainer(form, field.name)
       if (container && container.style.display === 'none') continue
 
       switch (field.type) {
         case 'checkbox_group':
         case 'multiselect': {
-          const checked = []
-          for (const cb of form.querySelectorAll(`input[name="${field.name}"]:checked`)) {
-            const val = field.type === 'multiselect' ? Number(cb.value) : cb.value
-            checked.push(isNaN(val) ? cb.value : val)
+          // A multiselect's values are ids, sent as numbers where they are numbers.
+          const checked: (string | number)[] = []
+          for (const cb of checkboxesOf(form, field.name, ':checked')) {
+            const id = Number(cb.value)
+            checked.push(field.type === 'multiselect' && !isNaN(id) ? id : cb.value)
           }
           data[field.name] = checked
           break
         }
         case 'checkbox': {
-          const el = document.getElementById(field.name)
+          const el = controlOf<HTMLInputElement>(field.name)
           if (el) data[field.name] = el.checked
           break
         }
@@ -662,7 +664,7 @@ export async function initModelFormApp() {
           // Skip file fields
           break
         default: {
-          const el = document.getElementById(field.name)
+          const el = controlOf(field.name)
           if (!el) break
           const val = el.value.trim()
           if (val === '') {
@@ -694,11 +696,10 @@ export async function initModelFormApp() {
   /**
    * Prefill form fields from a values object. On an edit an empty value
    * empties its control, so a stored null never shows the model's default.
-   * @param {Object} values - Key-value pairs to set
    */
-  function prefillForm(values) {
+  function prefillForm(values: FieldValues | undefined): void {
     if (!values) return
-    const form = document.getElementById('model-form')
+    const form = byId('model-form')
     const fieldByName = new Map((formSchema?.fields ?? []).map((f) => [f.name, f]))
 
     for (const [key, val] of Object.entries(values)) {
@@ -707,9 +708,10 @@ export async function initModelFormApp() {
       const field = fieldByName.get(key)
 
       // Handle checkbox groups and multiselects
-      if (Array.isArray(val) || (empty && GROUP_TYPES.has(field?.type))) {
-        for (const cb of form.querySelectorAll(`input[name="${key}"]`)) {
-          cb.checked = !empty && (val.includes(cb.value) || val.includes(Number(cb.value)))
+      const list: unknown[] | null = Array.isArray(val) ? val : null
+      if (list || (empty && GROUP_TYPES.has(field?.type ?? ''))) {
+        for (const cb of checkboxesOf(form, key)) {
+          cb.checked = !!list && (list.includes(cb.value) || list.includes(Number(cb.value)))
         }
         continue
       }
@@ -717,33 +719,54 @@ export async function initModelFormApp() {
       // Handle regular inputs and selects, routing API value through the
       // bidirectional kind descriptor so kinds like `datetime` / `date` / `time`
       // land in the right HTML <input> shape.
-      const input = document.getElementById(key)
+      const input = controlOf<HTMLInputElement>(key)
       if (!input) continue
 
       if (input.type === 'checkbox') {
         input.checked = val === true || val === 'true'
       } else if (empty) {
         input.value = ''
-        const search = input.parentElement?.querySelector('.mr-srselect__input')
+        const search = input.parentElement?.querySelector<HTMLInputElement>('.mr-srselect__input')
         if (search) search.value = ''
       } else if (field?.kind) {
         const k = getKindRenderer(field.kind, field.format)
         input.value = k.toInput(k.parse(val))
       } else {
-        input.value = val
+        input.value = String(val)
       }
     }
   }
 
-  // ─── Status & Errors ─────────────────────────────────────────────────────
+  // ─── Lookups ─────────────────────────────────────────────────────────────
 
-  const statusBar = document.getElementById('status-bar')
-  for (const type of ['input', 'change']) {
-    document.getElementById('model-form').addEventListener(type, () => clearStatus(statusBar))
+  /** The control with this field's name as its id, typed as the control the field renders. */
+  function controlOf<T extends Control = Control>(name: string): T | null {
+    return document.getElementById(name) as T | null
   }
 
-  function clearFieldErrors() {
-    const form = document.getElementById('model-form')
+  /** The container a field is rendered in. */
+  function fieldContainer(form: HTMLElement, name: string): HTMLElement | null {
+    return form.querySelector<HTMLElement>(`.mr-field[data-field="${name}"]`)
+  }
+
+  /** The checkboxes of a multiselect or checkbox group: all of them, or those in `state`. */
+  function checkboxesOf(
+    form: HTMLElement,
+    name: string,
+    state: '' | ':checked' = ''
+  ): NodeListOf<HTMLInputElement> {
+    return form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]${state}`)
+  }
+
+  // ─── Status & Errors ─────────────────────────────────────────────────────
+
+  const statusBar = byId('status-bar')
+  for (const type of ['input', 'change']) {
+    byId('model-form').addEventListener(type, () => clearStatus(statusBar))
+  }
+
+  function clearFieldErrors(): void {
+    const form = byId('model-form')
     for (const el of form.querySelectorAll('.mr-field--error')) {
       el.classList.remove('mr-field--error')
       const errMsg = el.querySelector('.mr-field__err')
@@ -751,10 +774,10 @@ export async function initModelFormApp() {
     }
   }
 
-  function showFieldError(fieldName, message) {
-    const form = document.getElementById('model-form')
+  function showFieldError(fieldName: string, message: string): void {
+    const form = byId('model-form')
     // Find by data-field attribute on container or by input name
-    let container = form.querySelector(`.mr-field[data-field="${fieldName}"]`)
+    let container: Element | null = fieldContainer(form, fieldName)
     if (!container) {
       const field = form.querySelector(`[name="${fieldName}"]`)
       if (!field) return
@@ -771,7 +794,7 @@ export async function initModelFormApp() {
 
   // ─── Button Handlers ─────────────────────────────────────────────────────
 
-  document.getElementById('btn-done').addEventListener('click', async () => {
+  byId('btn-done').addEventListener('click', async () => {
     if (submitting || created) return
     submitting = true
     updateSubmitGate()
@@ -783,7 +806,7 @@ export async function initModelFormApp() {
     }
   })
 
-  async function submit() {
+  async function submit(): Promise<void> {
     clearFieldErrors()
     clearStatus(statusBar)
 
@@ -809,7 +832,7 @@ export async function initModelFormApp() {
       }
     }
 
-    const label = humanize(modelName)
+    const label = humanize(required(modelName, 'model'))
 
     if (submitMode === 'collect') {
       // Center-of-Control flow: the form stages the data into FormDataStore
@@ -831,7 +854,7 @@ export async function initModelFormApp() {
         showStatus(statusBar, summary, 'success')
         app.sendLog({ level: 'info', data: { type: 'completed', summary } })
       } catch (err) {
-        showStatus(statusBar, 'Error: ' + err.message, 'error')
+        showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
       }
       return
     }
@@ -844,7 +867,7 @@ export async function initModelFormApp() {
 
     try {
       const attributes = { ...hiddenValues, ...fields }
-      const toolArgs = { model: modelName, attributes }
+      const toolArgs: Record<string, unknown> = { model: modelName, attributes }
       if (isUpdate && recordId) {
         toolArgs.record_id = String(recordId)
       }
@@ -868,35 +891,7 @@ export async function initModelFormApp() {
       showStatus(statusBar, summary, 'success')
       app.sendLog({ level: 'info', data: { type: 'completed', summary } })
     } catch (err) {
-      showStatus(statusBar, 'Error: ' + err.message, 'error')
-    }
-  }
-
-  /**
-   * Extract field-level errors from a tool result. The server returns errors as
-   * { isError: true, content: [{ text: JSON | string }] }. Falls back to a flat
-   * message when no per-field details are present.
-   *
-   * @param {Object} result - Tool call result from app.callServerTool
-   * @returns {{ fieldErrors: Object<string,string>, message?: string } | null}
-   */
-  function parseToolError(result) {
-    if (!result?.isError) return null
-    const text = result.content?.find?.((c) => c.type === 'text')?.text
-    if (!text) return { fieldErrors: {}, message: 'Submission failed' }
-    try {
-      const parsed = JSON.parse(text)
-      const errors = parsed.errors || parsed.error?.errors
-      if (errors && typeof errors === 'object') {
-        const fieldErrors = {}
-        for (const [name, val] of Object.entries(errors)) {
-          fieldErrors[name] = Array.isArray(val) ? val.join('; ') : String(val)
-        }
-        return { fieldErrors, message: parsed.message || parsed.error?.message }
-      }
-      return { fieldErrors: {}, message: parsed.message || parsed.error || text }
-    } catch {
-      return { fieldErrors: {}, message: text }
+      showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     }
   }
 }

@@ -46,16 +46,16 @@ const DATA_LAYER_ADAPTER_GUARD = {
 
 // The MCP SDK and the MCP Apps packages are imported only by the protocol
 // seams: `src/mcp/protocol/index.ts` for the server, and
-// `src/mcp/apps/shared/apps-client.js` for the view bundles. The pattern names
+// `src/mcp/apps/shared/apps-client.ts` for the view bundles. The pattern names
 // the whole `@modelcontextprotocol/` scope, so a package of another SDK line
 // is caught too. Dynamic imports are outside this rule; the guard test
 // `only the protocol seam imports the MCP SDK packages` covers them.
 const PROTOCOL_SEAM_GUARD = {
   group: ['@modelcontextprotocol/*'],
   message:
-    'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.js in a view), never directly.'
+    'Import the MCP SDK and the MCP Apps packages through the protocol seam (src/mcp/protocol/index.ts, or src/mcp/apps/shared/apps-client.ts in a view), never directly.'
 }
-const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.js']
+const PROTOCOL_SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.ts']
 
 // The layers of `src`, bottom first. A module imports from its own layer and
 // the layers below it, never from one above, and no two modules import each
@@ -97,6 +97,11 @@ export const LAYERS = [
       {
         path: 'src/mcp/prompts/prompt-definitions.ts',
         reason: 'what a prompt is, read by the model layer as model-definitions.ts is'
+      },
+      {
+        path: 'src/mcp/apps/app-payloads.ts',
+        reason:
+          'what each app result carries: the schema the tool declares and the type its view reads, from one declaration'
       }
     ]
   },
@@ -385,15 +390,17 @@ export default [
       '@typescript-eslint/explicit-module-boundary-types': 'error'
     }
   },
-  // Browser UI files (MCP Apps)
+  // The views of the MCP Apps run in a host's iframe. This block declares the
+  // browser's globals for them, for any rule that reads globals; it refuses
+  // nothing, since `no-undef` is off for TypeScript. What refuses a Node
+  // global in a view is `src/mcp/apps/tsconfig.json`, which type-checks the
+  // views against the DOM library with no Node types (TS2591).
   {
-    files: ['**/apps/*/ui/**/*.js', '**/apps/shared/**/*.js'],
+    files: ['**/apps/*/ui/**/*.{ts,js}', '**/apps/shared/**/*.{ts,js}'],
     languageOptions: {
       globals: {
-        document: 'readonly',
-        window: 'readonly',
-        ResizeObserver: 'readonly',
-        requestAnimationFrame: 'readonly'
+        ...Object.fromEntries(Object.keys(globals.node).map((name) => [name, 'off'])),
+        ...globals.browser
       }
     }
   },

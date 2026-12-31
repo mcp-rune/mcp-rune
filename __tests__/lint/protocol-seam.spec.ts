@@ -2,7 +2,7 @@
  * The protocol seams are the only importers of the MCP packages
  *
  * `src/mcp/protocol/index.ts` (the server) and
- * `src/mcp/apps/shared/apps-client.js` (the view bundles) are the only files
+ * `src/mcp/apps/shared/apps-client.ts` (the view bundles) are the only files
  * under `src` that import a package of the `@modelcontextprotocol/` scope:
  * the SDK, the Apps package, or a package of another SDK line. Moving to
  * another SDK line then changes those two files and nothing else.
@@ -21,7 +21,7 @@ import { ESLint } from 'eslint'
 import ts from 'typescript'
 
 const PROTOCOL_SCOPE = '@modelcontextprotocol/'
-const SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.js']
+const SEAMS = ['src/mcp/protocol/index.ts', 'src/mcp/apps/shared/apps-client.ts']
 const SCRIPT = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const BUILD_OUTPUT = new Set(['dist', 'node_modules'])
 
@@ -99,7 +99,7 @@ describe('lint/protocol-seam', () => {
 
     it.each([
       ['@modelcontextprotocol/sdk/types.js', 'src/mcp/protocol/index.ts'],
-      ['@modelcontextprotocol/ext-apps', 'src/mcp/apps/shared/apps-client.js']
+      ['@modelcontextprotocol/ext-apps', 'src/mcp/apps/shared/apps-client.ts']
     ])('allows %s in the seam %s', async (specifier, filePath) => {
       const hits = await seamHits(
         `import { X } from '${specifier}'\nexport const y = X\n`,

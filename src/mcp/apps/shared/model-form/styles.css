@@ -56,9 +56,6 @@
   text-transform: none;
 }
 
-.mr-input,
-.mr-textarea,
-.mr-select,
 .mr-form input[type='text'],
 .mr-form input[type='number'],
 .mr-form input[type='email'],
@@ -109,22 +106,6 @@
   background-position: right 12px center;
   padding-right: 34px;
   cursor: pointer;
-}
-
-/* Form footer (cancel / save buttons) */
-.mr-formfoot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 18px;
-}
-.mr-formfoot .note {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-4);
-}
-.mr-formfoot .spacer {
-  flex: 1;
 }
 
 /* ── checkbox_group (fixed enums like formats) ──────────────── */
