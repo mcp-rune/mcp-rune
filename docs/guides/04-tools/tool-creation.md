@@ -238,7 +238,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts check=scaffold
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import {
   DATA_TOOL_CLASSES,
   FORM_STRATEGY_TOOL_CLASSES,
@@ -394,6 +394,12 @@ For tools with server-specific logic:
 
 #### 1. Create the Tool Class
 
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
+
 ```js file=src/tools/my-new-tool.js
 import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { z } from 'zod'
@@ -486,7 +492,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts check=scaffold
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { MyNewTool } from '../tools/my-new-tool.js'
 

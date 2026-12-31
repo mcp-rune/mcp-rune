@@ -74,6 +74,12 @@ Its handler fetches the records and returns three things. `structuredContent` ca
 
 ## A custom app, end to end
 
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
+
 The server side is the `AppDefinition`, and `getHtml` returns the built page:
 
 ```ts file=src/apps/create-shelf-app.ts
@@ -159,6 +165,12 @@ export function createShelfApp() {
     }
   }
 }
+```
+
+The code below imports `@modelcontextprotocol/ext-apps`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "@modelcontextprotocol/ext-apps@^2.2.0"
 ```
 
 The page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's `ui.csp` declares them, and the bundled apps declare none. A page that imports the Apps SDK from a CDN never connects to its host, so the SDK, your code and your styles all go inline. Write the page as ordinary modules and let a bundler inline them. The view imports the SDK as a package and renders each cell through the framework's kind renderers:
@@ -298,6 +310,7 @@ With `createDefaultAppRegistry`, register extra apps on the registry it returns:
 ```ts file=src/registries/app-registry.ts check=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../apps/create-shelf-app.js'
+import { MODEL_CLASSES } from '../models/index.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
@@ -308,6 +321,7 @@ export const appRegistry = createDefaultAppRegistry({
 ```js file=src/registries/app-registry.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../apps/create-shelf-app.js'
+import { MODEL_CLASSES } from '../models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf'

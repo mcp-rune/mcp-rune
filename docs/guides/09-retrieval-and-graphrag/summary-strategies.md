@@ -40,6 +40,8 @@ A field-level strategy works on any page with records. A GraphRAG-aware strategy
 A strategy is a deterministic pure function over a page of records. `SummaryInput`, `SummaryOutput`, and `SummaryStrategy` are exported from `@mcp-rune/mcp-rune/api-extensions`.
 
 ```ts file=src/summary-input.ts check=skip reason=shape
+// import type { SummaryConcept, SummaryDomainRegistry, SummaryEdge, SummaryInput, SummaryOutput, SummaryRequirement, SummaryRule, SummaryStrategy } from '@mcp-rune/mcp-rune/models'
+
 export interface SummaryEdge {
   src_id: string
   dst_model: string
@@ -328,6 +330,7 @@ import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-run
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
 import { bookNarrativeStrategy } from './book-narrative-strategy.js'
+import { MODEL_CLASSES } from './models/index.js'
 
 const readingExtension: ApiExtension = {
   register(ctx) {
@@ -349,6 +352,7 @@ import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-run
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
 import { bookNarrativeStrategy } from './book-narrative-strategy.js'
+import { MODEL_CLASSES } from './models/index.js'
 
 const readingExtension = {
   register(ctx) {

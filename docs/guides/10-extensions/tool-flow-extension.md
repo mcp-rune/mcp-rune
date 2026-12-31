@@ -46,6 +46,8 @@ The lifecycle is two phases, once at boot and then per tool call:
 ## The interface
 
 ```ts file=src/extensions/tool-flow-extension.ts check=skip reason=shape
+// import type { ContextKey, ToolFlowExtension, ToolFlowExtensionContext } from '@mcp-rune/mcp-rune/extensions'
+
 interface ToolFlowExtension {
   requires?: 'apps'[]
   register(ctx: ToolFlowExtensionContext): void
@@ -263,6 +265,12 @@ A shared logger. Use `ctx.logger.info(...)` with structured metadata so log line
 It takes `{ formDataStore }`, an `AppFormDataStore` that defaults to an `InMemoryAppFormDataStore`; pass one over shared storage when several nodes serve the same clients. The flow: the user fills the form and clicks Done, the iframe calls `collect_form_data`, the store stages the payload, the LLM calls `get_form_data` to show a summary, and then calls `create_model` or `update_model` on confirmation. Two new tools (`collect_form_data`, `get_form_data`), one mode flip, no projection-layer changes.
 
 ## Worked example 2: Slack approval
+
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
 
 A custom extension that posts every create or update to a Slack channel and waits for an emoji reaction before allowing submission:
 

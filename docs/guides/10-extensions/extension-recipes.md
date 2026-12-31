@@ -77,7 +77,7 @@ export class Book extends BaseModel {
 
 Register the extension on `ToolRegistry`:
 
-```ts file=src/registry-custom-actions.ts check=scaffold
+```ts file=src/registry-custom-actions.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
@@ -112,6 +112,12 @@ Custom verbs reach into `ModelService` to share HTTP dispatch, payload building 
 ## Add a custom MCP tool unrelated to a model
 
 When a tool isn't a CRUD operation on one of your models — a workflow helper, a one-off report generator, a domain calculation — write a `BaseTool` subclass and contribute it via `ApiExtension.registerTool`.
+
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
 
 ```ts file=src/tools/audit-tool.ts
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
@@ -212,13 +218,15 @@ export function whoamiExtension() {
 
 Wire on `HttpServer`:
 
-```ts file=src/server-http-extension.ts check=scaffold
+```ts file=src/servers/remote.ts check=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { whoamiExtension } from './extensions/whoami-extension.js'
+
+import { createOAuthService, mcpConfig } from '../config.js'
+import { whoamiExtension } from '../extensions/whoami-extension.js'
 
 new HttpServer({
   port: 3000,
-  oauth,
+  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
   mcp: mcpConfig,
   extensions: {
     whoami: whoamiExtension()
@@ -226,13 +234,15 @@ new HttpServer({
 })
 ```
 
-```js file=src/server-http-extension.js
+```js file=src/servers/remote.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { whoamiExtension } from './extensions/whoami-extension.js'
+
+import { createOAuthService, mcpConfig } from '../config.js'
+import { whoamiExtension } from '../extensions/whoami-extension.js'
 
 new HttpServer({
   port: 3000,
-  oauth,
+  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
   mcp: mcpConfig,
   extensions: {
     whoami: whoamiExtension()
@@ -248,7 +258,7 @@ The extension owns its `Router` but cannot mutate global middleware, error handl
 
 For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it.
 
-```ts file=src/server-center-of-control.ts check=scaffold
+```ts file=src/config.ts check=scaffold
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import type { McpServerRequest } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
@@ -256,7 +266,7 @@ import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-o
 // Built once, at the composition root, outside the per-request callback.
 const centerOfControl = centerOfControlExtension()
 
-const mcp = {
+export const mcpConfig = {
   name: 'my-mcp',
   createServer: (request: McpServerRequest) =>
     createServer({
@@ -270,14 +280,14 @@ const mcp = {
 }
 ```
 
-```js file=src/server-center-of-control.js
+```js file=src/config.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
 // Built once, at the composition root, outside the per-request callback.
 const centerOfControl = centerOfControlExtension()
 
-const mcp = {
+export const mcpConfig = {
   name: 'my-mcp',
   createServer: (request) =>
     createServer({

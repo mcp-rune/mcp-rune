@@ -65,6 +65,8 @@ Registration happens in object insertion order, which is the order JavaScript gu
 ## The context object
 
 ```ts file=src/http-extension-context.ts check=skip reason=shape
+// import type { HttpExtensionContext } from '@mcp-rune/mcp-rune/extensions'
+
 interface HttpExtensionContext {
   name: string // the key you registered the extension under
   router: Router // pre-created Express Router, mounted at pathPrefix
@@ -156,13 +158,15 @@ The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-proc
 
 The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
 
-```ts file=examples/extensions-04.ts check=scaffold
+```ts file=src/servers/remote.ts check=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
+import { createOAuthService, mcpConfig } from '../config.js'
+
 new HttpServer({
   port: 3000,
-  oauth,
+  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
   mcp: mcpConfig,
   extensions: {
     cimd: cimdExtension({
@@ -174,12 +178,14 @@ new HttpServer({
 })
 ```
 
-```js file=examples/extensions-04.js
+```js file=src/servers/remote.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
+
+import { createOAuthService, mcpConfig } from '../config.js'
 new HttpServer({
   port: 3000,
-  oauth,
+  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
   mcp: mcpConfig,
   extensions: {
     cimd: cimdExtension({

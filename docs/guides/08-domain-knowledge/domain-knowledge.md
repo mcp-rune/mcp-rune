@@ -879,10 +879,10 @@ Domain search has two strategies, picked by `domainRegistry.initSearch(strategy)
 
 Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup:
 
-```ts file=examples/domain-knowledge-guide-33.ts check=scaffold
+```ts file=src/config.ts check=scaffold
 import { logger } from '@mcp-rune/mcp-rune/runtime'
 
-// The scaffold builds domainRegistry only when the domain module is enabled.
+// In src/config.ts, domainRegistry is null when the domain module is disabled.
 domainRegistry
   ?.initSearch('embedding')
   .then(() => logger.info('Domain semantic search initialized'))
@@ -891,10 +891,10 @@ domainRegistry
   )
 ```
 
-```js file=examples/domain-knowledge-guide-33.js
+```js file=src/config.js
 import { logger } from '@mcp-rune/mcp-rune/runtime'
 
-// The scaffold builds domainRegistry only when the domain module is enabled.
+// In src/config.ts, domainRegistry is null when the domain module is disabled.
 domainRegistry
   ?.initSearch('embedding')
   .then(() => logger.info('Domain semantic search initialized'))

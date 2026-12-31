@@ -225,6 +225,8 @@ const registry = new ToolRegistry({
 The factory signature is:
 
 ```ts file=src/data-layer-factory.ts check=skip reason=shape
+// import type { DataLayerFactory } from '@mcp-rune/mcp-rune/data-layer'
+
 type DataLayerFactory = (ctx: {
   apiClient?: ApiClient
   models: ModelsRegistry

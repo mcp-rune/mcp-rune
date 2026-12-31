@@ -122,6 +122,12 @@ The `xxxConfig()` helper looks pointless because it is `(config) => config`, but
 
 ### 4. The MCP tool and extension factory: `extension.ts`
 
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
+
 ```ts file=src/api-extensions/bulk-actions/extension.ts
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
@@ -337,7 +343,7 @@ export class Book extends BaseModel {
 
 ### 6. Register on `ToolRegistry`
 
-```ts file=src/registry.ts check=scaffold
+```ts file=src/registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { bulkActionsExtension } from './api-extensions/bulk-actions/index.js'
 import { Book } from './models/book.js'

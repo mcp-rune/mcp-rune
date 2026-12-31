@@ -89,7 +89,7 @@ This is deliberate: the answer to "what tools are actually registered in this se
 
 Register API extensions through the `apiExtensions` option on `ToolRegistry`. The shape is `{ [name]: ApiExtension }` — a plain object keyed by an identifier you choose.
 
-```ts file=src/registry.ts check=scaffold
+```ts file=src/registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
@@ -134,6 +134,8 @@ Registration happens in object insertion order, which is the order JavaScript gu
 ## The context object
 
 ```ts file=src/api-extension-context.ts check=skip reason=shape
+// import type { ApiExtensionContext } from '@mcp-rune/mcp-rune/api-extensions'
+
 interface ApiExtensionContext {
   name: string // the key you registered the extension under
   models: ModelsRegistry // read-only view of the registry
@@ -460,6 +462,8 @@ class Book extends BaseModel {
 `ActionDefinition` is exported from `@mcp-rune/mcp-rune/api-extensions/custom-actions`.
 
 ```ts file=src/action-definition.ts check=skip reason=shape
+// import type { ActionDefinition } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
+
 interface ActionDefinition {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   path: string

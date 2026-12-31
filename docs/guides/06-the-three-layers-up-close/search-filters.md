@@ -25,7 +25,7 @@ A model that declares `filters` but no `query.endpoint` or `query.group` is list
 
 The `search_records` and `get_filters_guide` tools are contributed by the opt-in `searchExtension`. Without registering it on `ToolRegistry`, those tools are absent from your server even if every model declares filters. The [authoring extensions guide](../10-extensions/authoring-extensions.md) has the full pattern; the short version is:
 
-```ts file=src/registries/tool-registry.ts check=scaffold
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
 

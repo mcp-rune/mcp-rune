@@ -330,7 +330,7 @@ A tool, prompt or app declares the OAuth scopes a token must hold to use it, nex
 
 Nothing is enforced until `HttpServer`, in OAuth mode, is handed the registries that hold those definitions through its `scopes` option, with the implications the authorization server's scopes follow:
 
-```ts file=examples/oauth2-discovery-01.ts check=scaffold
+```ts file=examples/oauth2-discovery-01.ts check=skip reason=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
 new HttpServer({

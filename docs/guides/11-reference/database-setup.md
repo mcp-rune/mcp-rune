@@ -111,6 +111,8 @@ await pool.end()
 The `Migration` shape exported alongside the array is:
 
 ```ts file=src/migration.ts check=skip reason=shape
+// import type { Migration } from '@mcp-rune/mcp-rune/db/migrations'
+
 interface Migration {
   version: string // '001', '002', …
   name: string // 'create_oauth_sessions', …

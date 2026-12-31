@@ -11,6 +11,8 @@ Every `BaseTool` constructor receives the same `ToolDependencies` bag, and the t
 File: `src/mcp/tools/base-tool.ts`
 
 ```ts file=src/tool-dependencies.ts check=skip reason=shape
+// import type { ToolDependencies } from '@mcp-rune/mcp-rune/tools'
+
 export interface ToolDependencies {
   /** Per-request backend I/O. Absent for tools with `requiresAuth = false`. */
   dataLayer?: DataLayer

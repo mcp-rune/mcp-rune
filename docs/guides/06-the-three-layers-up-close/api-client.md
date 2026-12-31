@@ -279,32 +279,29 @@ The factory closes over `apiUrl` and `tenant` at startup; the token rotates per 
 
 When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a request whose `getAccessToken` callback resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option. Spread the request into `createServer`, which hands `getAccessToken` to `ToolRegistry.registerTools`:
 
-```ts file=src/oauth.ts check=scaffold
-import { createServer as createServerFactory, HttpServer } from '@mcp-rune/mcp-rune/server'
+```ts file=src/config.ts check=scaffold
+import {
+  createServer as createServerFactory,
+  type McpServerRequest
+} from '@mcp-rune/mcp-rune/server'
 
-const httpServer = new HttpServer({
-  port: 3000,
-  oauth,
-  mcp: {
-    name: 'bookshelf',
-    createServer: (request) =>
-      createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
-  }
-})
+// HttpServer calls mcpConfig.createServer once per request.
+export const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request: McpServerRequest) =>
+    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+}
 ```
 
-```js file=src/oauth.js
-import { createServer as createServerFactory, HttpServer } from '@mcp-rune/mcp-rune/server'
+```js file=src/config.js
+import { createServer as createServerFactory } from '@mcp-rune/mcp-rune/server'
 
-const httpServer = new HttpServer({
-  port: 3000,
-  oauth,
-  mcp: {
-    name: 'bookshelf',
-    createServer: (request) =>
-      createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
-  }
-})
+// HttpServer calls mcpConfig.createServer once per request.
+export const mcpConfig = {
+  name: 'bookshelf',
+  createServer: (request) =>
+    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+}
 ```
 
 `registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`, so your factory doesn't know OAuth exists. The exchange happens only when a tool or app reaches the backend, and its result is cached per caller and client token until shortly before it expires. Your backend must accept only tokens whose audience names it. An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead. The framework offers no way to act as another user: whose records a call reaches is decided by its token alone.

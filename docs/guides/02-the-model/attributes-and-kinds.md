@@ -301,8 +301,7 @@ Suppose your books have an `isbn` attribute and you want:
 - The LLM-facing prompt docs to say "ISBN" instead of "string."
 - A clear label in the form.
 
-```ts file=src/config.ts check=skip reason=scaffold
-// your-server/config.ts
+```ts file=src/config.ts check=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { MODEL_CLASSES } from './models/index.js'
 
@@ -327,7 +326,6 @@ export const appRegistry = createDefaultAppRegistry({
 ```
 
 ```js file=src/config.js
-// your-server/config.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { MODEL_CLASSES } from './models/index.js'
 export const appRegistry = createDefaultAppRegistry({
@@ -387,9 +385,10 @@ One declaration, four surfaces.
 
 Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path:
 
-```ts file=examples/attribute-kinds-guide-06.ts check=scaffold
-// your-server/registries/app-registry.ts
+```ts file=src/registries/app-registry.ts check=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+import { MODEL_CLASSES } from '../models/index.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
@@ -422,9 +421,10 @@ export const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-```js file=examples/attribute-kinds-guide-06.js
-// your-server/registries/app-registry.js
+```js file=src/registries/app-registry.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+import { MODEL_CLASSES } from '../models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'invoicing',
