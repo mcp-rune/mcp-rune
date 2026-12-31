@@ -389,7 +389,7 @@ Generic form renderer (called by both `new-model-app/ui/app.ts` and `edit-model-
 1. Receives schema via `ontoolresult`
 2. Dynamically creates fieldsets and fields based on schema
 3. Handles all field types (text, number, select, multiselect, checkbox_group, etc.)
-4. Gates the submit button on required fields client-side (no server round-trip to validate), and refuses a value its control refuses (a number out of range) before anything is sent
+4. Gates the submit button on required fields client-side (no server round-trip to validate), and, before anything is sent, refuses only a number field's value below its declared `min`, above its declared `max`, or not a number at all, with the view's own message ("Rating must be at most 5"); every other value is sent for the backend to judge
 5. Submits via `callServerTool('create_model')` / `callServerTool('update_model')` — or `callServerTool('collect_form_data')` when the server advertised `submitMode: 'collect'`
 6. Renders backend validation errors (422) inline next to the offending fields: each control of a refused field is `aria-invalid` and described by its message, and the focus moves to the first refused field
 7. After a direct save, tells the model what it saved in a message added to the conversation (`sendMessage`), when the host's capabilities include `message`; a host without it is given the same text as a model-context update, and a host with neither only a log
