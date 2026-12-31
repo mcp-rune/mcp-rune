@@ -66,10 +66,7 @@ for (const { bundle, tool, args } of EVERY_VIEW) {
   })
 }
 
-/** The lists, pickers and workflow panel: the forms' skeleton is the form views' to judge. */
-const LIST_VIEWS = EVERY_VIEW.filter(({ bundle }) => !/^(new|edit)-model-app$/.test(bundle))
-
-for (const { bundle, tool, args } of LIST_VIEWS) {
+for (const { bundle, tool, args } of EVERY_VIEW) {
   test(`${bundle}: the skeleton says it is loading in text a person can see`, async ({
     openApp,
     page
