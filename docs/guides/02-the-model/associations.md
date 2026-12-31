@@ -60,7 +60,7 @@ export class Book extends BaseModel {
 }
 ```
 
-> **Gotcha:** The framework throws `apiConvention is required when model has associations` if you forget the `convention:` field on `api`. The error message currently says "set static apiConvention" — read it as "add `convention:` to your `static api` block". Without it, the prompt-derivation pass fails at server boot.
+> **Gotcha:** A `belongsTo` on a model with no API convention throws `apiConvention is required when model has associations. Set static apiConvention on the model class (e.g., jsonApiConvention).` The message names a static `apiConvention` on the model class, which is what the convention in your `static api` block supplies: add `convention:` to the block. A `hasMany` alone does not trigger it. Without the convention, the prompt-derivation pass fails at server boot.
 
 Confirm it typechecks:
 
@@ -99,7 +99,7 @@ Call `validate_form` with `{ "model": "book", "fields": { "name": "Dune" } }`. T
 }
 ```
 
-**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The picker (`pick_model_app({ model: 'author' })`) is the same story; see [MCP apps](../05-apps/mcp-apps-arch.md).
+**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The association supplies the field a picker would fill; `pick_model_app({ model: 'author' })` offers `author` once `Author` declares a `lookup`, which this tutorial's models do not. See [MCP apps](../05-apps/mcp-apps-arch.md).
 
 ## The two shapes
 
@@ -174,18 +174,17 @@ export class Book extends BaseModel {
 A single `belongsTo` declaration causes the framework to:
 
 1. **Synthesize the FK attribute** — `project_id` shows up in `find_records({ model: 'task', filters: { project_id: 7 } })` and in the form payload. You don't list it under `attributes:`.
-2. **Wire the picker app** — `pick_model_app({ model: 'project' })` becomes the recommended UI for filling `project_id` in `new_model_app` / `edit_model_app`.
+2. **Supply the field a picker fills** — `project_id` in `new_model_app` / `edit_model_app` is the field `pick_model_app({ model: 'project' })` fills, once `Project` declares a `lookup` in its search configuration; the picker offers only models that have one.
 3. **Validate the requirement** — `validate_form` treats the synthesized `project_id` as a first-class field: required when the association says so, checked for a well-formed value. Whether the ID points at a real `Project` is the backend's concern at write time.
-4. **Drive prompt content** — `get_prompt_guide({ guide_name: 'task' })` lists `project_id` under the _Routing_ section with the right type label and the LLM-facing prompt for using the picker.
-5. **Generate the join in docs** — auto-generated docs describe Task ↔ Project with the right cardinality.
+4. **Drive prompt content** — `get_prompt_guide({ guide_name: 'task' })` lists `project_id` among the fields; a prompt that declares `transformers` adds the instructions for the picker that fills it.
 
-`hasMany` is symmetric: `tag_ids` is an array attribute, `multi_pick_model_app({ model: 'tag' })` is the recommended UI, and `validate_form` applies the same required and shape checks to the array.
+`hasMany` is symmetric: `tag_ids` is an array attribute, `multi_pick_model_app({ model: 'tag' })` fills it once `Tag` declares lookup fields, and `validate_form` applies the same required and shape checks to the array.
 
 ## When to declare it on each side
 
 Both directions of an association are useful, but they serve different purposes.
 
-- Declare `belongsTo` on the **child** (the side that owns the FK). The framework will derive the FK attribute, pickers, and validators from this declaration alone.
+- Declare `belongsTo` on the **child** (the side that owns the FK). The framework will derive the FK attribute and its validators from this declaration alone.
 - Declare `hasMany` on the **parent** when you want the framework to surface the inverse (e.g., to power "show me this project's tasks" in app navigation, or to drive `find_records` filters from the parent side). You can omit `hasMany` if no consumer of the parent needs the inverse; nothing else in the framework requires symmetry.
 
 The `tasks` server declares both: `Task.belongsTo.project` is the canonical side, and `Project.hasMany.tasks` (in the full example) exists so the project app can list its tasks.

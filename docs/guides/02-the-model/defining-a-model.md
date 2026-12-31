@@ -60,7 +60,7 @@ export class Tag extends BaseModel {
 }
 ```
 
-That's the entire declaration. Register it once in your server's `config.ts` and the framework derives a working `Tag` resource: `find_records({ model: "tag" })`, `create_model({ model: "tag", attributes: { ... } })`, the form prompt, validation feedback, a list app, a picker app — none of which you wrote.
+That's the entire declaration. Register it once in your server's `config.ts` and the framework derives a working `Tag` resource: `find_records({ model: "tag" })`, `create_model({ model: "tag", attributes: { ... } })`, the form prompt, validation feedback, a list app — none of which you wrote.
 
 ## The four fields the framework reads
 
@@ -279,7 +279,7 @@ export class Task extends BaseModel {
 }
 ```
 
-The `associations` declaration is enough for the framework to derive `project_id` and `tag_ids` as additional attributes on the form, wire pickers for them, treat the synthesized `project_id` as required at validate-form time, and emit the foreign-key column in the auto-generated docs. Associations get their own chapter ([Associations](./associations.md)) where the full mechanics are explained.
+The `associations` declaration is enough for the framework to derive `project_id` and `tag_ids` as additional attributes on the form, supply the fields a picker fills, and treat the synthesized `project_id` as required at validate-form time. Associations get their own chapter ([Associations](./associations.md)) where the full mechanics are explained.
 
 ## What you didn't have to write
 
@@ -288,10 +288,9 @@ The one-screen `Tag` declaration above gives the framework everything it needs t
 - **Six polymorphic CRUD tools** that include `Tag` automatically: `list_models`, `find_records`, `create_model`, `update_model`, `delete_model`, `bulk_action_models`.
 - **Three form-strategy tools** wired to `Tag` validation: `get_prompt_guide`, `validate_form`, `get_form_summary`.
 - **Two optional search tools** (`search_records`, `get_filters_guide`) when the `search` ApiExtension is registered.
-- **Seven default MCP apps** keyed to `Tag`: `find_model_app`, `show_model_app`, `new_model_app`, `edit_model_app`, `pick_model_app`, `multi_pick_model_app`, `view_selection_app`.
+- **Default MCP apps** that serve `Tag`: `find_model_app`, `show_model_app`, `new_model_app`, `edit_model_app` and `view_selection_app`. The two pickers, `pick_model_app` and `multi_pick_model_app`, offer a model only once it declares a `lookup` in its search configuration, which `Tag` does not.
 - A **prompt guide** rendered by `get_prompt_guide({ guide_name: 'tag' })` with the required/optional fields, enum values, and examples baked in.
 - **Validation** that rejects an unknown `color` value or a missing `name` before any backend call.
-- **Auto-generated docs** describing the `Tag` resource in the same shape an OpenAPI viewer would render.
 
 Every one of those surfaces is a _projection_ of the same `static attributes` block. Change `name`'s `required` from `true` to `false` and all of them update on next boot.
 

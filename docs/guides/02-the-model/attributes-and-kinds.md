@@ -114,7 +114,6 @@ A deployer extends this taxonomy through a single declarative channel — the `k
 - [Worked Example: DOM-Only Override](#worked-example-dom-only-override)
 - [How a Kind Flows Through the System](#how-a-kind-flows-through-the-system)
 - [Testing Custom Kinds](#testing-custom-kinds)
-- [Migrating from `AppRegistry.formatters`](#migrating-from-appregistryformatters)
 
 ## Built-in Kinds
 
@@ -222,7 +221,8 @@ Each method has a precise role. Read them as a contract between three caller gro
 ### The `KindExtension` shape
 
 ```ts file=examples/kind-extension-shape.ts
-import type { KindExtension, KindDescriptor, KindRenderHint } from '@mcp-rune/mcp-rune/apps'
+import type { KindExtension } from '@mcp-rune/mcp-rune/apps'
+import type { KindDescriptor } from '@mcp-rune/mcp-rune/models'
 
 // KindExtension = Partial<KindDescriptor> & { render?: KindRenderHint }
 //
@@ -617,68 +617,6 @@ it('rating renders a custom widget after override', () => {
   expect(node.textContent).toBe('3/5')
 })
 ```
-
-## Migrating from `AppRegistry.formatters`
-
-Pre-v0.79 the deployer extension was `AppRegistry({ formatters })` with a `FormatterDescriptor` shape that mixed kind-definitional fields, iframe-only validation hints, and a never-implemented `parser` block. v0.79 unifies it into `AppRegistry({ kinds })` with a single `KindExtension` per kind: descriptor fields run server-side; only `render` reaches the iframe.
-
-```ts file=examples/attribute-kinds-guide-12.ts
-// BEFORE (pre-0.79)
-formatters: {
-  'string:isbn': {
-    label: 'ISBN',
-    htmlInputType: 'text',
-    validation: { pattern: '^[0-9-]+$', minLength: 10, maxLength: 17 },
-    display: { template: 'ISBN: {value}' }
-  }
-}
-
-// AFTER (0.79+)
-kinds: {
-  'string:isbn': {
-    label: 'ISBN',
-    htmlInputType: 'text',
-    validate: (v) =>
-      typeof v === 'string' && /^[0-9-]+$/.test(v) && v.length >= 10 && v.length <= 17
-        ? null
-        : 'must be an ISBN',
-    render: { template: 'ISBN: {value}' }
-  }
-}
-```
-
-```js file=examples/attribute-kinds-guide-12.js
-// BEFORE (pre-0.79)
-formatters: {
-  'string:isbn': {
-    label: 'ISBN',
-    htmlInputType: 'text',
-    validation: { pattern: '^[0-9-]+$', minLength: 10, maxLength: 17 },
-    display: { template: 'ISBN: {value}' }
-  }
-}
-
-// AFTER (0.79+)
-kinds: {
-  'string:isbn': {
-    label: 'ISBN',
-    htmlInputType: 'text',
-    validate: (v) =>
-      typeof v === 'string' && /^[0-9-]+$/.test(v) && v.length >= 10 && v.length <= 17
-        ? null
-        : 'must be an ISBN',
-    render: { template: 'ISBN: {value}' }
-  }
-}
-```
-
-What changed:
-
-- `formatters:` → `kinds:` (the option is honest about what it configures).
-- `display:` → `render:` (the sub-block is honest about being DOM-only).
-- `validation: { pattern, minLength, maxLength, … }` → write a `validate(v)` function instead. Same field, runs on the server, no longer drifts from `KindDescriptor.validate`.
-- `parser:` removed — it was never wired up.
-- `label`, `htmlInputType`, `promptType` are no longer silently ignored — they register with the kind descriptor on the server.
 
 ---
 

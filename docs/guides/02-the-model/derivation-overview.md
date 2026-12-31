@@ -61,8 +61,8 @@ No template lives in `src/prompts/book-prompt.ts` for this table — it's synthe
 | **API payload shape** | `api.convention` (defaults to the server-wide one) | [API convention](../06-the-three-layers-up-close/api-convention.md) |
 | **Foreign-key columns** | `associations.belongsTo` → `{key}_id` attribute | [Associations](./associations.md) |
 | **Graph edges** | `associations` → `(record → target)` edges | [Retrieval & GraphRAG](../09-retrieval-and-graphrag/retrieval-graphrag.md) |
-| **Embedding text** | `attributes` (text/string fields concatenated) | [Analysis quickstart](../09-retrieval-and-graphrag/analysis-quickstart.md) |
-| **Auto-generated docs** | `description` + `attributes` + `associations` | [Polymorphic tools](../04-tools/polymorphic-tools.md) (the `get_prompt_guide` tool) |
+| **Embedding text** | a record's string, number and boolean values as `field: value`, sorted by field name, without `id` and `*_id` fields, cut at 512 characters | [Analysis quickstart](../09-retrieval-and-graphrag/analysis-quickstart.md) |
+| **Prompt guide** | `description` + `attributes` + `associations` | [Polymorphic tools](../04-tools/polymorphic-tools.md) (the `get_prompt_guide` tool) |
 
 ## What you write vs what derives
 

@@ -1,6 +1,6 @@
 # Definition vs consumption
 
-> **Customization:** none — this chapter is the architectural rule for where declaration code lives versus where consumption code lives. It applies equally to mcp-rune itself (`src/mcp/models/` vs `src/mcp/model-layer/`) and to your own server (your `models/` folder vs how the framework reads them). The split is enforced by `no-restricted-imports`; you cannot bypass it.
+> **Customization:** none — this chapter is the architectural rule for where declaration code lives versus where consumption code lives. It applies equally to mcp-rune itself (`src/mcp/models/` vs `src/mcp/model-layer/`) and to your own server (your `models/` folder vs how the framework reads them). Inside the framework, `no-restricted-imports` holds the split for the projection layer; in your own server it is a convention, since the framework's lint config does not ship with the package.
 
 You've now seen everything that goes _into_ a Model declaration. This chapter answers the next obvious question: _who reads it, and where does that reader live?_
 
@@ -38,7 +38,7 @@ The simple preset ships no eslint config. The framework holds the split in its o
 | Declaration | Consumption |
 | --- | --- |
 | `src/mcp/models/` — `BaseModel`, kinds, definitions | `src/mcp/model-layer/`, `src/mcp/data-layer/`, `src/mcp/analysis-layer/` |
-| `src/mcp/prompts/` declaration files (`base-prompt.ts`, `prompt-definitions.ts`, `prompt-content-builder.ts`, `generators/`) | `src/mcp/prompts/` consumption files (`prompt-registry.ts`, `prompt-cache.ts`, `prompt-validator.ts`, `form-strategies/`) |
+| `src/mcp/prompts/` declaration files (`base-prompt.ts`, `prompt-definitions.ts`) | `src/mcp/prompts/` consumption files (`prompt-content-builder.ts`, `generators/`, `prompt-registry.ts`, `prompt-cache.ts`, `prompt-validator.ts`, `form-strategies/`) |
 
 `src/mcp/models/` contains:
 
@@ -71,10 +71,10 @@ The model split uses sibling folders (`models/` vs `model-layer/`); the prompt s
 
 Inside `src/mcp/prompts/`:
 
-- **Declaration side**: `base-prompt.ts`, `prompt-definitions.ts`, `prompt-content-builder.ts`, `association-transformers.ts`, `generators/`. A prompt class is purely descriptive — it declares `fieldGroups`, `sections`, a `promptContent` getter.
-- **Consumption side**: `prompt-registry.ts`, `prompt-cache.ts`, `prompt-validator.ts`, `form-strategies/`. These are the runtime pieces that _consume_ a prompt class to validate input, cache derived schemas, and route through the right form strategy.
+- **Declaration side**: `base-prompt.ts`, `prompt-definitions.ts`. A prompt class is purely descriptive — it declares `fieldGroups`, `sections`, a `promptContent` getter.
+- **Consumption side**: `prompt-content-builder.ts`, `association-transformers.ts`, `generators/`, `prompt-registry.ts`, `prompt-cache.ts`, `prompt-validator.ts`, `form-strategies/`. These are the runtime pieces that _consume_ a prompt class to validate input, cache derived schemas, and route through the right form strategy.
 
-When you author a `BookPrompt`, you write it in your server's `prompts/` folder (which is to your project what `src/mcp/prompts/` is to the framework). The framework's registry, cache, and form strategies read it. You never reach back into the consumption files from inside your prompt class — the dependency only flows one way, enforced by the same lint guard.
+When you author a `BookPrompt`, you write it in your server's `prompts/` folder (which is to your project what `src/mcp/prompts/` is to the framework). The framework's registry, cache, and form strategies read it. You never reach back into the consumption files from inside your prompt class — the dependency only flows one way, and `import-direction.spec.ts` fails a cycle between modules.
 
 ## What the next chapter assumes
 

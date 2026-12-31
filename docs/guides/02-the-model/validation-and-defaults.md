@@ -162,7 +162,7 @@ There is no `required: false`; absence of the field is the default.
 
 Supplied at form-fill time when the field is missing. Two important properties:
 
-- The default is applied by **the framework**, before validation and before the backend sees the payload. Your backend never sees an unset field that had a default.
+- The default is applied when a form is filled: `validate_form` substitutes it and reports it under `computed`, and a form opens with it. `create_model` and `update_model` apply no defaults, so a payload sent to them without the field reaches the backend without it.
 - The value is read from the static `AttributeDefinition`; it's not a function call, so dynamic defaults (like "today's date") are not supported here. Override `getDefaultFormState()` on your Prompt class if you need a runtime value.
 
 ```ts file=examples/validation-and-defaults-03.ts
@@ -293,28 +293,28 @@ For dynamic enums (values pulled from another table), don't use `enum` — use a
 
 ## When validation fires
 
-The framework runs two passes, in order, every time a write tool is called.
+A payload meets two checks, in this order: the form-time pass the LLM runs through `validate_form`, and the write itself.
 
 ```
 caller payload
       │
       ▼
 ┌────────────────────────────────────────────┐
-│ 1. Field validation (kinds + validation:)  │  Wrong type? Bad ISBN? Missing required?
+│ 1. validate_form (kinds + validation:)     │  Wrong type? Bad ISBN? Missing required?
 │    — synthesized FK fields included        │  Out-of-set enum? author_id absent?
 └────────────────────┬───────────────────────┘
                      │  (fail → structured error, no backend call)
                      ▼
 ┌────────────────────────────────────────────┐
-│ 2. DataLayer.dispatch — backend sees it    │  Backend's own checks (referential
+│ 2. create_model → DataLayer — backend      │  Required fields, then the backend's own (referential
 └────────────────────────────────────────────┘  integrity, DB constraints, etc.)
 ```
 
-`validate_form` runs only pass 1 — it's the cheap, no-side-effect call the LLM uses to check work-in-progress. `create_model` / `update_model` run both. Note that the FK fields synthesized from associations are validated as ordinary fields (present, well-formed); whether an ID resolves to a real record is the backend's check in pass 2.
+`validate_form` runs only pass 1 — it's the cheap, no-side-effect call the LLM uses to check work-in-progress. `create_model` checks only that the required fields are present, through the default `ModelService` adapter; `update_model` checks nothing before the backend, so the kind and `validation:` checks fire only when the LLM calls `validate_form` first. Note that the FK fields synthesized from associations are validated as ordinary fields (present, well-formed); whether an ID resolves to a real record is the backend's check in pass 2.
 
 ## Defaults vs prompt defaults — don't confuse them
 
-The `default:` on a model attribute is a **payload default** — the value the framework substitutes when the field is missing from the payload. It's a static value, declared on the model.
+The `default:` on a model attribute is a **payload default** — the value `validate_form` substitutes when the field is missing from the payload. It's a static value, declared on the model.
 
 A prompt can also declare **prompt-time defaults** that pre-fill form fields before the user (or LLM) sees them. Those live on the `Prompt` class, not the `Model`, and they can be dynamic functions of the current request. See [Prompt Creation](../03-the-prompt/prompt-creation.md) for that mechanism.
 
