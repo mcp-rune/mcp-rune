@@ -484,3 +484,43 @@ describe('an app whose resource URI does not start with ui:// is refused at regi
     expect(() => new AppRegistry([app('ui://bookshelf/shelf')])).not.toThrow()
   })
 })
+
+describe('an app that declares no hints is listed as writing, and destructive', () => {
+  it('an app that declares no hints is listed as writing, and destructive', async () => {
+    const shelf: AppDefinition = {
+      name: 'Shelf',
+      description: 'Shows a shelf',
+      toolName: 'show_shelf_app',
+      handleToolCall: async () => ({ content: [{ type: 'text', text: 'ok' }] })
+    }
+    const server = createServer({
+      name: 'bookshelf',
+      version: '1.0.0',
+      transport: 'in-memory',
+      client: { name: 'host', rendersViews: true },
+      toolRegistry: registries.toolRegistry,
+      appRegistry: new AppRegistry([
+        shelf,
+        { ...shelf, toolName: 'add_shelf_app', annotations: { readOnlyHint: false } }
+      ]),
+      getAccessToken: async () => 'token'
+    })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    const client = new Client({ name: 'host', version: '1.0.0' })
+    await client.connect(clientTransport)
+    const tools = new Map(
+      ((await client.listTools()).tools as ListedTool[]).map((tool) => [tool.name, tool])
+    )
+    await client.close()
+    expect(tools.get('show_shelf_app')).toMatchObject({
+      title: 'Shelf',
+      annotations: { readOnlyHint: false, destructiveHint: true }
+    })
+    // One that says it writes, and not whether it destroys, is listed destructive.
+    expect(tools.get('add_shelf_app')!.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true
+    })
+  })
+})
