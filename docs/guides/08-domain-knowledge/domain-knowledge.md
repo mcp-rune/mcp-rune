@@ -877,11 +877,9 @@ Domain search has two strategies, picked by `domainRegistry.initSearch(strategy)
 - `SubstringSearch`, the default: case-insensitive matching on name, title, description, and tags. It needs no model loading.
 - `EmbeddingSearch`, enabled with `initSearch('embedding')`: the shared local MiniLM-L6-v2 model (384 dimensions) and cosine similarity, ranked by score. It falls back to substring matching when embeddings are not ready or return nothing, so domain tools always work.
 
-Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup:
+Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup, in `src/config.ts` after the `domainRegistry` declaration:
 
 ```ts file=src/config.ts check=scaffold
-import { logger } from '@mcp-rune/mcp-rune/runtime'
-
 // In src/config.ts, domainRegistry is null when the domain module is disabled.
 domainRegistry
   ?.initSearch('embedding')
@@ -892,8 +890,6 @@ domainRegistry
 ```
 
 ```js file=src/config.js
-import { logger } from '@mcp-rune/mcp-rune/runtime'
-
 // In src/config.ts, domainRegistry is null when the domain module is disabled.
 domainRegistry
   ?.initSearch('embedding')

@@ -4,57 +4,142 @@ mcp-rune supports both MCP transports from the same server factory — your tool
 
 ## Dual transport
 
-Use `StdioServer` for local development (the host process spawns mcp-rune as a child — Claude Desktop, Cursor, VS Code):
+Use `StdioServer` for local development (the host process spawns mcp-rune as a child — Claude Desktop, Cursor, VS Code). A scaffolded project starts it in `src/servers/local.ts`, which loads `.env` before it imports anything that reads the environment and takes the token from the loaded config:
 
 ```ts file=src/servers/local.ts check=scaffold
-import { StdioServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { mcpConfig } from '../config.js'
+import dotenv from 'dotenv'
 
-const accessToken = process.env.ACCESS_TOKEN
-if (!accessToken) throw new Error('ACCESS_TOKEN is not set')
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-await new StdioServer({
+// Load .env BEFORE importing modules that read process.env at module load.
+// quiet: dotenv v17+ otherwise prints to stdout, which corrupts the MCP stdio stream.
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { StdioServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, mcpConfig } = await import('../config.js')
+
+const accessToken = config.transport.local.accessToken
+if (!accessToken) {
+  console.error('ACCESS_TOKEN env var is required for the stdio server.')
+  process.exit(1)
+}
+
+const server = new StdioServer({
   accessToken,
   mcp: mcpConfig
-}).start()
+})
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 ```js file=src/servers/local.js
-import { StdioServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { mcpConfig } from '../config.js'
-const accessToken = process.env.ACCESS_TOKEN
-if (!accessToken) throw new Error('ACCESS_TOKEN is not set')
-await new StdioServer({
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+// Load .env BEFORE importing modules that read process.env at module load.
+// quiet: dotenv v17+ otherwise prints to stdout, which corrupts the MCP stdio stream.
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { StdioServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, mcpConfig } = await import('../config.js')
+
+const accessToken = config.transport.local.accessToken
+if (!accessToken) {
+  console.error('ACCESS_TOKEN env var is required for the stdio server.')
+  process.exit(1)
+}
+
+const server = new StdioServer({
   accessToken,
   mcp: mcpConfig
-}).start()
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
-Use `HttpServer` for remote, multi-user deployments protected by OAuth:
+Use `HttpServer` for remote, multi-user deployments protected by OAuth. A scaffolded project starts it in `src/servers/remote.ts`, in the same order:
 
 ```ts file=src/servers/remote.ts check=scaffold
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
+import dotenv from 'dotenv'
 
-await new HttpServer({
-  port: 4100,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:4100/oauth/callback' }),
-  mcp: mcpConfig
-}).start()
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
+  mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins
+})
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 ```js file=src/servers/remote.js
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
-await new HttpServer({
-  port: 4100,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:4100/oauth/callback' }),
-  mcp: mcpConfig
-}).start()
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
+  mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 Both servers accept the same `mcp` configuration. Tool/prompt/app registries are transport-agnostic; the only reason to branch on transport is when you wire surface-level concerns like rate limiting (`HttpServer` only) or token sources (`StdioServer` uses an env var, `HttpServer` uses the OAuth flow).
@@ -71,24 +156,21 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 - A body that is not valid JSON is answered `400` with a JSON-RPC parse error (`-32700`), JSON that is not a request object or a batch `400` with an invalid request (`-32600`), one over 100 kB `413`, and any other body the parser refuses its own status, each a JSON-RPC error with `id: null`.
 - `GET` and `DELETE` on the endpoint are answered `405`, and an `Mcp-Session-Id` header is ignored. The SSE endpoint, `/sse`, is not served.
 
-`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
+`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. In `src/config.ts`, change the `mcpConfig` declaration so that it passes the object on to `createServer`, which the file imports as `createServerFactory`:
 
 ```ts file=src/config.ts check=scaffold
-import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
-
 export const mcpConfig = {
   name: 'bookshelf',
   createServer: (request: McpServerRequest) =>
-    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
 }
 ```
 
 ```js file=src/config.js
-import { createServer } from '@mcp-rune/mcp-rune/server'
 export const mcpConfig = {
   name: 'bookshelf',
   createServer: (request) =>
-    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
 }
 ```
 
@@ -100,15 +182,13 @@ A tool's log message reaches a 2026-07-28 client only when its request names a l
 
 ### Cache hints
 
-A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists:
+A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists, in the `mcpConfig` declaration of `src/config.ts`:
 
 ```ts file=src/config.ts check=scaffold
-import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
-
 export const mcpConfig = {
   name: 'bookshelf',
   createServer: (request: McpServerRequest) =>
-    createServer({
+    createServerFactory({
       name: 'bookshelf',
       version: '1.0.0',
       ...request,
@@ -119,11 +199,10 @@ export const mcpConfig = {
 ```
 
 ```js file=src/config.js
-import { createServer } from '@mcp-rune/mcp-rune/server'
 export const mcpConfig = {
   name: 'bookshelf',
   createServer: (request) =>
-    createServer({
+    createServerFactory({
       name: 'bookshelf',
       version: '1.0.0',
       ...request,
@@ -139,36 +218,84 @@ An app's `ui://` view is its static bundle, the same for every caller, so `resou
 
 A tool that [asks the user for input](../04-tools/tool-creation.md#asking-the-user-for-input) hands the client a request state, which comes back on the client's retry. The server seals it with HMAC-SHA256 under the `requestState` option's key, bound to the caller, the tool and its arguments, for ten minutes, and refuses a state that fails any of those checks with `-32602`, before the tool runs.
 
-Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store: at least 32 random bytes, never a passphrase, since whoever guesses the key can forge any state:
+Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store: at least 32 random bytes, never a passphrase, since whoever guesses the key can forge any state. In `src/servers/remote.ts`, read it once `.env` is loaded and pass it as `requestState`:
 
 ```ts file=src/servers/remote.ts check=scaffold
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
+import dotenv from 'dotenv'
 
-const key = process.env.REQUEST_STATE_KEY
-if (!key) throw new Error('REQUEST_STATE_KEY is not set')
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-await new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+// Every process that may receive a retry holds the same key.
+const requestStateKey = process.env.REQUEST_STATE_KEY
+if (!requestStateKey) throw new Error('REQUEST_STATE_KEY is not set')
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
-  requestState: { key }
-}).start()
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
+  requestState: { key: requestStateKey }
+})
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 ```js file=src/servers/remote.js
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
-const key = process.env.REQUEST_STATE_KEY
-if (!key) throw new Error('REQUEST_STATE_KEY is not set')
-await new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+// Every process that may receive a retry holds the same key.
+const requestStateKey = process.env.REQUEST_STATE_KEY
+if (!requestStateKey) throw new Error('REQUEST_STATE_KEY is not set')
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
-  requestState: { key }
-}).start()
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
+  requestState: { key: requestStateKey }
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 `openssl rand -base64 32` makes one; its base64 text is read as UTF-8, 44 bytes. A key shorter than 32 bytes, or one byte repeated, is refused when the server is constructed; whether a key's bytes are otherwise random cannot be told from them, so choosing them is the deployer's part. Without the option, each process draws a random key at start and `HttpServer` logs a warning naming `requestState.key`: one process seals and verifies correctly, but a retry reaching another process, or the same one after a restart, is refused. `StdioServer` takes the same option and warns about nothing, since the one process serving a stdio connection receives every retry.

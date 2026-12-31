@@ -277,14 +277,9 @@ The factory closes over `apiUrl` and `tenant` at startup; the token rotates per 
 
 ## Composing with `OAuthService`
 
-When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a request whose `getAccessToken` callback resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option. Spread the request into `createServer`, which hands `getAccessToken` to `ToolRegistry.registerTools`:
+When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a request whose `getAccessToken` callback resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option. In `src/config.ts`, change the `mcpConfig` declaration so that it spreads the request into `createServer`, which the file imports as `createServerFactory` and which hands `getAccessToken` to `ToolRegistry.registerTools`:
 
 ```ts file=src/config.ts check=scaffold
-import {
-  createServer as createServerFactory,
-  type McpServerRequest
-} from '@mcp-rune/mcp-rune/server'
-
 // HttpServer calls mcpConfig.createServer once per request.
 export const mcpConfig = {
   name: 'bookshelf',
@@ -294,8 +289,6 @@ export const mcpConfig = {
 ```
 
 ```js file=src/config.js
-import { createServer as createServerFactory } from '@mcp-rune/mcp-rune/server'
-
 // HttpServer calls mcpConfig.createServer once per request.
 export const mcpConfig = {
   name: 'bookshelf',

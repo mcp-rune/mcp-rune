@@ -156,18 +156,35 @@ The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-proc
 
 ## The built-in CIMD extension
 
-The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
+The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`. Add it to the `HttpServer` of `src/servers/remote.ts`, imported after `.env` is loaded as the file's other imports are:
 
 ```ts file=src/servers/remote.ts check=scaffold
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
+import dotenv from 'dotenv'
 
-new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { cimdExtension } = await import('@mcp-rune/mcp-rune/extensions/cimd')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],
@@ -176,17 +193,40 @@ new HttpServer({
     })
   }
 })
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 ```js file=src/servers/remote.js
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
-new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { cimdExtension } = await import('@mcp-rune/mcp-rune/extensions/cimd')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],
@@ -194,6 +234,11 @@ new HttpServer({
       scope: 'read write' // defaults to oauth.scopes
     })
   }
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
 })
 ```
 

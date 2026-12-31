@@ -167,10 +167,10 @@ export function createShelfApp() {
 }
 ```
 
-The code below imports `@modelcontextprotocol/ext-apps`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+The view below imports `@modelcontextprotocol/ext-apps`, which a scaffolded project does not install. Only the view's build needs it: the bundler inlines it into the built page, and the server only reads that file, so add it to your project's devDependencies, at the range mcp-rune uses:
 
 ```bash
-npm install "@modelcontextprotocol/ext-apps@^2.2.0"
+npm install --save-dev "@modelcontextprotocol/ext-apps@^2.2.0"
 ```
 
 The page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's `ui.csp` declares them, and the bundled apps declare none. A page that imports the Apps SDK from a CDN never connects to its host, so the SDK, your code and your styles all go inline. Write the page as ordinary modules and let a bundler inline them. The view imports the SDK as a package and renders each cell through the framework's kind renderers:

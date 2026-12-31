@@ -301,10 +301,9 @@ Suppose your books have an `isbn` attribute and you want:
 - The LLM-facing prompt docs to say "ISBN" instead of "string."
 - A clear label in the form.
 
-```ts file=src/config.ts check=scaffold
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models/index.js'
+In `src/config.ts`, change the `appRegistry` declaration to register the kind:
 
+```ts file=src/config.ts check=scaffold
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf',
@@ -326,8 +325,6 @@ export const appRegistry = createDefaultAppRegistry({
 ```
 
 ```js file=src/config.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf',

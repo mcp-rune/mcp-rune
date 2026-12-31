@@ -216,37 +216,81 @@ export function whoamiExtension() {
 }
 ```
 
-Wire on `HttpServer`:
+Wire it on the `HttpServer` of `src/servers/remote.ts`, imported after `.env` is loaded as the file's other imports are:
 
 ```ts file=src/servers/remote.ts check=scaffold
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
-import { whoamiExtension } from '../extensions/whoami-extension.js'
+import dotenv from 'dotenv'
 
-new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { whoamiExtension } = await import('../extensions/whoami-extension.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     whoami: whoamiExtension()
   }
 })
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
 ```js file=src/servers/remote.js
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createOAuthService, mcpConfig } from '../config.js'
-import { whoamiExtension } from '../extensions/whoami-extension.js'
+import dotenv from 'dotenv'
 
-new HttpServer({
-  port: 3000,
-  oauth: createOAuthService({ redirectUri: 'http://localhost:3000/oauth/callback' }),
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { whoamiExtension } = await import('../extensions/whoami-extension.js')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
   mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     whoami: whoamiExtension()
   }
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
 })
 ```
 
@@ -256,11 +300,9 @@ The extension owns its `Router` but cannot mutate global middleware, error handl
 
 ## Stage a write for human review before submitting to the API
 
-For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it.
+For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it. In `src/config.ts`, build it beside the registries and change the `mcpConfig` declaration to pass it:
 
 ```ts file=src/config.ts check=scaffold
-import { createServer } from '@mcp-rune/mcp-rune/server'
-import type { McpServerRequest } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
 // Built once, at the composition root, outside the per-request callback.
@@ -269,7 +311,7 @@ const centerOfControl = centerOfControlExtension()
 export const mcpConfig = {
   name: 'my-mcp',
   createServer: (request: McpServerRequest) =>
-    createServer({
+    createServerFactory({
       name: 'my-mcp',
       version: '1.0.0',
       ...request,
@@ -281,7 +323,6 @@ export const mcpConfig = {
 ```
 
 ```js file=src/config.js
-import { createServer } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
 // Built once, at the composition root, outside the per-request callback.
@@ -290,7 +331,7 @@ const centerOfControl = centerOfControlExtension()
 export const mcpConfig = {
   name: 'my-mcp',
   createServer: (request) =>
-    createServer({
+    createServerFactory({
       name: 'my-mcp',
       version: '1.0.0',
       ...request,
