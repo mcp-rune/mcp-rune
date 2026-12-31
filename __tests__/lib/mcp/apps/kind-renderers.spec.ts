@@ -106,6 +106,12 @@ describe('lib/mcp/apps/shared/kind-renderers', () => {
       expect(getKindRenderer('url').render('http://example.com').getAttribute('href')).toBe(
         'http://example.com'
       )
+      expect(getKindRenderer('url').render('https://example.com').getAttribute('href')).toBe(
+        'https://example.com'
+      )
+      expect(getKindRenderer('url').render('mailto:a@b.c').getAttribute('href')).toBe(
+        'mailto:a@b.c'
+      )
       expect(
         getKindRenderer('email').render('javascript:alert(1)//@x.com').getAttribute('href')
       ).toBe('mailto:javascript:alert(1)//@x.com')

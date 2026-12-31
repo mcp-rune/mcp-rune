@@ -99,4 +99,4 @@ export {
   resolveInputType,
   UnknownKindError
 } from './registry.js'
-export { LINK_SCHEMES } from './url.js'
+export { LINK_SCHEMES, URL_ATTRIBUTE_SCHEMES } from './url.js'

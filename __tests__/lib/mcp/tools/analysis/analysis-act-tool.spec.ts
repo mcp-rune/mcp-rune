@@ -276,27 +276,29 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     ])
   })
 
-  it('analysis_act refuses a url attribute whose scheme is not http, https or mailto', async () => {
+  it('analysis_act refuses a url attribute whose scheme is not http or https', async () => {
     const models = {
       author: { api: { endpoint: 'authors' }, attributes: { website: { type: 'url' } } }
     }
-    ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(1)
-    ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce(['a-1'])
     const tool = new AnalysisActTool({
       dataLayer: new ModelService({ apiClient: mockApiClient, models, logger: mockLogger }),
       models,
       logger: mockLogger
     })
 
-    const result = await tool.execute({
-      analysis_id: 'audit-2026',
-      model: 'author',
-      action: 'update',
-      attributes: { website: 'javascript:alert(1)' }
-    })
+    for (const website of ['javascript:alert(1)', 'mailto:a@b.c']) {
+      ;(getIngestedRecordCount as ReturnType<typeof vi.fn>).mockResolvedValueOnce(1)
+      ;(getIngestedRecordIdsFiltered as ReturnType<typeof vi.fn>).mockResolvedValueOnce(['a-1'])
+      const result = await tool.execute({
+        analysis_id: 'audit-2026',
+        model: 'author',
+        action: 'update',
+        attributes: { website }
+      })
 
-    expect(result.isError).toBe(true)
-    expect(result.content[0].text).toMatch(/website must be an http, https or mailto URL/)
+      expect(result.isError, website).toBe(true)
+      expect(result.content[0].text).toMatch(/website must be an http or https URL/)
+    }
     expect(mockApiClient.patch).not.toHaveBeenCalled()
   })
 
