@@ -96,7 +96,7 @@ The tool's description names the models that take a `query`, so the model sends 
 
 **Create** (`new_model_app({ model, mode: 'form' })`). Without `mode: 'form'` the tool refuses and points the model at `get_prompt_guide`, which offers the user an interactive form, a guided conversation or a quick one. An association pre-check comes next: when a required association is unresolved the tool answers an error and opens no form, so the model resolves it first. The form is then built from `bindAppForm(Form, Model)` and `generateAppFormSchema`, its defaults come from the prompt's `getDefaultFormState()` or the attributes' `default`s plus the model's `prefill`, and the association options are read through the `DataLayer`. A model nested under a parent shows a parent banner.
 
-**Edit** (`edit_model_app({ model, record_id })`). The record is read through `dataLayer.find`, its fields become the defaults, and the same view renders in update mode.
+**Edit** (`edit_model_app({ model, record_id })`). The record is read through `dataLayer.find` and its fields become the defaults; a failed read fails the call, since a blank form would invite a save over values nobody saw. The same view renders in update mode.
 
 **Submit.** A form saves directly with `create_model` or `update_model`, and a refusal from the backend (HTTP 422) comes back through that call and renders next to the offending fields. When a tool-flow extension sets the registry's `formSubmitMode` to `'collect'` (the bundled `centerOfControlExtension` does), the form stages its data with `collect_form_data`, which answers a `formDataId`; the model passes it to `get_form_data`, which finds it only for the principal that collected it.
 
