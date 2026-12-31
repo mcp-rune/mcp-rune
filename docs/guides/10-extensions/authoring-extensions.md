@@ -4,7 +4,7 @@ This guide walks through writing an extension from scratch. mcp-rune has two ext
 
 | Type | Lives in | Best for | Reference |
 | --- | --- | --- | --- |
-| **`HttpExtension`** | `@mcp-rune/mcp-rune/extensions` | HTTP routes and route-scoped middleware on top of `/oauth/*`, `/health` and `/mcp` | [HTTP extensions](./extensions-http.md), worked example [`cimd`](../../../src/extensions/cimd.ts) |
+| **`HttpExtension`** | `@mcp-rune/mcp-rune/extensions` | HTTP routes and route-scoped middleware beside `/oauth/*`, `/health` and `/mcp` | [HTTP extensions](./extensions-http.md), worked example [`cimd`](../../../src/extensions/cimd.ts) |
 | **`ApiExtension`** | `@mcp-rune/mcp-rune/api-extensions` | MCP tools, `ModelService` mixins and per-model config that matter only when the extension is registered | [API extensions](./api-extensions.md), worked examples [`custom-actions`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts) and [`search`](../../../src/mcp/data-layer/api-extensions/search/) |
 
 Both follow the same authoring contract: a `requires?` capability declaration, a `register(ctx)` entrypoint, a narrowed context, explicit opt-in and no auto-registration. "What is running" is answerable by reading one call site, your `new HttpServer({...})` or `new ToolRegistry({...})`. A third type, `ToolFlowExtension`, has its own [guide](./tool-flow-extension.md). Its stability and the `peerDependencies` range to publish against are in [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies).

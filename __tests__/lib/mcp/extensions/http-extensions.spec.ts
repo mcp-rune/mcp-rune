@@ -2,9 +2,10 @@
  * HttpExtension mechanism tests
  *
  * Verifies how HttpServer registers extensions: ctx shape, capability
- * validation, mount ordering relative to built-in routers. Does NOT send
- * real HTTP requests — supertest isn't a project dep — so mount-order
- * checks inspect the Express router stack directly.
+ * validation, mount ordering relative to built-in routers. The mount-order
+ * checks inspect the Express router stack; what that order promises a
+ * request is held by `http-extension-isolation.spec.ts`, which sends real
+ * requests.
  */
 
 const {
@@ -206,9 +207,9 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
   })
 
   describe('mount ordering', () => {
-    // The plan promises extensions mount AFTER built-in OAuth + status routers
-    // and BEFORE the /mcp transport. We assert this by counting OAuth/status
-    // mounts that appear before the extension's router in the Express stack.
+    // Extensions mount after the built-in OAuth and status routers and the
+    // MCP transport route, and before the error handlers. We assert this by
+    // the positions of the layers in the Express stack.
     it('mounts extension routers after the built-in OAuth router', () => {
       // mockOAuthRouter is the function returned by vi.fn(() => () => {}); on
       // each HttpServer construction it's invoked and the returned middleware
@@ -252,7 +253,7 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
       expect(extLayerIdx).toBeGreaterThan(oauthLayerIdx)
     })
 
-    it('mounts extension routers before the /mcp transport route', () => {
+    it('extension routers are mounted after the MCP transport route and before the error handlers', () => {
       const sentinel = vi.fn((req, res, next) => next())
       const ext = {
         register({ router }) {
@@ -276,10 +277,14 @@ describe('lib/mcp/extensions — HttpExtension mechanism', () => {
       // The /mcp transport is the last route registered via `app.all` on
       // the MCP paths; authentication is registered on them earlier.
       const mcpRouteIdx = layers.findLastIndex((l) => [l.route?.path].flat().includes('/mcp'))
+      // The error handlers are the four-argument middleware.
+      const firstErrorHandlerIdx = layers.findIndex((l) => !l.route && l.handle?.length === 4)
 
       expect(extLayerIdx).toBeGreaterThan(-1)
       expect(mcpRouteIdx).toBeGreaterThan(-1)
-      expect(extLayerIdx).toBeLessThan(mcpRouteIdx)
+      expect(firstErrorHandlerIdx).toBeGreaterThan(-1)
+      expect(extLayerIdx).toBeGreaterThan(mcpRouteIdx)
+      expect(extLayerIdx).toBeLessThan(firstErrorHandlerIdx)
     })
   })
 

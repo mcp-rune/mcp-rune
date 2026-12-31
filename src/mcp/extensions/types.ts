@@ -9,11 +9,15 @@
  * parsers, or middleware order.
  *
  * Mount ordering: extensions register **after** the built-in OAuth and status
- * routers but **before** the MCP transport endpoint. They cannot intercept
- * `/mcp` traffic and cannot mask the framework's `/.well-known/*` or
- * `/oauth/*` routes.
+ * routers and the MCP transport route, and **before** the error handlers.
+ * They cannot mask the framework's `/.well-known/*`, `/oauth/*` or status
+ * routes. The transport route answers every request on an MCP path (`/mcp`,
+ * or under a path prefix `${prefix}/mcp` and the prefix itself) or passes an
+ * error on, so an extension route or middleware on such a path is never
+ * reached. An error an extension route throws reaches the server's error
+ * handler.
  *
- * See `docs/guides/extensions.md` for the authoring guide.
+ * See `docs/guides/10-extensions/extensions-http.md` for the authoring guide.
  */
 
 import type { Router } from 'express'

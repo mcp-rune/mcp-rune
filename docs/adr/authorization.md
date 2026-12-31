@@ -56,6 +56,10 @@ The issuer is compared with the one discovered, character for character, and one
 
 On `/mcp` authentication introspects and attaches the principal, the limiter runs, then the step answering `401` or `403`; elsewhere the limiter is mounted application-wide, and a test fails on a route answering without it. The principal is the introspection's `sub`, else its `client_id`, else the token's digest: a principal and an address may each make 1000 requests per 15 minutes, constants in `src/mcp/middleware/rate-limit.ts`. Per-user limits and state partitions need `sub` from the authorization server; behind a reverse proxy the deployer sets Express's `trust proxy` on `HttpServer.app`.
 
+### An HTTP extension neither answers nor observes a request on an MCP path.
+
+`HttpServer` registers the MCP transport route, authentication and handler, before the extension routers, and it answers every request on an MCP path (`/mcp`, or under a path prefix `${prefix}/mcp` and the prefix itself) or passes an error on, so no extension route or middleware is reached by one; Express tries routes in registration order, and an extension registered first would answer in place of the `401` challenge and the refusal of an `access_token` query parameter. The extension routers sit after the built-in OAuth and status routers, which they cannot mask, and before the error handlers, which an error an extension route throws reaches. The order is stated in [HTTP extensions](../guides/10-extensions/extensions-http.md#mount-ordering-and-isolation-guarantees).
+
 ### Every request is authenticated, limited and judged on its own.
 
 The endpoint keeps no session: each request's token is introspected through the cache, counted against its principal and judged against its operation, and its tools reach the backend with a backend token for that principal and token. Cross-request state is reached through a handle bound to the principal that created it (see the protocol record).
@@ -69,6 +73,7 @@ It is untyped JavaScript, outside the TypeScript build, the tarball, the exports
 - A proxy issuer on the MCP origin, or redirecting its well-known URLs upstream: the upstream issuer names itself in every token and response, so a validating client rejects either.
 - A token route for machine clients, even with client authentication: a client that can authenticate can ask the authorization server itself.
 - Removing the registration proxy or the `cimd` extension before the specification drops registration: a configured client breaks for no gain.
+- Middleware an extension places in front of the MCP endpoint, by mounting its router first: a deployer's extension could answer for the endpoint or read every request's token by accident, such as a page served at `/` under a path prefix.
 - Exempting the `401` challenge and Protected Resource Metadata from the address limit: they would be unlimited for any caller, and the challenge is where a flood of invalid tokens lands; an address at its limit gets `429` with `Retry-After` in their place until the window ends, while a request with an active token from it is counted against its principal.
 - Requiring `iss` in introspection, or comparing it with `oauth.authServerUrl` as configured: many servers omit it, and discovery tolerates a trailing slash the configured string would refuse.
 - Limiting before authentication by address, keying on the raw token, or 100 per principal: users behind one NAT share a limit, invalid tokens escape it, and an assistant's normal use hits it.
@@ -92,10 +97,11 @@ It is untyped JavaScript, outside the TypeScript build, the tarball, the exports
 - More than one trusted issuer: reopens when a deployment's authorization server introspects tokens of several issuers.
 - Remembering introspection failures, as discovery does: reopens if failures are seen to overload a recovering authorization server.
 - Several backends, a check of the exchanged token's audience, or per-tool downscoping: reopen when a deployer's tools reach two backends, an authorization server maps a backend onto this server's audience, or a backend's scopes are finer than the server's.
+- Middleware in front of the MCP endpoint as a named `HttpServer` option: reopens when a deployer needs to observe or refuse MCP requests before the transport answers them.
 - Guarding `resources/read`: reopens when a deployer serves guarded content as a resource.
 - Judging scopes beside the operation: reopens when the SDK's transport can carry an HTTP status from inside a handler.
 - Promoting `src/oauth2-ref` to real traffic or publication: it must first be typed under the strict config and covered by behavioural conformance tests.
 
 ## References
 
-`src/mcp/http-server.ts`, `src/mcp/scope-enforcement.ts`, `src/mcp/middleware/`, `src/oauth2/`, `src/extensions/cimd.ts`, `src/oauth2-ref/`; `__tests__/lib/mcp/scope-enforcement.spec.ts`, `__tests__/lib/mcp/scope-filtered-lists.spec.ts`, `__tests__/lib/mcp/token-validation.spec.ts`, `__tests__/lib/mcp/backend-tokens.spec.ts`, `__tests__/lib/mcp/machine-clients.spec.ts`, `__tests__/lib/mcp/rate-limiting.spec.ts`, `__tests__/lib/mcp/authorization-server-discovery.spec.ts`, `__tests__/lib/mcp/authorization-discovery-flow.spec.ts`, `__tests__/lib/mcp/token-checks.spec.ts`, `__tests__/lib/oauth2-interchangeability.spec.ts`.
+`src/mcp/http-server.ts`, `src/mcp/scope-enforcement.ts`, `src/mcp/middleware/`, `src/oauth2/`, `src/extensions/cimd.ts`, `src/oauth2-ref/`; `__tests__/lib/mcp/scope-enforcement.spec.ts`, `__tests__/lib/mcp/scope-filtered-lists.spec.ts`, `__tests__/lib/mcp/token-validation.spec.ts`, `__tests__/lib/mcp/backend-tokens.spec.ts`, `__tests__/lib/mcp/machine-clients.spec.ts`, `__tests__/lib/mcp/rate-limiting.spec.ts`, `__tests__/lib/mcp/extensions/http-extension-isolation.spec.ts`, `__tests__/lib/mcp/authorization-server-discovery.spec.ts`, `__tests__/lib/mcp/authorization-discovery-flow.spec.ts`, `__tests__/lib/mcp/token-checks.spec.ts`, `__tests__/lib/oauth2-interchangeability.spec.ts`.
