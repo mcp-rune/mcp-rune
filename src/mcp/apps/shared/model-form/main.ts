@@ -70,6 +70,13 @@ export async function initModelFormApp(): Promise<void> {
   // The host's id of the tool call the form was drawn for (`toolInfo.id`),
   // null when the host gives none; undefined until the form is drawn.
   let drawnFor: string | null | undefined
+  // The call of the form drawn last, kept through a load error: a form drawn
+  // for another call is another record's, and what this one said is not its.
+  let formCall: string | null | undefined
+  // A save's "the assistant was not told", raised while a load error stood:
+  // an error, which the status bar does not keep for the draw, so the form
+  // says it again when it draws the same call's form.
+  let untold: string | null = null
   const edited = new Set<string>() // the fields the user changed since the form was drawn
   const searchables = new Map<string, Combobox>() // the searchable selects, by field
   let visibilityRules: Array<() => void> = [] // re-evaluates each field's visibleWhen
@@ -119,8 +126,17 @@ export async function initModelFormApp(): Promise<void> {
       parentContext = data.parentContext || null
       drawnFor = call
       edited.clear()
+      const another = formCall !== undefined && call !== formCall
+      formCall = call
+      if (another) created = false
       const { schema } = data
       drawContent(statusBar, () => renderForm(schema))
+      // A save answered while a load error stood is said again once its form
+      // is drawn: a success by the status bar, "not told" here. Neither is
+      // true of another call's form.
+      if (another) clearStatus(statusBar)
+      else if (untold) showStatus(statusBar, untold, 'error')
+      untold = null
     }
     if (data.schema) {
       if (formMode === 'update') {
@@ -1103,7 +1119,9 @@ export async function initModelFormApp(): Promise<void> {
     }
     // The record is saved; the person is told that the assistant was not, as
     // the workflow panel says a refused message, and the log is all that is left.
-    showStatus(statusBar, `${summary}, ${NOT_TOLD}`, 'error')
+    const message = `${summary}, ${NOT_TOLD}`
+    showStatus(statusBar, message, 'error')
+    if (loadErrorStands()) untold = message
     app.sendLog({ level: 'info', data: { type: 'completed', summary } })
   }
 

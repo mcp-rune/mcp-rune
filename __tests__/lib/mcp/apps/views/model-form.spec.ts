@@ -26,6 +26,7 @@ import {
   type MountOptions
 } from './view-harness.js'
 import { mountView } from './view-source-harness.js'
+import { alertLines, alertText, loadDisabled, viewState } from './view-state.js'
 
 beforeAll(assertEveryBundleBuilt)
 
@@ -791,12 +792,6 @@ describe('conditional fields', () => {
 
 describe('a load error', () => {
   const LOAD_ERROR = 'The form could not be read'
-  /** What the status bar shows as an alert, or null when it shows none. */
-  const alertText = (view: MountedView) =>
-    view.document.querySelector('[role="alert"]')?.textContent || null
-  /** The controls a load error disabled that are disabled still. */
-  const loadDisabled = (view: MountedView) =>
-    view.document.querySelectorAll('[data-mr-load-disabled]').length
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
   const doneOf = (view: MountedView) =>
     within(view.document.body).getByRole('button', { name: /Done/ }) as HTMLButtonElement
@@ -848,16 +843,25 @@ describe('a load error', () => {
     }
   )
 
-  it('a save answered after a load error leaves the load error first, and a model left untold a line under it', async () => {
+  const tool = { name: 'new_model_app', inputSchema: { type: 'object' as const } }
+  const NOT_TOLD =
+    'Task created, but the host did not take the message, so the assistant was not told'
+
+  /**
+   * Mount `app` on a host whose tools answer when the test says, fill the
+   * notes, press Done, and let a load error arrive while the save is in flight.
+   */
+  async function saveInFlightThenLoadError(
+    app: string,
+    form: FormPayload,
+    options: MountOptions = {}
+  ) {
     const calls: Array<(result: CallToolResult) => void> = []
     const { view, screen } = await render(
-      'new-model-app',
-      taskForm([field('notes', 'text')]),
+      app,
+      form,
       () => new Promise((answer) => calls.push(answer)),
-      {
-        hostCapabilities: { message: { text: {} } },
-        answerMessage: async () => ({ isError: true })
-      }
+      options
     )
     fireEvent.input(await screen.findByRole('textbox', { name: 'Notes' }), {
       target: { value: 'Bring the keys' }
@@ -866,21 +870,92 @@ describe('a load error', () => {
     await waitFor(() => expect(calls).toHaveLength(1), { container: view.document.body })
     await view.sendToolResult(failure(LOAD_ERROR))
     await settle()
-    calls[0]!(jsonResult({ status: 'created', model: 'task', id: '9' }))
+    return { view, screen, answer: calls[0]! }
+  }
 
-    await waitFor(
-      () =>
-        expect(
-          [...view.document.querySelectorAll('[role="alert"] > div')].map(
-            (line) => line.textContent
-          )
-        ).toEqual([
-          LOAD_ERROR,
-          'Task created, but the host did not take the message, so the assistant was not told'
-        ]),
-      { container: view.document.body }
-    )
+  it('a create answered while a load error stands is said to the person, and still said when the form is drawn again', async () => {
+    const form = taskForm([field('notes', 'text')])
+    const { view, answer } = await saveInFlightThenLoadError('new-model-app', form)
+
+    answer(jsonResult({ status: 'created', model: 'task', id: '9' }))
+    await waitFor(() => expect(alertLines(view)).toEqual([LOAD_ERROR, 'Task created']), {
+      container: view.document.body
+    })
     expect(doneOf(view).disabled).toBe(true)
+
+    // Drawn again: Done stays off because the record exists, and the status says so.
+    await view.sendToolResult(jsonResult(form))
+    await waitFor(() => expect(viewState(view).status).toBe('status: Task created'), {
+      container: view.document.body
+    })
+    expect(doneOf(view).getAttribute('aria-disabled')).toBe('true')
+    expect(alertText(view)).toBeNull()
+  })
+
+  it('an update saved while a load error stands is said to the person, and still said when the form is drawn again', async () => {
+    const form = taskForm([field('title', 'text', { required: true }), field('notes', 'text')], {
+      mode: 'update',
+      recordId: '5',
+      defaults: { title: 'Write the guide', notes: 'Draft' }
+    })
+    const { view, screen, answer } = await saveInFlightThenLoadError('edit-model-app', form)
+
+    answer(jsonResult({ status: 'updated', model: 'task', id: '5' }))
+    await waitFor(() => expect(alertLines(view)).toEqual([LOAD_ERROR, 'Task updated']), {
+      container: view.document.body
+    })
+
+    await view.sendToolResult(jsonResult(form))
+    await waitFor(() => expect(viewState(view).status).toBe('status: Task updated'), {
+      container: view.document.body
+    })
+    // Done follows its own gate: on with the title filled, off once it is emptied.
+    expect(doneOf(view).disabled).toBe(false)
+    expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
+    fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), { target: { value: '' } })
+    expect(doneOf(view).disabled).toBe(true)
+  })
+
+  it('a save answered after a load error leaves the load error first, and a model left untold a line under it', async () => {
+    const form = taskForm([field('notes', 'text')])
+    const { view, answer } = await saveInFlightThenLoadError('new-model-app', form, {
+      hostCapabilities: { message: { text: {} } },
+      answerMessage: async () => ({ isError: true })
+    })
+
+    answer(jsonResult({ status: 'created', model: 'task', id: '9' }))
+    await waitFor(() => expect(alertLines(view)).toEqual([LOAD_ERROR, NOT_TOLD]), {
+      container: view.document.body
+    })
+    expect(doneOf(view).disabled).toBe(true)
+
+    // Drawn again, the load error is gone and the person still reads that
+    // the record was created and the assistant was not told.
+    await view.sendToolResult(jsonResult(form))
+    await waitFor(() => expect(viewState(view).status).toBe(`alert: ${NOT_TOLD}`), {
+      container: view.document.body
+    })
+    expect(doneOf(view).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('a form drawn for another call after a load error says nothing of the record created before, and its Done follows its own gate', async () => {
+    const form = taskForm([field('notes', 'text')])
+    const { view, screen, answer } = await saveInFlightThenLoadError('new-model-app', form, {
+      hostContext: { toolInfo: { id: 41, tool } }
+    })
+    answer(jsonResult({ status: 'created', model: 'task', id: '9' }))
+    await waitFor(() => expect(alertLines(view)).toEqual([LOAD_ERROR, 'Task created']), {
+      container: view.document.body
+    })
+
+    // The host renders another call's result in the view: a form for a new record.
+    view.setHostContext({ toolInfo: { id: 42, tool } })
+    await view.sendToolResult(jsonResult(form))
+    await screen.findByRole('textbox', { name: 'Notes' })
+    await settle()
+    expect(viewState(view).status).toBe('status: ')
+    expect(doneOf(view).disabled).toBe(false)
+    expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
   })
 
   type Ordering =
@@ -895,41 +970,60 @@ describe('a load error', () => {
   const CASES = FORMS.flatMap(([app, payload]) =>
     ORDERINGS.map((ordering) => [app, ordering, payload] as const)
   )
+  /** What a save answers, and the status it leaves, by view. */
+  const SAVED: Record<string, [CallToolResult, string]> = {
+    'new-model-app': [jsonResult({ status: 'created', model: 'task', id: '9' }), 'Task created'],
+    'edit-model-app': [jsonResult({ status: 'updated', model: 'task', id: '5' }), 'Task updated']
+  }
 
   it.each(CASES)(
-    '%s, %s: an alert is shown with Done off, or every load-disabled control is live',
+    '%s, %s: a form that recovers from a load error is indistinguishable from one that never had it',
     async (app, ordering, payload) => {
-      const calls: Array<(result: CallToolResult) => void> = []
-      const held: CallTool = () => new Promise((answer) => calls.push(answer))
       // No required field: Done's own gate never holds it off.
       const form = payload([field('notes', 'text')])
-      const { view, screen } = await render(app, form, held)
-      const notes = await screen.findByRole('textbox', { name: 'Notes' })
-
+      let view: MountedView
       if (ordering === 'error, then a host result') {
+        const rendered = await render(app, form)
+        view = rendered.view
+        await rendered.screen.findByRole('textbox', { name: 'Notes' })
         await view.sendToolResult(failure(LOAD_ERROR))
-        await view.sendToolResult(jsonResult(form))
       } else {
-        fireEvent.input(notes, { target: { value: 'Bring the keys' } })
-        fireEvent.click(doneOf(view))
-        await waitFor(() => expect(calls).toHaveLength(1), { container: view.document.body })
-        await view.sendToolResult(failure(LOAD_ERROR))
-        await settle()
-        calls[0]!(
-          ordering === 'submit in flight, error, submit refused'
-            ? failure('Refused')
-            : jsonResult({ status: 'saved', model: 'task', id: '9' })
+        const started = await saveInFlightThenLoadError(app, form)
+        view = started.view
+        const [saved] = SAVED[app]!
+        started.answer(
+          ordering === 'submit in flight, error, submit refused' ? failure('Refused') : saved
         )
-      }
-      await settle()
-
-      const alert = alertText(view)
-      if (alert !== null) {
-        expect(alert).toContain(LOAD_ERROR)
+        await settle()
+        // Until the form is drawn again, an alert says why Done is off.
+        expect(alertText(view)).toContain(LOAD_ERROR)
         expect(doneOf(view).disabled).toBe(true)
+      }
+      await view.sendToolResult(jsonResult(form))
+      await settle()
+      const recovered = viewState(view)
+      await view.close()
+      views.splice(0)
+
+      const fresh = await render(app, form)
+      await fresh.screen.findByRole('textbox', { name: 'Notes' })
+      await settle()
+      const never = viewState(fresh.view)
+      if (ordering === 'submit in flight, error, submit answered') {
+        // The save raised while the load error stood is said once the form is
+        // drawn; a record created holds Done off for good, which it explains.
+        const [, status] = SAVED[app]!
+        expect(recovered.status).toBe(`status: ${status}`)
+        const created = (control: string) =>
+          control.startsWith('button btn-done:')
+            ? 'button btn-done: enabled aria-disabled=true'
+            : control
+        expect(recovered.controls).toEqual(
+          app === 'new-model-app' ? never.controls.map(created) : never.controls
+        )
+        expect({ ...recovered, status: never.status, controls: never.controls }).toEqual(never)
       } else {
-        expect(loadDisabled(view)).toBe(0)
-        expect(doneOf(view).disabled).toBe(false)
+        expect(recovered).toEqual(never)
       }
     }
   )
