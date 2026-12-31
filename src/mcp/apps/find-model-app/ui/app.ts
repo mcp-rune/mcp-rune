@@ -22,6 +22,7 @@ import type {
 
 import {
   announce,
+  clearStatus,
   connectApp,
   initApp,
   readToolResult,
@@ -167,11 +168,16 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
       openBtn.append('Open', recordName)
       openBtn.addEventListener('click', (e) => {
         e.stopPropagation()
-        void askToShow(record, label)
+        void askToShow(record, label, tr)
       })
 
       tr.classList.add('opens')
-      tr.addEventListener('click', () => void askToShow(record, label))
+      tr.addEventListener('click', (e) => {
+        // A link or a control inside a cell does what it does, not open the row.
+        const target = e.target as Element | null
+        if (target?.closest('a, button, input, select, textarea, label')) return
+        void askToShow(record, label, tr)
+      })
 
       return { leading: cbTd, action: openBtn }
     }
@@ -239,6 +245,8 @@ async function fetchPage(
   const isLatest = fetches.start()
   const table = byId('table-container')
   table.setAttribute('aria-busy', 'true')
+  // What the status bar said of the page shown, such as a row asked for, is no longer news.
+  clearStatus(statusBar)
 
   const nextFilters = overrides.filters ?? activeFilters
   const nextQuery = overrides.query !== undefined ? overrides.query : currentQuery
@@ -293,17 +301,33 @@ function canAskToShow(): boolean {
   return Boolean(app.getHostCapabilities()?.message?.text)
 }
 
+/** Whether a request to show a record is in flight: one is sent at a time. */
+let asking = false
+
 /**
  * Open a row's record: ask the conversation, through a message to the host,
  * to show it with `show_model_app`, the app that shows a record. A view
  * cannot open another app itself; the model answers the message.
+ *
+ * The message is sent as the user, so it names the model and the record's
+ * id, as JSON, and nothing a record's fields hold: a title cannot speak for
+ * the person. The row's label is only shown, in the status bar. While the
+ * request is in flight the row is marked busy, the status bar says so, and
+ * another open is ignored.
  */
-async function askToShow(record: Record<string, unknown>, label: string): Promise<void> {
-  if (!modelName || !listSchema) return
-  const ids = JSON.stringify([String(record.id)])
+async function askToShow(
+  record: Record<string, unknown>,
+  label: string,
+  row: HTMLTableRowElement
+): Promise<void> {
+  if (!modelName || !listSchema || asking) return
+  asking = true
+  row.setAttribute('aria-busy', 'true')
+  showStatus(statusBar, `Asking to show ${label}…`, 'info')
+  const id = JSON.stringify(String(record.id))
   const text =
-    `Show the ${humanize(modelName)} "${label}": ` +
-    `call show_model_app with model "${modelName}" and ids ${ids}.`
+    `Show the ${humanize(modelName)} with id ${id}: ` +
+    `call show_model_app with model ${JSON.stringify(modelName)} and ids [${id}].`
   try {
     const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] })
     if (result.isError)
@@ -311,6 +335,9 @@ async function askToShow(record: Record<string, unknown>, label: string): Promis
     else showStatus(statusBar, `Asked to show ${label}`, 'success')
   } catch (err) {
     showStatus(statusBar, `Could not ask to show ${label}: ${(err as Error).message}`, 'error')
+  } finally {
+    asking = false
+    row.removeAttribute('aria-busy')
   }
 }
 

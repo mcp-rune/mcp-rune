@@ -645,7 +645,7 @@ describe('opening a record from the list', () => {
 
     await waitFor(() => expect(view.messages).toHaveLength(1), { container: view.document.body })
     expect(view.messages[0]).toBe(
-      'Show the Book "Dune": call show_model_app with model "book" and ids ["1"].'
+      'Show the Book with id "1": call show_model_app with model "book" and ids ["1"].'
     )
     expect(view.toolCalls.map((call) => call.name)).not.toContain('edit_model_app')
   })

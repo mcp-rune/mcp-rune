@@ -145,7 +145,8 @@ export async function mountView(
   {
     hostContext,
     hostCapabilities = { updateModelContext: { text: {} } },
-    prefersColorScheme = 'light'
+    prefersColorScheme = 'light',
+    answerMessage = async () => ({})
   }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
@@ -192,7 +193,7 @@ export async function mountView(
     for (const block of content) {
       if (block.type === 'text') messages.push(block.text)
     }
-    return {}
+    return answerMessage()
   }
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve()

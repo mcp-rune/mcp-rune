@@ -145,7 +145,7 @@ test('opening a row in the find view shows the record', async ({ openApp, page }
   await page.keyboard.press('Enter')
 
   // The view asks the conversation to show it, on a host that takes messages.
-  const asked = 'Show the Book "Neuromancer": call show_model_app with model "book" and ids ["3"].'
+  const asked = 'Show the Book with id "3": call show_model_app with model "book" and ids ["3"].'
   await expect.poll(async () => (await view.record()).messages).toEqual([asked])
   expect((await view.record()).toolCalls.map((call) => call.name)).not.toContain('edit_model_app')
   await expect(frame.getByRole('status').first()).toHaveText('Asked to show Neuromancer')
