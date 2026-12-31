@@ -279,6 +279,179 @@ describe('the guide fence check', () => {
   })
 
   test(
+    "a fence marked check=scaffold compiles against the scaffold's declared names and still fails on a wrong option",
+    () => {
+      const registry = (modelsKey: string, meta: string) =>
+        page(
+          `\`\`\`ts file=src/registry.ts${meta}`,
+          "import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'",
+          '',
+          'export const toolRegistry = new ToolRegistry({',
+          '  toolClasses: DATA_TOOL_CLASSES,',
+          `  ${modelsKey}: MODEL_CLASSES,`,
+          '  createApiClient',
+          '})',
+          '```'
+        )
+      const guidesRoot = guidesFixture({
+        '04-tools/scaffold-names.md': registry('models', ' check=scaffold'),
+        '04-tools/wrong-option.md': registry('modelClasses', ' check=scaffold'),
+        '04-tools/no-scaffold.md': registry('models', '')
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/04-tools\/no-scaffold\.md:6 TS2304 .*MODEL_CLASSES/),
+        expect.stringMatching(
+          /^docs\/guides\/04-tools\/no-scaffold\.md:7 TS18004 .*createApiClient/
+        ),
+        expect.stringMatching(
+          /^docs\/guides\/04-tools\/wrong-option\.md:6 TS(2353|2561) .*modelClasses/
+        )
+      ])
+      expect(result.compiledWithScaffold).toBe(1)
+      expect(result.compiled).toBe(0)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a fence marked check=scaffold that uses a package name without importing it fails',
+    () => {
+      const guidesRoot = guidesFixture({
+        '04-tools/registry.md': page(
+          '```ts file=src/registry.ts check=scaffold',
+          "import { DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'",
+          '',
+          'export const toolRegistry = new ToolRegistry({',
+          '  toolClasses: DATA_TOOL_CLASSES,',
+          '  models: MODEL_CLASSES',
+          '})',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(
+          /^docs\/guides\/04-tools\/registry\.md:4 TS(2304|2552) .*'ToolRegistry'/
+        )
+      ])
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a fence that imports a package outside the allowed list fails and names the package',
+    () => {
+      const guidesRoot = guidesFixture({
+        '07-auth-and-transport/transport.md': page(
+          '```ts file=src/server.ts',
+          "import { BaseModel } from '@mcp-rune/mcp-rune'",
+          "import express from 'express'",
+          '',
+          'export const app = express()',
+          'export class Book extends BaseModel {}',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/07-auth-and-transport\/transport\.md:3 .*'express'/)
+      ])
+      expect(result.compiled).toBe(0)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a fence that imports from #src fails',
+    () => {
+      const guidesRoot = guidesFixture({
+        '02-the-model/defining-a-model.md': page(
+          '```ts file=src/models/book.ts',
+          "import { BaseModel } from '#src/mcp/models/base-model.js'",
+          '',
+          'export class Book extends BaseModel {}',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:2 .*#src/)
+      ])
+      expect(result.compiled).toBe(0)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a property fragment on its own does not count as compiled',
+    () => {
+      const guidesRoot = guidesFixture({
+        '04-tools/workflow-creation.md': page(
+          '```ts file=src/workflows/steps.ts',
+          'steps: [',
+          "  { order: 1, title: 'Find the book' }",
+          ']',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/04-tools\/workflow-creation\.md:2 TS7028 /)
+      ])
+      expect(result.compiled).toBe(0)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'a ts fence the parser cannot read fails the check instead of being skipped',
+    () => {
+      const guidesRoot = guidesFixture({
+        '02-the-model/defining-a-model.md': page(
+          '1. Declare the model:',
+          '',
+          '   ```ts file=src/models/book.ts',
+          '   export class Book {}',
+          '   ```',
+          '',
+          '> ```ts file=src/models/author.ts',
+          '> export class Author {}',
+          '> ```',
+          '',
+          '```tsx file=src/views/book.tsx',
+          'export const title = 1',
+          '```',
+          '',
+          '``` ts file=src/models/shelf.ts',
+          'export class Shelf {}',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:3 .*cannot read/),
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:7 .*cannot read/),
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:11 .*cannot read/),
+        expect.stringMatching(/^docs\/guides\/02-the-model\/defining-a-model\.md:15 .*cannot read/)
+      ])
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
     'every ts fence in docs/guides compiles or is marked',
     () => {
       const result = checkGuideFences({ guidesRoot: path.resolve('docs/guides') })

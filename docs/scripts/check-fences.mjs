@@ -13,9 +13,18 @@
 //
 //   docs/guides/02-the-model/defining-a-model.md:12 TS2305 Module '…' has no exported member 'BookModel'.
 //
-// A fence that cannot stand alone carries `check=skip reason=<reason>` and is
-// not compiled; the reasons are SKIP_REASONS. The site's renderer and
-// dualize.mjs read only `file=`, so the marker changes nothing a reader sees.
+// A fence that leans only on names a scaffolded project owns, such as
+// `MODEL_CLASSES` or `toolRegistry`, carries `check=scaffold` and is compiled
+// with scaffold-names.d.ts in scope, which declares those names as the
+// scaffold's templates type them. A fence that cannot stand alone carries
+// `check=skip reason=<reason>` and is not compiled; the reasons are
+// SKIP_REASONS. The site's renderer and dualize.mjs read only `file=`, so
+// neither marker changes anything a reader sees.
+//
+// The check is no more lenient than a reader's project: a bare import
+// resolves only for the package itself, Node's built-ins and READER_PACKAGES;
+// an import of `#src/` fails; a property on its own is not a labelled
+// statement; and a `ts` fence the parser cannot read fails.
 //
 // Usage:
 //   node docs/scripts/check-fences.mjs                       # every guide
@@ -27,6 +36,7 @@
 // The convention is stated in docs/README.md, beside the pairing convention.
 
 import { readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -39,11 +49,14 @@ const DEFAULT_GUIDES_ROOT = join(REPO_ROOT, 'docs', 'guides')
 
 // The compiler options of a project scaffolded by `@mcp-rune/create`, the
 // `tsconfig.json` of both templates (`simple` and `advanced`) in the
-// mcp-rune-cli repository, with the two settings a fence needs on top:
+// mcp-rune-cli repository, with three settings a fence needs on top:
 // `moduleDetection: 'force'` makes a fence with no import or export a module
 // of its own rather than a script sharing one global scope with every other
-// fence, and `types: ['node']` names the one `@types` package a scaffold
-// installs, which its TypeScript 5 loads by default and TypeScript 6 does not.
+// fence; `types: ['node']` names the one `@types` package a scaffold
+// installs, which its TypeScript 5 loads by default and TypeScript 6 does
+// not; and `allowUnusedLabels: false` refuses a property on its own, such as
+// `steps: [...]`, which would otherwise parse as a labelled statement. The
+// check compiles with this repository's TypeScript; a scaffold pins its own.
 const SCAFFOLD_COMPILER_OPTIONS = {
   target: 'ES2022',
   module: 'NodeNext',
@@ -55,15 +68,36 @@ const SCAFFOLD_COMPILER_OPTIONS = {
   resolveJsonModule: true,
   isolatedModules: true,
   moduleDetection: 'force',
-  types: ['node']
+  types: ['node'],
+  allowUnusedLabels: false
 }
+
+// The packages other than mcp-rune and Node's built-ins a guide may import,
+// each one a reader's project has:
+//   pg                        — the Postgres driver the database pages tell the reader to install
+//   vitest                    — the test runner of a scaffolded project, in its devDependencies
+//   @modelcontextprotocol/client — the MCP client a scaffold with apps lists in its devDependencies
+//   zod                       — the schema library of a tool's input schema; a reader has it as
+//                               a dependency of @mcp-rune/mcp-rune, not of the project itself
+//   @modelcontextprotocol/ext-apps — the MCP Apps helpers of a custom view; also reached only as a
+//                               dependency of @mcp-rune/mcp-rune
+const READER_PACKAGES = new Set([
+  'pg',
+  'vitest',
+  '@modelcontextprotocol/client',
+  'zod',
+  '@modelcontextprotocol/ext-apps'
+])
+
+// The names a scaffolded project owns, for a fence that says `check=scaffold`.
+const SCAFFOLD_NAMES_FILE = join(HERE, 'scaffold-names.d.ts')
 
 // Why a fence is not compiled. Each is the right one when:
 //   member   — the fence is a class member or object property on its own
 //   elision  — the fence leaves part of its code out with `// ...`
 //   output   — the fence shows what the code prints or returns, not code
 //   shape    — the fence states a type or call shape for reading, not a file
-//   scaffold — the fence uses names the scaffold or an earlier step defines
+//   scaffold — the fence needs a file the scaffold does not have, or a name an earlier step defines
 export const SKIP_REASONS = ['member', 'elision', 'output', 'shape', 'scaffold']
 
 const TS_TAGS = new Set(['ts', 'typescript'])
@@ -102,13 +136,15 @@ function pageLabel(page) {
   return `docs/guides/${page.split(sep).join('/')}`
 }
 
-// The marker's verdict for one fence: compile it, skip it for a listed
-// reason, or fail it with the message that says what is wrong.
+// The marker's verdict for one fence: compile it, on its own or with the
+// scaffold's names, skip it for a listed reason, or fail it with the message
+// that says what is wrong.
 function markerVerdict(meta) {
   if (meta.check === undefined) return { compile: true }
+  if (meta.check === 'scaffold') return { compile: true, scaffold: true }
   if (meta.check !== 'skip') {
     return {
-      failure: `check=${meta.check} is not a marker: write check=skip reason=<${SKIP_REASONS.join('|')}>`
+      failure: `check=${meta.check} is not a marker: write check=scaffold or check=skip reason=<${SKIP_REASONS.join('|')}>`
     }
   }
   if (meta.reason === undefined) {
@@ -122,14 +158,45 @@ function markerVerdict(meta) {
   return { skip: meta.reason }
 }
 
+// A line that opens a `ts` fence the block parser does not read: indented,
+// as in a list, quoted, or opened with tildes. The parser reads a fence only
+// from the start of a line, so such a fence would be passed over.
+const UNREAD_TS_FENCE = /^(?:\s+|(?:>\s*)+)?(?:`{3,}|~{3,})\s*(?:ts|typescript|tsx)\b/
+
+// The opening line of every `ts` fence on the page that the block parser
+// cannot read, one-based: those UNREAD_TS_FENCE finds outside a block, a
+// fence tagged `tsx`, and a tag set apart from the backticks by a space.
+function unreadFenceLines(markdown, blocks) {
+  const insideBlock = new Set()
+  for (const block of blocks) {
+    for (let line = block.startLine; line <= block.endLine; line++) insideBlock.add(line)
+  }
+  const lines = markdown
+    .split('\n')
+    .flatMap((text, index) =>
+      !insideBlock.has(index) && UNREAD_TS_FENCE.test(text) ? [index] : []
+    )
+  for (const block of blocks) {
+    const spacedTag = block.lang === '' && /^(?:ts|typescript|tsx)\b/.test(block.meta)
+    if (block.lang === 'tsx' || spacedTag) lines.push(block.startLine)
+  }
+  return lines.sort((a, b) => a - b).map((line) => line + 1)
+}
+
 // Every `ts` fence of a page, each with its markdown lines (one-based) and
-// the path its `file=` gives it in the page's project. A path repeated on a
-// page is the same file shown again: the last fence stands at the path, and
-// each earlier one is compiled beside it under a name of its own. A marked
-// fence is not compiled, so it never takes the path from one that is.
+// the path its `file=` gives it in the page's project, and the lines of the
+// `ts` fences the parser cannot read. A path repeated on a page is the same
+// file shown again: the last fence stands at the path, and each earlier one
+// is compiled beside it under a name of its own. A fence marked
+// `check=skip` is not compiled, so it never takes the path from one that is.
 function readPageFences(guidesRoot, page) {
   const markdown = readFileSync(join(guidesRoot, page), 'utf8')
-  const fences = parseBlocks(markdown)
+  const blocks = parseBlocks(markdown)
+  const unread = unreadFenceLines(markdown, blocks).map((fenceLine) => ({
+    page: pageLabel(page),
+    fenceLine
+  }))
+  const fences = blocks
     .filter((block) => TS_TAGS.has(block.lang))
     .map((block) => ({
       page: pageLabel(page),
@@ -142,8 +209,7 @@ function readPageFences(guidesRoot, page) {
   const projectDir = join(VIRTUAL_ROOT, page.replace(/\.md$/, ''))
   const lastIndexOfFile = new Map()
   fences.forEach((fence, index) => {
-    if (fence.meta.file && fence.meta.check === undefined)
-      lastIndexOfFile.set(fence.meta.file, index)
+    if (fence.meta.file && fence.meta.check !== 'skip') lastIndexOfFile.set(fence.meta.file, index)
   })
   fences.forEach((fence, index) => {
     const file = fence.meta.file
@@ -152,7 +218,7 @@ function readPageFences(guidesRoot, page) {
       lastIndexOfFile.get(file) === index ? file : file.replace(TS_FILE, `.earlier-${index}.$1`)
     fence.projectPath = join(projectDir, path)
   })
-  return fences
+  return { fences, unread }
 }
 
 // ── One program over every page ────────────────────────────────────
@@ -214,6 +280,56 @@ function fenceDiagnostic(fence, sourceFile, diagnostic) {
   return { page: fence.page, line, code, message, text: `${fence.page}:${line} ${code} ${message}` }
 }
 
+// The module specifiers a fence imports from, each with the node that names
+// it: import and export declarations, `import()` calls and `import()` types.
+function importedSpecifiers(sourceFile) {
+  const specifiers = []
+  const visit = (node) => {
+    const specifier =
+      ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) ||
+      (ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments[0]) ||
+      (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && node.argument.literal)
+    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier)
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return specifiers
+}
+
+// Why a reader's project could not import the specifier, or null when it
+// could: a relative path, Node's built-ins, the package itself and
+// READER_PACKAGES resolve; `#src/` and every other package do not.
+function importRefusal(specifier, packageName) {
+  if (specifier.startsWith('.') || isBuiltin(specifier)) return null
+  if (specifier.startsWith('#src/')) {
+    return `imports '${specifier}': #src/ resolves only inside this repository, a reader imports '${packageName}' and its subpaths`
+  }
+  const parts = specifier.split('/')
+  const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
+  if (name === packageName || READER_PACKAGES.has(name)) return null
+  return `imports '${name}', which is not a package a reader's project has: add it to READER_PACKAGES in docs/scripts/check-fences.mjs only if a page tells the reader to install it`
+}
+
+function importFailures(fence, sourceFile, packageName) {
+  return importedSpecifiers(sourceFile).flatMap((specifier) => {
+    const refusal = importRefusal(specifier.text, packageName)
+    if (!refusal) return []
+    const line =
+      fence.bodyLine + sourceFile.getLineAndCharacterOfPosition(specifier.getStart()).line
+    return [
+      {
+        page: fence.page,
+        line,
+        code: 'import',
+        message: refusal,
+        text: `${fence.page}:${line} ${refusal}`
+      }
+    ]
+  })
+}
+
 function markerFailure(fence, message) {
   return {
     page: fence.page,
@@ -236,20 +352,49 @@ function selectPages(guidesRoot, { guide, chapter }) {
   return pages
 }
 
+// One program over the given fences' files, with `extraRoots` beside them.
+function buildProgram(options, fences, extraRoots = []) {
+  const virtualFiles = new Map(fences.map((fence) => [fence.projectPath, `${fence.body}\n`]))
+  const program = ts.createProgram({
+    rootNames: [...virtualFiles.keys(), ...extraRoots],
+    options,
+    host: compilerHost(options, virtualFiles)
+  })
+  for (const diagnostic of [
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics()
+  ]) {
+    throw new Error(
+      `The compiler options are refused: TS${diagnostic.code} ${flatMessage(diagnostic)}`
+    )
+  }
+  return program
+}
+
 /**
  * Checks the `ts` fences of the guides under `guidesRoot`, of one page when
  * `guide` names its slug, of one chapter when `chapter` names its folder.
- * Returns the counts — `fences`, `compiled` (compiled with no diagnostic),
- * `marked` by reason and `markedTotal`, and `failing` (fences with at least
- * one failure) — and every failure, ordered by page and line.
+ * Returns the counts — `fences`, `compiled` (compiled on its own with no
+ * diagnostic), `compiledWithScaffold` (marked `check=scaffold` and compiled
+ * with the scaffold's names and no diagnostic), `marked` by reason and
+ * `markedTotal`, and `failing` (fences with at least one failure) — and
+ * every failure, ordered by page and line.
  */
 export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chapter } = {}) {
-  const fences = selectPages(guidesRoot, { guide, chapter }).flatMap((page) =>
+  const pages = selectPages(guidesRoot, { guide, chapter }).map((page) =>
     readPageFences(guidesRoot, page)
   )
+  const fences = pages.flatMap((page) => page.fences)
   const marked = {}
-  const failures = []
-  const failingFences = new Set()
+  const failures = pages.flatMap((page) =>
+    page.unread.map((fence) =>
+      markerFailure(
+        fence,
+        'a ts fence the check cannot read: open it at the start of a line, with three backticks and the tag ts right after them'
+      )
+    )
+  )
+  const failingFences = new Set(pages.flatMap((page) => page.unread))
   const compiledFences = []
 
   for (const fence of fences) {
@@ -269,39 +414,49 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
 
   if (compiledFences.length > 0) {
     const options = compilerOptions()
-    const virtualFiles = new Map(
-      compiledFences.map((fence) => [fence.projectPath, `${fence.body}\n`])
+    const { name: packageName } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'))
+    // A fence on its own is compiled without the scaffold's names; a fence
+    // marked check=scaffold is compiled in a second program that holds every
+    // compiled fence of its page, so it still reaches its siblings, and the
+    // declarations of scaffold-names.d.ts.
+    const programOf = new Map()
+    const ownProgram = buildProgram(options, compiledFences)
+    const scaffoldPages = new Set(
+      compiledFences.filter((f) => f.meta.check === 'scaffold').map((f) => f.page)
     )
-    const program = ts.createProgram({
-      rootNames: [...virtualFiles.keys()],
-      options,
-      host: compilerHost(options, virtualFiles)
-    })
-    for (const diagnostic of [
-      ...program.getOptionsDiagnostics(),
-      ...program.getGlobalDiagnostics()
-    ]) {
-      throw new Error(
-        `The compiler options are refused: TS${diagnostic.code} ${flatMessage(diagnostic)}`
-      )
+    const scaffoldProgram =
+      scaffoldPages.size > 0
+        ? buildProgram(
+            options,
+            compiledFences.filter((fence) => scaffoldPages.has(fence.page)),
+            [SCAFFOLD_NAMES_FILE]
+          )
+        : null
+    for (const fence of compiledFences) {
+      programOf.set(fence, fence.meta.check === 'scaffold' ? scaffoldProgram : ownProgram)
     }
     for (const fence of compiledFences) {
+      const program = programOf.get(fence)
       const sourceFile = program.getSourceFile(fence.projectPath)
-      const diagnostics = [
-        ...program.getSyntacticDiagnostics(sourceFile),
-        ...program.getSemanticDiagnostics(sourceFile)
+      const fenceFailures = [
+        ...importFailures(fence, sourceFile, packageName),
+        ...[
+          ...program.getSyntacticDiagnostics(sourceFile),
+          ...program.getSemanticDiagnostics(sourceFile)
+        ].map((diagnostic) => fenceDiagnostic(fence, sourceFile, diagnostic))
       ]
-      for (const diagnostic of diagnostics)
-        failures.push(fenceDiagnostic(fence, sourceFile, diagnostic))
-      if (diagnostics.length > 0) failingFences.add(fence)
+      failures.push(...fenceFailures)
+      if (fenceFailures.length > 0) failingFences.add(fence)
     }
   }
 
   failures.sort((a, b) => a.page.localeCompare(b.page) || a.line - b.line)
   const markedTotal = Object.values(marked).reduce((sum, count) => sum + count, 0)
+  const passing = compiledFences.filter((fence) => !failingFences.has(fence))
   return {
-    fences: fences.length,
-    compiled: compiledFences.filter((fence) => !failingFences.has(fence)).length,
+    fences: fences.length + pages.reduce((sum, page) => sum + page.unread.length, 0),
+    compiled: passing.filter((fence) => fence.meta.check !== 'scaffold').length,
+    compiledWithScaffold: passing.filter((fence) => fence.meta.check === 'scaffold').length,
     marked,
     markedTotal,
     failing: failingFences.size,
@@ -320,7 +475,7 @@ function summaryLine(result) {
   const byReason = SKIP_REASONS.map((reason) => `${reason} ${result.marked[reason] ?? 0}`).join(
     ', '
   )
-  return `${result.fences} fences: ${result.compiled} compiled, ${result.markedTotal} marked (${byReason}), ${result.failing} failing`
+  return `${result.fences} fences: ${result.compiled} compiled, ${result.compiledWithScaffold} compiled with the scaffold's names, ${result.markedTotal} marked (${byReason}), ${result.failing} failing`
 }
 
 function main() {

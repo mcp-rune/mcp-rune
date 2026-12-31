@@ -105,19 +105,39 @@ npm run docs:fences -- --guide=defining-a-model                      # one page,
 npm run docs:fences -- --chapter=06-the-three-layers-up-close        # one chapter, by its folder
 ```
 
-[`scripts/check-fences.mjs`](./scripts/check-fences.mjs) reads each page as the dualize tool does and makes the page one project: each `ts` fence is a file at its `file=` path, so a fence imports another fence of the same page by that path, as `./models/book.js`. A path repeated on a page is the same file shown again: the last fence stands at the path, and each earlier one is compiled beside it. Every page is compiled in one TypeScript program with the compiler options of a scaffolded project, and `@mcp-rune/mcp-rune` and its subpaths resolve to `src`, so the check needs no build and sees the working tree.
+[`scripts/check-fences.mjs`](./scripts/check-fences.mjs) reads each page as the dualize tool does and makes the page one project: each `ts` fence is a file at its `file=` path, so a fence imports another fence of the same page by that path, as `./models/book.js`. A path repeated on a page is the same file shown again: the last fence stands at the path, and each earlier one is compiled beside it. Every page is compiled in one TypeScript program with the compiler options of a scaffolded project, and `@mcp-rune/mcp-rune` and its subpaths resolve to `src`, so the check needs no build and sees the working tree. The check compiles with this repository's TypeScript, while a scaffolded project pins its own.
 
 A fence imports every name it uses. The check adds no import and no prelude, because the import is part of what a reader needs to copy.
+
+An import resolves as it would in a reader's project, and no further. A relative path resolves to a fence of the same page, and a bare import resolves only for `@mcp-rune/mcp-rune` and its subpaths, Node's built-ins, and the packages `READER_PACKAGES` in the script lists, each with the reason a reader has it. An import of `#src/` fails, since only this repository resolves it. A property on its own, such as `steps: [...]`, fails rather than passing as a labelled statement, and a `ts` fence the parser cannot read (indented in a list, quoted, tagged `tsx`, or with a space before its tag) fails at its line.
 
 Each failure is one line at the markdown line it comes from, with the compiler's code and message:
 
 ```text
 docs/guides/02-the-model/defining-a-model.md:12 TS2305 Module '"@mcp-rune/mcp-rune"' has no exported member 'BookModel'.
 
-236 fences: 230 compiled, 6 marked (member 2, elision 1, output 1, shape 1, scaffold 1), 0 failing
+<fences> fences: <own> compiled, <scaffold> compiled with the scaffold's names, <marked> marked (member <n>, elision <n>, output <n>, shape <n>, scaffold <n>), <failing> failing
 ```
 
-The last line counts the fences, those compiled with no diagnostic, those marked by reason, and those failing. The command exits 1 when any fence fails. Each fence is asked for its syntax and its type errors apart, so a syntax error in one fence hides nothing in another.
+The last line counts the fences, those compiled on their own with no diagnostic, those compiled with the scaffold's names, those marked by reason, and those failing. The command exits 1 when any fence fails. Each fence is asked for its syntax and its type errors apart, so a syntax error in one fence hides nothing in another.
+
+### A fence that leans on the scaffold
+
+A fence written into a file a scaffolded project already has, such as `src/config.ts`, uses names that file owns: `MODEL_CLASSES`, `toolRegistry`, `createApiClient`, `apiUrl`, `oauth`, `mcpConfig` and the registries. Such a fence says `check=scaffold` after its `file=`, and is compiled with [`scripts/scaffold-names.d.ts`](./scripts/scaffold-names.d.ts) in scope, which declares each of those names as the scaffold's templates type it. The file holds declarations only, so the fence still imports every package name it uses, and a wrong option passed to one of those names fails as it would in the reader's project. A fence without the marker never sees those names.
+
+````markdown
+```ts file=src/config.ts check=scaffold
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+
+export const toolRegistry = new ToolRegistry({
+  toolClasses: DATA_TOOL_CLASSES,
+  models: MODEL_CLASSES,
+  createApiClient
+})
+```
+````
+
+A name the scaffold's templates do not define is not declared there: a fence that needs a file the scaffold does not have is marked `check=skip reason=scaffold`.
 
 ### Marking a fence that cannot stand alone
 
@@ -139,13 +159,13 @@ The reason is one of five, and a marker with no reason or another one fails the 
 | `elision` | leaves part of its code out with `// ...`, so what remains is not a whole file |
 | `output` | shows what code prints, returns or renders, not code a reader writes |
 | `shape` | states a type or a call's shape for reading, such as a signature with no body |
-| `scaffold` | uses names the scaffolded project or an earlier step of the page defines, which the fence does not show |
+| `scaffold` | needs a file the scaffolded project does not have, or a name an earlier step of the page defines, which the fence does not show |
 
 The site's renderer and the dualize tool read only `file=`, so the marker changes nothing a reader sees. The marker lives on the `ts` half of a pair only, and the dualize tool keeps it there and leaves it off the `js` half it writes.
 
 ### The ceiling
 
-`__tests__/lint/guide-fences.spec.ts` runs the check over every guide in the unit suite, which the gate runs, and holds `SKIP_CEILING`, the number of marked fences. A change that marks more fences than the ceiling fails, and one that marks fewer fails with the number to lower it to, so the count of fences that are not compiled moves only in a diff.
+`__tests__/lint/guide-fences.spec.ts` runs the check over every guide in the unit suite, which the gate runs, and holds `SKIP_CEILING`, the number of fences marked `check=skip`; a fence marked `check=scaffold` is compiled, so it does not count. A change that marks more fences than the ceiling fails, and one that marks fewer fails with the number to lower it to, so the count of fences that are not compiled moves only in a diff.
 
 ---
 
