@@ -399,7 +399,7 @@ import { MODEL_CLASSES } from '../models/index.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
-  namespace: 'invoicing',
+  namespace: 'bookshelf',
   kinds: {
     currency: {
       label: 'Currency',
@@ -434,7 +434,7 @@ import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { MODEL_CLASSES } from '../models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
-  namespace: 'invoicing',
+  namespace: 'bookshelf',
   kinds: {
     currency: {
       label: 'Currency',
@@ -477,7 +477,7 @@ Inside the apps, a top-level custom kind like `currency` therefore:
 - **degrades to string semantics** (raw value display, passthrough input handling) when no hint exists, with a one-time console warning rather than a crashed cell or a dead form;
 - **keeps your full custom behavior on every server surface** — `validate_form`, form-schema generation, prompt summaries — regardless.
 
-When the form inputs should inherit a built-in's handling (number coercion for currency, say), declare the attribute as a `kind:format` narrowing instead — `invoice_total: { type: 'decimal', format: 'currency' }` with `kinds: { 'decimal:currency': { … } }`. The server applies your narrowed descriptor end-to-end; the iframe, which cannot see it, falls back to the base `decimal` kind for input handling and to your `render` hint for display. [The apps record](../../adr/apps.md) holds the full design.
+When the form inputs should inherit a built-in's handling (number coercion for currency, say), declare the attribute as a `kind:format` narrowing instead — `price: { type: 'decimal', format: 'currency' }` with `kinds: { 'decimal:currency': { … } }`. The server applies your narrowed descriptor end-to-end; the iframe, which cannot see it, falls back to the base `decimal` kind for input handling and to your `render` hint for display. [The apps record](../../adr/apps.md) holds the full design.
 
 ## Worked Example: DOM-Only Override
 
@@ -544,12 +544,13 @@ Same kind, eight call sites, one descriptor.
 
 ## Testing Custom Kinds
 
-Test the descriptor's pure functions directly:
+Test the descriptor's pure functions directly. A kind is registered when the registry that declares it is constructed, so a test imports the module that builds the registry, `src/registries/app-registry.ts` above, before it reads the kind:
 
-```ts file=examples/attribute-kinds-guide-09.ts check=skip reason=scaffold
+```ts file=test/currency-kind.test.ts check=scaffold
 import { getKind } from '@mcp-rune/mcp-rune/models'
 import { describe, expect, it } from 'vitest'
-import './kinds/currency.js' // ← side-effect import to register
+
+import '../src/registries/app-registry.js' // registers the kind
 
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
@@ -566,10 +567,10 @@ describe('currency kind', () => {
 })
 ```
 
-```js file=examples/attribute-kinds-guide-09.js
+```js file=test/currency-kind.test.js
 import { getKind } from '@mcp-rune/mcp-rune/models'
 import { describe, expect, it } from 'vitest'
-import './kinds/currency.js' // ← side-effect import to register
+import '../src/registries/app-registry.js' // registers the kind
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
     expect(getKind('currency').parse('$1,234.56')).toBe(1234.56)
@@ -585,9 +586,11 @@ describe('currency kind', () => {
 
 Round-trips:
 
-```ts file=test/currency-kind.test.ts
+```ts file=test/currency-round-trip.test.ts check=scaffold
 import { getKind } from '@mcp-rune/mcp-rune/models'
 import { expect, it } from 'vitest'
+
+import '../src/registries/app-registry.js' // registers the kind
 
 it('round-trips through input', () => {
   const k = getKind('currency')
@@ -599,9 +602,11 @@ it('round-trips through input', () => {
 })
 ```
 
-```js file=test/currency-kind.test.js
+```js file=test/currency-round-trip.test.js
 import { getKind } from '@mcp-rune/mcp-rune/models'
 import { expect, it } from 'vitest'
+
+import '../src/registries/app-registry.js' // registers the kind
 
 it('round-trips through input', () => {
   const k = getKind('currency')
