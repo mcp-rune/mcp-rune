@@ -155,6 +155,7 @@ ctx.registerTool({
   toolDescription: 'Returns the form HTML for review.',
   toolInputSchema: formApp.toolInputSchema,
   needsAuth: formApp.needsAuth,
+  requiredScopes: formApp.requiredScopes,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
@@ -173,6 +174,7 @@ ctx.registerTool({
   toolDescription: 'Returns the form HTML for review.',
   toolInputSchema: formApp.toolInputSchema,
   needsAuth: formApp.needsAuth,
+  requiredScopes: formApp.requiredScopes,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
@@ -183,7 +185,7 @@ ctx.registerTool({
 })
 ```
 
-A view draws a form only from a result that carries the form's schema, as `new_model_app` answers it. A result of plain text is read as an error, and the view shows it in place of the form, so a handler that reuses a form view answers a payload of that shape.
+A view draws a form only from a result that carries the form's schema, as `new_model_app` answers it. A result of plain text is read as an error, and the view shows it in place of the form, so a handler that reuses a form view answers a payload of that shape. A tool that reuses an app's handler keeps that app's `requiredScopes`, as the example copies them, so a caller needs the same scopes for both.
 
 ### `getApp(toolName)`
 
@@ -219,10 +221,12 @@ import type { ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
 // worked example below shows, so consumers can import it.
 import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
 
-export const producer: ToolFlowExtension = {
-  register(ctx) {
-    // Built once, with the extension.
-    ctx.provideContext(APPROVAL_STORE_KEY, new ApprovalStore())
+// The store is built at the composition root and handed in; `register` only provides it.
+export function producer(store: ApprovalStore): ToolFlowExtension {
+  return {
+    register(ctx) {
+      ctx.provideContext(APPROVAL_STORE_KEY, store)
+    }
   }
 }
 
@@ -240,10 +244,12 @@ export const consumer: Pick<AppDefinition, 'handleToolCall'> = {
 // The key is defined and exported at the producer site, with the store, as the
 // worked example below shows, so consumers can import it.
 import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
-export const producer = {
-  register(ctx) {
-    // Built once, with the extension.
-    ctx.provideContext(APPROVAL_STORE_KEY, new ApprovalStore())
+// The store is built at the composition root and handed in; `register` only provides it.
+export function producer(store) {
+  return {
+    register(ctx) {
+      ctx.provideContext(APPROVAL_STORE_KEY, store)
+    }
   }
 }
 // Any app tool on the server reads it from the context its handler receives.
@@ -286,7 +292,7 @@ The code below imports `zod`, which a scaffolded project does not install. Add i
 npm install "zod@^4.4.2"
 ```
 
-A custom extension that stages what a form collects when the user clicks Done and holds it until a reviewer decides. It builds on nothing but the package. The store keeps what was staged, each entry under the principal that staged it, and mints the id the model polls with:
+The `provideContext` example above is the short form of this extension's `register`: it provides the same store under the same key, so a server registers one of the two. A custom extension that stages what a form collects when the user clicks Done and holds it until a reviewer decides. It builds on nothing but the package. The store keeps what was staged, each entry under the principal that staged it, and mints the id the model polls with:
 
 ```ts file=src/extensions/approval-store.ts
 import { randomUUID } from 'node:crypto'
