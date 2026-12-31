@@ -167,6 +167,11 @@ test('a failed fetch restores the filters that were showing', async () => {
   expect(view.document.getElementById('filter-count-badge')!.textContent).toBe('1')
   expect(cells(view)).toEqual(['Dune', 'Hyperion'])
   expect(view.document.querySelector('[aria-busy="true"]')).toBeNull()
+  // Reopened, the popover shows the filter that was applied. On the base this
+  // line was red here and green in Chrome: the popover marked the option
+  // `selected` before appending it, which happy-dom drops and a browser
+  // keeps. It now sets the select's value once every option is in, which
+  // both keep, so the line holds in either.
   fireEvent.click(filters)
   expect((screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement).value).toBe(
     'reading'
@@ -272,13 +277,19 @@ test('an error after a good result disables the actions that depended on it', as
 test.each([
   [
     'pick-model-app',
-    { model: 'book', searchFields: ['title'], results: [], limit: 5 },
+    { model: 'book', searchFields: ['title'], results: [{ id: 1, display: 'Dune' }], limit: 5 },
     'Search Books'
   ],
-  ['multi-pick-model-app', { model: 'book', records: books('Dune'), total: 1 }, 'Select Books']
+  [
+    'multi-pick-model-app',
+    { model: 'book', records: [{ id: '1', display: 'Dune' }], total: 1 },
+    'Select Books'
+  ]
 ])('%s leaves focus where it was when its result arrives', async (app, payload, heading) => {
   const { view, screen } = await render(app, payload)
   await screen.findByRole('heading', { name: heading })
+  // The result is drawn: the view did not stop before reaching a focus call.
+  await screen.findByRole('checkbox', { name: 'Select Dune' })
   expect(view.document.activeElement).toBe(view.document.body)
 })
 
@@ -383,6 +394,19 @@ describe('opening a row in the find view', () => {
 
 // ─── Busy, recovered and redrawn ────────────────────────────────────────────
 
+test('a list is marked busy while its fetch is in flight', async () => {
+  const host = heldHost()
+  const { view, screen } = await render('find-model-app', FIND, host.callTool)
+  await screen.findByRole('cell', { name: 'Dune' })
+  fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+  await waitFor(() => expect(host.calls).toHaveLength(1))
+  const table = view.document.getElementById('table-container')!
+  expect(table.getAttribute('aria-busy')).toBe('true')
+  host.calls[0]!.answer(jsonResult(FIND))
+  await settle()
+  expect(table.getAttribute('aria-busy')).toBeNull()
+})
+
 describe('a good result after an error enables the actions again', () => {
   test('in the find view', async () => {
     const { view, screen } = await render('find-model-app', FIND)
@@ -475,4 +499,16 @@ describe('a host that changes its locale or time zone', () => {
     )
     expect(screen.getByRole('cell', { name: '02.03.2024, 08:30' })).toBeTruthy()
   })
+})
+
+test('a rating is read as the stars it shows', async () => {
+  const { screen } = await render('find-model-app', {
+    ...FIND,
+    schema: {
+      ...SCHEMA,
+      columns: [...SCHEMA.columns, { name: 'rating', label: 'Rating', kind: 'rating', max: 5 }]
+    },
+    records: [{ id: '1', title: 'Dune', rating: 4 }]
+  })
+  expect(await screen.findByRole('img', { name: '4 of 5' })).toBeTruthy()
 })
