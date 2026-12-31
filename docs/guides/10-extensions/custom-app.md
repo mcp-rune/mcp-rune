@@ -31,17 +31,19 @@ For the protocol-level deep dive — how iframe communication works, message ord
 ## `AppDefinition` Shape
 
 ```ts file=src/app-definition.ts
-import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+import type { AppDefinition, AppToolContext } from '@mcp-rune/mcp-rune/apps'
+
+type AppVisibility = 'model' | 'app'
 
 interface AppDefinition {
   name: string // unique identifier
   description: string // shown to the LLM
-  resourceUri?: string // ui://<namespace>/<app> where the iframe HTML lives
+  resourceUri?: string // ui://<namespace>/<app> where the iframe HTML lives; any other scheme is refused
   toolName?: string // MCP tool that opens the app
   toolDescription?: string
   toolInputSchema?: Record<string, unknown> // Zod-flavored input schema
   needsAuth?: boolean // requires an authenticated request
-  visibility?: string[] // optional visibility filter
+  visibility?: AppVisibility[] // who the tool is for; default ['model', 'app']
   searchGroups?: string[] // search groups the handler searches; the ToolRegistry must route each
   annotations?: {
     // MCP tool annotations
@@ -50,7 +52,7 @@ interface AppDefinition {
     idempotentHint?: boolean
     openWorldHint?: boolean
   }
-  handleToolCall?(args, context): Promise<ToolResult> // server-side handler
+  handleToolCall?(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult> // server-side handler
   getHtml?(): string // HTML for the iframe
 }
 ```
@@ -70,20 +72,22 @@ interface AppDefinition {
  * @typedef {Object} AppDefinition
  * @property {string} name              unique identifier
  * @property {string} description       shown to the LLM
- * @property {string} [resourceUri]     `ui://<namespace>/<app>` where the iframe HTML lives
+ * @property {string} [resourceUri]     `ui://<namespace>/<app>` where the iframe HTML lives; any other scheme is refused
  * @property {string} [toolName]        MCP tool that opens the app
  * @property {string} [toolDescription]
  * @property {Object} [toolInputSchema] Zod-flavored input schema
  * @property {boolean} [needsAuth]      requires an authenticated request
- * @property {string[]} [visibility]    optional visibility filter
+ * @property {Array<'model' | 'app'>} [visibility] who the tool is for; default ['model', 'app']
  * @property {string[]} [searchGroups]  search groups the handler searches; the ToolRegistry must route each
  * @property {AppAnnotations} [annotations]
- * @property {(args: Object, context: Object) => Promise<ToolResult>} [handleToolCall]
+ * @property {(args: Object, context: AppToolContext) => Promise<ToolResult>} [handleToolCall]
  * @property {() => string} [getHtml]   HTML for the iframe
  */
 ```
 
 Every field is optional except `name` and `description`. What you populate determines which category your app falls into.
+
+`context` is an `AppToolContext`, exported from `@mcp-rune/mcp-rune/apps`: the `dataLayer` an app with `needsAuth: true` gets, `rendersViews`, `principal`, the `selectionStore` and `formDataStore`, `formSubmitMode`, `modelLayer` and `analysisLayer`, and any value a tool-flow extension provides under its own key. Every field may be absent, so a handler checks for what it reads. `visibility: ['app']` keeps a tool out of the model's list where the host renders views; a call to it is served whatever the request declares, since a host may leave the Apps extension off a call it proxies for a view. Declare `annotations` truthfully: a tool that stores or changes anything is `readOnlyHint: false`, and one with no hints is listed with the MCP defaults, not read-only and destructive. Give it a `title` too, or the host shows its `name`.
 
 A handler that searches a group through `context.dataLayer.groupSearchNormalized` names that group in `searchGroups`. The group is routed by the `ToolRegistry`'s `searchGroups`, so declare it there; start-up validation in `createServer` checks every group an app names against them and refuses the configuration, naming the group, when one is missing.
 
@@ -252,7 +256,8 @@ export function createBookingCalendarApp(): AppDefinition {
     getHtml: loadHtml,
     async handleToolCall(args, context) {
       const month = (args as { month: string }).month
-      const { records } = await context.dataLayer.listNormalized('booking', { month })
+      // needsAuth: true is what hands the call its data layer.
+      const { records } = await context.dataLayer!.listNormalized('booking', { month })
       return {
         content: [{ type: 'text', text: `Loaded ${records.length} bookings for ${month}` }],
         _meta: { 'mcp-rune/payload': { records, month } }
@@ -337,29 +342,17 @@ Build the page into one file the way the framework builds its own:
    - `styles.css` — your styles.
 2. Add a `vite.config.js` mirroring `src/mcp/apps/vite.config.js`. Use `viteSingleFile()` so the output is one self-contained `.html`.
 3. Build into `your-server/apps/dist/booking-calendar.html`.
-4. In your `AppDefinition`, read the file at server startup:
+4. In your `AppDefinition`, read the file with `createHtmlLoader`, which reads it on the first call and keeps it for the life of the process. It takes an absolute path or a `file:` URL, so the file is found beside your code wherever the server is started:
 
 ```ts file=src/load-html.ts
-import fs from 'node:fs'
-import path from 'node:path'
+import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 
-const HTML_PATH = path.resolve(import.meta.dirname, 'dist/booking-calendar.html')
-let _cached: string | null = null
-export function loadHtml(): string {
-  if (!_cached) _cached = fs.readFileSync(HTML_PATH, 'utf-8')
-  return _cached
-}
+export const loadHtml = createHtmlLoader(new URL('./dist/booking-calendar.html', import.meta.url))
 ```
 
 ```js file=src/load-html.js
-import fs from 'node:fs'
-import path from 'node:path'
-const HTML_PATH = path.resolve(import.meta.dirname, 'dist/booking-calendar.html')
-let _cached = null
-export function loadHtml() {
-  if (!_cached) _cached = fs.readFileSync(HTML_PATH, 'utf-8')
-  return _cached
-}
+import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
+export const loadHtml = createHtmlLoader(new URL('./dist/booking-calendar.html', import.meta.url))
 ```
 
 The framework's `index.html` files load nothing from the network: the bundle inlines every script and stylesheet, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps.md#hosts-with-and-without-views)).
@@ -485,17 +478,17 @@ Test the server-side handler with vitest, using a stub `DataLayer`:
 
 ```ts file=src/app.ts
 import { describe, expect, it } from 'vitest'
+import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
 import { createBookingCalendarApp } from '../src/apps/booking-calendar'
 
 describe('booking-calendar app', () => {
   it('returns records under mcp-rune/payload in _meta', async () => {
     const app = createBookingCalendarApp()
-    const result = await app.handleToolCall!(
-      { month: '2026-05' },
-      {
-        dataLayer: { listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] }) }
-      }
-    )
+    // A stub of the one method the handler calls, cast to the whole interface.
+    const dataLayer = {
+      listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] })
+    } as unknown as DataLayer
+    const result = await app.handleToolCall!({ month: '2026-05' }, { dataLayer })
     expect(result._meta?.['mcp-rune/payload']).toMatchObject({
       month: '2026-05',
       records: [{ id: '1', date: '2026-05-12' }]
@@ -510,12 +503,10 @@ import { createBookingCalendarApp } from '../src/apps/booking-calendar'
 describe('booking-calendar app', () => {
   it('returns records under mcp-rune/payload in _meta', async () => {
     const app = createBookingCalendarApp()
-    const result = await app.handleToolCall(
-      { month: '2026-05' },
-      {
-        dataLayer: { listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] }) }
-      }
-    )
+    const dataLayer = {
+      listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] })
+    }
+    const result = await app.handleToolCall({ month: '2026-05' }, { dataLayer })
     expect(result._meta?.['mcp-rune/payload']).toMatchObject({
       month: '2026-05',
       records: [{ id: '1', date: '2026-05-12' }]

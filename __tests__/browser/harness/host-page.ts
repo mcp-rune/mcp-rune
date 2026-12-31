@@ -13,6 +13,9 @@
  * the tool input and the tool's result. Every tool call the view makes is
  * forwarded to the server and recorded, as are its context updates, its
  * messages and its size changes, which also set the iframe's height.
+ * Opened with `proxyWithoutApps`, it forwards the view's calls through a
+ * second client that declares no Apps extension, as a host may whose
+ * proxied calls carry no capabilities of their own.
  *
  * Tests drive it through `window.mcpHost`. Opened with `?tool=<name>` and,
  * optionally, `&args=<json>` and `&theme=dark`, it opens that app itself, for
@@ -69,6 +72,12 @@ export interface OpenOptions {
   cancel?: string
   /** Answer the view's `ui/initialize` with an error, as a host that cannot serve it does, and send nothing more. */
   refuseInitialize?: boolean
+  /**
+   * Forward the view's own tool calls through a client that declares no
+   * Apps extension, as a host may whose proxied calls declare nothing; the
+   * model's call that opens the app still declares it.
+   */
+  proxyWithoutApps?: boolean
 }
 
 export interface McpHost {
@@ -100,17 +109,26 @@ const APPS_EXTENSION = {
 }
 
 let connected: Promise<Client> | undefined
+let connectedWithoutApps: Promise<Client> | undefined
+
+async function connectClient(declaresApps: boolean): Promise<Client> {
+  const mcp = new Client(HOST_INFO, {
+    versionNegotiation: { mode: { pin: REVISION } },
+    capabilities: declaresApps ? { extensions: APPS_EXTENSION } : {}
+  })
+  await mcp.connect(new StreamableHTTPClientTransport(new URL('/mcp', location.href)))
+  return mcp
+}
 
 function client(): Promise<Client> {
-  connected ??= (async () => {
-    const mcp = new Client(HOST_INFO, {
-      versionNegotiation: { mode: { pin: REVISION } },
-      capabilities: { extensions: APPS_EXTENSION }
-    })
-    await mcp.connect(new StreamableHTTPClientTransport(new URL('/mcp', location.href)))
-    return mcp
-  })()
+  connected ??= connectClient(true)
   return connected
+}
+
+/** A client of the same host that declares no Apps extension on its requests. */
+function clientWithoutApps(): Promise<Client> {
+  connectedWithoutApps ??= connectClient(false)
+  return connectedWithoutApps
 }
 
 const held = new Map<string, Promise<void>>()
@@ -181,7 +199,7 @@ async function serveView(uri: string, html: string, ui: McpUiResourceMeta): Prom
 async function open(
   tool: string,
   args: Record<string, unknown>,
-  { hostContext, cancel, refuseInitialize = false }: OpenOptions = {}
+  { hostContext, cancel, refuseInitialize = false, proxyWithoutApps = false }: OpenOptions = {}
 ): Promise<void> {
   unmount()
   record.toolCalls = []
@@ -193,6 +211,7 @@ async function open(
   delete record.appCapabilities
 
   const mcp = await client()
+  const proxy = proxyWithoutApps ? await clientWithoutApps() : mcp
   const { tools } = await mcp.listTools()
   const listed = tools.find((candidate) => candidate.name === tool)
   const resourceUri = (listed?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri
@@ -230,7 +249,7 @@ async function open(
   appBridge.oncalltool = async (params) => {
     record.toolCalls.push({ name: params.name, arguments: params.arguments ?? {} })
     await held.get(params.name)
-    return recordResult(params.name, await mcp.callTool(params)) as Awaited<
+    return recordResult(params.name, await proxy.callTool(params)) as Awaited<
       ReturnType<NonNullable<AppBridge['oncalltool']>>
     >
   }

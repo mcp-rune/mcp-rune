@@ -13,12 +13,12 @@ import { z } from 'zod'
 import type { Built, MultiPickPayload } from '#src/mcp/apps/app-payloads.js'
 import { MULTI_PICK_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import {
-  appResponseMeta,
   extractIds,
   formatAppSummary,
+  viewResult,
   withSummary
 } from '#src/mcp/apps/lib/format-summary.js'
-import { appError } from '#src/mcp/apps/lib/helpers.js'
+import { pickerRow, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import {
   getSearchConfig,
@@ -32,7 +32,6 @@ import { appView } from '../lib/app-view.js'
 
 const MAX_RECORDS = 200
 const view = appView('multi-pick-model-app')
-const getHtml = view.getHtml
 
 interface MultiSelectOptions {
   modelClasses: Record<string, AppModelClass>
@@ -55,16 +54,18 @@ export function createMultiPickModelApp({
 
   if (modelNames.length === 0) return []
 
-  const resourceUri = view.resourceUri(namespace)
+  const served = view.served(namespace)
+  const { resourceUri, getHtml } = served
 
   const multiSelectTool = {
-    resourceUri,
+    ...served,
     toolName: 'multi_pick_model_app',
     needsAuth: true,
     name: 'Multi-Pick Records',
     description: 'Browse and select records from a complete list',
+    // It reads: what the user picks is stored by its select tool, which writes.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Open a picker to browse and select records from scratch. ` +
@@ -86,7 +87,7 @@ export function createMultiPickModelApp({
       const { model } = args as { model?: string }
 
       if (!model || !eligible[model]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = eligible[model]!
@@ -100,14 +101,7 @@ export function createMultiPickModelApp({
           undefined,
           { page: 1, perPage: MAX_RECORDS }
         )
-        records = rawRecords.map((record) => {
-          const instance = new ModelClass(record)
-          return {
-            id: record.id,
-            display: instance.displayValue,
-            ...instance.lookupFields
-          }
-        })
+        records = rawRecords.map((record) => pickerRow(ModelClass, record))
         total = pagination.total ?? 0
       }
       total = Math.max(total, records.length)
@@ -122,14 +116,12 @@ export function createMultiPickModelApp({
         viewContext:
           'The user checks records and sends them; when they refer to what they picked, call get_selection to read the stored IDs.'
       })
-      return {
-        content: [{ type: 'text', text: summary }],
-        structuredContent: { model, records, total, summary } satisfies Built<MultiPickPayload>,
-        ...appResponseMeta(summary, rendersViews)
-      }
-    },
-
-    getHtml
+      return viewResult(
+        summary,
+        { model, records, total, summary } satisfies Built<MultiPickPayload>,
+        rendersViews
+      )
+    }
   }
 
   const selectionTools = createSelectionTools(

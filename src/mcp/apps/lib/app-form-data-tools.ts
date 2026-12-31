@@ -25,17 +25,27 @@ import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppFormDataInput } from './app-form-data-store.js'
 import type { AppToolContext } from './app-shared-entities.js'
+import { StoreBoundError } from './principal-entries.js'
+import type { AppVisibility } from './registry.js'
+import { boundError } from './selection-tools.js'
 
 interface AppToolDefinition {
   resourceUri?: string
   toolName: string
   needsAuth: boolean
-  visibility: string[]
+  visibility: AppVisibility[]
   name: string
+  title: string
   description: string
   toolDescription: string
   listedWithoutViews?: boolean
   toolInputSchema: Record<string, z.ZodTypeAny>
+  annotations: {
+    readOnlyHint: boolean
+    destructiveHint?: boolean
+    idempotentHint: boolean
+    openWorldHint: boolean
+  }
   handleToolCall(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   getHtml?: () => string
 }
@@ -62,6 +72,14 @@ export function createAppFormDataTools(
     visibility: ['app'],
     name: 'Collect Form Data',
     description: 'Store form data collected by the interactive form',
+    title: 'Collect Form Data',
+    // It writes: each call stores the fields under a new formDataId, and only adds.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false
+    },
 
     toolDescription:
       'Save form field values collected by the interactive form UI, and answer their formDataId. ' +
@@ -79,7 +97,13 @@ export function createAppFormDataTools(
     ) {
       if (!formDataStore) return noFormDataStore()
 
-      const entry = await formDataStore.set(principal, args as unknown as AppFormDataInput)
+      let entry
+      try {
+        entry = await formDataStore.set(principal, args as unknown as AppFormDataInput)
+      } catch (err) {
+        if (err instanceof StoreBoundError) return boundError(err)
+        throw err
+      }
       const fieldCount = Object.keys(entry.fields).length
       return {
         content: [
@@ -108,6 +132,8 @@ export function createAppFormDataTools(
     listedWithoutViews: false,
     name: 'Get Form Data',
     description: 'Retrieve form data collected by the interactive form',
+    title: 'Get Form Data',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 
     toolDescription:
       'Retrieve field values collected by the interactive form. ' +

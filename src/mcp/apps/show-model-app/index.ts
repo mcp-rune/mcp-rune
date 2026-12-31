@@ -16,8 +16,8 @@ import type { Built, ShowPayload } from '#src/mcp/apps/app-payloads.js'
 import { SHOW_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
-import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { appError, errorMeta } from '#src/mcp/apps/lib/helpers.js'
+import { formatAppSummary, viewResult, withSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError, errorMeta, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
@@ -111,13 +111,12 @@ export function createShowModelApp({
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
 
   return {
-    resourceUri: view.resourceUri(namespace),
+    ...view.served(namespace),
     toolName: 'show_model_app',
     needsAuth: true,
     name: 'Show Record',
     description: 'Read-only detail cards for viewing one or more records',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to view one or more specific records as detail cards in an interactive MCP App. ` +
@@ -154,7 +153,7 @@ export function createShowModelApp({
       let ids = args.ids as string[] | undefined
 
       if (!model || !modelClasses[model as string]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       if ((!ids || ids.length === 0) && args.selectionId) {
@@ -172,11 +171,10 @@ export function createShowModelApp({
         )
       }
 
-      const ModelClass = modelClasses[model as string]!
-      const PromptClass = (promptClasses as Record<string, unknown> | undefined)?.[model as string]
       const schema = generateDetailSchema(
-        ModelClass,
-        PromptClass as Record<string, unknown> | undefined
+        modelClasses[model as string]!,
+        (promptClasses as Record<string, unknown> | undefined)?.[model as string] as
+          Record<string, unknown> | undefined
       )
 
       // Cap at MAX_RECORDS
@@ -228,13 +226,11 @@ export function createShowModelApp({
         rendersViews
       })
 
-      return {
-        content: [{ type: 'text', text: summary }],
-        structuredContent: { ...response, summary } satisfies Built<ShowPayload>,
-        ...appResponseMeta(summary, rendersViews)
-      }
-    },
-
-    getHtml: view.getHtml
+      return viewResult(
+        summary,
+        { ...response, summary } satisfies Built<ShowPayload>,
+        rendersViews
+      )
+    }
   }
 }
