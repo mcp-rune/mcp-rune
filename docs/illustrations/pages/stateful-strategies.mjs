@@ -198,4 +198,3 @@ function buildProgressionFigure() {
 }
 
 export const progression = buildProgressionFigure()
-export default progression

@@ -6,9 +6,9 @@ describe('lib/mcp/tools/data/list-models-tool', () => {
   describe('description composition', () => {
     it('should include serverContext scope in description', () => {
       const tool = new ListModelsTool({
-        serverContext: { name: 'Engineer' }
+        serverContext: { name: 'Bookshelf' }
       })
-      expect(tool.baseDescription).toContain('Engineer')
+      expect(tool.baseDescription).toContain('Bookshelf')
     })
   })
 

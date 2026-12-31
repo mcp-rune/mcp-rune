@@ -120,4 +120,3 @@ function buildScopeFigure() {
 }
 
 export const scope = buildScopeFigure()
-export default scope

@@ -138,7 +138,7 @@ describe('lib/services/logger', () => {
         path: '/mcp',
         statusCode: 200,
         duration: '576ms',
-        app: 'engineer-mcp'
+        app: 'bookshelf-mcp'
       })
 
       // info-level lines no longer emit a `INFO` word (Astro-style: only
@@ -228,11 +228,11 @@ describe('lib/services/logger', () => {
       // even when service / requestId / level are all absent.
       const result = formatter({
         level: 'info',
-        message: '[Sentry] Initialized for engineer-mcp@4.3.3',
+        message: '[Sentry] Initialized for bookshelf-mcp@4.3.3',
         timestamp: '2026-04-26 16:25:01.123'
       })
 
-      expect(result).toBe('2026-04-26 16:25:01.123 [Sentry] Initialized for engineer-mcp@4.3.3')
+      expect(result).toBe('2026-04-26 16:25:01.123 [Sentry] Initialized for bookshelf-mcp@4.3.3')
       expect(result).not.toMatch(/ {2,}\[Sentry]/)
     })
 
@@ -587,13 +587,13 @@ describe('lib/services/logger', () => {
     })
 
     it('rebuilds transports in place (clear + re-add) without touching defaultMeta', () => {
-      mockWinstonLogger.defaultMeta.app = 'engineer-mcp'
+      mockWinstonLogger.defaultMeta.app = 'bookshelf-mcp'
       logger.configureLogging({ fileEnabled: false })
       expect(mockWinstonLogger.clear).toHaveBeenCalledOnce()
       // console transport only
       expect(mockWinstonLogger.add).toHaveBeenCalledOnce()
       // defaultMeta (and thus a prior setApp) survives the swap
-      expect(mockWinstonLogger.defaultMeta.app).toBe('engineer-mcp')
+      expect(mockWinstonLogger.defaultMeta.app).toBe('bookshelf-mcp')
     })
 
     it('adds console + two rotating file transports when fileEnabled is true', () => {

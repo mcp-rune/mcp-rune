@@ -180,4 +180,3 @@ function buildFiltersFigure() {
 }
 
 export const filters = buildFiltersFigure()
-export default filters

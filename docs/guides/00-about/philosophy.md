@@ -83,7 +83,7 @@ Tools, apps, prompts, and api-extensions reach the rest of the framework through
 - **`ModelLayer`** — per-model-bound, synchronous reads against the model's static config. Surface: `resolveDerivedFields(records)`. Constructed via `modelLayer(name)`; no I/O, no DB. Kind descriptors are shared vocabulary read directly from `src/mcp/models/kinds/` (the [models record](../../adr/models.md)), not a layer method.
 - **`AnalysisLayer`** — per-model-bound, per-request analysis projections that carry the authenticated `DataLayer` for any I/O they need. Surface today: `extractEdges(record)`, `buildEmbeddingText(record)`, `walkHops(rootRecords, options)`. Designed to host `summarize` and `buildStratifier` next.
 
-Projection-layer code never imports the underlying helpers directly. For layer-internal helpers (`resolveDerivedFields`, edge extraction, multi-hop fetch, …) the boundary is enforced by `no-restricted-imports` in `eslint.config.js`; keeping `ModelService` and `ApiClient` behind the `DataLayer` interface is a convention documented in [`AGENTS.md`](../../../AGENTS.md), which holds the canonical rules for both.
+Projection-layer code never imports the underlying helpers directly. For layer-internal helpers (`resolveDerivedFields`, edge extraction, multi-hop fetch, …) the boundary is enforced by `no-restricted-imports` in `eslint.config.js`, which in apps, tools and prompts also refuses the files holding `ModelService`, `EndpointResolver` and `SearchService`; keeping `ApiClient` behind the `DataLayer` interface is held by review, and [`AGENTS.md`](../../../AGENTS.md#seams) states the rule and what holds it.
 
 ## Definition vs consumption
 
@@ -96,7 +96,7 @@ The folder layout reflects a deliberate split: **what a thing IS** lives separat
 
 `models/` holds `base-model.ts`, `model-definitions.ts`, and the `kinds/` registry — purely descriptive. Helpers that read or transform a model belong in `model-layer/` or its peers. The prompt subsystem applies the same dichotomy by file-name convention inside one folder. When future seams arrive (an `auth-layer`, a `workflow-layer`), they will follow the same pattern: consumption code kept clearly apart from the declarations it reads — by sibling folder or by file-name convention — never new helpers dumped into the declaration side.
 
-The same split orders the whole source tree: the declarations sit below the three layers, the layers below the tools, prompts and apps that use them, and those below the servers. Every folder belongs to one layer and imports only from its own layer and the ones beneath it, and a test fails on an import that points upward. The order is listed in [`AGENTS.md`](../../../AGENTS.md) under "Layer order".
+The same split orders the whole source tree: the declarations sit below the three layers, the layers below the tools, prompts and apps that use them, and those below the servers. Every folder belongs to one layer and imports only from its own layer and the ones beneath it, and a test fails on an import that points upward. The order is the `LAYERS` table in `eslint.config.js`, explained in [`AGENTS.md`](../../../AGENTS.md#layers).
 
 ## Design principles
 

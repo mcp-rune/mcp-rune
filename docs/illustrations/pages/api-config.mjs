@@ -113,4 +113,3 @@ function buildChainFigure() {
 }
 
 export const chain = buildChainFigure()
-export default chain

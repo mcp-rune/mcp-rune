@@ -145,4 +145,3 @@ function buildWireFigure() {
 }
 
 export const wire = buildWireFigure()
-export default wire

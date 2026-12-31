@@ -128,4 +128,3 @@ function buildLayersFigure() {
 }
 
 export const layers = buildLayersFigure()
-export default layers
