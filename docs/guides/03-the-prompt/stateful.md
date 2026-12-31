@@ -203,7 +203,7 @@ export class ActivityPrompt extends BasePrompt {
 
 ## BasePrompt helpers
 
-The rendering helpers that used to live on `BasePrompt` are now generator functions reached through `PromptContentBuilder` steps. What survives on `BasePrompt` is a small set of configuration-read statics:
+Rendering helpers are generator functions reached through `PromptContentBuilder` steps. `BasePrompt` carries a small set of configuration-read statics:
 
 | Static | Purpose |
 | --- | --- |

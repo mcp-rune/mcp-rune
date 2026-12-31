@@ -148,7 +148,7 @@ Sections support a `content` property with `intro` and `notes` that are automati
 4. Adds `content.notes` as a bullet list
 5. Adds the `askPrompt` prompt
 
-**Key principle**: Prefer `content.intro` and `content.notes` over custom `generateSectionXDocumentation()` methods. This keeps domain content in configuration and lets the framework auto-generate field tables and enum tables alongside it.
+**Key principle**: Prefer `content.intro` and `content.notes` over a custom section-documentation method on the prompt. This keeps domain content in configuration and lets the framework auto-generate field tables and enum tables alongside it.
 
 ## Per-group content (multi-group sections)
 
