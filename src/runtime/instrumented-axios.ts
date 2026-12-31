@@ -60,7 +60,7 @@ export interface EndpointLogConfig {
 
 export interface InstrumentedAxiosOptions extends AxiosRequestConfig {
   endpointLogs?: EndpointLogConfig[]
-  /** Service tag emitted with each log line (e.g. `oauth`, `engineer-api`). */
+  /** Service tag emitted with each log line (e.g. `oauth`, `bookshelf-api`). */
   serviceTag?: string
 }
 

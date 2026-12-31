@@ -158,4 +158,3 @@ function buildStratFigure() {
 }
 
 export const strat = buildStratFigure()
-export default strat

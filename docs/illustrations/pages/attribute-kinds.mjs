@@ -162,4 +162,3 @@ function buildHubFigure() {
 }
 
 export const hub = buildHubFigure()
-export default hub

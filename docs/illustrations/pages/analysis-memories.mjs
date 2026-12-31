@@ -316,4 +316,3 @@ function buildLifeFigure() {
 }
 
 export const life = buildLifeFigure()
-export default life

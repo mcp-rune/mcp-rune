@@ -344,4 +344,4 @@ const progress = StatefulFormStrategy.getProgress(ActivityPrompt, fields)
 
 - [Sections & Field Groups guide](./sections-groups.md) — the structure stateful strategies consume.
 - [Prompt Creation guide](./prompt-creation.md) — the broader strategy picture (stateless / hybrid / stateful).
-- Strategy pattern internals: [`src/mcp/prompts/form-strategies/README.md`](https://github.com/mcp-rune/mcp-rune/blob/main/src/mcp/prompts/form-strategies/README.md) — implementation reference for strategy dispatching, tool integration, and logging.
+- Strategy pattern internals: [`src/mcp/prompts/form-strategies/README.md`](https://github.com/mcp-rune/mcp-rune/blob/master/src/mcp/prompts/form-strategies/README.md) — the summary renderer a deployer can supply, and the strategies' logging.

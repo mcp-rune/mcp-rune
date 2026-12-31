@@ -7,9 +7,8 @@
 #                                            when `ci` succeeds runs `publish`
 #
 # No `push` to master and no `pull_request` trigger: nothing on GitHub checks
-# a merge to master. The local gate does: the `pre-push` hook runs
-# `npm run verify`, and `npm run verify:release` runs before every tag. The
-# weekly run catches drift in dependencies and advisories between releases.
+# a merge to master. The local gate does (CONTRIBUTING.md). The weekly run
+# catches drift in dependencies and advisories between releases.
 # `publish` runs only for a tag (its `if:`), gated by `needs: ci`; a scheduled
 # or manual run never publishes.
 #
@@ -49,9 +48,9 @@ jobs:
         # Hard-fails CI (and, via `needs: ci`, publish) on high+critical
         # advisories anywhere in the tree. Moderate/low drift is surfaced as
         # Dependabot PRs (.github/dependabot.yml) rather than blocking here, so
-        # an unfixable transitive moderate can't wedge releases. Same `audit`
-        # script the local `verify:release` gate runs, so the threshold has one
-        # definition (package.json) — change it there if a tighter gate is wanted.
+        # an unfixable transitive moderate can't wedge releases. The same
+        # `audit` script the local gate runs, so the threshold has one
+        # definition (package.json): change it there if a tighter gate is wanted.
         run: npm run audit
 
       - name: Type check
@@ -64,8 +63,8 @@ jobs:
         run: npm run format:check
 
       - name: Build
-        # `build:full` chains `build:all-apps` (7 Vite bundles) + `tsc` +
-        # `copy:app-html` to produce the complete publishable artifact.
+        # `build:full` builds the view bundles, compiles with `tsc` and copies
+        # the bundles beside the output: the complete publishable artifact.
         # Tests need it: `bundle-coverage.spec.ts` reads
         # `dist/mcp/apps/dist/new-model-app.html` and `edit-model-app.html`
         # to assert every server-emitted field.type has a matching
@@ -159,8 +158,8 @@ jobs:
         run: npm ci
 
       - name: Build
-        # `build:full` chains `build:all-apps` (6 Vite bundles) + `tsc` +
-        # `copy:app-html` to produce the complete publishable artifact
+        # `build:full` builds the view bundles, compiles with `tsc` and copies
+        # the bundles beside the output: the complete publishable artifact
         # (dist/ + dist/mcp/apps/dist/*.html). `npm publish` re-runs this
         # via the `prepublishOnly` hook; this explicit step surfaces build
         # failures before the publish attempt.

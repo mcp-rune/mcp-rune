@@ -177,11 +177,11 @@ The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/a
 
 ## The eslint guard
 
-`eslint.config.js` declares a `no-restricted-imports` block scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. From those folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`) or the analysis-layer helpers fails the build. The adapter names (`ApiClient`, `ModelService`, `SearchService`, `EndpointResolver`) are AGENTS.md rules rather than lint errors. Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately _not_ restricted — kinds are shared vocabulary ([the models record](../../adr/models.md)).
+`eslint.config.js` declares a `no-restricted-imports` block scoped to `src/mcp/apps/**`, `src/mcp/tools/**`, `src/mcp/prompts/**`, and `src/mcp/data-layer/api-extensions/**`. From those folders, importing the model-layer helpers (`resolveDerivedFields`, `collectValidFieldNames`, `derivePromptSchema`) or the analysis-layer helpers fails the build. In apps, tools and prompts, though not in api-extensions, which compose the concrete adapters, `DATA_LAYER_ADAPTER_GUARD` in the same file also refuses the files that hold `ModelService`, `EndpointResolver` and `SearchService`; `ApiClient` is kept out by review. Kind helpers (`getKind`, `kindOptsFrom`, `resolveInputType`) are deliberately _not_ restricted — kinds are shared vocabulary ([the models record](../../adr/models.md)).
 
 If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. The interfaces are designed to grow; the projection layer is designed to stay narrow.
 
-[`AGENTS.md`](../../../AGENTS.md) at the repo root is the canonical source for these rules and lists every forbidden import.
+[`AGENTS.md`](../../../AGENTS.md) at the repo root states these rules and names the guard that holds each; the forbidden imports are the patterns in `eslint.config.js`.
 
 ## When each layer is `undefined`
 

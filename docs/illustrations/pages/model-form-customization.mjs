@@ -1,14 +1,14 @@
 // pages/model-form-customization.mjs
 //
 // Authoring source for the model-form-customization guide's illustration.
-// Ported from the pilot's model-form-customization.html. Five figures:
-// four form previews (rendered HTML, not SVG) and one data-flow diagram
+// Ported from the pilot's model-form-customization.html. Four figures:
+// three form previews (rendered HTML, not SVG) and one data-flow diagram
 // showing how a layout declaration flows from prompt to CSS.
 
 import { colors, text, rect, arrowRight, svg } from '../illus.mjs'
 
 // ----- Form previews ------------------------------------------------
-// The pilot renders four "form preview" figures as styled DOM rather
+// The pilot renders "form preview" figures as styled DOM rather
 // than SVG. The CSS classes (.fs, .frow, .checks, etc.) live in the
 // gallery's ds.css; the site picks them up via illustrations.css. Each
 // helper here returns the HTML markup the pilot showed inside the
@@ -71,24 +71,6 @@ function buildRowFigure() {
     '<div class="field-stacked"><label>Category</label>' +
     '<div class="sel">Select… <span class="car">▾</span></div></div>' +
     '</div>' +
-    '</div>'
-
-  return { svg: html, alt: altText }
-}
-
-// Build the "Default rendering — no layout" form preview.
-function buildBasicFigure() {
-  const altText =
-    'A Basic Information fieldset with two rows: a required Title field ' +
-    'with a single-line input, and a Description field with a taller ' +
-    'textarea — the default horizontal label-field layout.'
-
-  const html =
-    '<div class="prevtag">rendered preview</div>' +
-    '<div class="fs">' +
-    '<span class="fs-leg">Basic Information</span>' +
-    '<div class="frow"><label>Title <em>*</em></label><div class="inp"></div></div>' +
-    '<div class="frow top"><label>Description</label><div class="inp ta"></div></div>' +
     '</div>'
 
   return { svg: html, alt: altText }
@@ -228,13 +210,10 @@ function buildFlowFigure() {
   return { svg: rendered, alt: altText }
 }
 
-// Note: the pilot's `fig-default` is exported as `defaultLayout` here
-// because `default` is a reserved word in JS export bindings (and the
-// build script treats a real `default` export as the bare-slug svg,
-// which would collide with the multi-figure naming scheme).
+// The pilot's `fig-default` is exported as `defaultLayout`: `default` is a
+// reserved word in an export binding, and a real `default` export is the
+// bare-slug svg.
 export const defaultLayout = buildDefaultFigure()
 export const stacked = buildStackedFigure()
 export const flow = buildFlowFigure()
 export const row = buildRowFigure()
-export const basic = buildBasicFigure()
-// Multi-figure pages do NOT export default.

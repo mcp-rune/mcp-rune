@@ -114,7 +114,7 @@ function buildOverviewFigure() {
     size: 11.5,
     fill: colors.inkSoft
   })
-  body += panel(452, 338, 384, 96, 'Resource: ui://engineer/create-book', {
+  body += panel(452, 338, 384, 96, 'Resource: ui://bookshelf/create-book', {
     accentBar: colors.teal,
     titleOffsetX: 999
   })
@@ -572,7 +572,7 @@ function buildSelflowFigure() {
 
 // Each pilot figure id (`fig-overview`, `fig-dataflow`, `fig-tree2`,
 // `fig-selection`, `fig-selflow`) becomes a named export with `fig-`
-// stripped. Multi-figure pages do not export default.
+// stripped.
 export const overview = buildOverviewFigure()
 export const dataflow = buildDataflowFigure()
 export const tree2 = buildTreeFigure()

@@ -123,4 +123,3 @@ function buildTiersFigure() {
 }
 
 export const tiers = buildTiersFigure()
-export default tiers
