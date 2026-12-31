@@ -62,7 +62,7 @@ static arguments = [
 ]
 ```
 
-```ts file=examples/stateful-strategies-guide-01.ts
+```ts file=examples/stateful-strategies-guide-01.ts check=skip reason=member
 static arguments = [
   { name: 'mode', description: '"guided" (step-by-step) or "quick" (minimal interaction)', required: false },
   // ... other prompt-specific arguments
@@ -140,14 +140,19 @@ export class ActivityPrompt extends BasePrompt {
 }
 ```
 
-```ts file=src/prompts/activity-prompt.ts
-import { BasePrompt, derivePromptSchema, PromptContentBuilder } from '@mcp-rune/mcp-rune/prompts'
+```ts file=src/prompts/activity-prompt.ts check=skip reason=scaffold
+import {
+  BasePrompt,
+  derivePromptSchema,
+  PromptContentBuilder,
+  type FieldGroup
+} from '@mcp-rune/mcp-rune/prompts'
 
 import { Activity } from '../models/index.js'
 
 export class ActivityPrompt extends BasePrompt {
   // 1. Declare strategy
-  static formStrategy = 'stateful'
+  static override formStrategy = 'stateful' as const
 
   // 2. Define sections (user-facing workflow)
   static sections = {
@@ -160,7 +165,7 @@ export class ActivityPrompt extends BasePrompt {
   }
 
   // 3. Define field groups (validation structure)
-  static fieldGroups = {
+  static override fieldGroups: Record<string, FieldGroup> = {
     basics: {
       fields: ['title', 'description'],
       required: true
@@ -266,7 +271,7 @@ const sections = StatefulFormStrategy.getSections(ActivityPrompt)
 ]
 ```
 
-```ts file=src/sections.ts
+```ts file=src/sections.ts check=skip reason=output
 import { StatefulFormStrategy } from '@mcp-rune/mcp-rune/prompts'
 
 const sections = StatefulFormStrategy.getSections(ActivityPrompt)
@@ -314,7 +319,7 @@ const progress = StatefulFormStrategy.getProgress(ActivityPrompt, fields)
 }
 ```
 
-```ts file=src/progress.ts
+```ts file=src/progress.ts check=skip reason=output
 import { StatefulFormStrategy } from '@mcp-rune/mcp-rune/prompts'
 
 const progress = StatefulFormStrategy.getProgress(ActivityPrompt, fields)

@@ -138,7 +138,7 @@ export function buildAppRegistry() {
 }
 ```
 
-```ts file=src/apps/registry.ts
+```ts file=src/apps/registry.ts check=skip reason=scaffold
 import { createDefaultAppRegistry, type AppRegistry } from '@mcp-rune/mcp-rune/apps'
 
 import { Author } from '../models/author.js'
@@ -239,7 +239,7 @@ return {
 }
 ```
 
-```ts file=examples/mcp-apps-result.ts
+```ts file=examples/mcp-apps-result.ts check=skip reason=member
 return {
   content: [{ type: 'text', text: summary }],
   // The summary again, for a host that shows the model structuredContent in place of content
@@ -365,12 +365,16 @@ A `selectionId` the caller does not hold, because it expired, was cleared or bel
 Table views show the columns the model chose, and the model of the conversation can narrow them. The tool description of `find_model_app` and `view_selection_app` lists every column per model, and the model passes the ones the user wants as `columns`. `applyColumnSelection` resolves them in order: the explicit `columns`, then the model's `static defaultColumns`, then every inferred column.
 
 ```js file=src/models/task.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 export class Task extends BaseModel {
   static defaultColumns = ['title', 'status', 'due_date']
 }
 ```
 
 ```ts file=src/models/task.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 export class Task extends BaseModel {
   static defaultColumns = ['title', 'status', 'due_date']
 }
@@ -466,6 +470,8 @@ A view's colours, borders, focus ring, radii, border width, shadow, weights and 
 3. **The framework's palette** for the host's theme: dark when the host says so, or when it says nothing and the platform prefers dark.
 
 ```js file=examples/mcp-apps-theming.js
+import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
 const appRegistry = createDefaultAppRegistry({
   modelClasses: { book: Book },
   namespace: 'bookshelf',
@@ -478,7 +484,9 @@ const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-```ts file=examples/mcp-apps-theming.ts
+```ts file=examples/mcp-apps-theming.ts check=skip reason=scaffold
+import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
 const appRegistry = createDefaultAppRegistry({
   modelClasses: { book: Book },
   namespace: 'bookshelf',

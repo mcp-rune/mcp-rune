@@ -69,7 +69,7 @@ App tool results follow the same shape for a host that renders views: the view's
 
 A workflow step declares the pair with `contextHint` (type `ContextHint`, `{ lifecycle?, consumedBy? }`), so the tools stay generic: `search_records` does not know about `analysis_store`.
 
-```ts file=examples/transient-context-protocol-01.ts
+```ts file=examples/transient-context-protocol-01.ts check=skip reason=member
 {
   order: 2,
   title: 'Fetch books',

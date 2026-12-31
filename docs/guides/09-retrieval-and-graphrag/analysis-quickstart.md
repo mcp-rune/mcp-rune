@@ -63,7 +63,7 @@ vectorStorage.initVectorStorage({
 
 Storage init is only half the gate. The bookshelf template registers just the data and form-strategy tool classes, so the analysis tools also need to be spread into the registry's `toolClasses`, with `analysisStorageEnabled` and `vectorStorageEnabled` telling the registry the storage is live. In the same `config.ts`, extend the `new ToolRegistry({ … })` call in `buildToolRegistry`:
 
-```ts file=bookshelf-demo/config.ts
+```ts file=bookshelf-demo/config.ts check=skip reason=elision
 import {
   ToolRegistry,
   DATA_TOOL_CLASSES,

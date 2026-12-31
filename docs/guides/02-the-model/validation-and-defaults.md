@@ -10,7 +10,7 @@ Four calls to `validate_form` against your `bookshelf-tour` project surface each
 
 **Setup:** extend the `attributes` block in `src/models/book.ts`:
 
-```ts file=examples/validation-and-defaults-01.ts
+```ts file=examples/validation-and-defaults-01.ts check=skip reason=member
 status: {
   type: 'enum',
   enumValues: ['unread', 'reading', 'finished'],
@@ -132,7 +132,7 @@ Marks the attribute as mandatory. The framework treats this as a contract that's
 
 File: `tasks/models/task.ts`
 
-```ts file=examples/validation-and-defaults-02.ts
+```ts file=examples/validation-and-defaults-02.ts check=skip reason=member
 static override attributes: Record<string, AttributeDefinition> = {
   title: {
     type: 'string',
@@ -165,7 +165,7 @@ Supplied at form-fill time when the field is missing. Two important properties:
 - The default is applied when a form is filled: `validate_form` substitutes it and reports it under `computed` when the model's prompt declares `static formStrategy = 'hybrid'` or `'stateful'`, and a form opens with it. `create_model` and `update_model` apply no defaults, so a payload sent to them without the field reaches the backend without it.
 - The value is read from the static `AttributeDefinition`; it's not a function call, so dynamic defaults (like "today's date") are not supported here. Override `getDefaultFormState()` on your Prompt class if you need a runtime value.
 
-```ts file=examples/validation-and-defaults-03.ts
+```ts file=examples/validation-and-defaults-03.ts check=skip reason=member
 status: {
   type: 'enum',
   enumValues: ['todo', 'doing', 'done'],
@@ -204,7 +204,7 @@ Numeric bounds, length bounds, and regex patterns. These fire at **validate-form
 
 File: `bookshelf/models/book.ts`
 
-```ts file=examples/validation-and-defaults-04.ts
+```ts file=examples/validation-and-defaults-04.ts check=skip reason=member
 rating: {
   type: 'integer',
   description: 'Your rating from 1 to 5',
@@ -239,7 +239,7 @@ Cross-field rules don't live here — they go on the kind itself (custom kinds w
 
 For the common "score out of N" case, the framework's first-class mechanism is not a `validation:` block at all — it's the top-level `max?: number` knob on `AttributeDefinition`, consumed by the `rating` kind:
 
-```ts file=examples/validation-and-defaults-05.ts
+```ts file=examples/validation-and-defaults-05.ts check=skip reason=member
 rating: {
   type: 'integer',
   format: 'rating',
@@ -268,7 +268,7 @@ The `rating` kind reads `max` (default `5`) in both halves of its contract: `val
 
 Listing `enumValues:` on an `enum` attribute is itself a validation rule — `validate_form` will reject any value not in the list, naming the allowed values in the failure message.
 
-```ts file=examples/validation-and-defaults-06.ts
+```ts file=examples/validation-and-defaults-06.ts check=skip reason=member
 status: {
   type: 'enum',
   enumValues: ['unread', 'reading', 'completed'],

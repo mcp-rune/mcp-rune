@@ -12,8 +12,9 @@ The shaper is purely about request shaping. Response normalization is the [conve
 
 `SearchRequestShaper` lives at `@mcp-rune/mcp-rune/api-extensions/search`. It exposes one method you'll usually override (`buildBody`) and two extension hooks (`buildRequest`, `_buildQueryParams`).
 
-```ts file=src/search/my-shaper.ts
+```ts file=src/search/my-shaper.ts check=skip reason=elision
 import { SearchRequestShaper } from '@mcp-rune/mcp-rune/api-extensions/search'
+import type { SearchConfig } from '@mcp-rune/mcp-rune/api-extensions/search'
 
 class MyShaper extends SearchRequestShaper {
   override buildBody(
@@ -166,7 +167,8 @@ An Elasticsearch DSL shaper is the same shape of class: `buildBody` returns `{ f
 Attach a shaper to the model's search config:
 
 ```ts file=src/book.ts
-import { ransackShaper } from './shapers/ransack-shaper'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+import { ransackShaper } from './shapers/ransack-shaper.js'
 
 class Book extends BaseModel {
   static singularName = 'book'
@@ -190,7 +192,8 @@ class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
-import { ransackShaper } from './shapers/ransack-shaper'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+import { ransackShaper } from './shapers/ransack-shaper.js'
 class Book extends BaseModel {
   static singularName = 'book'
   static api = { endpoint: 'books' }
@@ -217,11 +220,11 @@ The data layer picks the shaper from `Model.extensions.search.query.shaper` per 
 
 If most of your models share a shaper, declare it once as `defaultShaper` on `ToolRegistry`. `createServer` gives the MCP apps the data layer that registry builds, so `search_records` (tools) and the apps shape requests identically; the app registries take no `defaultShaper` of their own:
 
-```ts file=src/registries/tool-registry.ts
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
-import { ransackShaper } from '../shapers/ransack-shaper'
+import { ransackShaper } from '../shapers/ransack-shaper.js'
 
 export const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
@@ -236,7 +239,7 @@ export const toolRegistry = new ToolRegistry({
 ```js file=src/registries/tool-registry.js
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-import { ransackShaper } from '../shapers/ransack-shaper'
+import { ransackShaper } from '../shapers/ransack-shaper.js'
 export const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
@@ -259,10 +262,10 @@ POST /search { type: ['book'], q: 'clean code', page: 1 }
 
 `SearchGroup` lets you route multiple models to one endpoint:
 
-```ts file=src/registries/registries.ts
+```ts file=src/registries/registries.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
-import { ransackShaper } from '../shapers/ransack-shaper'
+import { ransackShaper } from '../shapers/ransack-shaper.js'
 
 const searchGroups = {
   catalog: {
@@ -288,7 +291,7 @@ export const toolRegistry = new ToolRegistry({
 
 ```js file=src/registries/registries.js
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-import { ransackShaper } from '../shapers/ransack-shaper'
+import { ransackShaper } from '../shapers/ransack-shaper.js'
 const searchGroups = {
   catalog: {
     // Routing half — drives request shaping
@@ -315,6 +318,8 @@ A `SearchGroup` carries two halves: the routing half (`endpoint`, `modelsParam`,
 Each model opts into a group:
 
 ```ts file=src/book.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static extensions = {
     search: { query: { group: 'catalog' } }
@@ -323,6 +328,8 @@ class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static extensions = {
     search: { query: { group: 'catalog' } }
@@ -338,7 +345,7 @@ Shapers are pure classes — no DOM, no framework dependencies. Unit-test `build
 
 ```ts file=test/ransack-shaper.test.ts
 import { describe, expect, it } from 'vitest'
-import { RansackShaper } from '../src/shapers/ransack-shaper'
+import { RansackShaper } from '../src/shapers/ransack-shaper.js'
 
 const shaper = new RansackShaper()
 const searchConfig = { query: { shaperConfig: { fullTextField: 'title' } } }
@@ -358,7 +365,7 @@ describe('RansackShaper', () => {
 
 ```js file=test/ransack-shaper.test.js
 import { describe, expect, it } from 'vitest'
-import { RansackShaper } from '../src/shapers/ransack-shaper'
+import { RansackShaper } from '../src/shapers/ransack-shaper.js'
 const shaper = new RansackShaper()
 const searchConfig = { query: { shaperConfig: { fullTextField: 'title' } } }
 describe('RansackShaper', () => {

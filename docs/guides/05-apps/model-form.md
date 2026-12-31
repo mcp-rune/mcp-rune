@@ -15,7 +15,7 @@
 
 Each fieldset entry is an `AppFormFieldsetConfig` — a purely presentational grouping:
 
-```ts file=src/config/app-form-fieldset-config.ts
+```ts file=src/config/app-form-fieldset-config.ts check=skip reason=shape
 interface AppFormFieldsetConfig {
   title?: string // defaults to the humanized fieldset key
   description?: string
@@ -121,7 +121,7 @@ const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-```ts file=examples/model-form-guide-02.ts
+```ts file=examples/model-form-guide-02.ts check=skip reason=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
 import { MODEL_CLASSES } from './models/index.js'

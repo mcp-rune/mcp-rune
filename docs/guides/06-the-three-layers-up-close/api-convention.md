@@ -69,7 +69,7 @@ Tools and prompts above the convention only see the _internal_ record — they n
 | `extractNestedRecords(response, attributes)` | reads `data`, then `records`, or the array | analysis ingest of nested resources |
 | `cleanResponse(data)` | returns the data unchanged | not called by the framework; `jsonApiConvention` strips `_links` |
 
-```ts file=src/conventions/my-convention.ts
+```ts file=src/conventions/my-convention.ts check=skip reason=shape
 import {
   BaseConvention,
   type ErrorResponse,
@@ -142,6 +142,8 @@ Unpacks a list response into `{ records, pagination }`. Pagination is a `Paginat
 Turns a list call into query params. A backend that paginates as `page[number]` / `page[size]`, or nests filters under `q[...]`, overrides it so the pagination shape lives at the convention rather than in the data layer ([the data access record](../../adr/data-access.md)):
 
 ```ts file=examples/page-number-convention.ts
+import { BaseConvention } from '@mcp-rune/mcp-rune/api-conventions'
+
 class PageNumberConvention extends BaseConvention {
   override serializeListParams({ page = 1, perPage = 20, filters = {} }) {
     return { ...filters, 'page[number]': page, 'page[size]': perPage }
@@ -150,6 +152,8 @@ class PageNumberConvention extends BaseConvention {
 ```
 
 ```js file=examples/page-number-convention.js
+import { BaseConvention } from '@mcp-rune/mcp-rune/api-conventions'
+
 class PageNumberConvention extends BaseConvention {
   serializeListParams({ page = 1, perPage = 20, filters = {} }) {
     return { ...filters, 'page[number]': page, 'page[size]': perPage }
@@ -451,7 +455,7 @@ Attach a convention to a model with `static api.convention`; the framework looks
 
 ```ts file=src/book.ts
 import { BaseModel } from '@mcp-rune/mcp-rune'
-import { hypermediaConvention } from './conventions/hypermedia-convention'
+import { hypermediaConvention } from './conventions/hypermedia-convention.js'
 
 class Book extends BaseModel {
   static singularName = 'book'
@@ -465,7 +469,7 @@ class Book extends BaseModel {
 
 ```js file=src/book.js
 import { BaseModel } from '@mcp-rune/mcp-rune'
-import { hypermediaConvention } from './conventions/hypermedia-convention'
+import { hypermediaConvention } from './conventions/hypermedia-convention.js'
 
 class Book extends BaseModel {
   static singularName = 'book'
@@ -479,9 +483,9 @@ class Book extends BaseModel {
 
 If every model uses the same custom convention, pass it once as `defaultConvention:` on `ToolRegistry`; the apps use the same data layer, so they need no copy. It is forwarded into the `DataLayer` factory, where the default `ModelService` adapter applies it to any model that does not declare `api.convention`:
 
-```ts file=src/server.ts
+```ts file=src/server.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-import { hypermediaConvention } from './conventions/hypermedia-convention'
+import { hypermediaConvention } from './conventions/hypermedia-convention.js'
 
 const registry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
@@ -493,7 +497,7 @@ const registry = new ToolRegistry({
 
 ```js file=src/server.js
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-import { hypermediaConvention } from './conventions/hypermedia-convention'
+import { hypermediaConvention } from './conventions/hypermedia-convention.js'
 
 const registry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
@@ -514,7 +518,7 @@ import { describe, expect, it } from 'vitest'
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import type { ApiClient } from '@mcp-rune/mcp-rune/core'
 import { ModelService } from '@mcp-rune/mcp-rune/model-service'
-import { flatRestConvention } from '../src/conventions/flat-rest-convention'
+import { flatRestConvention } from '../src/conventions/flat-rest-convention.js'
 
 class Book extends BaseModel {
   static override api = { endpoint: 'books' }
@@ -551,7 +555,7 @@ describe('flatRestConvention', () => {
 import { describe, expect, it } from 'vitest'
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import { ModelService } from '@mcp-rune/mcp-rune/model-service'
-import { flatRestConvention } from '../src/conventions/flat-rest-convention'
+import { flatRestConvention } from '../src/conventions/flat-rest-convention.js'
 
 class Book extends BaseModel {
   static api = { endpoint: 'books' }

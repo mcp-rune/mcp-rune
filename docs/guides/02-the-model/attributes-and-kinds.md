@@ -147,8 +147,8 @@ The `htmlInputType` column is the kind's own default; any attribute definition c
 
 ## The `KindDescriptor` Contract
 
-```ts file=examples/kind-descriptor-contract.ts
-import type { KindDescriptor, KindOpts } from '@mcp-rune/mcp-rune/models'
+```ts file=examples/kind-descriptor-contract.ts check=skip reason=shape
+// import type { KindDescriptor, KindOpts } from '@mcp-rune/mcp-rune/models'
 
 interface KindOpts {
   format?: string
@@ -166,6 +166,8 @@ interface KindDescriptor {
   serialize(internal: unknown, opts?: KindOpts): unknown
   toInput(internal: unknown, opts?: KindOpts): string
   fromInput(raw: string, opts?: KindOpts): unknown
+  // The JSON Schema of the value as the backend sends it; optional.
+  jsonSchema?(opts?: KindOpts): JsonSchema
 }
 ```
 
@@ -195,6 +197,7 @@ interface KindDescriptor {
  * @property {(internal: unknown, opts?: KindOpts) => unknown} serialize
  * @property {(internal: unknown, opts?: KindOpts) => string} toInput
  * @property {(raw: string, opts?: KindOpts) => unknown} fromInput
+ * @property {(opts?: KindOpts) => JsonSchema} [jsonSchema]
  */
 ```
 
@@ -298,58 +301,65 @@ Suppose your books have an `isbn` attribute and you want:
 - The LLM-facing prompt docs to say "ISBN" instead of "string."
 - A clear label in the form.
 
-```ts file=src/config.ts
-// your-server/config.ts
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models'
+In `src/config.ts`, add the `kinds` option to the `createDefaultAppRegistry` call of the `appRegistry` declaration, which builds the registry when the profile enables apps:
 
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    'string:isbn': {
-      label: 'ISBN',
-      htmlInputType: 'text',
-      promptType: 'string',
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        const s = String(v)
-        if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
-        return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
-      },
-      render: { template: 'ISBN: {value}' }
-    }
-  }
-})
+```ts file=src/config.ts check=scaffold
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: {
+            'string:isbn': {
+              label: 'ISBN',
+              htmlInputType: 'text',
+              promptType: 'string',
+              validate: (v) => {
+                if (v === null || v === undefined || v === '') return null
+                const s = String(v)
+                if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
+                return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
+              },
+              render: { template: 'ISBN: {value}' }
+            }
+          }
+        })
+      )
+    : undefined
 ```
 
 ```js file=src/config.js
-// your-server/config.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { MODEL_CLASSES } from './models'
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    'string:isbn': {
-      label: 'ISBN',
-      htmlInputType: 'text',
-      promptType: 'string',
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        const s = String(v)
-        if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
-        return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
-      },
-      render: { template: 'ISBN: {value}' }
-    }
-  }
-})
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: {
+            'string:isbn': {
+              label: 'ISBN',
+              htmlInputType: 'text',
+              promptType: 'string',
+              validate: (v) => {
+                if (v === null || v === undefined || v === '') return null
+                const s = String(v)
+                if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
+                return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
+              },
+              render: { template: 'ISBN: {value}' }
+            }
+          }
+        })
+      )
+    : undefined
 ```
 
 Declare the kind on the model attribute:
 
 ```ts file=src/book.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static attributes = {
     isbn: { type: 'string', format: 'isbn', label: 'ISBN' }
@@ -359,6 +369,8 @@ class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static attributes = {
     isbn: { type: 'string', format: 'isbn', label: 'ISBN' }
@@ -380,9 +392,10 @@ One declaration, four surfaces.
 
 Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path:
 
-```ts file=examples/attribute-kinds-guide-06.ts
-// your-server/registries/app-registry.ts
+```ts file=src/registries/app-registry.ts check=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+import { MODEL_CLASSES } from '../models/index.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
@@ -415,9 +428,10 @@ export const appRegistry = createDefaultAppRegistry({
 })
 ```
 
-```js file=examples/attribute-kinds-guide-06.js
-// your-server/registries/app-registry.js
+```js file=src/registries/app-registry.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+import { MODEL_CLASSES } from '../models/index.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'invoicing',
@@ -475,7 +489,7 @@ import { registerKindRenderer, helpers } from '@mcp-rune/mcp-rune/apps/kind-rend
 
 registerKindRenderer('rating', {
   render: (value, opts) => {
-    const max = opts?.column?.max ?? 5
+    const max = Number(opts?.column?.max ?? 5)
     const span = document.createElement('span')
     span.textContent = `${value}/${max}`
     span.style.background = 'linear-gradient(to right, gold, gold)'
@@ -491,7 +505,7 @@ registerKindRenderer('rating', {
 import { registerKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
 registerKindRenderer('rating', {
   render: (value, opts) => {
-    const max = opts?.column?.max ?? 5
+    const max = Number(opts?.column?.max ?? 5)
     const span = document.createElement('span')
     span.textContent = `${value}/${max}`
     span.style.background = 'linear-gradient(to right, gold, gold)'
@@ -532,9 +546,10 @@ Same kind, eight call sites, one descriptor.
 
 Test the descriptor's pure functions directly:
 
-```ts file=examples/attribute-kinds-guide-09.ts
+```ts file=examples/attribute-kinds-guide-09.ts check=skip reason=scaffold
 import { getKind } from '@mcp-rune/mcp-rune/models'
-import './kinds/currency' // ← side-effect import to register
+import { describe, expect, it } from 'vitest'
+import './kinds/currency.js' // ← side-effect import to register
 
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
@@ -553,7 +568,8 @@ describe('currency kind', () => {
 
 ```js file=examples/attribute-kinds-guide-09.js
 import { getKind } from '@mcp-rune/mcp-rune/models'
-import './kinds/currency' // ← side-effect import to register
+import { describe, expect, it } from 'vitest'
+import './kinds/currency.js' // ← side-effect import to register
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
     expect(getKind('currency').parse('$1,234.56')).toBe(1234.56)
@@ -570,6 +586,9 @@ describe('currency kind', () => {
 Round-trips:
 
 ```ts file=test/currency-kind.test.ts
+import { getKind } from '@mcp-rune/mcp-rune/models'
+import { expect, it } from 'vitest'
+
 it('round-trips through input', () => {
   const k = getKind('currency')
   const api = '$42.99'
@@ -581,6 +600,9 @@ it('round-trips through input', () => {
 ```
 
 ```js file=test/currency-kind.test.js
+import { getKind } from '@mcp-rune/mcp-rune/models'
+import { expect, it } from 'vitest'
+
 it('round-trips through input', () => {
   const k = getKind('currency')
   const api = '$42.99'
@@ -598,6 +620,7 @@ The DOM `render()` is tested in `happy-dom`:
  * @vitest-environment happy-dom
  */
 import { getKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
+import { expect, it } from 'vitest'
 
 it('rating renders a custom widget after override', () => {
   // your registerKindRenderer override must run before this test
@@ -611,6 +634,8 @@ it('rating renders a custom widget after override', () => {
  * @vitest-environment happy-dom
  */
 import { getKindRenderer } from '@mcp-rune/mcp-rune/apps/kind-renderers'
+import { expect, it } from 'vitest'
+
 it('rating renders a custom widget after override', () => {
   // your registerKindRenderer override must run before this test
   const node = getKindRenderer('rating').render(3, { column: { max: 5 } })

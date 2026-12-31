@@ -187,15 +187,16 @@ Without an `adapter`, vector storage stays disabled: `initVectorStorage` returns
 
 Spread `ANALYSIS_TOOL_CLASSES` into `toolClasses` and pass the two flags. `analysisStorageEnabled` lets the tools with `requiresAnalysisStorage` register (all but `analysis_act`), and `vectorStorageEnabled` lets `analysis_act`, which has `requiresVectorStorage`, register; it defaults to `false`. Missing the class spread or a flag leaves those tools out of `tools/list` without an error.
 
-```ts file=src/registry.ts
+```ts file=src/registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
 const toolRegistry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, ...ANALYSIS_TOOL_CLASSES }, // half one
   models: MODEL_CLASSES,
-  serverContext: { name: 'My Server', namespace: 'my-server' },
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  serverContext: { name: 'My Server' },
+  namespace: 'my-server',
+  createApiClient,
   analysisStorageEnabled: vectorStorage.isVectorStorageEnabled(), // half two
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled() // half three: analysis_act
 })
@@ -208,8 +209,9 @@ import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 const toolRegistry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, ...ANALYSIS_TOOL_CLASSES }, // half one
   models: MODEL_CLASSES,
-  serverContext: { name: 'My Server', namespace: 'my-server' },
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  serverContext: { name: 'My Server' },
+  namespace: 'my-server',
+  createApiClient,
   analysisStorageEnabled: vectorStorage.isVectorStorageEnabled(), // half two
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled() // half three: analysis_act
 })

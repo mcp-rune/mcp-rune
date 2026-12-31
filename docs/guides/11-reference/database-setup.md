@@ -110,7 +110,9 @@ await pool.end()
 
 The `Migration` shape exported alongside the array is:
 
-```ts file=src/migration.ts
+```ts file=src/migration.ts check=skip reason=shape
+// import type { Migration } from '@mcp-rune/mcp-rune/db/migrations'
+
 interface Migration {
   version: string // '001', '002', …
   name: string // 'create_oauth_sessions', …
@@ -140,12 +142,16 @@ There is no `down` SQL. Rollback is the deployer's responsibility — write a re
 Every migration is tagged with `feature: 'core'` or `feature: 'analysis'`. Apply only what you need:
 
 ```ts file=src/scripts/needed.ts
+import { migrations } from '@mcp-rune/mcp-rune/db/migrations'
+
 const needed = migrations.filter(
   (m) => m.feature === 'core' || process.env.ANALYSIS_ENABLED === 'true'
 )
 ```
 
 ```js file=src/scripts/needed.js
+import { migrations } from '@mcp-rune/mcp-rune/db/migrations'
+
 const needed = migrations.filter(
   (m) => m.feature === 'core' || process.env.ANALYSIS_ENABLED === 'true'
 )
@@ -174,13 +180,14 @@ If you forget step 2, the gap is silent until a tool touches the new schema — 
 
 mcp-rune exports a guard so your server **fails fast** — with the list of pending migrations and the remediation — instead of letting a missing column or table surface as an opaque SQL error mid-request. Call it once at startup, right after the pool is created:
 
-```ts file=src/features.ts
+```ts file=src/features.ts check=skip reason=scaffold
 import { assertMigrationsCurrent } from '@mcp-rune/mcp-rune/db/migrations'
+import type { Feature } from '@mcp-rune/mcp-rune/db/migrations'
 
 // `features` mirrors what this server provisions. Always 'core'; add
 // 'analysis' when ANALYSIS_ENABLED. The check is module-independent — it
 // covers every pending migration, not just analysis ones.
-const features = ['core', ...(analysisEnabled ? ['analysis'] : [])]
+const features: Feature[] = analysisEnabled ? ['core', 'analysis'] : ['core']
 await assertMigrationsCurrent(pool, { features })
 ```
 
@@ -189,7 +196,7 @@ import { assertMigrationsCurrent } from '@mcp-rune/mcp-rune/db/migrations'
 // `features` mirrors what this server provisions. Always 'core'; add
 // 'analysis' when ANALYSIS_ENABLED. The check is module-independent — it
 // covers every pending migration, not just analysis ones.
-const features = ['core', ...(analysisEnabled ? ['analysis'] : [])]
+const features = analysisEnabled ? ['core', 'analysis'] : ['core']
 await assertMigrationsCurrent(pool, { features })
 ```
 

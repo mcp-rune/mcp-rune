@@ -13,6 +13,7 @@
 //   node docs/scripts/dualize.mjs --check               # dry-run; non-zero exit if unpaired exist
 //   node docs/scripts/dualize.mjs --report-placeholders # list auto-generated JS placeholders (hand-authoring candidates)
 //   node docs/scripts/dualize.mjs --guide=<slug>        # only one guide
+//   node docs/scripts/dualize.mjs --guides-root=<dir>   # guides read from <dir> instead of docs/guides
 //
 // Conversion rules:
 //   ts → js   : type annotations stripped via typescript.transpileModule
@@ -23,13 +24,14 @@
 //
 // See docs/README.md for the full convention reference.
 
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
-import { basename, join, dirname, resolve } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
+import { guideSlug, listGuides, metaWithoutFile, parseBlocks, parseMeta } from './guide-blocks.mjs'
+
 const HERE = dirname(fileURLToPath(import.meta.url))
-const GUIDES_DIR = resolve(HERE, '..', 'guides')
 
 // ── CLI ─────────────────────────────────────────────────────────────
 const args = process.argv.slice(2)
@@ -37,67 +39,16 @@ const CHECK = args.includes('--check')
 const REPORT_PLACEHOLDERS = args.includes('--report-placeholders')
 const GUIDE_FLAG = args.find((a) => a.startsWith('--guide='))
 const ONLY_GUIDE = GUIDE_FLAG ? GUIDE_FLAG.slice('--guide='.length) : null
+const ROOT_FLAG = args.find((a) => a.startsWith('--guides-root='))
+const GUIDES_DIR = ROOT_FLAG
+  ? resolve(ROOT_FLAG.slice('--guides-root='.length))
+  : resolve(HERE, '..', 'guides')
 
 // Signature of an auto-generated placeholder JS body: the header emitted by
 // `typeOnlyToJsdoc` when the script can't transpile a type-only TS block.
 // Hand-authored JSDoc @typedef blocks do not contain this phrase.
 const PLACEHOLDER_HEADER = 'Types are a TypeScript-only artifact'
 const isPlaceholderJsBody = (body) => body.includes(PLACEHOLDER_HEADER)
-
-// ── Block parsing ───────────────────────────────────────────────────
-// State machine: track ``` openings, language tag, meta, body, line numbers.
-// Handles nested triple-backticks inside language=`markdown`/`md` blocks by
-// requiring the closing fence to be the same length as the opener.
-
-function parseBlocks(markdown) {
-  const lines = markdown.split('\n')
-  const blocks = []
-  let i = 0
-  while (i < lines.length) {
-    const line = lines[i]
-    const open = /^(`{3,})([A-Za-z0-9_+-]*)(.*)$/.exec(line)
-    if (open) {
-      const fence = open[1]
-      const lang = open[2] || ''
-      const meta = (open[3] || '').trim()
-      const startLine = i
-      i += 1
-      const bodyStart = i
-      while (i < lines.length && !lines[i].startsWith(fence)) {
-        // strict prefix check — same-length closing fence
-        if (new RegExp(`^${fence}\\s*$`).test(lines[i])) break
-        i += 1
-      }
-      const bodyEnd = i // exclusive
-      const endLine = i
-      blocks.push({
-        fence,
-        lang: lang.toLowerCase(),
-        meta,
-        body: lines.slice(bodyStart, bodyEnd).join('\n'),
-        startLine,
-        endLine
-      })
-      i += 1 // skip closing fence
-    } else {
-      i += 1
-    }
-  }
-  return blocks
-}
-
-// ── Meta parsing ────────────────────────────────────────────────────
-
-function parseMeta(meta) {
-  if (!meta) return {}
-  const out = {}
-  const re = /(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g
-  let m
-  while ((m = re.exec(meta)) !== null) {
-    out[m[1]] = m[2] ?? m[3] ?? m[4]
-  }
-  return out
-}
 
 function baseFile(filePath) {
   if (!filePath) return null
@@ -169,14 +120,14 @@ function extractIdentifier(source) {
   return null
 }
 
-function synthesizeFileMeta(body, guideSlug, ordinal, ext) {
+function synthesizeFileMeta(body, slug, ordinal, ext) {
   const ident = extractIdentifier(body)
   if (ident) {
     const dir = inferDirectory(ident)
     const name = kebab(ident.replace(/Types$/, '-types'))
     return `${dir}/${name}.${ext}`
   }
-  return `examples/${guideSlug}-${String(ordinal).padStart(2, '0')}.${ext}`
+  return `examples/${slug}-${String(ordinal).padStart(2, '0')}.${ext}`
 }
 
 // ── Type-only detection ────────────────────────────────────────────
@@ -305,16 +256,6 @@ function hasPairedPrev(blocks, i) {
 
 // ── Guide processing ───────────────────────────────────────────────
 
-function listGuides() {
-  return readdirSync(GUIDES_DIR, { recursive: true })
-    .filter((f) => f.endsWith('.md') && basename(f) !== 'index.md')
-    .sort()
-}
-
-function guideSlug(filename) {
-  return basename(filename).replace(/\.md$/, '')
-}
-
 function processGuide(filename) {
   const filePath = join(GUIDES_DIR, filename)
   const source = readFileSync(filePath, 'utf8')
@@ -391,9 +332,14 @@ function dualizeGuide({ filePath, source, tasks, slug }) {
     }
 
     // Replace the original fence with one carrying the new meta, plus the
-    // sibling block immediately after.
-    const newCurFence = renderFence(srcExt, `file=${srcFile}`, cur.body)
-    const newDstFence = renderFence(dstExt, `file=${dstFile}`, dstBody)
+    // sibling block immediately after. The `ts` half keeps every meta key the
+    // original carried other than `file=`, such as `check=skip reason=…`; the
+    // `js` half carries `file=` only, since only `ts` fences are compiled.
+    const keptMeta = metaWithoutFile(cur.meta)
+    const tsMeta = (file) => (keptMeta ? `file=${file} ${keptMeta}` : `file=${file}`)
+    const metaFor = (ext, file) => (ext === 'ts' ? tsMeta(file) : `file=${file}`)
+    const newCurFence = renderFence(srcExt, metaFor(srcExt, srcFile), cur.body)
+    const newDstFence = renderFence(dstExt, metaFor(dstExt, dstFile), dstBody)
 
     // Mutation: replace lines[startLine..endLine] with the two stacked fences
     // separated by a blank line.
@@ -420,7 +366,7 @@ function checkGuide({ tasks }) {
 // ── Main ────────────────────────────────────────────────────────────
 
 function main() {
-  const guides = listGuides().filter((g) => !ONLY_GUIDE || guideSlug(g) === ONLY_GUIDE)
+  const guides = listGuides(GUIDES_DIR).filter((g) => !ONLY_GUIDE || guideSlug(g) === ONLY_GUIDE)
   if (ONLY_GUIDE && guides.length === 0) {
     console.error(`No guide matched --guide=${ONLY_GUIDE}`)
     process.exit(2)

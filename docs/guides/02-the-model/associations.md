@@ -31,6 +31,7 @@ Edit src/models/author.ts to declare attributes.
 Edit `src/models/book.ts` and add three things: a `convention` on the `api` block (associations require it), an `associations` field, and the import for the convention. The minimal diff:
 
 ```ts file=src/book.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
 
 export class Book extends BaseModel {
@@ -48,7 +49,9 @@ export class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+
 export class Book extends BaseModel {
   static description = 'A Book record'
   static api = { endpoint: 'books', convention: jsonApiConvention }
@@ -147,6 +150,8 @@ A single model can declare any mix: a `Task` belongs to a `Project` and has many
 File: `bookshelf/models/book.ts`
 
 ```ts file=src/book.ts
+import { BaseModel, type AssociationConfig } from '@mcp-rune/mcp-rune/models'
+
 export class Book extends BaseModel {
   static override associations: AssociationConfig = {
     belongsTo: {
@@ -159,6 +164,8 @@ export class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 export class Book extends BaseModel {
   static associations = {
     belongsTo: {
@@ -202,6 +209,12 @@ The `bookshelf-graph` example wires `Book ↔ Author ↔ Genre` and uses the res
 File: `bookshelf-graph/models/book.ts`
 
 ```ts file=src/book.ts
+import {
+  BaseModel,
+  type AssociationConfig,
+  type AttributeDefinition
+} from '@mcp-rune/mcp-rune/models'
+
 export class Book extends BaseModel {
   static override associations: AssociationConfig = {
     belongsTo: {
@@ -219,6 +232,8 @@ export class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 export class Book extends BaseModel {
   static associations = {
     belongsTo: {

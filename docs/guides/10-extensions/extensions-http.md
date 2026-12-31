@@ -24,8 +24,9 @@ The built-in `cimdExtension` (see [The built-in CIMD extension](#the-built-in-ci
 
 Register extensions through the `extensions` option on `HttpServer`. The shape is `{ [name]: HttpExtension }` — a plain object keyed by an identifier you choose.
 
-```ts file=src/server.ts
+```ts file=src/server.ts check=skip reason=elision
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
@@ -40,6 +41,7 @@ new HttpServer({
 
 ```js file=src/server.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
@@ -62,7 +64,9 @@ Registration happens in object insertion order, which is the order JavaScript gu
 
 ## The context object
 
-```ts file=src/http-extension-context.ts
+```ts file=src/http-extension-context.ts check=skip reason=shape
+// import type { HttpExtensionContext } from '@mcp-rune/mcp-rune/extensions'
+
 interface HttpExtensionContext {
   name: string // the key you registered the extension under
   router: Router // pre-created Express Router, mounted at pathPrefix
@@ -104,6 +108,8 @@ This narrowing is deliberate. It is the framework's contract: extensions can bre
 Declare host capabilities your extension depends on:
 
 ```ts file=src/extensions/my-extension.ts
+import type { HttpExtension } from '@mcp-rune/mcp-rune/extensions'
+
 export function myExtension(): HttpExtension {
   return {
     requires: ['oauth'],
@@ -161,14 +167,35 @@ The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-proc
 
 ## The built-in CIMD extension
 
-The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
+The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`. Add it to the `HttpServer` of `src/servers/remote.ts`, imported after `.env` is loaded as the file's other imports are:
 
-```ts file=examples/extensions-04.ts
-import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
+```ts file=src/servers/remote.ts check=scaffold
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-new HttpServer({
-  oauth,
-  mcp,
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { cimdExtension } = await import('@mcp-rune/mcp-rune/extensions/cimd')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
+  mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],
@@ -177,13 +204,40 @@ new HttpServer({
     })
   }
 })
+
+server.start().catch((err: Error) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
+})
 ```
 
-```js file=examples/extensions-04.js
-import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
-new HttpServer({
-  oauth,
-  mcp,
+```js file=src/servers/remote.js
+#!/usr/bin/env node
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import dotenv from 'dotenv'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+dotenv.config({ path: path.join(__dirname, '../..', '.env'), quiet: true })
+
+const { HttpServer } = await import('@mcp-rune/mcp-rune/server')
+const { config, createOAuthService, mcpConfig } = await import('../config.js')
+const { cimdExtension } = await import('@mcp-rune/mcp-rune/extensions/cimd')
+
+const port = config.transport.remote.port
+const baseUrl = config.transport.remote.baseUrl ?? `http://localhost:${port}`
+const isProduction = config.runtime.environment === 'production'
+
+const server = new HttpServer({
+  port,
+  baseUrl,
+  pathPrefix: config.transport.remote.pathPrefix,
+  oauth: createOAuthService({ redirectUri: `${baseUrl}/oauth/callback` }),
+  mcp: mcpConfig,
+  isProduction,
+  corsOrigins: config.http.corsOrigins,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],
@@ -191,6 +245,11 @@ new HttpServer({
       scope: 'read write' // defaults to oauth.scopes
     })
   }
+})
+
+server.start().catch((err) => {
+  console.error('Server startup failed:', err.stack ?? err.message)
+  process.exit(1)
 })
 ```
 

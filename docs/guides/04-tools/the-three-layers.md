@@ -10,7 +10,9 @@ Every `BaseTool` constructor receives the same `ToolDependencies` bag, and the t
 
 File: `src/mcp/tools/base-tool.ts`
 
-```ts file=src/tool-dependencies.ts
+```ts file=src/tool-dependencies.ts check=skip reason=shape
+// import type { ToolDependencies } from '@mcp-rune/mcp-rune/tools'
+
 export interface ToolDependencies {
   /** Per-request backend I/O. Absent for tools with `requiresAuth = false`. */
   dataLayer?: DataLayer
@@ -77,7 +79,7 @@ Failures cross the seam as typed `DataLayerError` subclasses — `RecordNotFound
 
 **In a tool:**
 
-```ts file=src/layer.ts
+```ts file=src/layer.ts check=skip reason=member
 override async execute(args: { id: string }): Promise<ToolResult> {
   const layer = this.requireDataLayer()
   const book = await layer.find('book', args.id)
@@ -109,7 +111,7 @@ Kind descriptors are not on this surface: kinds are shared vocabulary ([the mode
 
 **In a tool:**
 
-```ts file=src/data.ts
+```ts file=src/data.ts check=skip reason=member
 override async execute(args: { model: string; record_id: string }) {
   const data = this.requireDataLayer()
   const layer = this.modelLayer?.(args.model)
@@ -143,7 +145,7 @@ async execute(args) {
 
 **In a tool:**
 
-```ts file=src/book.ts
+```ts file=src/book.ts check=skip reason=member
 override async execute(args: { id: string }) {
   const book = await this.requireDataLayer().find('book', args.id)
   const edges = this.analysisLayer?.('book').extractEdges(book) ?? []

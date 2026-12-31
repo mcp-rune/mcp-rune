@@ -136,7 +136,7 @@ export class MyIngestTool extends BaseAnalysisTool {
 
 When multiple MCP servers are connected to the same AI agent, tool names may overlap and the LLM needs a hint about which product a tool belongs to. mcp-rune does not bake an opinionated disambiguation paragraph into core; instead, deployers add it themselves by overriding `getUsageRules()` in their server-specific base tool class.
 
-```ts file=examples/tool-creation-guide-03.ts
+```ts file=examples/tool-creation-guide-03.ts check=skip reason=member
 override getUsageRules(): string[] {
   const rules = super.getUsageRules()
   const { name } = this.serverContext
@@ -183,7 +183,7 @@ static associations = {
 }
 ```
 
-```ts file=examples/tool-creation-guide-02.ts
+```ts file=examples/tool-creation-guide-02.ts check=skip reason=member
 static associations = {
   belongsTo: {
     theme: { target_model: 'theme' }
@@ -212,22 +212,25 @@ import {
   FORM_STRATEGY_TOOL_CLASSES,
   ToolRegistry
 } from '@mcp-rune/mcp-rune/tools'
+import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+
+import { MyIngestTool } from '../tools/my-ingest-tool.js'
 
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     ...FORM_STRATEGY_TOOL_CLASSES,
-    my_custom_tool: MyCustomTool
+    my_ingest_tool: MyIngestTool
   },
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server' },
   namespace: 'my-server',
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   // Gating is implicit: tools with requiresPromptRegistry register because
   // promptRegistry is present; tools with requiresDomainRegistry register
   // because domainRegistry is present.
   promptRegistry,
-  domainRegistry,
+  domainRegistry: domainRegistry ?? undefined,
   // Tools with requiresVectorStorage (core operation memory) register only
   // when this is true; analysis-family tools gate on analysisStorageEnabled.
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled(),
@@ -235,28 +238,31 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```ts file=src/registries/tool-registry.ts
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
 import {
   DATA_TOOL_CLASSES,
   FORM_STRATEGY_TOOL_CLASSES,
   ToolRegistry
 } from '@mcp-rune/mcp-rune/tools'
+import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+
+import { MyIngestTool } from '../tools/my-ingest-tool.js'
 
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     ...FORM_STRATEGY_TOOL_CLASSES,
-    my_custom_tool: MyCustomTool
+    my_ingest_tool: MyIngestTool
   },
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server' },
   namespace: 'my-server',
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   // Gating is implicit: tools with requiresPromptRegistry register because
   // promptRegistry is present; tools with requiresDomainRegistry register
   // because domainRegistry is present.
   promptRegistry,
-  domainRegistry,
+  domainRegistry: domainRegistry ?? undefined,
   // Tools with requiresVectorStorage (core operation memory) register only
   // when this is true; analysis-family tools gate on analysisStorageEnabled.
   vectorStorageEnabled: vectorStorage.isVectorStorageEnabled(),
@@ -279,6 +285,8 @@ For each tool, ToolRegistry automatically:
 Interceptors add cross-cutting concerns to all tool executions. ToolRegistry applies built-in interceptors automatically and accepts custom ones:
 
 ```js file=src/audit-interceptor.js
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+
 const auditInterceptor = {
   name: 'audit',
   before(ctx) {
@@ -288,7 +296,7 @@ const auditInterceptor = {
     auditLog.write({
       tool: ctx.toolName,
       args: ctx.args,
-      duration: Date.now() - ctx.meta.startedAt
+      duration: Date.now() - Number(ctx.meta.startedAt)
     })
     return result
   },
@@ -301,13 +309,15 @@ const auditInterceptor = {
 const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   interceptors: [auditInterceptor]
 })
 ```
 
-```ts file=src/audit-interceptor.ts
-const auditInterceptor = {
+```ts file=src/audit-interceptor.ts check=skip reason=scaffold
+import { DATA_TOOL_CLASSES, ToolRegistry, type ToolInterceptor } from '@mcp-rune/mcp-rune/tools'
+
+const auditInterceptor: ToolInterceptor = {
   name: 'audit',
   before(ctx) {
     ctx.meta.startedAt = Date.now()
@@ -316,7 +326,7 @@ const auditInterceptor = {
     auditLog.write({
       tool: ctx.toolName,
       args: ctx.args,
-      duration: Date.now() - ctx.meta.startedAt
+      duration: Date.now() - Number(ctx.meta.startedAt)
     })
     return result
   },
@@ -329,7 +339,7 @@ const auditInterceptor = {
 const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
+  createApiClient,
   interceptors: [auditInterceptor]
 })
 ```
@@ -364,7 +374,7 @@ const handler = wrapToolHandler(
 )
 ```
 
-```ts file=src/handler.ts
+```ts file=src/handler.ts check=skip reason=scaffold
 import { wrapToolHandler, loggingInterceptor, errorInterceptor } from '@mcp-rune/mcp-rune/tools'
 
 const handler = wrapToolHandler(
@@ -384,12 +394,17 @@ For tools with server-specific logic:
 
 #### 1. Create the Tool Class
 
+The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
+
+```bash
+npm install "zod@^4.4.2"
+```
+
 ```js file=src/tools/my-new-tool.js
+import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { z } from 'zod'
 
-import { ServerBaseTool } from './base-tool.js'
-
-export class MyNewTool extends ServerBaseTool {
+export class MyNewTool extends BaseTool {
   get name() {
     return 'my_new_tool'
   }
@@ -423,11 +438,10 @@ Include:
 ```
 
 ```ts file=src/tools/my-new-tool.ts
+import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { z } from 'zod'
 
-import { ServerBaseTool } from './base-tool.js'
-
-export class MyNewTool extends ServerBaseTool {
+export class MyNewTool extends BaseTool {
   get name() {
     return 'my_new_tool'
   }
@@ -448,13 +462,13 @@ Include:
     }
   }
 
-  async execute(args) {
+  async execute(args: { required_param: string }) {
     try {
       const dataLayer = this.requireDataLayer()
       const data = await dataLayer.find('book', args.required_param)
       return this.formatResponse(data)
     } catch (error) {
-      return this.formatError(error)
+      return this.formatError(error as Error)
     }
   }
 }
@@ -465,22 +479,30 @@ Include:
 Add to the `toolClasses` map in your `ToolRegistry` configuration:
 
 ```js file=src/registries/tool-registry.js
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { MyNewTool } from '../tools/my-new-tool.js'
+
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     my_new_tool: MyNewTool
-  }
-  // ...
+  },
+  models: MODEL_CLASSES,
+  createApiClient
 })
 ```
 
-```ts file=src/registries/tool-registry.ts
+```ts file=src/registries/tool-registry.ts check=skip reason=scaffold
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { MyNewTool } from '../tools/my-new-tool.js'
+
 const toolRegistry = new ToolRegistry({
   toolClasses: {
     ...DATA_TOOL_CLASSES,
     my_new_tool: MyNewTool
-  }
-  // ...
+  },
+  models: MODEL_CLASSES,
+  createApiClient
 })
 ```
 
@@ -769,14 +791,14 @@ async execute(args) {
 }
 ```
 
-```ts file=examples/tool-creation-guide-09.ts
-async execute(args) {
+```ts file=examples/tool-creation-guide-09.ts check=skip reason=member
+async execute(args: Record<string, unknown>) {
   try {
     this.requireDataLayer()
     // ... tool logic
     return this.formatResponse(data)
   } catch (error) {
-    return this.formatError(error)
+    return this.formatError(error as Error)
   }
 }
 ```
@@ -803,7 +825,7 @@ this.storeToolMemory({
 })
 ```
 
-```ts file=src/data.ts
+```ts file=src/data.ts check=skip reason=member
 const data = await service.create(model, attributes, options)
 
 this.storeToolMemory({

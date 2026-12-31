@@ -62,7 +62,7 @@ static {
     },
     promptFields: {
       // Prompt-only fields not in model
-      book_ids: { name: 'book_ids', type: 'array', required: false }
+      book_ids: { type: 'array', required: false, description: 'Books read during the activity' }
     }
   })
 
@@ -71,7 +71,7 @@ static {
 }
 ```
 
-```ts file=src/schema.ts
+```ts file=src/schema.ts check=skip reason=member
 import { derivePromptSchema } from '@mcp-rune/mcp-rune/prompts'
 import { Activity } from '../models/index.js'
 
@@ -84,7 +84,7 @@ static {
     },
     promptFields: {
       // Prompt-only fields not in model
-      book_ids: { name: 'book_ids', type: 'array', required: false }
+      book_ids: { type: 'array', required: false, description: 'Books read during the activity' }
     }
   })
 
@@ -120,7 +120,7 @@ static sections = {
 }
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-02.ts
+```ts file=examples/prompt-derivation-framework-guide-02.ts check=skip reason=member
 static sections = {
   classification: {
     title: 'Classification',
@@ -147,7 +147,7 @@ static fieldGroups = {
 }
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-03.ts
+```ts file=examples/prompt-derivation-framework-guide-03.ts check=skip reason=member
 static fieldGroups = {
   classification: {
     fields: ['theme_id', 'category_id'],
@@ -211,7 +211,7 @@ static attributes = {
 }
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-04.ts
+```ts file=examples/prompt-derivation-framework-guide-04.ts check=skip reason=member
 // In model:
 static attributes = {
   status: {
@@ -263,7 +263,7 @@ Custom intro text...`)
 }
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-05.ts
+```ts file=examples/prompt-derivation-framework-guide-05.ts check=skip reason=member
 get promptContent() {
   return PromptContentBuilder.for(ActivityPrompt, 'activity')
     .add(`# Activity Creation Guide
@@ -300,7 +300,7 @@ Accessed via `.guidance()` in the builder, which `.standard()` already includes.
 PromptContentBuilder.for(PromptClass, 'model_name')
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-06.ts
+```ts file=examples/prompt-derivation-framework-guide-06.ts check=skip reason=shape
 PromptContentBuilder.for(PromptClass, 'model_name')
 ```
 
@@ -331,7 +331,7 @@ PromptContentBuilder.for(PromptClass, 'model_name')
 })
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-07.ts
+```ts file=examples/prompt-derivation-framework-guide-07.ts check=skip reason=shape
 .allSections({
   skip: ['content'],  // Skip sections handled by custom .add() calls
   customSections: {
@@ -358,7 +358,7 @@ get promptContent() {
 }
 ```
 
-```ts file=examples/prompt-derivation-framework-guide-09.ts
+```ts file=examples/prompt-derivation-framework-guide-09.ts check=skip reason=member
 import { PromptContentBuilder } from '@mcp-rune/mcp-rune/prompts'
 
 get promptContent() {

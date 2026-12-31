@@ -10,7 +10,7 @@ The split is deliberate: where `ModelLayer` answers "what does the model declare
 
 File: `src/mcp/analysis-layer/analysis-layer.ts`
 
-```ts file=src/layers/analysis-layer.ts
+```ts file=src/layers/analysis-layer.ts check=skip reason=shape
 export interface AnalysisLayer {
   /** The Model class this layer is bound to. */
   readonly model: ModelClassLike
@@ -79,7 +79,7 @@ export interface AnalysisLayer {
 
 ## The factory
 
-```ts file=src/layers/data-layer.ts
+```ts file=src/layers/data-layer.ts check=skip reason=member
 type AnalysisLayerFactory = (modelName: string) => AnalysisLayer
 
 // In a tool that has both:
