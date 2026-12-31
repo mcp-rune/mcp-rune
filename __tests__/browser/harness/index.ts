@@ -53,7 +53,7 @@ import {
 import { connectOverHttp } from '../../__fixtures__/protocol-client.js'
 import { assertEveryBundleBuilt } from '../../lib/mcp/apps/views/view-harness.js'
 import { KNOWN_FINDINGS, type KnownFinding } from './findings.js'
-import type { HostRecord, ToolCallRecord } from './host-page.js'
+import type { HostRecord, OpenOptions, ToolCallRecord } from './host-page.js'
 import { type Asset, createHostSite, type HostSite } from './host-site.js'
 
 export { expect } from '@playwright/test'
@@ -140,11 +140,7 @@ export interface AppView {
 export type OpenApp = (
   tool: string,
   args: Record<string, unknown>,
-  options?: {
-    hostContext?: McpUiHostContext
-    /** Forward the view's calls through a client that declares no Apps extension. */
-    proxyWithoutApps?: boolean
-  }
+  options?: OpenOptions
 ) => Promise<AppView>
 
 interface Fixtures {
@@ -354,15 +350,12 @@ export const test = base.extend<Fixtures>({
     })
     await page.goto(site.hostUrl)
 
-    await use(async (tool, args, { hostContext = LIGHT_HOST, proxyWithoutApps = false } = {}) => {
-      await page.evaluate(
-        ([name, input, context, withoutApps]) =>
-          window.mcpHost.open(name, input, {
-            hostContext: context,
-            proxyWithoutApps: withoutApps
-          }),
-        [tool, args, hostContext, proxyWithoutApps] as const
-      )
+    await use(async (tool, args, { hostContext = LIGHT_HOST, ...rest } = {}) => {
+      await page.evaluate(([name, input, options]) => window.mcpHost.open(name, input, options), [
+        tool,
+        args,
+        { ...rest, hostContext }
+      ] as const)
       const frame = page.frameLocator('#host iframe')
       const record = () => page.evaluate(() => structuredClone(window.mcpHost.record))
       const taken = new Map<string, number>()

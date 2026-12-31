@@ -80,7 +80,7 @@
 
 .mr-popover-row select,
 .mr-popover-row input {
-  height: 34px;
+  height: 44px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-md);
@@ -135,8 +135,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
@@ -171,8 +171,7 @@
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 500;
-  padding: 4px 0;
-  height: auto;
+  padding: 0;
 }
 
 .mr-popover-actions .mr-btn.ghost#btn-add-filter:hover {
@@ -186,8 +185,7 @@
   color: var(--ink-3);
   font-family: var(--font-sans);
   font-size: 13px;
-  padding: 4px 0;
-  height: auto;
+  padding: 0;
   text-decoration: underline;
   text-underline-offset: 2px;
   text-decoration-color: var(--line-3);

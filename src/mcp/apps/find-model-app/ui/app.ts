@@ -24,6 +24,7 @@ import {
   announce,
   clearStatus,
   connectApp,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError,
@@ -32,8 +33,10 @@ import {
 import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
-import { byId, escapeHtml, shownSummary } from '../../shared/helpers.js'
+import { byId, escapeHtml, humanize, shownSummary } from '../../shared/helpers.js'
+import { isPlainIdentifier } from '../../shared/plain-identifier.js'
 import { buildRecordTable } from '../../shared/record-table.js'
+import { createRequestSequence } from '../../shared/request-sequence.js'
 import { createTableSelection } from '../../shared/selection.js'
 
 let listSchema: ListSchema | null = null
@@ -66,11 +69,14 @@ app.addEventListener('toolresult', (result) => {
   filterDefinitions = data.filterDefinitions || {}
   currentPagination = data.pagination || null
 
-  renderHeader(data.schema)
-  renderChips()
-  updateFilterButton()
-  renderTable(data.schema, currentRecords)
-  renderPagination(data.pagination)
+  const { schema, pagination } = data
+  drawContent(statusBar, () => {
+    renderHeader(schema)
+    renderChips()
+    updateFilterButton()
+    renderTable(schema, currentRecords)
+    renderPagination(pagination)
+  })
 })
 
 initApp(app)
@@ -135,8 +141,10 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
   selectAllCb.addEventListener('change', () => selection.toggleAll(selectAllCb.checked))
   selectAllTh.appendChild(selectAllCb)
 
+  // A row opens its record only on a host that takes a message from the view.
+  const opens = canAskToShow()
   const table = buildRecordTable(schema, records, {
-    action: { className: 'open', label: 'Open' },
+    ...(opens && { action: { className: 'open', label: 'Open' } }),
     leadingHeader: selectAllTh,
     row: (record, tr) => {
       const label = recordLabel(record, schema)
@@ -153,19 +161,29 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
       })
       cbTd.addEventListener('click', (e) => e.stopPropagation())
       cbTd.appendChild(cb)
+      // A record whose id is not a plain one is never sent as the user: its
+      // row selects, and offers no Open control that would do nothing.
+      if (!opens || !isPlainIdentifier(record.id)) return { leading: cbTd }
 
+      // Named "Open <record>", whose visible part is "Open".
       const openBtn = document.createElement('button')
       openBtn.type = 'button'
       openBtn.className = 'mr-open'
-      openBtn.textContent = '→'
-      openBtn.setAttribute('aria-label', `Open ${label}`)
+      const recordName = document.createElement('span')
+      recordName.className = 'mr-visually-hidden'
+      recordName.textContent = ` ${label}`
+      openBtn.append('Open', recordName)
       openBtn.addEventListener('click', (e) => {
         e.stopPropagation()
-        openEditForm(record.id)
+        void askToShow(record, label, tr)
       })
 
-      tr.addEventListener('click', () => {
-        openEditForm(record.id)
+      tr.classList.add('opens')
+      tr.addEventListener('click', (e) => {
+        // A link or a control inside a cell does what it does, not open the row.
+        const target = e.target as Element | null
+        if (target?.closest('a, button, input, select, textarea, label')) return
+        void askToShow(record, label, tr)
       })
 
       return { leading: cbTd, action: openBtn }
@@ -216,13 +234,26 @@ function count(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
+/** The pages, filters and searches this view fetches: only the one asked for last is drawn. */
+const fetches = createRequestSequence()
+
+/**
+ * Fetch a page of records, with the filters and query in `overrides` or
+ * those showing. While it is in flight the table is marked busy; what is
+ * showing changes only when it succeeds, and only when no later fetch has
+ * started since, so a failed fetch leaves the rows, the filters and the
+ * page as they were and says why.
+ */
 async function fetchPage(
   page: number,
   overrides: { filters?: FilterValues; query?: string | null } = {}
 ): Promise<void> {
   if (!modelName || !listSchema) return
+  const isLatest = fetches.start()
+  const table = byId('table-container')
+  table.setAttribute('aria-busy', 'true')
+  // What the status bar said of the page shown, such as a row asked for, is no longer news.
   clearStatus(statusBar)
-  showStatus(statusBar, 'Loading…', 'info')
 
   const nextFilters = overrides.filters ?? activeFilters
   const nextQuery = overrides.query !== undefined ? overrides.query : currentQuery
@@ -239,6 +270,7 @@ async function fetchPage(
       name: 'find_model_app',
       arguments: args
     })
+    if (!isLatest()) return
 
     const { data, error } = readToolResult<FindPayload>(result, statusBar)
     if (!data) {
@@ -252,11 +284,15 @@ async function fetchPage(
     currentQuery = data.query ?? nextQuery
     activeFilters = data.activeFilters ?? nextFilters
 
-    renderChips()
-    updateFilterButton()
-    renderTable(listSchema, currentRecords)
-    renderPagination(data.pagination)
-    clearStatus(statusBar)
+    // A page of the view's own tool is its content, whoever asked for it.
+    const schema = listSchema
+    drawContent(statusBar, () => {
+      renderHeader(schema)
+      renderChips()
+      updateFilterButton()
+      renderTable(schema, currentRecords)
+      renderPagination(data.pagination)
+    })
     announce(
       shownSummary({
         shown: currentRecords.length,
@@ -266,29 +302,54 @@ async function fetchPage(
       })
     )
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+    if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+  } finally {
+    if (isLatest()) table.removeAttribute('aria-busy')
   }
 }
 
-async function openEditForm(recordId: unknown): Promise<void> {
-  if (!modelName) return
+/** Whether the host takes a text message from the view, which is how a row opens its record. */
+function canAskToShow(): boolean {
+  return Boolean(app.getHostCapabilities()?.message?.text)
+}
 
+/** Whether a request to show a record is in flight: one is sent at a time. */
+let asking = false
+
+/**
+ * Open a row's record: ask the conversation, through a message to the host,
+ * to show it with `show_model_app`, the app that shows a record. A view
+ * cannot open another app itself; the model answers the message.
+ *
+ * The message is sent as the user, so it names the model and the record's
+ * id, as JSON, and nothing else: a title cannot speak for the person, and
+ * an id is sent only when it is a plain identifier (`isPlainIdentifier`). The row's label is only shown, in the status bar. While the
+ * request is in flight the row is marked busy, the status bar says so, and
+ * another open is ignored.
+ */
+async function askToShow(
+  record: Record<string, unknown>,
+  label: string,
+  row: HTMLTableRowElement
+): Promise<void> {
+  if (!modelName || !listSchema || asking || !isPlainIdentifier(record.id)) return
+  asking = true
+  row.setAttribute('aria-busy', 'true')
+  showStatus(statusBar, `Asking to show ${label}…`, 'info')
+  const id = JSON.stringify(String(record.id))
+  const text =
+    `Show the ${humanize(modelName)} with id ${id}: ` +
+    `call show_model_app with model ${JSON.stringify(modelName)} and ids [${id}].`
   try {
-    const result = await app.callServerTool({
-      name: 'edit_model_app',
-      arguments: { model: modelName, record_id: String(recordId) }
-    })
-    const { error } = readToolResult(result, statusBar)
-    if (error) showStatus(statusBar, 'Error opening record: ' + error, 'error')
-  } catch {
-    try {
-      await app.callServerTool({
-        name: 'find_records',
-        arguments: { model: modelName, record_id: String(recordId) }
-      })
-    } catch (err) {
-      showStatus(statusBar, 'Error opening record: ' + (err as Error).message, 'error')
-    }
+    const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] })
+    if (result.isError)
+      showStatus(statusBar, `The host did not take the request to show ${label}`, 'error')
+    else showStatus(statusBar, `Asked to show ${label}`, 'success')
+  } catch (err) {
+    showStatus(statusBar, `Could not ask to show ${label}: ${(err as Error).message}`, 'error')
+  } finally {
+    asking = false
+    row.removeAttribute('aria-busy')
   }
 }
 

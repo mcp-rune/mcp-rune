@@ -26,6 +26,7 @@ import {
   announce,
   clearStatus,
   connectApp,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError,
@@ -35,6 +36,7 @@ import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { byId, humanize, required, shownSummary } from '../../shared/helpers.js'
 import { buildRecordTable } from '../../shared/record-table.js'
+import { createRequestSequence } from '../../shared/request-sequence.js'
 
 let currentSelectionId: string | null = null
 let currentModel: string | null = null
@@ -56,7 +58,7 @@ app.addEventListener('toolresult', (result) => {
     })
     return
   }
-  render(data)
+  drawContent(statusBar, () => render(data))
 })
 
 initApp(app)
@@ -196,21 +198,30 @@ function renderTable(
     row: (record, tr) => {
       const id = String(record.id)
 
+      const label = rowLabel(record, schema, id)
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'btn-remove'
-      btn.textContent = '×'
+      // Named "Remove <record>", whose visible part is "Remove".
+      const recordName = document.createElement('span')
+      recordName.className = 'mr-visually-hidden'
+      recordName.textContent = ` ${label}`
+      btn.append('Remove', recordName)
       btn.title = 'Remove from selection'
-      btn.setAttribute('aria-label', 'Remove from selection')
       btn.addEventListener('click', async (e) => {
         e.stopPropagation()
+        const at = [...tr.parentElement!.children].indexOf(tr)
         tr.classList.add('removing')
         const removed = await callShared('remove_from_selection', {
           selectionId: currentSelectionId,
           ids: [id]
         })
-        if (removed) await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
-        else tr.classList.remove('removing')
+        if (!removed) {
+          tr.classList.remove('removing')
+          return
+        }
+        const drawn = await refresh(removed.selection ? { selectionId: currentSelectionId } : {})
+        if (drawn) focusNeighbour(at)
       })
 
       return {
@@ -224,13 +235,44 @@ function renderTable(
   container.appendChild(table)
 }
 
-/** Call a tool the server registers beside this app; answers its data, or null once the failure is shown. */
+/** The name a row's Remove control gives its record: the first column's value, or its id. */
+function rowLabel(record: Record<string, unknown>, schema: ListSchema, id: string): string {
+  const first = schema.columns[0] && record[schema.columns[0].name]
+  if (typeof first === 'string' && first.trim()) return first
+  if (typeof first === 'number') return String(first)
+  return `record ${id}`
+}
+
+/**
+ * After the row at `at` was removed and the view redrawn, focus the Remove
+ * control of the row that took its place, or of the row before it when it
+ * was the last; with no row left, the heading, which says what is shown.
+ */
+function focusNeighbour(at: number): void {
+  const removes = [...document.querySelectorAll<HTMLButtonElement>('tbody .btn-remove')]
+  const neighbour = removes[Math.min(at, removes.length - 1)]
+  if (neighbour) {
+    neighbour.focus()
+    return
+  }
+  const title = byId('view-title')
+  title.tabIndex = -1
+  title.focus()
+}
+
+/**
+ * Call a tool the server registers beside this app; answers its data, or
+ * null once the failure is shown. A call `isLatest` says a later one has
+ * replaced shows nothing.
+ */
 async function callShared<T extends object = Record<string, unknown>>(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  isLatest: () => boolean = () => true
 ): Promise<T | null> {
   try {
     const result = await app.callServerTool({ name, arguments: args })
+    if (!isLatest()) return null
     const { data, error } = readToolResult<T>(result, statusBar)
     if (error !== undefined) {
       showStatus(statusBar, error, 'error')
@@ -238,17 +280,32 @@ async function callShared<T extends object = Record<string, unknown>>(
     }
     return data
   } catch (err) {
-    showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
+    if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     return null
   }
 }
 
-async function refresh(args: { selectionId?: string | null }): Promise<void> {
+/** The refreshes this view asks for: only the one asked for last is drawn. */
+const refreshes = createRequestSequence()
+
+/**
+ * Show the selection `args` names, or the list of selections. Only the
+ * refresh asked for last is drawn, so one that answers late never replaces
+ * a later one; a failed refresh leaves what is showing and says why.
+ * Answers whether it drew what it fetched.
+ */
+async function refresh(args: { selectionId?: string | null }): Promise<boolean> {
+  const isLatest = refreshes.start()
   clearStatus(statusBar)
-  const data = await callShared<ViewSelectionPayload>('view_selection_app', args)
-  if (!data) return
-  render(data)
+  const container = byId('table-container')
+  container.setAttribute('aria-busy', 'true')
+  const data = await callShared<ViewSelectionPayload>('view_selection_app', args, isLatest)
+  if (!isLatest()) return false
+  container.removeAttribute('aria-busy')
+  if (!data) return false
+  drawContent(statusBar, () => render(data))
   announce(shownNow(data))
+  return true
 }
 
 function shownNow(data: ViewSelectionPayload): string {

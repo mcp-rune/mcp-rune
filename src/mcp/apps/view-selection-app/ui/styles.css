@@ -27,7 +27,9 @@
 }
 
 .mr-table .btn-remove {
-  padding: 2px 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
   background: transparent;
   border: 1px solid var(--line-2);
   border-radius: 4px;

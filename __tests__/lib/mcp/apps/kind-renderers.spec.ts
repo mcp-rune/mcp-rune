@@ -2,17 +2,52 @@
  * @vitest-environment happy-dom
  */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
+import { setHostFormat } from '../../../../src/mcp/apps/shared/host-format.js'
 import {
   getKindRenderer,
   helpers,
   registerKindRenderer,
   renderCellValue
 } from '../../../../src/mcp/apps/shared/kind-renderers.js'
+import { applyKindRenderers } from '../../../../src/mcp/apps/shared/kind-renderers.runtime.js'
 import { getKind } from '../../../../src/mcp/models/kinds/index.js'
 
 describe('lib/mcp/apps/shared/kind-renderers', () => {
+  describe('dates', () => {
+    afterEach(() => setHostFormat({}))
+    const cell = (value: string, kind: string, format?: string) =>
+      renderCellValue(value, { kind, ...(format && { format }) }).textContent
+
+    it("a date-only value is the day stored, in the host's locale", () => {
+      setHostFormat({ locale: 'en-GB', timeZone: 'Pacific/Honolulu' })
+      expect(cell('1965-08-01', 'date')).toBe('1 Aug 1965')
+    })
+
+    it("a date and time is shown in the host's locale and time zone", () => {
+      setHostFormat({ locale: 'en-GB', timeZone: 'Asia/Tokyo' })
+      expect(cell('2024-03-01T23:30:00Z', 'datetime')).toBe('2 Mar 2024, 08:30')
+    })
+
+    it('a locale or a time zone that Intl refuses is left out', () => {
+      setHostFormat({ locale: 'en-GB', timeZone: 'Not/AZone' })
+      expect(cell('2024-03-01T12:00:00Z', 'datetime')).toMatch(/^1 Mar 2024, /)
+    })
+
+    it("a deployer's locale hint keeps a date-only value in UTC and a date and time in the host's zone", () => {
+      applyKindRenderers({
+        __MCP_RUNE_KIND_RENDERERS__: {
+          'date:published': { locale: 'en-US', dateStyle: 'long' },
+          'datetime:shelved': { locale: 'en-US', dateStyle: 'short', timeStyle: 'short' }
+        }
+      })
+      setHostFormat({ timeZone: 'Pacific/Honolulu' })
+      expect(cell('1965-08-01', 'date', 'published')).toBe('August 1, 1965')
+      expect(cell('2024-03-01T23:30:00Z', 'datetime', 'shelved')).toBe('3/1/24, 1:30 PM')
+    })
+  })
+
   describe('DOM rendering', () => {
     it('string renders raw text', () => {
       expect(getKindRenderer('string').render('hello').textContent).toBe('hello')

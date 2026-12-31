@@ -19,6 +19,9 @@ import { humanize } from '#src/mcp/models/kinds/helpers.js'
 import type { KindDescriptor, KindOpts } from '#src/mcp/models/kinds/index.js'
 import { getKind, LINK_SCHEMES, UnknownKindError } from '#src/mcp/models/kinds/index.js'
 
+import { calendarDay } from './calendar-day.js'
+import { hostFormat, onHostFormatChange } from './host-format.js'
+
 export interface FormatHelpers {
   text(str: string | null | undefined): HTMLSpanElement
   empty(): HTMLSpanElement
@@ -26,10 +29,18 @@ export interface FormatHelpers {
   link(href: string, label?: string): HTMLAnchorElement
   tagList(items: unknown[] | null | undefined, opts?: { humanizeItems?: boolean }): HTMLSpanElement
   rating(value: number, max?: number): HTMLSpanElement
+  /** A date and time, in the host's locale and time zone unless `locale` names another. */
   intlDateTime(
     date: Date,
     opts?: { locale?: string; dateStyle?: string; timeStyle?: string }
   ): string
+  /**
+   * A date-only value, in the host's locale unless `locale` names another,
+   * formatted in UTC. `date` is the UTC midnight of the day shown:
+   * `renderCellValue` reads a `date` kind's value with `calendarDay`, which
+   * answers the day it names as that midnight whatever shape it was stored
+   * in, so the day shown is the day stored in every time zone.
+   */
   intlDate(date: Date, opts?: { locale?: string; dateStyle?: string }): string
 }
 
@@ -87,24 +98,30 @@ export const helpers: FormatHelpers = {
     }
     return container
   },
+  /** Stars drawn as an image named by the rating, "4 of 5", which a screen reader reads in place of the glyphs. */
   rating(value, max = 5) {
     const span = document.createElement('span')
     span.className = 'mr-rating'
     const n = Math.max(0, Math.min(max, Number(value) || 0))
+    span.setAttribute('role', 'img')
+    span.setAttribute('aria-label', `${n} of ${max}`)
     span.textContent = '★'.repeat(n) + '☆'.repeat(max - n)
     return span
   },
   intlDateTime(date, { locale, dateStyle = 'medium', timeStyle = 'short' } = {}) {
     if (!(date instanceof Date) || isNaN(date.getTime())) return ''
-    return new Intl.DateTimeFormat(locale, {
+    const host = hostFormat()
+    return new Intl.DateTimeFormat(locale ?? host.locale, {
       dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short',
-      timeStyle: timeStyle as 'full' | 'long' | 'medium' | 'short'
+      timeStyle: timeStyle as 'full' | 'long' | 'medium' | 'short',
+      ...(host.timeZone && { timeZone: host.timeZone })
     }).format(date)
   },
   intlDate(date, { locale, dateStyle = 'medium' } = {}) {
     if (!(date instanceof Date) || isNaN(date.getTime())) return ''
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short'
+    return new Intl.DateTimeFormat(locale ?? hostFormat().locale, {
+      dateStyle: dateStyle as 'full' | 'long' | 'medium' | 'short',
+      timeZone: 'UTC'
     }).format(date)
   }
 }
@@ -205,9 +222,31 @@ export function renderCellValue(
   }
   const r = getKindRenderer(column.kind || column.type, column.format)
   const callOpts: KindRenderOpts = { column, ...opts }
-  const internal = r.parse(rawApiValue, callOpts)
-  return r.render(internal, callOpts)
+  // A date-only value is the day it names, whatever shape it is stored in.
+  const value = r.htmlInputType === 'date' ? (calendarDay(rawApiValue) ?? rawApiValue) : rawApiValue
+  const node = r.render(r.parse(value, callOpts), callOpts)
+  if (DATED_INPUTS.has(r.htmlInputType) && node.nodeType === 1) {
+    ;(node as Element).setAttribute(DATED, '')
+    redraws.set(node as Element, () => renderCellValue(rawApiValue, column, opts))
+  }
+  return node
 }
+
+/** The input types of the kinds whose values are shown in the host's locale or time zone. */
+const DATED_INPUTS = new Set(['date', 'datetime-local'])
+/** Marks a cell value drawn from a dated kind, to be redrawn when the host's format changes. */
+const DATED = 'data-mr-dated'
+const redraws = new WeakMap<Element, () => Node>()
+
+// A host that changes its locale or time zone has every date the view shows
+// redrawn in place, in the find, selection and show views alike.
+onHostFormatChange(() => {
+  if (typeof document === 'undefined') return
+  for (const node of document.querySelectorAll(`[${DATED}]`)) {
+    const redraw = redraws.get(node)
+    if (redraw) node.replaceWith(redraw())
+  }
+})
 
 registerKindRenderer('text', { render: (v) => helpers.text(String(v)) })
 

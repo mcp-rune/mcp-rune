@@ -14,7 +14,13 @@ import type {
   ShowRecordPayload
 } from '#src/mcp/apps/app-payloads.js'
 
-import { connectApp, initApp, readToolResult, showLoadError } from '../../shared/app-init.js'
+import {
+  connectApp,
+  drawContent,
+  initApp,
+  readToolResult,
+  showLoadError
+} from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { byId, pluralize } from '../../shared/helpers.js'
 import { renderCellValue } from '../../shared/kind-renderers.js'
@@ -33,7 +39,8 @@ app.addEventListener('toolresult', (result) => {
     return
   }
 
-  renderRecords(data.schema, data.records, data.cappedMessage)
+  const { schema, records, cappedMessage } = data
+  drawContent(statusBar, () => renderRecords(schema, records, cappedMessage))
 })
 
 initApp(app)

@@ -142,7 +142,12 @@ function hostTransport(host: Window, view: Window): Transport {
 export async function mountView(
   html: string,
   callTool: CallTool,
-  { hostContext, prefersColorScheme = 'light' }: MountOptions = {}
+  {
+    hostContext,
+    hostCapabilities = { updateModelContext: { text: {} } },
+    prefersColorScheme = 'light',
+    answerMessage = async () => ({})
+  }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
   if (!moduleScript) throw new Error('View HTML carries no inline module script')
@@ -170,7 +175,7 @@ export async function mountView(
   const bridge = new AppBridge(
     null,
     { name: 'view-source-harness', version: '1.0.0' },
-    { updateModelContext: { text: {} } },
+    hostCapabilities,
     { hostContext }
   )
   bridge.oncalltool = async (params) => {
@@ -188,7 +193,7 @@ export async function mountView(
     for (const block of content) {
       if (block.type === 'text') messages.push(block.text)
     }
-    return {}
+    return answerMessage()
   }
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve()
