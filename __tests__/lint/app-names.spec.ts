@@ -24,6 +24,10 @@ import { APP_VIEW_NAMES, appView } from '#src/mcp/apps/lib/app-view.js'
 
 const APPS = 'src/mcp/apps'
 const NAME_SOURCE = `${APPS}/lib/app-view.ts`
+/** Where a bundle's file is read, by the loaders `appView` and a deployer's app take. */
+const LOADER_SOURCE = `${APPS}/lib/html-loader.ts`
+/** The loaders that read a file, which no factory calls with a bundle's name itself. */
+const LOADERS = new Set(['createHtmlLoader', 'bundledViewLoader'])
 /** Not server sources: the views themselves, their bundles, and the build's scripts. */
 const NOT_FACTORIES = new Set(['ui', 'shared', 'dist', 'scripts'])
 
@@ -47,7 +51,7 @@ function factorySources(dir = APPS): string[] {
 interface NamesWritten {
   /** The argument of each `appView(…)` call: a literal's text, or `<computed>`. */
   viewNames: string[]
-  /** Whether the file loads a bundle by name itself, through `createHtmlLoader`. */
+  /** Whether the file loads a bundle itself, through `createHtmlLoader` or `bundledViewLoader`. */
   loadsABundle: boolean
   /** Whether the file writes a `ui://` resource URI itself. */
   writesAResourceUri: boolean
@@ -64,7 +68,7 @@ function namesWritten(text: string): NamesWritten {
           argument && ts.isStringLiteralLike(argument) ? argument.text : '<computed>'
         )
       }
-      if (node.expression.text === 'createHtmlLoader') written.loadsABundle = true
+      if (LOADERS.has(node.expression.text)) written.loadsABundle = true
     }
     const text = ts.isStringLiteralLike(node)
       ? node.text
@@ -81,7 +85,9 @@ function namesWritten(text: string): NamesWritten {
 describe('lint/app-names', () => {
   test("every app's name agrees across its directory, its loader argument, its resource URI and the name union", () => {
     const directories = appDirectories()
-    const factories = factorySources().filter((file) => file !== NAME_SOURCE)
+    const factories = factorySources().filter(
+      (file) => file !== NAME_SOURCE && file !== LOADER_SOURCE
+    )
     const written = factories.map((file) => ({ file, ...namesWritten(readFileSync(file, 'utf8')) }))
 
     // The directory and the name union.

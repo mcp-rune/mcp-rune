@@ -19,6 +19,7 @@
  * content in place of `content`: either way the model reads the next step.
  */
 
+import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import type { JsonSchema } from '#src/mcp/tools/tool-result.js'
 
 /**
@@ -198,5 +199,22 @@ export function appResponseMeta(
         summary
       }
     }
+  }
+}
+
+/**
+ * An app's complete result for a view: `summary` first in `content` for the
+ * model, the view's data in `structuredContent`, and the payload marked
+ * transient where the host renders views (`appResponseMeta`).
+ */
+export function viewResult(
+  summary: string,
+  structuredContent: Record<string, unknown>,
+  rendersViews: boolean | undefined
+): ToolResult {
+  return {
+    content: [{ type: 'text', text: summary }],
+    structuredContent,
+    ...appResponseMeta(summary, rendersViews)
   }
 }

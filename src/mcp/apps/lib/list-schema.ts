@@ -74,6 +74,19 @@ export function applyColumnSelection(
   return { ...schema, columns: filtered }
 }
 
+/**
+ * The list schema a table of `model` renders: `schema` narrowed to the
+ * columns asked for (`applyColumnSelection`), naming the model.
+ */
+export function listSchemaFor(
+  schema: ListSchema,
+  columns: string[] | undefined,
+  ModelClass: AppModelClass,
+  model: string
+): ListSchema & { model: string } {
+  return { ...applyColumnSelection(schema, columns, ModelClass), model }
+}
+
 export function generateListSchema(ModelClass: AppModelClass): ListSchema {
   const model = ModelClass.singularName
   const columns = inferColumns(ModelClass)

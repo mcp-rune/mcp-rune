@@ -376,7 +376,7 @@ Both bundles wrap the same `src/mcp/apps/shared/model-form/main.ts` client modul
 
 Registry that manages app registrations. Key methods:
 
-- `registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, whether the host renders views (`rendersViews`), and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build. For a host known not to render views (`rendersViews: false`) it registers no tool whose visibility lacks `model` and no app with `listedWithoutViews: false`; see [Hosts with and without views](#hosts-with-and-without-views).
+- `registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })` — Registers tool handlers. Each call's context carries the registry's selection store, the caller's `principal`, whether the host renders views (`rendersViews`), and a tool-flow extension's values, such as the form data store, through `extraContext`. The selection store is built once with the registry (its `selectionStore` option, an `InMemorySelectionStore` by default), not per server build. For a host known not to render views (`rendersViews: false`) it lists no tool whose visibility lacks `model` and no app with `listedWithoutViews: false`, and still serves a call to one; see [Hosts with and without views](#hosts-with-and-without-views). What it derives from the apps, the registrations by view support and granted scopes and each view's HTML, is derived once per process, not per server build.
 - `registerResources(mcpServer)` — Registers HTML resources (injecting theme overrides and kind render hints into `<head>` at serve time), each with the policy its app declares in `ui` as the content item's `_meta.ui`
 - `registerApp(app)` — Adds one more `AppDefinition` after construction (e.g. a custom app)
 
@@ -545,23 +545,15 @@ The example is a bookshelf review composer: a hand-built form that posts a revie
 
 ### Server-Side: App Definition
 
-A custom app is a plain object satisfying the `AppDefinition` shape — `handleToolCall` plus `getHtml`. No schema generation — you control everything.
+A custom app is a plain object satisfying the `AppDefinition` shape — `handleToolCall` plus `getHtml`. No schema generation — you control everything. `handleToolCall` receives the call's `AppToolContext`, and `createHtmlLoader` reads the built view from a path beside your code; both are exported from `@mcp-rune/mcp-rune/apps`, and the `resourceUri` must start with `ui://`, or the registry refuses the app.
 
 ```js file=src/apps/custom-example.js
 // src/apps/custom-example.js
 import { z } from 'zod'
-import fs from 'node:fs'
-import path from 'node:path'
+import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 
-const DIST_DIR = path.resolve(import.meta.dirname, 'dist')
-let _cachedHtml = null
-
-function getHtml() {
-  if (!_cachedHtml) {
-    _cachedHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf-8')
-  }
-  return _cachedHtml
-}
+// Read on the first call and kept for the life of the process
+const getHtml = createHtmlLoader(new URL('./dist/index.html', import.meta.url))
 
 export function createCustomApp() {
   return {
@@ -607,20 +599,12 @@ export function createCustomApp() {
 ```ts file=src/apps/custom-example.ts
 // src/apps/custom-example.ts
 import { z } from 'zod'
-import fs from 'node:fs'
-import path from 'node:path'
 
 import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 
-const DIST_DIR = path.resolve(import.meta.dirname, 'dist')
-let _cachedHtml: string | null = null
-
-function getHtml(): string {
-  if (!_cachedHtml) {
-    _cachedHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf-8')
-  }
-  return _cachedHtml
-}
+// Read on the first call and kept for the life of the process
+const getHtml = createHtmlLoader(new URL('./dist/index.html', import.meta.url))
 
 export function createCustomApp(): AppDefinition {
   return {
@@ -1089,6 +1073,8 @@ Not every host renders MCP App views: Claude, ChatGPT and VS Code do, a terminal
 | `true` | every app tool | the user can see the records; do not repeat them, and the payload is marked `transient` |
 | `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel) | present the records it carries; nothing is marked `transient` |
 | absent | every app tool | the records may not have been shown: give the count and the ids, not every field |
+
+Only the list differs: a call to a tool a host was not listed is served whatever the request declares, since a host that renders views may leave the Apps extension off a call it proxies for a view. The scopes a caller is granted still decide which tools exist for it.
 
 An app you write follows the same rule through three things on its definition and its context:
 
