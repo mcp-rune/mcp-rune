@@ -28,7 +28,7 @@ Seven pieces work together. Author-facing pieces are on the left; framework-faci
        │        │                                ▼                    │
        │        │                     register(ctx) ─► tools + mixin  │
        │        │                                                     │
-       │        │                     createXxxService(apiClient, …)  │
+       │        │                     createXxxService(dataLayer, …)  │
        │        │                       (optional factory)            │
        │        ▼                                                     │
        │        │                                                     │
@@ -50,7 +50,7 @@ Seven pieces work together. Author-facing pieces are on the left; framework-faci
 | **`getXxxConfig(model)`** typed reader | extension | tools/apps/anyone | Single read site; structural (works on `ModelConfig`, `AppModelClass`, `SearchModelClass`) |
 | **Capability getters** (`getXxxableModelNames`, etc.) | extension | tools that need "which models support X?" | Filter `models` registry by extension config |
 | **`xxxExtension()`** factory | extension | server author | Returns `ApiExtension`; registered on `ToolRegistry` |
-| **`createXxxService(apiClient, ctx?)`** factory (optional) | extension | extension itself + other consumers | Central construction site for long-lived service instances (only needed when the extension exposes a service that's used outside its tools, e.g. `SearchService`) |
+| **`createXxxService(dataLayer, options?)`** factory (optional) | extension | extension itself + other consumers | Central construction site for long-lived service instances (only needed when the extension exposes a service that's used outside its tools, e.g. `SearchService`) |
 | **`BaseModel.extensions['xxx']`** slot | framework | typed reader | Per-model config bag, namespaced by extension key |
 | **`ToolRegistry({ apiExtensions: {...} })`** | framework | server author | Single opt-in site; runs `register(ctx)` once at boot with capability validation and dedupe |
 
@@ -451,8 +451,8 @@ interface ActionDefinition {
 | --- | --- | --- | --- |
 | `'42'` | none | `':id/publish'` | `books/42/publish` |
 | `'42'` | `{ chapter_id: '5' }` | `':id/chapters/:chapter_id/approve'` | `books/42/chapters/5/approve` |
-| none | `{ report_type: 'sales', year: '2026' }` | `'reports/:report_type/:year/generate'` | `books/reports/sales/2026/generate` |
-| `'titles/42/assets/7'` | none | `':id/publish'` | `titles/42/assets/7/publish` |
+| none | `{ genre: 'fantasy', year: '2026' }` | `'stats/:genre/:year/generate'` | `books/stats/fantasy/2026/generate` |
+| `'books/42/chapters/7'` | none | `':id/publish'` | `books/42/chapters/7/publish` |
 
 ### Calling an action
 

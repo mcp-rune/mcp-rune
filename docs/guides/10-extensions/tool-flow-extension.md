@@ -252,7 +252,7 @@ A shared logger. Use `ctx.logger.info(...)` with structured metadata so log line
 4. Calls `ctx.provideContext(FORM_DATA_STORE_KEY, formDataStore)`, the process-wide store.
 5. Registers the `collect_form_data` and `get_form_data` tools from `createAppFormDataTools`, sharing the form app's `resourceUri` and `getHtml`, and giving them every scope the `new_model_app` and `edit_model_app` forms require.
 
-It takes `{ formDataStore }`, an `AppFormDataStore` that defaults to an `InMemoryAppFormDataStore`; pass one over shared storage when several nodes serve the same clients. The flow: the user fills the form and clicks Done, the iframe calls `collect_form_data`, the store stages the payload, the LLM calls `get_form_data` to show a summary, and then calls `create_model` or `update_model` on confirmation. Three new tools, one mode flip, no projection-layer changes.
+It takes `{ formDataStore }`, an `AppFormDataStore` that defaults to an `InMemoryAppFormDataStore`; pass one over shared storage when several nodes serve the same clients. The flow: the user fills the form and clicks Done, the iframe calls `collect_form_data`, the store stages the payload, the LLM calls `get_form_data` to show a summary, and then calls `create_model` or `update_model` on confirmation. Two new tools (`collect_form_data`, `get_form_data`), one mode flip, no projection-layer changes.
 
 ## Worked example 2: Slack approval
 

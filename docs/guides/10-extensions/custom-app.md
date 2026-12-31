@@ -6,7 +6,7 @@
 
 > **Projection-layer rule.** App handlers consume only the `DataLayer` interface: `context.dataLayer` is the single data-access seam, and handlers never receive `searchClient`, `apiClient` or a concrete adapter. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
 
-Write a custom app when the bundled ones do not fit: a dashboard that aggregates several models, a bulk-edit grid, a calendar picker for a `booking` model, a printable artifact. For the protocol side (iframe messages, the `@modelcontextprotocol/ext-apps` SDK) see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md); for the user-facing introduction see the [MCP Apps Guide](../05-apps/mcp-apps.md).
+Write a custom app when the bundled ones do not fit: a dashboard that aggregates several models, a bulk-edit grid, a shelf view over `book` records grouped by reading status, a printable artifact. For the protocol side (iframe messages, the `@modelcontextprotocol/ext-apps` SDK) see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md); for the user-facing introduction see the [MCP Apps Guide](../05-apps/mcp-apps.md).
 
 ## The `AppDefinition`
 
@@ -56,85 +56,85 @@ Its handler fetches the records and returns three things. `structuredContent` ca
 
 The server side is the `AppDefinition`, and `getHtml` returns the built page:
 
-```ts file=src/apps/create-booking-calendar-app.ts
-// your-server/apps/booking-calendar.ts
+```ts file=src/apps/create-shelf-app.ts
+// your-server/apps/create-shelf-app.ts
 import { z } from 'zod'
 import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
 
 import { loadHtml } from './load-html.js'
 
-export function createBookingCalendarApp(): AppDefinition {
+export function createShelfApp(): AppDefinition {
   return {
-    name: 'booking_calendar',
-    description: 'Display a monthly calendar of bookings.',
-    resourceUri: 'ui://bookshelf/booking-calendar',
-    toolName: 'show_booking_calendar',
-    toolDescription: 'Open the calendar for a given month.',
-    toolInputSchema: { month: z.string().regex(/^\d{4}-\d{2}$/) },
+    name: 'shelf_app',
+    description: 'Display the books on a shelf, by reading status.',
+    resourceUri: 'ui://bookshelf/shelf',
+    toolName: 'show_shelf_app',
+    toolDescription: 'Open the shelf of books with a given reading status.',
+    toolInputSchema: { status: z.enum(['to_read', 'reading', 'completed']) },
     outputSchema: {
       type: 'object',
       properties: {
-        month: { type: 'string' },
+        status: { type: 'string' },
         columns: { type: 'array', items: { type: 'object' } },
         records: { type: 'array', items: { type: 'object' } }
       },
-      required: ['month', 'columns', 'records']
+      required: ['status', 'columns', 'records']
     },
     annotations: { readOnlyHint: true },
     needsAuth: true,
     getHtml: loadHtml,
     async handleToolCall(args, context) {
-      const month = (args as { month: string }).month
+      const status = (args as { status: string }).status
       // needsAuth: true is what hands the call its data layer.
-      const { records } = await context.dataLayer!.listNormalized('booking', { month })
+      const { records } = await context.dataLayer!.listNormalized('book', { status })
       const columns = [
-        { name: 'date', kind: 'date' },
-        { name: 'title', kind: 'string' }
+        { name: 'title', kind: 'string' },
+        { name: 'published_on', kind: 'date' }
       ]
       return {
-        content: [{ type: 'text', text: `Loaded ${records.length} bookings for ${month}` }],
-        structuredContent: { month, columns, records }
+        content: [{ type: 'text', text: `Loaded ${records.length} ${status} books` }],
+        structuredContent: { status, columns, records }
       }
     }
   }
 }
 ```
 
-```js file=src/apps/create-booking-calendar-app.js
-// your-server/apps/booking-calendar.js
+```js file=src/apps/create-shelf-app.js
+// your-server/apps/create-shelf-app.js
 import { z } from 'zod'
 import { loadHtml } from './load-html.js'
 
-export function createBookingCalendarApp() {
+export function createShelfApp() {
   return {
-    name: 'booking_calendar',
-    description: 'Display a monthly calendar of bookings.',
-    resourceUri: 'ui://bookshelf/booking-calendar',
-    toolName: 'show_booking_calendar',
-    toolDescription: 'Open the calendar for a given month.',
-    toolInputSchema: { month: z.string().regex(/^\d{4}-\d{2}$/) },
+    name: 'shelf_app',
+    description: 'Display the books on a shelf, by reading status.',
+    resourceUri: 'ui://bookshelf/shelf',
+    toolName: 'show_shelf_app',
+    toolDescription: 'Open the shelf of books with a given reading status.',
+    toolInputSchema: { status: z.enum(['to_read', 'reading', 'completed']) },
     outputSchema: {
       type: 'object',
       properties: {
-        month: { type: 'string' },
+        status: { type: 'string' },
         columns: { type: 'array', items: { type: 'object' } },
         records: { type: 'array', items: { type: 'object' } }
       },
-      required: ['month', 'columns', 'records']
+      required: ['status', 'columns', 'records']
     },
     annotations: { readOnlyHint: true },
     needsAuth: true,
     getHtml: loadHtml,
     async handleToolCall(args, context) {
-      const month = args.month
-      const { records } = await context.dataLayer.listNormalized('booking', { month })
+      const status = args.status
+      const { records } = await context.dataLayer.listNormalized('book', { status })
       const columns = [
-        { name: 'date', kind: 'date' },
-        { name: 'title', kind: 'string' }
+        { name: 'title', kind: 'string' },
+        { name: 'published_on', kind: 'date' }
       ]
       return {
-        content: [{ type: 'text', text: `Loaded ${records.length} bookings for ${month}` }],
-        structuredContent: { month, columns, records }
+        content: [{ type: 'text', text: `Loaded ${records.length} ${status} books` }],
+        structuredContent: { status, columns, records }
       }
     }
   }
@@ -143,54 +143,105 @@ export function createBookingCalendarApp() {
 
 The page is one self-contained HTML document. The host loads it in a sandboxed iframe whose Content Security Policy refuses scripts, styles and fonts from other origins unless the app's `ui.csp` declares them, and the bundled apps declare none. A page that imports the Apps SDK from a CDN never connects to its host, so the SDK, your code and your styles all go inline. Write the page as ordinary modules and let a bundler inline them. The view imports the SDK as a package and renders each cell through the framework's kind renderers:
 
-```js file=src/apps/booking-calendar-ui/app.js
-// your-server/apps/booking-calendar-ui/app.js
-import { App } from '@modelcontextprotocol/ext-apps'
+```js file=src/apps/shelf-ui/app.js
+// your-server/apps/shelf-ui/app.js
+import {
+  App,
+  applyDocumentTheme,
+  applyHostFonts,
+  applyHostStyleVariables
+} from '@modelcontextprotocol/ext-apps'
 import { renderCellValue } from '@mcp-rune/mcp-rune/apps/kind-renderers'
 
-const app = new App({ name: 'Bookings', version: '1.0.0' })
+const app = new App({ name: 'Shelf', version: '1.0.0' })
 const tbody = document.querySelector('tbody')
+const status = document.querySelector('#status')
 
-app.ontoolresult = (result) => {
-  const { columns, records } = result.structuredContent
-  for (const booking of records) {
+// Follow the host: its light or dark theme, its style variables and its fonts.
+function applyHostContext(ctx) {
+  if (ctx?.theme) applyDocumentTheme(ctx.theme)
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
+  if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts)
+}
+
+// Register every listener before connect().
+app.addEventListener('toolresult', (result) => {
+  const data = result.structuredContent
+  if (result.isError || !data) {
+    status.textContent = 'The shelf could not be loaded'
+    return
+  }
+  status.textContent = ''
+  tbody.replaceChildren()
+  for (const book of data.records) {
     const tr = document.createElement('tr')
-    for (const column of columns) {
+    for (const column of data.columns) {
       const td = document.createElement('td')
-      td.appendChild(renderCellValue(booking[column.name], column))
+      td.appendChild(renderCellValue(book[column.name], column))
       tr.appendChild(td)
     }
     tbody.appendChild(tr)
   }
-}
+})
+app.addEventListener('hostcontextchanged', applyHostContext)
+
 await app.connect()
+applyHostContext(app.getHostContext())
 ```
 
-```ts file=src/apps/booking-calendar-ui/app.ts
-// your-server/apps/booking-calendar-ui/app.ts
-import { App } from '@modelcontextprotocol/ext-apps'
+```ts file=src/apps/shelf-ui/app.ts
+// your-server/apps/shelf-ui/app.ts
+import {
+  App,
+  applyDocumentTheme,
+  applyHostFonts,
+  applyHostStyleVariables
+} from '@modelcontextprotocol/ext-apps'
+import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
 import { renderCellValue } from '@mcp-rune/mcp-rune/apps/kind-renderers'
 
-const app = new App({ name: 'Bookings', version: '1.0.0' })
-const tbody = document.querySelector('tbody')!
+interface ShelfPayload {
+  columns: Array<{ name: string; kind: string }>
+  records: Array<Record<string, unknown>>
+}
 
-app.ontoolresult = (result) => {
-  const { columns, records } = result.structuredContent as {
-    columns: Array<{ name: string; kind: string }>
-    records: Array<Record<string, unknown>>
+const app = new App({ name: 'Shelf', version: '1.0.0' })
+const tbody = document.querySelector('tbody')!
+const status = document.querySelector('#status')!
+
+// Follow the host: its light or dark theme, its style variables and its fonts.
+function applyHostContext(ctx: McpUiHostContext | undefined): void {
+  if (ctx?.theme) applyDocumentTheme(ctx.theme)
+  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
+  if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts)
+}
+
+// Register every listener before connect().
+app.addEventListener('toolresult', (result) => {
+  const data = result.structuredContent as ShelfPayload | undefined
+  if (result.isError || !data) {
+    status.textContent = 'The shelf could not be loaded'
+    return
   }
-  for (const booking of records) {
+  status.textContent = ''
+  tbody.replaceChildren()
+  for (const book of data.records) {
     const tr = document.createElement('tr')
-    for (const column of columns) {
+    for (const column of data.columns) {
       const td = document.createElement('td')
-      td.appendChild(renderCellValue(booking[column.name], column))
+      td.appendChild(renderCellValue(book[column.name], column))
       tr.appendChild(td)
     }
     tbody.appendChild(tr)
   }
-}
+})
+app.addEventListener('hostcontextchanged', applyHostContext)
+
 await app.connect()
+applyHostContext(app.getHostContext())
 ```
+
+The page's HTML carries a `<table><tbody></tbody></table>` and a `<p id="status"></p>`. The result a handler returns arrives in `toolresult`: the view's data is `structuredContent`, and `content` holds the summary the model reads. `applyHostContext` is the same four calls the bundled views make (`src/mcp/apps/shared/app-init.ts`), from the same package.
 
 One `renderCellValue` call picks up the built-in kinds with their renderers, any override registered through `AppRegistry({ kinds })`, and the CSS variables from `themeOverrides`, which `injectIntoHead` writes into the page. A kind you add to your server later renders in this app with no code change. For form-style inputs, `getKindRenderer(kind, format)` gives `toInput`, `fromInput`, `parse` and `serialize` from the same registry.
 
@@ -202,20 +253,20 @@ The supported import is one: the kind renderers, from `@mcp-rune/mcp-rune/apps/k
 
 Build the page into one file the way the framework builds its own:
 
-1. Create `your-server/apps/booking-calendar-ui/` with `index.html` (the skeleton, loading `app.js` or `app.ts` as a module), the app module, and `styles.css`.
+1. Create `your-server/apps/shelf-ui/` with `index.html` (the skeleton, loading `app.js` or `app.ts` as a module), the app module, and `styles.css`.
 2. Add a `vite.config.js` mirroring `src/mcp/apps/vite.config.js`, with `viteSingleFile()` so the output is one self-contained `.html`. A TypeScript view needs no further configuration.
-3. Build into `your-server/apps/dist/booking-calendar.html`.
+3. Build into `your-server/apps/dist/shelf.html`.
 4. Read the file with `createHtmlLoader`, which reads it on the first call and keeps it for the life of the process. It takes an absolute path or a `file:` URL, so the file is found beside your code wherever the server starts:
 
-```ts file=src/load-html.ts
+```ts file=src/apps/load-html.ts
 import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 
-export const loadHtml = createHtmlLoader(new URL('./dist/booking-calendar.html', import.meta.url))
+export const loadHtml = createHtmlLoader(new URL('./dist/shelf.html', import.meta.url))
 ```
 
-```js file=src/load-html.js
+```js file=src/apps/load-html.js
 import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
-export const loadHtml = createHtmlLoader(new URL('./dist/booking-calendar.html', import.meta.url))
+export const loadHtml = createHtmlLoader(new URL('./dist/shelf.html', import.meta.url))
 ```
 
 The framework's `index.html` files load nothing from the network, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps.md#hosts-with-and-without-views)). Before serving the page, `AppRegistry.injectIntoHead` adds the deployment's theme overrides (`themeOverrides`, `headerIcon`) as a `<style>` block and its kind render hints (`kinds`) as a `<script>` block.
@@ -226,43 +277,45 @@ With `createDefaultAppRegistry`, register extra apps on the registry it returns:
 
 ```ts file=src/registries/app-registry.ts
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { createBookingCalendarApp } from './apps/booking-calendar.js'
+import { createShelfApp } from '../apps/create-shelf-app.js'
 
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf'
-}).registerApp(createBookingCalendarApp()) // alongside the seven bundled apps
+}).registerApp(createShelfApp()) // alongside the seven bundled apps
 ```
 
 ```js file=src/registries/app-registry.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { createBookingCalendarApp } from './apps/booking-calendar.js'
+import { createShelfApp } from '../apps/create-shelf-app.js'
 export const appRegistry = createDefaultAppRegistry({
   modelClasses: MODEL_CLASSES,
   namespace: 'bookshelf'
-}).registerApp(createBookingCalendarApp()) // alongside the seven bundled apps
+}).registerApp(createShelfApp()) // alongside the seven bundled apps
 ```
 
 Hand-wiring `AppRegistry` takes the apps in an array and the registry options (`models`, `headerIcon`, `themeOverrides`, `kinds`, `selectionStore`) second:
 
 ```ts file=src/registry.ts
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
+import { createShelfApp } from './apps/create-shelf-app.js'
 
-const registry = new AppRegistry([createBookingCalendarApp()], {
+const registry = new AppRegistry([createShelfApp()], {
   kinds: { date: { render: { locale: 'en-GB' } } }
 })
 
 // Or register after construction:
-registry.registerApp(createBookingCalendarApp())
+registry.registerApp(createShelfApp())
 ```
 
 ```js file=src/registry.js
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-const registry = new AppRegistry([createBookingCalendarApp()], {
+import { createShelfApp } from './apps/create-shelf-app.js'
+const registry = new AppRegistry([createShelfApp()], {
   kinds: { date: { render: { locale: 'en-GB' } } }
 })
 // Or register after construction:
-registry.registerApp(createBookingCalendarApp())
+registry.registerApp(createShelfApp())
 ```
 
 Register every app before the server accepts connections: `createServer` runs its start-up checks once, and a server built before a later `registerApp` keeps the apps it was built with.
@@ -271,39 +324,39 @@ Register every app before the server accepts connections: `createServer` runs it
 
 Test the handler with vitest and a stub `DataLayer` that implements the one method the handler calls:
 
-```ts file=src/app.test.ts
+```ts file=tests/shelf-app.test.ts
 import { describe, expect, it } from 'vitest'
 import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
-import { createBookingCalendarApp } from '../src/apps/booking-calendar'
+import { createShelfApp } from '../src/apps/create-shelf-app'
 
-describe('booking-calendar app', () => {
+describe('shelf app', () => {
   it('returns the records in structuredContent', async () => {
-    const app = createBookingCalendarApp()
+    const app = createShelfApp()
     const dataLayer = {
-      listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] })
+      listNormalized: async () => ({ records: [{ id: '1', title: 'Dune' }] })
     } as unknown as DataLayer
-    const result = await app.handleToolCall!({ month: '2026-05' }, { dataLayer })
+    const result = await app.handleToolCall!({ status: 'completed' }, { dataLayer })
     expect(result.structuredContent).toMatchObject({
-      month: '2026-05',
-      records: [{ id: '1', date: '2026-05-12' }]
+      status: 'completed',
+      records: [{ id: '1', title: 'Dune' }]
     })
   })
 })
 ```
 
-```js file=src/app.test.js
+```js file=tests/shelf-app.test.js
 import { describe, expect, it } from 'vitest'
-import { createBookingCalendarApp } from '../src/apps/booking-calendar'
-describe('booking-calendar app', () => {
+import { createShelfApp } from '../src/apps/create-shelf-app'
+describe('shelf app', () => {
   it('returns the records in structuredContent', async () => {
-    const app = createBookingCalendarApp()
+    const app = createShelfApp()
     const dataLayer = {
-      listNormalized: async () => ({ records: [{ id: '1', date: '2026-05-12' }] })
+      listNormalized: async () => ({ records: [{ id: '1', title: 'Dune' }] })
     }
-    const result = await app.handleToolCall({ month: '2026-05' }, { dataLayer })
+    const result = await app.handleToolCall({ status: 'completed' }, { dataLayer })
     expect(result.structuredContent).toMatchObject({
-      month: '2026-05',
-      records: [{ id: '1', date: '2026-05-12' }]
+      status: 'completed',
+      records: [{ id: '1', title: 'Dune' }]
     })
   })
 })
@@ -311,10 +364,14 @@ describe('booking-calendar app', () => {
 
 To confirm theming and kind render hints reach your HTML, pass the built page through `injectIntoHead`:
 
-```ts file=src/inject.test.ts
+```ts file=tests/inject.test.ts
+import { expect } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
+import { createShelfApp } from '../src/apps/create-shelf-app'
+import { loadHtml } from '../src/apps/load-html'
+import { createShelfApp } from './apps/create-shelf-app.js'
 
-const registry = new AppRegistry([createBookingCalendarApp()], {
+const registry = new AppRegistry([createShelfApp()], {
   kinds: { date: { render: { locale: 'en-GB' } } }
 })
 const html = registry.injectIntoHead(loadHtml())
@@ -322,9 +379,13 @@ expect(html).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
 expect(html).toContain('en-GB')
 ```
 
-```js file=src/inject.test.js
+```js file=tests/inject.test.js
+import { expect } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-const registry = new AppRegistry([createBookingCalendarApp()], {
+import { createShelfApp } from '../src/apps/create-shelf-app'
+import { loadHtml } from '../src/apps/load-html'
+import { createShelfApp } from './apps/create-shelf-app.js'
+const registry = new AppRegistry([createShelfApp()], {
   kinds: { date: { render: { locale: 'en-GB' } } }
 })
 const html = registry.injectIntoHead(loadHtml())

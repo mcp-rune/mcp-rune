@@ -191,4 +191,4 @@ Source: [`src/extensions/cimd.ts`](../../../src/extensions/cimd.ts).
 
 ## Stability
 
-Stability of `HttpExtension`, `HttpExtensionContext` and `cimdExtension`, and the `peerDependencies` range to publish against, are in [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies). A new context member or a new `requires` capability is added in a minor release. The Client ID Metadata Document `cimdExtension` serves follows an IETF draft, so its path and fields may change in a minor release to follow the draft, listed in the changelog.
+See [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies).

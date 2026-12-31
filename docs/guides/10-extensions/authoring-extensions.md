@@ -31,7 +31,7 @@ your-extension/
 | 1 | **Config type** | The shape your per-model config takes | `interface CustomActionsConfig { actions: Record<string, ActionDefinition> }` |
 | 2 | **Typed helper** (`xxxConfig`) | What model authors write in `extensions['xxx']`, for autocomplete and validation although the bag is `Record<string, unknown>` | `customActionsConfig({ actions: {...} })` |
 | 3 | **Typed reader** (`getXxxConfig`) | What everyone else uses to read the slice; structural, tolerates absence | `getActionsConfig(modelConfig)` returns `CustomActionsConfig \| undefined` |
-| 4 | **Service factory** (optional) | Centralizes construction of a long-lived service other code builds | `createSearchService(apiClient, context?)`, used by the extension, apps and analysis-ingest |
+| 4 | **Service factory** (optional) | Centralizes construction of a long-lived service other code builds | `createSearchService(dataLayer, options?)`, called by `withSearchEnabledDataLayer` |
 | 5 | **Extension factory** (`xxxExtension`) | Returns the `ApiExtension` object, which registers tools and mixins through the narrowed context | `customActionsExtension()` |
 
 Pieces 1 to 3 are pure types and functions callable from anywhere, piece 4 is a construction helper, and piece 5 is what you register on `ToolRegistry`. The model-side slot is `BaseModel.extensions['xxx']`, read by piece 3 and written through piece 2.
@@ -402,7 +402,7 @@ function captureMixin(extensionFactory) {
 
 ## Co-locating a multi-surface extension
 
-A non-trivial integration rarely fits one extension type. A Stripe integration might need an `ApiExtension` (a `charge` mixin), an `HttpExtension` (a `/webhooks/stripe` receiver) and a `ToolFlowExtension` (a `stripe_charge_review` app tool with `'collect'` submit mode). Co-locate the pieces in one file and export them as siblings, so the deployer imports from one place and wires three config maps.
+A non-trivial integration rarely fits one extension type. A book-import integration might need an `ApiExtension` (an `importBooks` mixin), an `HttpExtension` (a `/webhooks/book-import` receiver) and a `ToolFlowExtension` (an `import_review_app` tool with `'collect'` submit mode). Co-locate the pieces in one file and export them as siblings, so the deployer imports from one place and wires three config maps.
 
 - **Filename:** `<feature>-integration.ts`, such as `audit-integration.ts`.
 - **Export names:** `<feature><Surface>Extension`, such as `auditApiExtension`, `auditHttpExtension`, `auditToolFlowExtension`, so a reader matches an export to the config map it goes in.
@@ -481,7 +481,7 @@ The three exports go to three config maps at the deployer's call sites: `apiExte
 
 When one surface shares state with another (the tool reads the `Map` the `ToolFlowExtension` provides, the HTTP handler persists into it), the typed `ContextKey<T>` at the top of the file is the contract: producers call `ctx.provideContext(KEY, value)` and consumers read `context[KEY.name]`. Per-model config that one surface consumes follows the `bulk-actions` steps above unchanged.
 
-There is no `defineExtension({...})` wrapper that registers all three surfaces at once. Such a wrapper would have to track three typed contexts, would hide which layer broke, and would encourage cross-cutting extensions that should be split. Three lines of wiring keep "one call site answers what is running" true. The deployer-facing version of this section is the [Stripe-style recipe](./extension-recipes.md#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration).
+There is no `defineExtension({...})` wrapper that registers all three surfaces at once. Such a wrapper would have to track three typed contexts, would hide which layer broke, and would encourage cross-cutting extensions that should be split. Three lines of wiring keep "one call site answers what is running" true. The deployer-facing version of this section is the [book-import recipe](./extension-recipes.md#add-a-feature-that-touches-more-than-one-surface-a-book-import-integration).
 
 ## See also
 

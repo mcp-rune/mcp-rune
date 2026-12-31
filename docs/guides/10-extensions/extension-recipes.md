@@ -17,8 +17,8 @@ mcp-rune ships three extension surfaces (`HttpExtension`, `ApiExtension`, `ToolF
 | Change what `analysis_ingest` writes as the page summary | [recipe](#add-a-new-way-to-summarize-a-page-of-records-for-analysis_ingest), [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). |
 | Approve every write through Slack before it hits the API | [recipe](#stage-a-write-for-human-review-before-submitting-to-the-api), [Tool Flow Extension](./tool-flow-extension.md). |
 | Add a `/health/detailed` HTTP endpoint | [recipe](#add-an-http-route-inside-the-same-process), [HTTP extensions](./extensions-http.md). |
-| Ship an integration that touches several surfaces | [recipe](#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration). |
-| Show a monthly calendar widget for bookings | [Custom MCP App](./custom-app.md). |
+| Ship an integration that touches several surfaces | [recipe](#add-a-feature-that-touches-more-than-one-surface-a-book-import-integration). |
+| Show a shelf of books by reading status | [Custom MCP App](./custom-app.md). |
 | Customize the layout of the generic create form | [Model Form Customization](../05-apps/model-form.md): no extension, just `static fieldsets`. |
 | Add a multi-section guided prompt for a complex model | [Stateful Strategies](../03-the-prompt/stateful.md). |
 | Wire OAuth2 for remote MCP clients | [OAuth 2.0 Discovery Flow](../07-auth-and-transport/oauth2-discovery.md). |
@@ -30,18 +30,18 @@ When nothing here fits, change the **model**, not the framework: the model layer
 
 ## Add a non-CRUD verb to a model (publish, archive)
 
-Use the built-in `customActionsExtension`. Declare per-model verbs in the model's `extensions` bag; the framework exposes them as a single `model_action` MCP tool plus generated handlers on `ModelService`.
+Use the built-in `customActionsExtension`. Declare per-model verbs in the model's `extensions` bag; the framework exposes them as a single `model_action` MCP tool, and a `ModelService` mixin adds one `action(model, name, options?)` method that the tool calls.
 
-```ts file=src/models/post.ts
+```ts file=src/models/book.ts
 import { BaseModel } from '@mcp-rune/mcp-rune'
 import type { AttributeDefinition } from '@mcp-rune/mcp-rune/models'
 import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
-export class Post extends BaseModel {
-  static override api = { endpoint: 'posts' }
+export class Book extends BaseModel {
+  static override api = { endpoint: 'books' }
   static override attributes: Record<string, AttributeDefinition> = {
     title: { type: 'string', required: true },
-    body: { type: 'text' }
+    notes: { type: 'text' }
   }
   static override extensions = {
     'custom-actions': customActionsConfig({
@@ -54,15 +54,15 @@ export class Post extends BaseModel {
 }
 ```
 
-```js file=src/models/post.js
+```js file=src/models/book.js
 import { BaseModel } from '@mcp-rune/mcp-rune'
 import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
-export class Post extends BaseModel {
-  static api = { endpoint: 'posts' }
+export class Book extends BaseModel {
+  static api = { endpoint: 'books' }
   static attributes = {
     title: { type: 'string', required: true },
-    body: { type: 'text' }
+    notes: { type: 'text' }
   }
   static extensions = {
     'custom-actions': customActionsConfig({
@@ -78,7 +78,7 @@ export class Post extends BaseModel {
 Register the extension on `ToolRegistry`:
 
 ```ts file=src/registry-custom-actions.ts
-import { ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
 const registry = new ToolRegistry({
@@ -92,7 +92,7 @@ const registry = new ToolRegistry({
 ```
 
 ```js file=src/registry-custom-actions.js
-import { ToolRegistry } from '@mcp-rune/mcp-rune/tools'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
 const registry = new ToolRegistry({
@@ -302,46 +302,46 @@ The flow mutates the tool surface (new app tools) and the runtime context (the s
 
 `analysis_ingest` writes one memory per page using a `SummaryStrategy`. Nine strategies ship built-in (`distribution`, `coverage`, `anomaly`, `temporal`, `entity-extraction`, `relationship-coverage`, `concept-touch`, `rule-violation`, `semantic-cluster`). Contribute a new one through `ApiExtension.registerSummaryStrategy` — strategies are deterministic pure functions over the records array.
 
-```ts file=src/extensions/sales-narrative-strategy.ts
+```ts file=src/extensions/reading-narrative-strategy.ts
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
 import type { SummaryStrategy } from '@mcp-rune/mcp-rune/api-extensions'
 
-const salesNarrativeStrategy: SummaryStrategy = {
-  name: 'sales-narrative',
-  description: 'Prose summary tuned for deal records: pipeline stage, $ amount, owner.',
-  appliesTo: (input) => input.model === 'deal',
+const readingNarrativeStrategy: SummaryStrategy = {
+  name: 'reading-narrative',
+  description: 'Prose summary tuned for book records: reading status, rating, page count.',
+  appliesTo: (input) => input.model === 'book',
   generate: (input) => ({
-    finding: `Page ${input.page}: ${input.records.length} deals tracked.`,
+    finding: `Page ${input.page}: ${input.records.length} books tracked.`,
     metadata: { page: input.page, model: input.model }
   })
 }
 
-export const salesNarrativeExtension: ApiExtension = {
+export const readingNarrativeExtension: ApiExtension = {
   register(ctx) {
-    ctx.registerSummaryStrategy(salesNarrativeStrategy)
+    ctx.registerSummaryStrategy(readingNarrativeStrategy)
   }
 }
 ```
 
-```js file=src/extensions/sales-narrative-strategy.js
-const salesNarrativeStrategy = {
-  name: 'sales-narrative',
-  description: 'Prose summary tuned for deal records: pipeline stage, $ amount, owner.',
-  appliesTo: (input) => input.model === 'deal',
+```js file=src/extensions/reading-narrative-strategy.js
+const readingNarrativeStrategy = {
+  name: 'reading-narrative',
+  description: 'Prose summary tuned for book records: reading status, rating, page count.',
+  appliesTo: (input) => input.model === 'book',
   generate: (input) => ({
-    finding: `Page ${input.page}: ${input.records.length} deals tracked.`,
+    finding: `Page ${input.page}: ${input.records.length} books tracked.`,
     metadata: { page: input.page, model: input.model }
   })
 }
 
-export const salesNarrativeExtension = {
+export const readingNarrativeExtension = {
   register(ctx) {
-    ctx.registerSummaryStrategy(salesNarrativeStrategy)
+    ctx.registerSummaryStrategy(readingNarrativeStrategy)
   }
 }
 ```
 
-Callers then select the strategy with `analysis_ingest(summary_strategy: 'sales-narrative')` or in `summary_strategies: ['sales-narrative', 'distribution']`. Strategy names are globally unique across built-ins and extensions, and a collision throws at boot with both contributor keys in the error. Full reference: [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). The built-ins live under [`src/mcp/analysis-layer/summary-strategies/`](../../../src/mcp/analysis-layer/summary-strategies/).
+Callers then select the strategy with `analysis_ingest(summary_strategy: 'reading-narrative')` or in `summary_strategies: ['reading-narrative', 'distribution']`. Strategy names are globally unique across built-ins and extensions, and a collision throws at boot with both contributor keys in the error. Full reference: [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). The built-ins live under [`src/mcp/analysis-layer/summary-strategies/`](../../../src/mcp/analysis-layer/summary-strategies/).
 
 ---
 
@@ -394,32 +394,32 @@ export class HypermediaConvention extends BaseConvention {
 }
 ```
 
-```ts file=src/models/legacy-record.ts
+```ts file=src/models/author.ts
 import { BaseModel } from '@mcp-rune/mcp-rune'
 import type { AttributeDefinition } from '@mcp-rune/mcp-rune/models'
 import { HypermediaConvention } from '../conventions/hypermedia-convention.js'
 
-export class LegacyRecord extends BaseModel {
+export class Author extends BaseModel {
   static override api = {
-    endpoint: 'records',
+    endpoint: 'authors',
     convention: new HypermediaConvention()
   }
   static override attributes: Record<string, AttributeDefinition> = {
-    title: { type: 'string', required: true }
+    name: { type: 'string', required: true }
   }
 }
 ```
 
-```js file=src/models/legacy-record.js
+```js file=src/models/author.js
 import { BaseModel } from '@mcp-rune/mcp-rune'
 import { HypermediaConvention } from '../conventions/hypermedia-convention.js'
 
-export class LegacyRecord extends BaseModel {
+export class Author extends BaseModel {
   static api = {
-    endpoint: 'records',
+    endpoint: 'authors',
     convention: new HypermediaConvention()
   }
-  static attributes = { title: { type: 'string', required: true } }
+  static attributes = { name: { type: 'string', required: true } }
 }
 ```
 
@@ -427,9 +427,9 @@ Conventions are model-level configuration, not registry-wide behavior: two model
 
 ---
 
-## Add a feature that touches more than one surface (Stripe-style integration)
+## Add a feature that touches more than one surface (a book-import integration)
 
-A payment integration might need a `ModelService` mixin (an `ApiExtension`), a `/webhooks/stripe` route (an `HttpExtension`) and a review app tool in `'collect'` submit mode (a `ToolFlowExtension`). Co-locate the three in one `<feature>-integration.ts` file, export them as `<feature><Surface>Extension` siblings, and wire each into its own config map: `apiExtensions` on `ToolRegistry`, `toolFlowExtensions` on `createServer`, `extensions` on `HttpServer`. Three lines of wiring keep "what is registered on this server" answerable from the call sites. Full convention and a worked example: [Authoring Extensions](./authoring-extensions.md#co-locating-a-multi-surface-extension).
+A book-import integration might need a `ModelService` mixin (an `ApiExtension`), a `/webhooks/book-import` route (an `HttpExtension`) and a review app tool in `'collect'` submit mode (a `ToolFlowExtension`). Co-locate the three in one `<feature>-integration.ts` file, export them as `<feature><Surface>Extension` siblings, and wire each into its own config map: `apiExtensions` on `ToolRegistry`, `toolFlowExtensions` on `createServer`, `extensions` on `HttpServer`. Three lines of wiring keep "what is registered on this server" answerable from the call sites. Full convention and a worked example: [Authoring Extensions](./authoring-extensions.md#co-locating-a-multi-surface-extension).
 
 ---
 
