@@ -41,7 +41,7 @@ Only the singular `*_id` suffix is detected. A `hasMany` array such as `tag_ids`
 
 ## Edge cases
 
-- A compound value such as `titles/42/assets/7` is one string and is tallied as it is.
+- A compound value such as `books/42/chapters/7` is one string and is tallied as it is.
 - If your foreign keys use another naming convention, the strategy finds none and is skipped; write a custom strategy.
 
 ## When to pick

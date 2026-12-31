@@ -178,9 +178,9 @@ A strategy must not call an LLM, the network, the disk, or a database, because i
 | Name | Applies when | Output |
 | --- | --- | --- |
 | [`distribution`](./summary-strategies/distribution.md) | always | Per-field value distributions, numeric stats, date ranges |
-| [`coverage`](./summary-strategies/coverage.md) | always | Null or empty rate per field, flagging fields above 50% missing |
+| [`coverage`](./summary-strategies/coverage.md) | always | Null or empty rate per field, flagging fields at 50% or more missing |
 | [`anomaly`](./summary-strategies/anomaly.md) | always; fewer than 4 records stores an insufficient-data note | Numeric z-score outliers and rare enum values |
-| [`temporal`](./summary-strategies/temporal.md) | at least 1 ISO-date field | Time-bucketed counts, gap detection, recency |
+| [`temporal`](./summary-strategies/temporal.md) | at least 1 ISO-date field | Time-bucketed counts and empty-bucket detection |
 | [`entity-extraction`](./summary-strategies/entity-extraction.md) | at least 1 `*_id` field | Top-N references per `*_id` field |
 
 ### GraphRAG-aware strategies

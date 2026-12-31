@@ -38,7 +38,7 @@ a client that honors the markers replaces the search_records result with its sum
   "_meta": {
     "context": {
       "lifecycle": "transient",
-      "summary": "15 activity records (page 1/9, IDs: 72, 73, 74...)"
+      "summary": "15 book records (page 1/9, IDs: 72, 73, 74...)"
     }
   }
 }
@@ -72,7 +72,7 @@ A workflow step declares the pair with `contextHint` (type `ContextHint`, `{ lif
 ```ts file=examples/transient-context-protocol-01.ts
 {
   order: 2,
-  title: 'Fetch activities',
+  title: 'Fetch books',
   tool: 'search_records',
   loopGroup: 'fetch-analyze',
   contextHint: {
@@ -85,7 +85,7 @@ A workflow step declares the pair with `contextHint` (type `ContextHint`, `{ lif
 ```js file=examples/transient-context-protocol-01.js
 {
   order: 2,
-  title: 'Fetch activities',
+  title: 'Fetch books',
   tool: 'search_records',
   loopGroup: 'fetch-analyze',
   contextHint: {
@@ -129,15 +129,15 @@ A client that implements the protocol:
 ```
 [get_workflow_step] → contextHints: search_records transient, consumed by analysis_store
 
-[search_records page 1] → 15 activities (full data)                  [transient]
+[search_records page 1] → 15 books (full data)                  [transient]
 [analysis_store] → "Stored 1 analysis finding(s)"                    [consumed]
   ↓ the client collapses the search_records result
-[collapsed] "15 activity records (page 1/9, IDs: 72, 73, 74...)"
+[collapsed] "15 book records (page 1/9, IDs: 72, 73, 74...)"
 
-[search_records page 2] → 15 activities (full data)                  [transient]
+[search_records page 2] → 15 books (full data)                  [transient]
 [analysis_store] → "Stored 1 analysis finding(s)"                    [consumed]
   ↓ the client collapses the search_records result
-[collapsed] "15 activity records (page 2/9, IDs: 87, 88, 89...)"
+[collapsed] "15 book records (page 2/9, IDs: 87, 88, 89...)"
 ```
 
 After the loop the conversation holds compact summaries and findings instead of every fetched record.

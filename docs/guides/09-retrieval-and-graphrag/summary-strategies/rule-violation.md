@@ -12,7 +12,7 @@ The strategy reads rules as `input.domainRegistry.rules.getRulesForModel(model)`
 
 ## What it computes
 
-For each rule, the strategy calls `rule.evaluate(record)` for every record. No `context` argument is passed, so a rule that reads `context` takes its no-context path, which is usually a pass. A rule that throws is reported as a failure, because `BusinessRule.evaluate` catches the error.
+For each rule, the strategy calls `rule.evaluate(record)` for every record. No `context` argument is passed, so a rule that reads `context` takes its no-context path, which is usually a pass. A `BusinessRule` that throws is reported as a failure, because `BusinessRule.evaluate` catches the error; a plain `SummaryRule` that throws is not caught, and the exception ends the page's summary.
 
 Per rule it keeps:
 
@@ -43,7 +43,7 @@ Per rule it keeps:
 }
 ```
 
-The finding names at most the first three failing IDs per rule, and `metadata.rules.<name>.failed_ids` holds up to ten.
+The finding names at most the first three failing IDs per rule, and `metadata.rules.<name>.failed_ids` holds up to ten. A failing record with no `id` is counted in `failed` but never listed.
 
 ## When to pick
 

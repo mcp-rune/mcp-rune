@@ -23,7 +23,7 @@ The strategy does not compare against the current time, so it reports no recency
 
 ```json
 {
-  "finding": "Page 1/100 of book records (50 records). Temporal: created_at: 727d span, month-bucketed (23 buckets, 1 empty); 2024-01-04 → 2025-12-30.",
+  "finding": "Page 1/100 of book records (50 records). Temporal: created_at: 726d span, month-bucketed (23 buckets, 1 empty); 2024-01-04 → 2025-12-30.",
   "metadata": {
     "page": 1,
     "model": "book",
@@ -33,7 +33,7 @@ The strategy does not compare against the current time, so it reports no recency
         "bucket": "month",
         "earliest": "2024-01-04",
         "latest": "2025-12-30",
-        "span_days": 727,
+        "span_days": 726,
         "per_bucket": { "2024-01": 3, "2024-02": 2 },
         "empty_buckets": 1
       }

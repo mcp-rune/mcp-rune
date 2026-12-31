@@ -60,7 +60,7 @@ The `proximity` object:
 | `window` | yes | Symmetric window width, for example `"7 days"`, `"2 weeks"`, `"1 month"` |
 | `bucket` | no | Bucket interval for temporal stratification, for example `"1 day"`, `"1 week"` |
 
-`window` and `bucket` must match `^\d+\s+(day|days|week|weeks|month|months|hour|hours|minute|minutes)$`, and field names must match `^[a-zA-Z_][a-zA-Z0-9_]*$`. Anything else is rejected before it reaches SQL.
+`window` and `bucket` must match `^\d+\s+(day|days|week|weeks|month|months|hour|hours|minute|minutes)$` (case-insensitive), and field names must match `^[a-zA-Z_][a-zA-Z0-9_]*$`. Anything else is rejected before it reaches SQL.
 
 ### Composition
 
@@ -78,14 +78,14 @@ The query is a three-stage CTE pipeline. `filtered` applies the base conditions,
 
 ## Example investigation
 
-An audit of an `episode` model finds 47 records with a null `synopsis`, and the first few all date from March 2026. A proximity sample shows whether that is a one-time import problem or an ongoing pattern:
+An audit of a `book` model finds 47 records with a null `notes` field, and the first few all date from March 2026. A proximity sample shows whether that is a one-time import problem or an ongoing pattern:
 
 ```json
 {
-  "analysis_id": "audit-episodes-2026",
+  "analysis_id": "audit-books-2026",
   "mode": "sample",
   "sample_size": 10,
-  "where": { "synopsis": null },
+  "where": { "notes": null },
   "proximity": {
     "field": "created_at",
     "origin": "2026-03-15",
@@ -95,7 +95,7 @@ An audit of an `episode` model finds 47 records with a null `synopsis`, and the 
 }
 ```
 
-This returns up to 10 records with a null synopsis, spread across daily buckets within 14 days of March 15th. The `describe` mode lists a proximity section for the session's date fields, so the model can discover which fields qualify.
+This returns up to 10 records with null notes, spread across daily buckets within 14 days of March 15th. The `describe` mode lists a proximity section for the session's date fields, so the model can discover which fields qualify.
 
 Other shapes:
 
@@ -104,9 +104,9 @@ Other shapes:
   "analysis_id": "audit-2026",
   "mode": "sample",
   "sample_size": 15,
-  "where": { "duration_minutes": { "$lte": 5 } },
+  "where": { "pages": { "$lte": 100 } },
   "proximity": {
-    "field": "published_at",
+    "field": "published_on",
     "origin": "2026-01-15",
     "window": "1 month",
     "bucket": "1 week"
@@ -133,7 +133,7 @@ Other shapes:
 
 | Scenario | Behavior |
 | --- | --- |
-| No records in the window | Returns an empty result |
+| No records in the window | The tool answers `No ingested records found for analysis "<id>". Run analysis_ingest first.` |
 | Null date values | Excluded, because a null comparison is false |
 | More buckets than `sample_size` | Budget is 1 per bucket, so the sample is trimmed to `sample_size` from random buckets |
 | All records in one bucket | The whole budget comes from that bucket, so the sample degrades to random within it |

@@ -6,7 +6,7 @@ Source: [`semantic-cluster.ts`](../../../../src/mcp/analysis-layer/summary-strat
 
 ## Requires and applies when
 
-It declares `requires: ['embeddings']`, which the dispatcher loads for the page's records. `appliesTo` returns `true` when the page has records and at least `k` of them have an embedding. Embeddings exist when the session was ingested with `embed_records: true`, the default.
+It declares `requires: ['embeddings']`, which the dispatcher loads for the page's records. `appliesTo` returns `true` when the page has records and at least `k` of them have an embedding. Embeddings exist when the session was ingested with `embed_records: true`, the default. `analysis_summarize` reads the stored embeddings and does not create them, so a session ingested with `embed_records: false` skips this strategy there; only `analysis_query` back-fills missing record embeddings.
 
 `k` is 5 unless `input.options.k` is an integer from 2 to 20. The analysis tools do not pass strategy options, so the built-in dispatch always uses 5.
 

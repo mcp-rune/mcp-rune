@@ -400,7 +400,7 @@ new WorkflowDefinition({
       title: 'Find the project',
       description: 'Search for the project you want to set up.',
       tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: '<project_name>' } },
+      toolArgs: { model: 'project', filters: { name: '<project_name>' } },
       tips: ['You need the project ID for the next step']
     },
     {
@@ -435,7 +435,7 @@ new WorkflowDefinition({
       title: 'Find the project',
       description: 'Search for the project you want to set up.',
       tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: '<project_name>' } },
+      toolArgs: { model: 'project', filters: { name: '<project_name>' } },
       tips: ['You need the project ID for the next step']
     },
     {
@@ -476,7 +476,7 @@ new WorkflowDefinition({
       title: 'Find a demo project',
       description: 'Search for a project the audience will recognize.',
       tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: 'Website Redesign' } }
+      toolArgs: { model: 'project', filters: { name: 'Website Redesign' } }
     },
     {
       order: 3,
@@ -509,7 +509,7 @@ new WorkflowDefinition({
       title: 'Find a demo project',
       description: 'Search for a project the audience will recognize.',
       tool: 'find_records',
-      toolArgs: { model: 'project', search: { name: 'Website Redesign' } }
+      toolArgs: { model: 'project', filters: { name: 'Website Redesign' } }
     },
     {
       order: 3,
@@ -774,7 +774,7 @@ export const bookModule: DomainModule = {
           title: 'Find the book',
           description: 'Search for the book by title.',
           tool: 'find_records',
-          toolArgs: { model: 'book', search: { title: '<title>' } }
+          toolArgs: { model: 'book', filters: { title: '<title>' } }
         },
         {
           order: 2,
@@ -833,7 +833,7 @@ export const bookModule = {
           title: 'Find the book',
           description: 'Search for the book by title.',
           tool: 'find_records',
-          toolArgs: { model: 'book', search: { title: '<title>' } }
+          toolArgs: { model: 'book', filters: { title: '<title>' } }
         },
         {
           order: 2,

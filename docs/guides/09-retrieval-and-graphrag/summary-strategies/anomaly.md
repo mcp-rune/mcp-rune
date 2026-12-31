@@ -39,7 +39,7 @@ An outlier carries `id` only when the record's `id` is a string. With nothing to
 ## Edge cases
 
 - The 5% threshold is relative to the page, so on a 50-record page one occurrence (2%) is rare, and on a 10-record page (10%) it is not.
-- A numeric field with identical values is skipped, and missing values are left out of the mean and the shares.
+- A numeric field with identical values is skipped, and missing values are left out of the mean, while each share is a count divided by all the records on the page.
 
 ## When to pick
 

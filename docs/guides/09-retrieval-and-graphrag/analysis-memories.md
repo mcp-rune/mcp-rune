@@ -110,7 +110,7 @@ Three tables back the feature: `analysis_memories`, `ingested_records`, and `ing
        │  PATCH/DELETE /api/<endpoint>/<id>   ── upstream API
        │
        └─► response = { summary: { total, succeeded, failed }, sample_errors }
-                                (per-record results stay in the server log)
+                                (one aggregate line goes to the server log)
 
 
   ④ TEARDOWN — once the LLM has its final synthesis
@@ -271,12 +271,12 @@ One tool with six modes. `analysis_id` and `mode` are always required.
 | Mode | Required params | Returns |
 | --- | --- | --- |
 | `describe` | none | Fields, types, and query syntax derived from the model's `attributes`, plus the session's graph dimensions and proximity-capable date fields |
-| `semantic` (`target: "findings"`, the default) | `query` | Findings and page summaries by cosine similarity; `top_k` defaults to 50; `category` narrows the pool |
+| `semantic` (`target: "findings"`, the default) | `query` | Findings and page summaries by cosine similarity; matches below a 0.5 similarity are dropped, so a weak query can return nothing; `top_k` defaults to 50; `category` narrows the pool |
 | `semantic` (`target: "records"`) | `query` | Ingested records ranked over their embeddings, hybrid with `where`; `min_similarity` is an optional floor, and `rerank: true` over-fetches and reranks with a local cross-encoder |
 | `aggregate` | `group_by` | `{ value, count }` rows by count, as a percentage distribution |
 | `filter` | `where` | Matching rows; `limit` defaults to 20, hard cap 200 |
 | `sample` | none | Sampled rows; `sample_size` defaults to 5, hard cap 50; composes `stratify_by`, `where`, `proximity`, and `stratifiers` |
-| `path` | `from_model`, `from_id`, `to_model`, `to_id` | Shortest typed edge chains between two records over `ingested_edges`; `max_depth` defaults to 4 (cap 6) |
+| `path` | `from_model`, `from_id`, `to_model`, `to_id` | Shortest typed edge chains between two records over `ingested_edges`; `max_depth` defaults to 4 (cap 6); `top_k` caps the number of paths, default 5, maximum 20 |
 
 The record-scoped modes (`aggregate`, `filter`, `sample`, and `semantic` with `target: "records"`) take `model`. A single-model session resolves it; a multi-model session requires it, and the error names the candidates with their record counts.
 
@@ -303,7 +303,7 @@ It is annotated `destructiveHint: true`, requires auth, and has the same risk pr
 | `where` | Optional; omit to match every record of `model` in the session |
 | `action` | Required: `"update"` or `"delete"` |
 | `attributes` | Required for `update`, ignored for `delete`; applied to every matched record |
-| `dry_run` | When `true`, returns `{ matched_count, sample_ids, sample_data, ingestedAtRange }` without calling the API |
+| `dry_run` | When `true`, returns `{ matched_count, sample_ids, sample_data, ingestedAtRange }` without calling the API; `sample_ids` holds up to 10 IDs and `sample_data` the first 3 rows |
 
 A live run returns:
 
@@ -314,7 +314,7 @@ A live run returns:
 }
 ```
 
-`sample_errors` holds the first 5 failures with `status_code` and `message`, and the server log holds the per-record outcome.
+`sample_errors` holds the first 5 failures with `status_code` and `message`, and the server log holds one aggregate line (totals, model, action), not per-record outcomes.
 
 `ingested_records` is a point-in-time copy. The dry run's `ingestedAt` timestamps let the model and the operator judge whether to re-ingest first; there is no automatic revalidation. Batches are not atomic across the whole set, so a failure partway leaves earlier batches applied. When the client sends a `progressToken`, the tool emits one `notifications/progress` event per completed record.
 
@@ -400,9 +400,9 @@ Up to one memory per page per strategy is stored beside the raw rows, minus the 
 | --- | --- | --- |
 | `analysis_memories` (ephemeral) | 1 hour | Every `recallMemories` call deletes expired rows first |
 | `analysis_memories` (persistent) | Never, until cleared | Set with `persistent: true` at store time |
-| `ingested_records` | 7 days, `ingestedRecordsRetentionDays` | Every `queryRecords` call deletes expired rows first; boot-time sweep |
-| `ingested_edges` | Follows `ingested_records`, `ingestedEdgesRetentionDays` | On-access eviction and boot-time sweep |
-| `tool_memories` (separate feature) | `toolMemoriesRetentionDays` | Boot-time sweep and on-access |
+| `ingested_records` | 7 days, `ingestedRecordsRetentionDays` | Every `queryRecords` call deletes expired rows first; the boot-time sweep |
+| `ingested_edges` | Follows `ingested_records`, `ingestedEdgesRetentionDays` | Expired edges are hidden from every read and deleted by the boot-time sweep and the periodic one |
+| `tool_memories` (separate feature) | `toolMemoriesRetentionDays` | The boot-time sweep and the periodic one |
 | Background sweep | Every `backgroundCleanupIntervalMs` | Periodic cleanup of all four tables; off by default |
 
 The seven-day TTL on `ingested_records` is the working window of a session: long enough to ingest in the morning and act after a weekend, short enough that an abandoned session frees its disk. A session whose records have expired returns empty matches from `analysis_act` and `analysis_query`; run `analysis_ingest` with `resume: true` to rebuild it, which regenerates the page summaries. Persistent findings outlive the session, so use `analysis_clear` rather than the TTL for cleanup.

@@ -40,7 +40,7 @@ When `analysis_ingest` was given `fields`, the finding also names them after the
 
 ## Edge cases
 
-- A field with a single observed value is still reported, as `field: value=count`.
+- A field with a single observed value is reported as `field: value=count` only when the page has at least two records, because a field is kept when its distinct values number at most half the records; on a one-record page every field is dropped.
 - The first record decides which fields are examined, so a field that is absent from it is not reported.
 - Use [`coverage`](./coverage.md) or [`entity-extraction`](./entity-extraction.md) for the high-cardinality fields this strategy skips.
 
