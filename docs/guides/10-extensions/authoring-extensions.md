@@ -1,19 +1,19 @@
 # Authoring Extensions Guide
 
-This guide walks you through writing an extension from scratch. mcp-rune has two extension types — pick the one whose lifetime matches your feature:
+This guide walks through writing an extension from scratch. mcp-rune has two extension types, so pick the one whose lifetime matches your feature:
 
 | Type | Lives in | Best for | Reference |
 | --- | --- | --- | --- |
-| **`HttpExtension`** | `@mcp-rune/mcp-rune/extensions` | HTTP routes and route-scoped middleware on top of `/oauth/*`, `/health`, and `/mcp` | [Extensions Guide](./extensions-http.md), worked example [`cimd`](../../../src/extensions/cimd.ts) |
-| **`ApiExtension`** | `@mcp-rune/mcp-rune/api-extensions` | MCP tools + `ModelService` mixins + per-model config that's only relevant when the extension is registered | [API Extensions Guide](./api-extensions.md), worked examples [`custom-actions`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts) and [`search`](../../../src/mcp/data-layer/api-extensions/search/) |
+| **`HttpExtension`** | `@mcp-rune/mcp-rune/extensions` | HTTP routes and route-scoped middleware on top of `/oauth/*`, `/health` and `/mcp` | [HTTP extensions](./extensions-http.md), worked example [`cimd`](../../../src/extensions/cimd.ts) |
+| **`ApiExtension`** | `@mcp-rune/mcp-rune/api-extensions` | MCP tools, `ModelService` mixins and per-model config that matter only when the extension is registered | [API extensions](./api-extensions.md), worked examples [`custom-actions`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts) and [`search`](../../../src/mcp/data-layer/api-extensions/search/) |
 
-Both follow the same authoring contract — `requires?` capability declaration, `register(ctx)` entrypoint, narrowed context, explicit opt-in, no auto-registration. The framework's promise is that "what's actually running" is answerable by reading one call site (your `new HttpServer({...})` or `new ToolRegistry({...})`).
+Both follow the same authoring contract: a `requires?` capability declaration, a `register(ctx)` entrypoint, a narrowed context, explicit opt-in and no auto-registration. "What is running" is answerable by reading one call site, your `new HttpServer({...})` or `new ToolRegistry({...})`. A third type, `ToolFlowExtension`, has its own [guide](./tool-flow-extension.md). Its stability and the `peerDependencies` range to publish against are in [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies).
 
-This guide focuses on the **`ApiExtension`** because it has more moving parts (config slot, helper, reader, factory, mixin, tool). Once you understand the full pattern, the `HttpExtension` version is a strict subset.
+This guide builds an `ApiExtension`, which has more moving parts (config slot, helper, reader, factory, mixin, tool). The `HttpExtension` version is a strict subset.
 
-## Mental model: the five pieces an `ApiExtension` ships
+## The five pieces an `ApiExtension` ships
 
-Look at how the built-in `custom-actions` and `search` extensions are organized — both follow the same five-piece shape:
+The built-in `custom-actions` and `search` extensions share one shape:
 
 <!-- illustration: authoring-extensions#shape -->
 
@@ -29,57 +29,29 @@ your-extension/
 | # | Piece | What it does | Example from `custom-actions` |
 | --- | --- | --- | --- |
 | 1 | **Config type** | The shape your per-model config takes | `interface CustomActionsConfig { actions: Record<string, ActionDefinition> }` |
-| 2 | **Typed helper** (`xxxConfig`) | What model authors write in `extensions['xxx']` to get autocomplete + validation, even though the bag is `Record<string, unknown>` | `customActionsConfig({ actions: {...} })` |
-| 3 | **Typed reader** (`getXxxConfig`) | What everyone else uses to read the slice — structural, tolerates absence | `getActionsConfig(modelConfig)` returns `CustomActionsConfig \| undefined` |
-| 4 | **Service factory** (optional) | If your extension creates a long-lived service that other code constructs, expose a factory so the construction is centralized | `createSearchService(apiClient, context?)` — used by extension, apps, and analysis-ingest |
-| 5 | **Extension factory** (`xxxExtension`) | Returns the `ApiExtension` object — registers tools, mixins, etc. via the narrowed context | `customActionsExtension()` |
+| 2 | **Typed helper** (`xxxConfig`) | What model authors write in `extensions['xxx']`, for autocomplete and validation although the bag is `Record<string, unknown>` | `customActionsConfig({ actions: {...} })` |
+| 3 | **Typed reader** (`getXxxConfig`) | What everyone else uses to read the slice; structural, tolerates absence | `getActionsConfig(modelConfig)` returns `CustomActionsConfig \| undefined` |
+| 4 | **Service factory** (optional) | Centralizes construction of a long-lived service other code builds | `createSearchService(apiClient, context?)`, used by the extension, apps and analysis-ingest |
+| 5 | **Extension factory** (`xxxExtension`) | Returns the `ApiExtension` object, which registers tools and mixins through the narrowed context | `customActionsExtension()` |
 
-Plus, on the consumer side, one model-side slot:
+Pieces 1 to 3 are pure types and functions callable from anywhere, piece 4 is a construction helper, and piece 5 is what you register on `ToolRegistry`. The model-side slot is `BaseModel.extensions['xxx']`, read by piece 3 and written through piece 2.
 
-```
-BaseModel.extensions['xxx']     ← read by piece 3, written via piece 2
-```
+## Extend `DataLayer` or compose privately
 
-The pattern is symmetric and intentional: pieces 1–3 are pure types/functions (callable from anywhere); piece 4 is a construction helper; piece 5 is what you register on `ToolRegistry`.
+> **Projection-layer rule.** Apps, tools, prompts and domain workflows consume only the `DataLayer` interface, never `SearchService`, `ApiClient` or `ModelService` directly. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
 
-## When to extend `DataLayer` vs compose privately
+- **Extend `DataLayer`** when projection-layer callers (several apps or tools) would share one method shape. Add the method to the interface, give base adapters a default (delegate or throw), and ship a decorator with the real implementation. The `search` extension is the example: it added `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` to the interface and ships `SearchEnabledDataLayer` to implement them, so apps and tools never see `SearchService`.
+- **Compose privately** when the capability is single-consumer or transport-level. `custom-actions` is this shape: it adds a `ModelService` mixin (`action()`) that its own tool calls on the `DataLayer` returned by `requireDataLayer()`, and adds nothing to the interface. The caller is your own extension code, so the projection-layer rule still holds.
 
-> **Projection-layer rule.** Apps, tools, prompts, and domain workflows consume only the `DataLayer` interface — never `SearchService`, `ApiClient`, or `ModelService` directly. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
+## Step by step: a `bulk-actions` extension
 
-If your extension's capability is something the projection layer should consume — something an app or tool would want to call — extend `DataLayer` with a method and ship a decorator adapter that implements it. The `search` ApiExtension is the worked example: it added `searchNormalized`, `lookupNormalized`, and `groupSearchNormalized` to the interface, then shipped `SearchEnabledDataLayer` to implement them. Apps and tools now call `dataLayer.searchNormalized(...)` and never see `SearchService`.
-
-If your capability is service-internal — transport helpers, request shaping, response normalization that other code uses through your own service — compose `ApiClient` privately inside your extension's service and don't surface a method on `DataLayer`. The `custom-actions` extension is this shape: it adds a `ModelService` mixin (`action()`) callable from tools that already hold a `ModelService` instance, but the contract is "tools call the `action()` method on the `DataLayer` returned by `requireDataLayer()`," not "tools reach for a generic `DataLayer` method."
-
-Rule of thumb:
-
-- **Extend `DataLayer`** when projection-layer callers (multiple apps, multiple tools, deployers) would all benefit from the same method shape. Add the method to the interface, give base adapters a sensible default (delegate or throw), ship a decorator with the real implementation, and document the wiring pattern (`withSearchEnabledDataLayer`-style factory).
-- **Compose privately** when the capability is single-consumer or transport-level. Don't grow the interface for one caller; let that caller import your service directly. Note: this still respects the projection-layer rule — the caller is your own extension code, not an app/tool/prompt elsewhere in the framework.
-
-## Step-by-step: build a `bulk-actions` extension
-
-We'll build an extension that adds a `bulk_update_records` MCP tool — taking an array of record IDs and an attributes patch, dispatching a single PATCH to a `bulk-update` collection endpoint. The same pattern scales to any non-CRUD capability.
-
-### 0. Decide the shape
-
-- Per-model config: `{ endpoint: string }` — where the bulk endpoint lives
-- New MCP tool: `bulk_update_records({ model, ids, attributes })`
-- Optional `ModelService` mixin: `bulkUpdate(model, ids, attributes)`
+The extension adds a `bulk_update_records` MCP tool that takes record IDs and an attributes patch and dispatches one PATCH to a bulk-update collection endpoint. Its per-model config is `{ endpoint: string }`, and it contributes a `ModelService` mixin `bulkUpdate(model, ids, attributes)`.
 
 ### 1. Create the directory
 
-<!-- illustration: authoring-extensions#bulk -->
+Use the layout above: `src/api-extensions/bulk-actions/` with `types.ts`, `capabilities.ts`, `extension.ts` and `index.ts`, no service factory. A smaller extension can live in one file, as `custom-actions.ts` does.
 
-```
-src/api-extensions/bulk-actions/
-├── types.ts
-├── capabilities.ts
-├── extension.ts
-└── index.ts
-```
-
-(For a smaller extension you can collapse everything into one file like `custom-actions.ts` did. The directory shape only pays off once you have multiple modules.)
-
-### 2. Define the config type — `types.ts`
+### 2. Define the config type: `types.ts`
 
 ```ts file=src/config/bulk-actions-config.ts
 export interface BulkActionsConfig {
@@ -97,7 +69,7 @@ export interface BulkActionsConfig {
  */
 ```
 
-### 3. Typed helper + reader — `capabilities.ts`
+### 3. Typed helper and reader: `capabilities.ts`
 
 ```ts file=src/api-extensions/bulk-actions/capabilities.ts
 import type { BulkActionsConfig } from './types.js'
@@ -146,9 +118,9 @@ export function getBulkUpdatableModelNames(models) {
 }
 ```
 
-The `xxxConfig()` helper looks pointless because it's `(config) => config`. It isn't — it's a typed hook. When authors write `bulkActionsConfig({ endoint: '...' })` (typo), TypeScript catches the typo. Without the helper, the raw object would slot into an `unknown` and the typo would silently survive.
+The `xxxConfig()` helper looks pointless because it is `(config) => config`, but it is a typed hook: `bulkActionsConfig({ endoint: '...' })` fails to compile on the typo, where a raw object slotted into an `unknown` would survive it.
 
-### 4. The MCP tool + extension factory — `extension.ts`
+### 4. The MCP tool and extension factory: `extension.ts`
 
 ```ts file=src/tools/bulk-update-records-tool.ts
 import type { ZodTypeAny } from 'zod'
@@ -316,34 +288,9 @@ export function bulkActionsExtension() {
 }
 ```
 
-Notice the mixin composes the **stable `ModelService` contract** — `service.models`, `service.buildPayload`, `service.dispatch` — instead of reaching into private internals. Anything prefixed with `_` is not part of the contract and may change.
+The mixin composes the `ModelService` contract (`service.models`, `service.buildPayload`, `service.dispatch`) and nothing prefixed with `_`, which is not part of it. The package's `index.ts` re-exports the config type, the helper and reader, and the extension factory, so the extension has one import path.
 
-### 5. Public surface — `index.ts`
-
-```ts file=examples/authoring-extensions-guide-03.ts
-export type { BulkActionsConfig } from './types.js'
-export {
-  bulkActionsConfig,
-  getBulkActionsConfig,
-  getBulkUpdatableModelNames
-} from './capabilities.js'
-export type { ModelWithExtensions } from './capabilities.js'
-export { bulkActionsExtension, BulkUpdateRecordsTool } from './extension.js'
-export type { BulkActionServiceMethods } from './extension.js'
-```
-
-```js file=examples/authoring-extensions-guide-03.js
-export {
-  bulkActionsConfig,
-  getBulkActionsConfig,
-  getBulkUpdatableModelNames
-} from './capabilities.js'
-export { bulkActionsExtension, BulkUpdateRecordsTool } from './extension.js'
-```
-
-That's the entire extension. Now wire it up.
-
-### 6. Register on a model
+### 5. Register on a model
 
 ```ts file=src/book.ts
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
@@ -368,7 +315,7 @@ class Book extends BaseModel {
 }
 ```
 
-### 7. Register on `ToolRegistry`
+### 6. Register on `ToolRegistry`
 
 ```ts file=examples/authoring-extensions-guide-05.ts
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
@@ -397,24 +344,19 @@ new ToolRegistry({
 })
 ```
 
-The convention is to use the same key in three places: the extension's directory name, the `extensions` bag key on models, and the `apiExtensions` registration key. The framework doesn't enforce this — but every built-in extension follows it, and breaking it costs you grep-ability.
+Use the same key in three places: the extension's directory name, the model's `extensions` key and the `apiExtensions` key. The framework does not enforce it, but every built-in extension follows it, and breaking it costs grep-ability.
 
-## What you got for free
-
-- The `bulk_update_records` MCP tool is registered automatically when `bulkActionsExtension()` is registered. Pure-REST servers that omit it have zero `bulk_update_records` in their tool catalogue.
-- The mixin lets call sites treat `bulkUpdate(...)` as if it were a built-in method — the `DataLayer` a tool gets via `requireDataLayer()` exposes it.
-- Filter-validation, error handling, logging, tracing, auth — all already wrapped around the tool by the framework's tool pipeline.
-- Tool-name collisions across extensions or against core tools throw at boot with both extension keys in the message — never silent overwrites.
+Registering `bulkActionsExtension()` is all it takes: the tool joins the catalogue (a server that omits the extension has no `bulk_update_records`), the mixin is available as `bulkUpdate(...)` on the `DataLayer` a tool gets from `requireDataLayer()`, the tool runs inside the framework's tool pipeline, and a tool-name collision with another extension or a core tool throws at boot with both extension keys in the message.
 
 ## Test the extension
 
-The built-in extensions ship the test patterns you should mirror — they exercise both authoring surfaces (registering on `ToolRegistry` + per-model slice) without re-testing the framework itself:
+The built-in `custom-actions` specs are the patterns to mirror, under `__tests__/lib/mcp/data-layer/api-extensions/custom-actions/`:
 
-- **Tool tests** (`__tests__/lib/mcp/data-layer/api-extensions/custom-actions/model-action-tool.spec.ts`): construct the tool directly with mocked dependencies, capture the mixin via the real extension factory.
-- **Service-mixin tests** (`__tests__/lib/mcp/data-layer/api-extensions/custom-actions/action-service.spec.ts`): construct a real `ModelService`, apply the captured mixin via `Object.assign`, then exercise the new methods end-to-end through the convention pipeline.
-- **End-to-end registration tests** (`__tests__/lib/mcp/data-layer/api-extensions/custom-actions/extension.spec.ts`): construct a `ToolRegistry` with and without your extension; assert the contributed tool surfaces (or doesn't), and that `list_models` output reflects the model config (or doesn't).
+- `model-action-tool.spec.ts` constructs the tool directly with mocked dependencies.
+- `action-service.spec.ts` constructs a real `ModelService`, applies the captured mixin with `Object.assign`, and exercises the new methods through the convention pipeline.
+- `extension.spec.ts` constructs a `ToolRegistry` with and without the extension and asserts the contributed tool surfaces, or does not.
 
-The "capture the mixin" helper is small and worth copying verbatim:
+The helper that captures the mixin through the real extension factory is worth copying:
 
 ```ts file=src/capture-mixin.ts
 import { vi } from 'vitest'
@@ -454,37 +396,19 @@ function captureMixin(extensionFactory) {
 }
 ```
 
-It exercises the **real** extension factory rather than exporting the mixin for tests — keeps the surface honest.
-
 ## The `HttpExtension` version
 
-`HttpExtension` is structurally simpler — no per-model config, no mixins, just routes. See [Extensions Guide](./extensions-http.md) for the contract and [`cimd`](../../../src/extensions/cimd.ts) for a worked example. The mental model:
-
-| `ApiExtension` piece | `HttpExtension` equivalent |
-| --- | --- |
-| Per-model config | n/a — extensions configure themselves at construction (`cimdExtension({ redirectUris, clientName, scope })`) |
-| Typed helper | n/a — config goes into the factory's parameters |
-| Typed reader | n/a |
-| Extension factory | Same shape: `cimdExtension(): HttpExtension` |
-| Registration | `new HttpServer({ extensions: { cimd: cimdExtension() } })` |
-
-If you find yourself wanting per-model config or `ModelService` integration in an HTTP extension, you actually want an `ApiExtension`.
+`HttpExtension` has no per-model config and no mixins, only routes. A deployer's configuration goes into the factory's parameters (`cimdExtension({ redirectUris, clientName, scope })`), the registration is `new HttpServer({ extensions: { cimd: cimdExtension() } })`, and the contract is in [HTTP extensions](./extensions-http.md). If you want per-model config or `ModelService` integration in an HTTP extension, you want an `ApiExtension`.
 
 ## Co-locating a multi-surface extension
 
-Non-trivial integrations rarely fit in one extension type. A Stripe integration might need an `ApiExtension` (a `charge` mixin on `ModelService`), an `HttpExtension` (a `/webhooks/stripe` route receiver), and a `ToolFlowExtension` (a `stripe_charge_review` app tool with `'collect'` submit mode). Same feature, three surfaces.
+A non-trivial integration rarely fits one extension type. A Stripe integration might need an `ApiExtension` (a `charge` mixin), an `HttpExtension` (a `/webhooks/stripe` receiver) and a `ToolFlowExtension` (a `stripe_charge_review` app tool with `'collect'` submit mode). Co-locate the pieces in one file and export them as siblings, so the deployer imports from one place and wires three config maps.
 
-**The convention: co-locate the pieces in one file and export them as siblings.** The deployer imports from one place and wires to the three config maps. Three lines of wiring is acceptable. A fourth abstraction layer (a `defineExtension({...})` wrapper that collapses the three) is not — see the [extensibility ADR](#why-no-definewrapper) below for why.
+- **Filename:** `<feature>-integration.ts`, such as `audit-integration.ts`.
+- **Export names:** `<feature><Surface>Extension`, such as `auditApiExtension`, `auditHttpExtension`, `auditToolFlowExtension`, so a reader matches an export to the config map it goes in.
+- **Shared types** (a config object, a typed `ContextKey<T>`, a mixin type) live in the same file as the integration's internal API.
 
-### File and naming convention
-
-- **Filename:** `<feature>-integration.ts` (e.g. `stripe-integration.ts`, `audit-integration.ts`).
-- **Export names:** `<feature><Surface>Extension` — `stripeApiExtension`, `stripeHttpExtension`, `stripeToolFlowExtension`. Surface names are exactly the ones on the extension's interface, so a reader can pattern-match the export to the config map it goes in.
-- **Shared types** (a `StripeConfig` object, a typed `ContextKey<T>`, a `ModelService` mixin type) live next to the extensions in the same file. They're the integration's internal API.
-
-### Worked example: an audit-log integration
-
-The audit integration ships a tool, an HTTP webhook receiver, and a `ToolFlowExtension` that threads a `Map`-backed log into every app handler. All three live in `src/integrations/audit-integration.ts`.
+An audit-log integration ships a tool (`AuditRecentTool`, a `BaseTool` subclass as in the [custom-tool recipe](./extension-recipes.md#add-a-custom-mcp-tool-unrelated-to-a-model)), an HTTP webhook receiver, and a `ToolFlowExtension` that threads a `Map`-backed log into every app handler:
 
 ```ts file=src/integrations/audit-integration.ts
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
@@ -493,27 +417,11 @@ import {
   type HttpExtension,
   type ToolFlowExtension
 } from '@mcp-rune/mcp-rune/extensions'
-import { BaseTool, type ToolResult } from '@mcp-rune/mcp-rune/tools'
-import { z } from 'zod'
+
+import { AuditRecentTool } from './audit-recent-tool.js'
 
 /** Shared store typed key — consumers import this to read the audit log. */
 export const AUDIT_LOG_KEY = defineContextKey<Map<string, unknown>>('auditLog')
-
-class AuditRecentTool extends BaseTool {
-  override get name() {
-    return 'audit_recent'
-  }
-  override get baseDescription() {
-    return 'Return the last N audit log entries.'
-  }
-  override get inputSchema() {
-    return { limit: z.number().int().min(1).max(100).default(20) }
-  }
-  override async execute(args: { limit: number }): Promise<ToolResult> {
-    const entries = await this.dataLayer!.dispatch('GET', `audit?limit=${args.limit}`)
-    return { content: [{ type: 'text', text: JSON.stringify(entries) }] }
-  }
-}
 
 export const auditApiExtension: ApiExtension = {
   register(ctx) {
@@ -541,26 +449,9 @@ export const auditToolFlowExtension: ToolFlowExtension = {
 
 ```js file=src/integrations/audit-integration.js
 import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
-import { BaseTool } from '@mcp-rune/mcp-rune/tools'
-import { z } from 'zod'
+import { AuditRecentTool } from './audit-recent-tool.js'
 
 export const AUDIT_LOG_KEY = defineContextKey('auditLog')
-
-class AuditRecentTool extends BaseTool {
-  get name() {
-    return 'audit_recent'
-  }
-  get baseDescription() {
-    return 'Return the last N audit log entries.'
-  }
-  get inputSchema() {
-    return { limit: z.number().int().min(1).max(100).default(20) }
-  }
-  async execute(args) {
-    const entries = await this.dataLayer.dispatch('GET', `audit?limit=${args.limit}`)
-    return { content: [{ type: 'text', text: JSON.stringify(entries) }] }
-  }
-}
 
 export const auditApiExtension = {
   register(ctx) {
@@ -586,117 +477,16 @@ export const auditToolFlowExtension = {
 }
 ```
 
-### The wire-up
+The three exports go to three config maps at the deployer's call sites: `apiExtensions: { audit: auditApiExtension }` on `ToolRegistry`, `toolFlowExtensions: { audit: auditToolFlowExtension }` on `createServer`, and `extensions: { audit: auditHttpExtension(secret) }` on `HttpServer`.
 
-Three sibling imports, three config maps. The wiring stays at the deployer's call sites — it's the framework's auditability contract that anyone reading the server entry point can answer "what's registered here?" without grep:
+When one surface shares state with another (the tool reads the `Map` the `ToolFlowExtension` provides, the HTTP handler persists into it), the typed `ContextKey<T>` at the top of the file is the contract: producers call `ctx.provideContext(KEY, value)` and consumers read `context[KEY.name]`. Per-model config that one surface consumes follows the `bulk-actions` steps above unchanged.
 
-```ts file=src/server-audit.ts
-import { HttpServer, createServer } from '@mcp-rune/mcp-rune/server'
-import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import {
-  auditApiExtension,
-  auditHttpExtension,
-  auditToolFlowExtension
-} from './integrations/audit-integration.js'
-
-const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
-  apiExtensions: { audit: auditApiExtension }
-})
-
-const mcp = {
-  name: 'my-server',
-  createServer: (request) =>
-    createServer({
-      name: 'my-server',
-      version: '1.0.0',
-      ...request,
-      toolRegistry,
-      appRegistry,
-      toolFlowExtensions: { audit: auditToolFlowExtension }
-    })
-}
-
-new HttpServer({
-  port: 3000,
-  oauth,
-  mcp,
-  extensions: { audit: auditHttpExtension(process.env.AUDIT_SECRET!) }
-})
-```
-
-```js file=src/server-audit.js
-import { HttpServer, createServer } from '@mcp-rune/mcp-rune/server'
-import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import {
-  auditApiExtension,
-  auditHttpExtension,
-  auditToolFlowExtension
-} from './integrations/audit-integration.js'
-
-const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: (token) => createApiClient(token, { apiUrl }),
-  apiExtensions: { audit: auditApiExtension }
-})
-
-const mcp = {
-  name: 'my-server',
-  createServer: (request) =>
-    createServer({
-      name: 'my-server',
-      version: '1.0.0',
-      ...request,
-      toolRegistry,
-      appRegistry,
-      toolFlowExtensions: { audit: auditToolFlowExtension }
-    })
-}
-
-new HttpServer({
-  port: 3000,
-  oauth,
-  mcp,
-  extensions: { audit: auditHttpExtension(process.env.AUDIT_SECRET) }
-})
-```
-
-### Cross-references between siblings
-
-When one surface needs to share state with another — the tool needs to read the `Map` the `ToolFlowExtension` provides, the HTTP handler needs to persist into the same `Map` — the typed `ContextKey<T>` defined at file top is the contract. Producers call `ctx.provideContext(KEY, value)`; consumers (app-tool handlers, custom tools that read context) reach into the bag by `context[KEY.name]`. The key is the integration's internal API.
-
-For per-model config that one of the surfaces consumes (e.g. an `ApiExtension`'s `customActionsConfig`-style typed helper), follow the [Step-by-step: build a `bulk-actions` extension](#step-by-step-build-a-bulk-actions-extension) recipe earlier in this guide — that pattern works identically when used as a sibling inside a multi-surface integration file.
-
-### Why no `defineExtension({...})` wrapper
-
-A "one function that registers all three surfaces" sugar layer would have to keep a parallel API in sync with the three underlying typed contexts, hide the layer model from deployers when something breaks at the wrong layer, and encourage cross-cutting extensions that should be split into independent units. The framework deliberately preserves the **"one call site answers what is running"** invariant ([Extensions Guide — What the framework guarantees](./extensions-http.md#what-the-framework-guarantees)) — that property is more valuable than saving two lines of wiring boilerplate per integration.
-
-The decision is documented in the extensibility ADR with a concrete trigger for revisiting: if real-world deployers consistently ship integrations where >50% of LOC is wiring boilerplate across the three config maps, the sugar becomes justified. Until then, the convention is documentation, not API. For the deployer-facing version of this recipe, see [Extension Recipes — Stripe-style integration](./extension-recipes.md#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration).
-
-## Stability
-
-`ApiExtensionContext`, `HttpExtensionContext`, `ToolFlowExtensionContext`, and the `ModelService` mixin contract (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under `### BREAKING` in `CHANGELOG.md`.
-
-If you publish your extension as a separate package, pin a `peerDependencies` range:
-
-```json
-{
-  "peerDependencies": {
-    "@mcp-rune/mcp-rune": "^1.0.0"
-  }
-}
-```
+There is no `defineExtension({...})` wrapper that registers all three surfaces at once. Such a wrapper would have to track three typed contexts, would hide which layer broke, and would encourage cross-cutting extensions that should be split. Three lines of wiring keep "one call site answers what is running" true. The deployer-facing version of this section is the [Stripe-style recipe](./extension-recipes.md#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration).
 
 ## See also
 
-- [API Extensions Guide](./api-extensions.md) — the conceptual reference (architecture overview, narrowed-context principle, naming convention, the "Why the namespaced bag?" rationale)
-- [Extensions Guide (HTTP)](./extensions-http.md) — the `HttpExtension` contract and worked CIMD example
-- [Model service](../06-the-three-layers-up-close/model-service.md) — what `ModelService.dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models` actually do — the stable mixin contract
-- [API Configuration Guide](../06-the-three-layers-up-close/api-configuration.md) — how `BaseModel.api` and `static extensions` interact
-- Source of the built-ins:
-  - [`src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts) — single-file extension (tool + mixin + helper + reader)
-  - [`src/mcp/data-layer/api-extensions/search/`](../../../src/mcp/data-layer/api-extensions/search/) — directory-shaped extension (multiple modules including a factory)
-  - [`src/extensions/cimd.ts`](../../../src/extensions/cimd.ts) — minimal `HttpExtension`
+- [API extensions](./api-extensions.md): the conceptual reference (narrowed-context principle, naming convention, the namespaced bag).
+- [HTTP extensions](./extensions-http.md): the `HttpExtension` contract and the worked CIMD example.
+- [Model service](../06-the-three-layers-up-close/model-service.md): what `dispatch`, `buildPayload`, `endpointResolver`, `apiClient` and `models` do, the mixin contract.
+- [API Configuration Guide](../06-the-three-layers-up-close/api-configuration.md): how `BaseModel.api` and `static extensions` interact.
+- Built-in sources: [`custom-actions.ts`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts) (single file), [`search/`](../../../src/mcp/data-layer/api-extensions/search/) (directory with a factory), [`cimd.ts`](../../../src/extensions/cimd.ts) (minimal `HttpExtension`).

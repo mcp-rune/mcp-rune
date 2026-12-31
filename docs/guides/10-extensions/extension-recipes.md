@@ -1,54 +1,30 @@
 # Extension Recipes
 
-Start here. mcp-rune ships three extension surfaces (`HttpExtension`, `ApiExtension`, `ToolFlowExtension`) plus several non-extension seams (`DataLayer`, `BaseConvention`, `SearchRequestShaper`, attribute `Kind`s). Each has its own dedicated guide — but for first contact you usually want the inverse map: "I want to do **X** — which seam does that?"
+mcp-rune ships three extension surfaces (`HttpExtension`, `ApiExtension`, `ToolFlowExtension`) and several seams that are plain configuration (`DataLayer`, `BaseConvention`, `SearchRequestShaper`, attribute kinds). This page is the inverse map: "I want to do **X**, which seam does that?" Find the row, then follow it to a recipe below or to the guide that owns the topic.
 
-This page is that map. Each recipe is organized by deployer intent, not by extension type. Pick the entry that matches what you're trying to do, copy the example, then follow the link for the full reference.
+## Which seam
 
-<!-- illustration: extension-recipes#recipes -->
+| What you want | Pick |
+| --- | --- |
+| Add an ISBN attribute kind | [Attribute Kinds](../02-the-model/attributes-and-kinds.md): declare `'string:isbn'` in `AppRegistry({ kinds })`. |
+| Render `boolean` as a toggle instead of a checkbox | [Attribute Kinds](../02-the-model/attributes-and-kinds.md): a DOM-only `registerKindRenderer` override. |
+| My API is not JSON:API | [Custom API Convention](../06-the-three-layers-up-close/api-convention.md), [recipe](#swap-the-response-parsing-convention-for-one-model). |
+| My API takes filters as Rails Ransack `q[field_eq]` | [Custom Search Adapter](../06-the-three-layers-up-close/search-request-shaper.md). |
+| Sign requests, use mTLS, or route per tenant on every call | [Custom API Client](../06-the-three-layers-up-close/api-client.md). |
+| Stub the API for integration tests | [DataLayer: in-memory stub](../06-the-three-layers-up-close/data-layer.md#in-memory-stub-for-tests). |
+| Add a `publish` or `archive` non-CRUD action to a model | [recipe](#add-a-non-crud-verb-to-a-model-publish-archive), [API Extensions](./api-extensions.md). |
+| Add a custom MCP tool unrelated to a model | [recipe](#add-a-custom-mcp-tool-unrelated-to-a-model), [Tool Creation](../04-tools/tool-creation.md). |
+| Change what `analysis_ingest` writes as the page summary | [recipe](#add-a-new-way-to-summarize-a-page-of-records-for-analysis_ingest), [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). |
+| Approve every write through Slack before it hits the API | [recipe](#stage-a-write-for-human-review-before-submitting-to-the-api), [Tool Flow Extension](./tool-flow-extension.md). |
+| Add a `/health/detailed` HTTP endpoint | [recipe](#add-an-http-route-inside-the-same-process), [HTTP extensions](./extensions-http.md). |
+| Ship an integration that touches several surfaces | [recipe](#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration). |
+| Show a monthly calendar widget for bookings | [Custom MCP App](./custom-app.md). |
+| Customize the layout of the generic create form | [Model Form Customization](../05-apps/model-form.md): no extension, just `static fieldsets`. |
+| Add a multi-section guided prompt for a complex model | [Stateful Strategies](../03-the-prompt/stateful.md). |
+| Wire OAuth2 for remote MCP clients | [OAuth 2.0 Discovery Flow](../07-auth-and-transport/oauth2-discovery.md). |
+| Generate prompt docs from model attributes | [Prompt Derivation Framework](../03-the-prompt/prompt-derivation.md). |
 
-```
-   I want to...
-        │
-        ├── Add a non-CRUD verb to a model
-        │       (publish, archive, status changes)
-        │       → customActionsExtension       (ApiExtension)
-        │
-        ├── Add an MCP tool unrelated to a model
-        │       → ToolRegistry + BaseTool subclass
-        │
-        ├── Add an HTTP route (webhook, health, custom OAuth)
-        │       → HttpExtension
-        │
-        ├── Stage a write for human review
-        │       (collect → review → submit)
-        │       → ToolFlowExtension  (e.g. centerOfControlExtension)
-        │
-        ├── Add a new summary lens
-        │       → SummaryStrategy via ApiExtension
-        │
-        ├── Swap payload / association shape for one model
-        │       → BaseConvention override
-        │
-        ├── Stub the API for integration tests
-        │       → DataLayer override          (in-memory)
-        │
-        └── Touch many surfaces at once
-                (Stripe-style integration)
-                → see "Multi-surface" recipe below
-```
-
-Each leaf below is one section in this guide. Pick the row that matches, copy the snippet, follow the link for the full reference.
-
-## Table of Contents
-
-- [Add a non-CRUD verb to a model (publish, archive)](#add-a-non-crud-verb-to-a-model-publish-archive)
-- [Add a custom MCP tool unrelated to a model](#add-a-custom-mcp-tool-unrelated-to-a-model)
-- [Add an HTTP route inside the same process](#add-an-http-route-inside-the-same-process)
-- [Stage a write for human review before submitting to the API](#stage-a-write-for-human-review-before-submitting-to-the-api)
-- [Add a new way to summarize a page of records for `analysis_ingest`](#add-a-new-way-to-summarize-a-page-of-records-for-analysis_ingest)
-- [Swap the response-parsing convention for one model](#swap-the-response-parsing-convention-for-one-model)
-- [Stub the API for integration tests](#stub-the-api-for-integration-tests)
-- [Add a feature that touches more than one surface (Stripe-style integration)](#add-a-feature-that-touches-more-than-one-surface-stripe-style-integration)
+When nothing here fits, change the **model**, not the framework: the model layer is where most customization lives.
 
 ---
 
@@ -129,9 +105,7 @@ const registry = new ToolRegistry({
 })
 ```
 
-**Why this lives in `ApiExtension`:** custom verbs reach into `ModelService` to share HTTP dispatch, payload building, and endpoint resolution. The `ApiExtension` boundary gives them typed access to those primitives without exposing the rest of the registry.
-
-→ Full reference: [API Extensions](./api-extensions.md). Built-in custom-actions source: [`src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts).
+Custom verbs reach into `ModelService` to share HTTP dispatch, payload building and endpoint resolution, and the `ApiExtension` boundary gives them typed access to those primitives without exposing the rest of the registry. Full reference: [API Extensions](./api-extensions.md#the-custom-actions-extension). Source: [`custom-actions.ts`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts).
 
 ---
 
@@ -194,9 +168,7 @@ export const auditExtension = {
 }
 ```
 
-**Why this lives in `ApiExtension`:** custom tools go through the same auth pipeline, interceptor chain, and tracing wrapper as core tools. Registering through an extension keeps them opt-in (servers that don't import the extension don't pay for the tool) and gives the contribution an owner key for collision diagnostics.
-
-→ Full references: [Tool Creation](../04-tools/tool-creation.md) for the `BaseTool` contract, [API Extensions](./api-extensions.md) for the registration shape.
+Custom tools go through the same auth pipeline, interceptor chain and tracing wrapper as core tools. Registering through an extension keeps them opt-in and gives the contribution an owner key for collision diagnostics. Full references: [Tool Creation](../04-tools/tool-creation.md) for the `BaseTool` contract, [API Extensions](./api-extensions.md) for the registration shape.
 
 ---
 
@@ -268,9 +240,7 @@ new HttpServer({
 })
 ```
 
-**Why this lives in `HttpExtension`:** the extension owns its `Router` but cannot mutate global middleware, error handlers, or the MCP transport. That isolation is the contract — extensions can break their own routes but not the host.
-
-→ Full reference: [Extensions (HttpExtension)](./extensions-http.md). Worked example with capabilities: the built-in [CIMD extension](../../../src/extensions/cimd.ts).
+The extension owns its `Router` but cannot mutate global middleware, error handlers or the MCP transport, so it can break its own routes and not the host. Full reference: [HTTP extensions](./extensions-http.md). Worked example with capabilities: the built-in [CIMD extension](../../../src/extensions/cimd.ts).
 
 ---
 
@@ -324,9 +294,7 @@ The flow becomes: user fills the form → clicks Done → iframe calls `collect_
 
 To write a similar approval flow against a different review surface (Slack, an internal queue, an email loop), follow the same shape: a `ToolFlowExtension` that calls `setFormSubmitMode('collect')`, registers a `request_approval`-style tool, and uses `defineContextKey` to share its store with handlers.
 
-**Why this lives in `ToolFlowExtension`:** the flow mutates the **tool surface** (new app tools) and the **runtime context** (the store passed to every app handler) in one coordinated unit. `ApiExtension` is wrong because the store doesn't belong on `ModelService`; `HttpExtension` is wrong because the flow is MCP-transport-agnostic.
-
-→ Full reference: [Tool Flow Extension Guide](./tool-flow-extension.md). Worked example: [`src/extensions/center-of-control.ts`](../../../src/extensions/center-of-control.ts).
+The flow mutates the tool surface (new app tools) and the runtime context (the store passed to every app handler) in one unit, which is why it is a `ToolFlowExtension`: the store does not belong on `ModelService`, and the flow is transport-agnostic. Full reference: [Tool Flow Extension](./tool-flow-extension.md). Worked example: [`center-of-control.ts`](../../../src/extensions/center-of-control.ts).
 
 ---
 
@@ -373,23 +341,19 @@ export const salesNarrativeExtension = {
 }
 ```
 
-Once registered, callers select your strategy via `analysis_ingest(summary_strategy: 'sales-narrative')` or include it in `summary_strategies: ['sales-narrative', 'distribution']`. Strategy names are globally unique across built-ins and extensions; collisions throw at boot with both contributor keys in the error.
-
-**Why this lives in `ApiExtension`:** strategies extend the model-layer surface (they read `input.records` which the framework fetches via `DataLayer`) and the registration happens at `ToolRegistry` construction. Same lifetime, same context, same collision rules as tool registration.
-
-→ Full reference: [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). The built-in strategies live under [`src/mcp/analysis-layer/summary-strategies/`](../../../src/mcp/analysis-layer/summary-strategies/).
+Callers then select the strategy with `analysis_ingest(summary_strategy: 'sales-narrative')` or in `summary_strategies: ['sales-narrative', 'distribution']`. Strategy names are globally unique across built-ins and extensions, and a collision throws at boot with both contributor keys in the error. Full reference: [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md). The built-ins live under [`src/mcp/analysis-layer/summary-strategies/`](../../../src/mcp/analysis-layer/summary-strategies/).
 
 ---
 
 ## Swap the response-parsing convention for one model
 
-If your API doesn't follow JSON:API — different envelope shape, different association resolution, different error format — implement `BaseConvention` and attach it per-model. No extension is needed; this is a plain model-config field.
+If your API doesn't follow JSON:API — different envelope shape, different association resolution, different error format — implement `BaseConvention` and attach it per model. No extension is needed; this is a plain model-config field. The example reads records from an `_embedded` envelope.
 
-```ts file=src/conventions/hal-convention.ts
+```ts file=src/conventions/hypermedia-convention.ts
 import type { ErrorResponse, NormalizedListResponse } from '@mcp-rune/mcp-rune/api-conventions'
 import { BaseConvention } from '@mcp-rune/mcp-rune/api-conventions'
 
-export class HalConvention extends BaseConvention {
+export class HypermediaConvention extends BaseConvention {
   override normalizeListResponse(
     response: Record<string, unknown> | unknown[],
     options: { page: number; perPage: number }
@@ -410,10 +374,10 @@ export class HalConvention extends BaseConvention {
 }
 ```
 
-```js file=src/conventions/hal-convention.js
+```js file=src/conventions/hypermedia-convention.js
 import { BaseConvention } from '@mcp-rune/mcp-rune/api-conventions'
 
-export class HalConvention extends BaseConvention {
+export class HypermediaConvention extends BaseConvention {
   normalizeListResponse(response, options) {
     const embedded = response._embedded ?? {}
     const records = Object.values(embedded)[0] ?? []
@@ -433,12 +397,12 @@ export class HalConvention extends BaseConvention {
 ```ts file=src/models/legacy-record.ts
 import { BaseModel } from '@mcp-rune/mcp-rune'
 import type { AttributeDefinition } from '@mcp-rune/mcp-rune/models'
-import { HalConvention } from '../conventions/hal-convention.js'
+import { HypermediaConvention } from '../conventions/hypermedia-convention.js'
 
 export class LegacyRecord extends BaseModel {
   static override api = {
     endpoint: 'records',
-    convention: new HalConvention()
+    convention: new HypermediaConvention()
   }
   static override attributes: Record<string, AttributeDefinition> = {
     title: { type: 'string', required: true }
@@ -448,200 +412,29 @@ export class LegacyRecord extends BaseModel {
 
 ```js file=src/models/legacy-record.js
 import { BaseModel } from '@mcp-rune/mcp-rune'
-import { HalConvention } from '../conventions/hal-convention.js'
+import { HypermediaConvention } from '../conventions/hypermedia-convention.js'
 
 export class LegacyRecord extends BaseModel {
   static api = {
     endpoint: 'records',
-    convention: new HalConvention()
+    convention: new HypermediaConvention()
   }
   static attributes = { title: { type: 'string', required: true } }
 }
 ```
 
-**Why this isn't an `ApiExtension`:** conventions are model-level configuration, not registry-wide behavior. Two models with different upstream APIs each pick their own convention; the framework dispatches based on the model being acted on.
-
-→ Full reference: [Custom API Convention](../06-the-three-layers-up-close/api-convention.md).
-
----
-
-## Stub the API for integration tests
-
-When you want to exercise the tool surface end-to-end without a live API — for tests, demos, or local development — swap the `DataLayer` factory on `ToolRegistry`. The built-in `createInMemoryDataLayer` accepts fixtures keyed by model:
-
-```ts file=src/registry-in-memory.ts
-import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import { createInMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
-
-const registry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: () => null as never, // unused with in-memory data layer
-  dataLayer: createInMemoryDataLayer({
-    fixtures: {
-      book: {
-        '1': { id: '1', title: 'Clean Code', author: 'Bob Martin' },
-        '2': { id: '2', title: 'The Pragmatic Programmer', author: 'Andy Hunt' }
-      }
-    }
-  })
-})
-```
-
-```js file=src/registry-in-memory.js
-import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import { createInMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
-
-const registry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: () => null,
-  dataLayer: createInMemoryDataLayer({
-    fixtures: {
-      book: {
-        1: { id: '1', title: 'Clean Code', author: 'Bob Martin' },
-        2: { id: '2', title: 'The Pragmatic Programmer', author: 'Andy Hunt' }
-      }
-    }
-  })
-})
-```
-
-Every CRUD tool now reads from and writes to the fixture map. No HTTP, no auth, no fixtures cleanup between test runs unless you reset the registry.
-
-**Why this isn't an extension:** `DataLayer` is a single per-server adapter, not a registry of contributions. The deployer picks one — `ModelService` (default), `createInMemoryDataLayer`, or a custom class — and the projection layer (tools, prompts, apps) talks to it through one stable interface.
-
-→ Full reference: [DataLayer Guide](../06-the-three-layers-up-close/data-layer.md), §"In-Memory Stub for Tests."
+Conventions are model-level configuration, not registry-wide behavior: two models with different upstream APIs each pick their own, and the framework dispatches on the model being acted on. Full reference: [Custom API Convention](../06-the-three-layers-up-close/api-convention.md).
 
 ---
 
 ## Add a feature that touches more than one surface (Stripe-style integration)
 
-Real integrations rarely fit cleanly in one extension type. A Stripe integration, for example, might need:
-
-- A `publish` `ModelService` mixin (via `ApiExtension`) to call the Stripe API on a model write
-- A `/webhooks/stripe` route handler (via `HttpExtension`) to receive Stripe events
-- A `stripe_charge_review` app tool with `'collect'` submit mode (via `ToolFlowExtension`)
-
-**Co-locate the pieces in one file** and export them as siblings. The deployer imports from one place and wires to the three config maps. Naming convention: `<feature>-integration.ts` for the filename, `<feature><Surface>Extension` for the exports.
-
-```ts file=src/integrations/stripe-integration.ts
-import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
-import type { HttpExtension, ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
-
-export const stripeApiExtension: ApiExtension = {
-  register(ctx) {
-    ctx.registerModelServiceMixin(() => ({
-      stripeCharge: async (model: string, recordId: string) => {
-        /* ... */
-      }
-    }))
-  }
-}
-
-export function stripeHttpExtension(secret: string): HttpExtension {
-  return {
-    register(ctx) {
-      ctx.router.post('/webhooks/stripe', (req, res) => {
-        /* verify with `secret`, dispatch event */
-        res.status(200).end()
-      })
-    }
-  }
-}
-
-export const stripeToolFlowExtension: ToolFlowExtension = {
-  requires: ['apps'],
-  register(_ctx) {
-    /* register stripe_charge_review app tool, set 'collect' mode */
-  }
-}
-```
-
-```js file=src/integrations/stripe-integration.js
-export const stripeApiExtension = {
-  register(ctx) {
-    ctx.registerModelServiceMixin(() => ({
-      stripeCharge: async (model, recordId) => {
-        /* ... */
-      }
-    }))
-  }
-}
-
-export function stripeHttpExtension(secret) {
-  return {
-    register(ctx) {
-      ctx.router.post('/webhooks/stripe', (req, res) => {
-        /* verify with `secret`, dispatch event */
-        res.status(200).end()
-      })
-    }
-  }
-}
-
-export const stripeToolFlowExtension = {
-  requires: ['apps'],
-  register(_ctx) {
-    /* register stripe_charge_review app tool, set 'collect' mode */
-  }
-}
-```
-
-Wire them at three call sites — that's the contract:
-
-```ts file=src/server-stripe-wire.ts
-import {
-  stripeApiExtension,
-  stripeHttpExtension,
-  stripeToolFlowExtension
-} from './integrations/stripe-integration.js'
-
-const toolRegistry = new ToolRegistry({
-  /* ... */ apiExtensions: { stripe: stripeApiExtension }
-})
-
-createServer({
-  /* ... */ toolFlowExtensions: { stripe: stripeToolFlowExtension }
-})
-
-new HttpServer({
-  /* ... */
-  extensions: { stripe: stripeHttpExtension(process.env.STRIPE_WEBHOOK_SECRET!) }
-})
-```
-
-```js file=src/server-stripe-wire.js
-import {
-  stripeApiExtension,
-  stripeHttpExtension,
-  stripeToolFlowExtension
-} from './integrations/stripe-integration.js'
-
-const toolRegistry = new ToolRegistry({
-  /* ... */ apiExtensions: { stripe: stripeApiExtension }
-})
-
-createServer({
-  /* ... */ toolFlowExtensions: { stripe: stripeToolFlowExtension }
-})
-
-new HttpServer({
-  /* ... */
-  extensions: { stripe: stripeHttpExtension(process.env.STRIPE_WEBHOOK_SECRET) }
-})
-```
-
-Three lines of wiring across three config maps is acceptable. A fourth abstraction layer that hides the wiring is not — the framework deliberately preserves the property that "what is registered on this server" is answerable by reading the three call sites.
-
-**Why no `defineExtension({...})` wrapper:** sugar that collapses the three surfaces into one object would have to stay in sync with three underlying types, hide the layer model from deployers when something breaks, and encourage cross-cutting extensions that should be split. The current decision (documented in the extensibility ADR) is to solve cross-cutting authoring with this convention and revisit sugar only if real usage shows >50% of LOC is wiring boilerplate.
-
-→ Full reference with the file/naming convention, a worked end-to-end audit-integration example, and the cross-reference-via-`ContextKey` pattern: [Authoring Extensions — Co-locating a multi-surface extension](./authoring-extensions.md#co-locating-a-multi-surface-extension).
+A payment integration might need a `ModelService` mixin (an `ApiExtension`), a `/webhooks/stripe` route (an `HttpExtension`) and a review app tool in `'collect'` submit mode (a `ToolFlowExtension`). Co-locate the three in one `<feature>-integration.ts` file, export them as `<feature><Surface>Extension` siblings, and wire each into its own config map: `apiExtensions` on `ToolRegistry`, `toolFlowExtensions` on `createServer`, `extensions` on `HttpServer`. Three lines of wiring keep "what is registered on this server" answerable from the call sites. Full convention and a worked example: [Authoring Extensions](./authoring-extensions.md#co-locating-a-multi-surface-extension).
 
 ---
 
 **See also:**
 
-- [Extensibility Overview](./extensibility.md) — the seam map and the five conventions every extension follows.
-- [Authoring Extensions](./authoring-extensions.md) — assembly contract shared by `HttpExtension` and `ApiExtension`.
-- [Extensions (HttpExtension)](./extensions-http.md), [API Extensions](./api-extensions.md), [Tool Flow Extension Guide](./tool-flow-extension.md) — the three typed extension surfaces.
+- [Extensibility Overview](./extensibility.md): the tiers and the conventions every extension follows.
+- [Authoring Extensions](./authoring-extensions.md): the assembly contract shared by `HttpExtension` and `ApiExtension`.
+- [HTTP extensions](./extensions-http.md), [API Extensions](./api-extensions.md), [Tool Flow Extension](./tool-flow-extension.md): the three typed extension surfaces.

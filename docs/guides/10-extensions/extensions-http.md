@@ -1,22 +1,22 @@
-# Extensions
+# HTTP Extensions
 
 mcp-rune supports **opt-in HTTP extensions** that add routes and route-scoped middleware on top of the framework's built-in OAuth, status, and MCP transport endpoints. Use extensions to ship optional features (a built-in example is [CIMD](../../../src/extensions/cimd.ts)) without pulling them into the framework's core surface.
 
-This guide covers the `HttpExtension` API. There is currently no separate `McpExtension` for protocol-level concerns; that interface will be added if and when a real consumer needs it.
+`HttpExtension` is the HTTP-level seam. MCP protocol concerns (tools, prompts, resources) belong to the registries passed to `createServer()`.
 
-> **Looking for a worked example?** The [Extension Recipes Cookbook](./extension-recipes.md#add-an-http-route-inside-the-same-process) has a copy-pasteable `whoami` extension and the `HttpServer` wire-up in both TS and JS.
+> **Looking for a worked example?** The [extension recipes](./extension-recipes.md#add-an-http-route-inside-the-same-process) has a copy-pasteable `whoami` extension and the `HttpServer` wire-up in both TS and JS.
 
 ## What an HttpExtension is
 
 An `HttpExtension` is an object with a `register(ctx)` function. The framework calls `register()` once during `HttpServer` construction, hands it a pre-created Express `Router` and a narrowed context object, and mounts the resulting router at the server's path prefix.
 
-Extensions are HTTP-layer features: routes, route-scoped middleware, response handlers. They are **not** the place for MCP protocol concerns (tools, prompts, resources) — those belong to the registries passed to `createServer()`.
+Extensions are HTTP-layer features: routes, route-scoped middleware, response handlers.
 
 ## What the framework guarantees
 
 mcp-rune never auto-registers an extension. There is no plugin discovery, no scanning of `node_modules`, no env-var sniffing that wires things up behind your back, no convention-based loading. An extension runs **if and only if** you pass it in the `extensions` option on `HttpServer`. Conversely, if you don't pass it, it definitely is not running.
 
-This is deliberate: the answer to "what is actually serving requests in this server?" is always answerable by reading one call site — the `new HttpServer({...})` constructor argument. No surprises from `node_modules`, no implicit behavior from environment variables, no plugin manifest hidden in a config file.
+The answer to "what is actually serving requests in this server?" is always the one call site, the `new HttpServer({...})` argument.
 
 The built-in `cimdExtension` (see [The built-in CIMD extension](#the-built-in-cimd-extension) below) follows this contract like any third-party extension would: it ships in the framework's package, but mcp-rune itself does not enable it. The consumer decides.
 
@@ -143,75 +143,12 @@ Extensions mount **after** the built-in OAuth router and the status router, and 
 Consequences:
 
 - An extension that registers `/oauth/client-metadata.json` will **never** be reached — the built-in OAuth router matches first.
-- An extension that registers `/mcp` will **never** intercept MCP traffic — the framework's per-route `app.all(${prefix}/mcp, ...)` is added after extensions but Express still routes the framework's exact-path handler regardless. Either way, the MCP transport is protected.
+- An extension that registers `/mcp` cannot take over MCP traffic: the transport endpoint is mounted after extensions and authenticates before them, so the MCP transport is protected.
 - Two extensions registering the same path: the one declared first in the object wins.
 
 ## A worked example
 
-A request-ID echo extension that adds a small helper endpoint at `/whoami` for debugging:
-
-```ts file=src/extensions/whoami-extension.ts
-import type { HttpExtension } from '@mcp-rune/mcp-rune/extensions'
-
-export function whoamiExtension(): HttpExtension {
-  return {
-    register(ctx) {
-      ctx.router.get('/whoami', (req, res) => {
-        ctx.logger.info('whoami requested', {
-          service: ctx.mcpName,
-          requestId: (req as { requestId?: string }).requestId
-        })
-        res.json({
-          server: ctx.mcpName,
-          baseUrl: ctx.baseUrl,
-          oauthMode: ctx.oauth !== null
-        })
-      })
-    }
-  }
-}
-
-// Register:
-new HttpServer({
-  port: 3000,
-  oauth,
-  mcp,
-  extensions: {
-    whoami: whoamiExtension()
-  }
-})
-```
-
-```js file=src/extensions/whoami-extension.js
-export function whoamiExtension() {
-  return {
-    register(ctx) {
-      ctx.router.get('/whoami', (req, res) => {
-        ctx.logger.info('whoami requested', {
-          service: ctx.mcpName,
-          requestId: req.requestId
-        })
-        res.json({
-          server: ctx.mcpName,
-          baseUrl: ctx.baseUrl,
-          oauthMode: ctx.oauth !== null
-        })
-      })
-    }
-  }
-}
-// Register:
-new HttpServer({
-  port: 3000,
-  oauth,
-  mcp,
-  extensions: {
-    whoami: whoamiExtension()
-  }
-})
-```
-
-That's a complete extension — interface, factory, registration. No decorators, no DI container, no plugin manifest.
+The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-process) has a complete `whoami` extension: the interface, the factory and the `HttpServer` registration, in TypeScript and JavaScript.
 
 ## The built-in CIMD extension
 
@@ -256,14 +193,4 @@ Source: [`src/extensions/cimd.ts`](../../../src/extensions/cimd.ts).
 
 ## Stability
 
-`HttpExtension`, `HttpExtensionContext` and the built-in `cimdExtension` are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under `### BREAKING` in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. The Client ID Metadata Document `cimdExtension` serves follows an IETF draft: its path and fields may change in a minor release to follow the draft, listed in the changelog.
-
-If you publish an extension as a separate package, pin a `peerDependencies` range on the major version you built against:
-
-```json
-{
-  "peerDependencies": {
-    "@mcp-rune/mcp-rune": "^1.0.0"
-  }
-}
-```
+Stability of `HttpExtension`, `HttpExtensionContext` and `cimdExtension`, and the `peerDependencies` range to publish against, are in [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies). A new context member or a new `requires` capability is added in a minor release. The Client ID Metadata Document `cimdExtension` serves follows an IETF draft, so its path and fields may change in a minor release to follow the draft, listed in the changelog.
