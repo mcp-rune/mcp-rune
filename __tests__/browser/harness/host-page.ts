@@ -65,6 +65,10 @@ export interface HostRecord {
 
 export interface OpenOptions {
   hostContext?: McpUiHostContext
+  /** Cancel the call, with this reason, in place of sending its result, as a host does when the person stops it. */
+  cancel?: string
+  /** Answer the view's `ui/initialize` with an error, as a host that cannot serve it does, and send nothing more. */
+  refuseInitialize?: boolean
 }
 
 export interface McpHost {
@@ -177,7 +181,7 @@ async function serveView(uri: string, html: string, ui: McpUiResourceMeta): Prom
 async function open(
   tool: string,
   args: Record<string, unknown>,
-  { hostContext }: OpenOptions = {}
+  { hostContext, cancel, refuseInitialize = false }: OpenOptions = {}
 ): Promise<void> {
   unmount()
   record.toolCalls = []
@@ -205,6 +209,11 @@ async function open(
   if (allow) iframe.setAttribute('allow', allow)
   document.getElementById('host')!.replaceChildren(iframe)
   frame = iframe
+
+  if (refuseInitialize) {
+    refuse(iframe, url)
+    return
+  }
 
   const appBridge = new AppBridge(
     null,
@@ -253,11 +262,33 @@ async function open(
   await initialized
 
   await appBridge.sendToolInput({ arguments: args })
+  if (cancel !== undefined) {
+    await appBridge.sendToolCancelled({ reason: cancel })
+    return
+  }
   await appBridge.sendToolResult(
     recordResult(tool, await mcp.callTool({ name: tool, arguments: args })) as Parameters<
       AppBridge['sendToolResult']
     >[0]
   )
+}
+
+/** Answer the view's `ui/initialize` in `iframe` with an error, then load the view at `url`. */
+function refuse(iframe: HTMLIFrameElement, url: string): void {
+  window.addEventListener('message', function answer(event: MessageEvent) {
+    const message = event.data as { id?: number | string; method?: string } | undefined
+    if (event.source !== iframe.contentWindow || message?.method !== 'ui/initialize') return
+    window.removeEventListener('message', answer)
+    iframe.contentWindow!.postMessage(
+      {
+        jsonrpc: '2.0',
+        id: message.id,
+        error: { code: -32603, message: 'This host cannot show the view' }
+      },
+      '*'
+    )
+  })
+  iframe.src = url
 }
 
 function setHostContext(hostContext: McpUiHostContext): void {

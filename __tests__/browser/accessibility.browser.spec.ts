@@ -110,21 +110,5 @@ test('every bundled view meets WCAG 2.2 AA in light and dark, with and without h
     })
   }
 
-  // Expected failure, owned by axis 6b of #482: each workflow card is named
-  // "Run <title>" while its visible text reads "<title> run workflow → …",
-  // so a person who speaks the label they see does not match the name
-  // (WCAG 2.5.3 Label in Name; WORKFLOW_CARD_NAME in harness/findings.ts).
-  // Red the day it is fixed: then remove this assertion and the finding.
-  const [known, unexpected] = partition(violations, (violation) =>
-    /^workflow-panel-app \(.*\): label-content-name-mismatch at \["iframe","button"\]/.test(
-      violation
-    )
-  )
-  expect(known).toHaveLength(HOSTS.length)
-
-  expect(unexpected).toEqual([])
+  expect(violations).toEqual([])
 })
-
-function partition<T>(items: T[], test: (item: T) => boolean): [T[], T[]] {
-  return [items.filter(test), items.filter((item) => !test(item))]
-}

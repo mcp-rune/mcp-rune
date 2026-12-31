@@ -124,3 +124,70 @@ test.describe('a find view opened with the columns the model asked for', () => {
     await expect(frame.getByRole('cell', { name: 'Dan Simmons', exact: true })).toBeVisible()
   })
 })
+
+test('opening a row in the find view shows the record', async ({ openApp, page }) => {
+  const view = await openApp('find_model_app', { model: 'book' })
+  const { frame } = view
+  await expect(frame.getByRole('cell', { name: 'Dune', exact: true })).toBeVisible()
+
+  // Filter to the books being read, then open one of them.
+  const filters = frame.getByRole('button', { name: 'Filters' })
+  await view.tabTo(filters)
+  await page.keyboard.press('Enter')
+  await view.tabTo(frame.getByRole('combobox', { name: 'Status' }))
+  await page.keyboard.type('Reading')
+  await view.tabTo(frame.getByRole('button', { name: 'Apply' }))
+  await page.keyboard.press('Enter')
+  await expect(frame.getByRole('cell', { name: 'Hyperion', exact: true })).toHaveCount(0)
+
+  const open = frame.getByRole('button', { name: 'Open Neuromancer' })
+  await view.tabTo(open)
+  await page.keyboard.press('Enter')
+
+  // The view asks the conversation to show it, on a host that takes messages.
+  const asked = 'Show the Book with id "3": call show_model_app with model "book" and ids ["3"].'
+  await expect.poll(async () => (await view.record()).messages).toEqual([asked])
+  expect((await view.record()).toolCalls.map((call) => call.name)).not.toContain('edit_model_app')
+  await expect(frame.getByRole('status').first()).toHaveText('Asked to show Neuromancer')
+
+  // The model answers it as asked, and the person reads the record.
+  const detail = await openApp('show_model_app', { model: 'book', ids: ['3'] })
+  await expect(detail.frame.getByRole('heading', { name: 'Book Detail' })).toBeVisible()
+  await expect(detail.frame.getByText('Neuromancer', { exact: true })).toBeVisible()
+})
+
+test.describe('a find view with a record whose id is not a plain identifier', () => {
+  test.use({
+    apps: {
+      fixtures: {
+        book: {
+          '1': book('1', 'Dune', 'reading'),
+          'dune messiah': book('dune messiah', 'Dune Messiah', 'reading')
+        }
+      }
+    }
+  })
+
+  test('offers no Open control on that row, while its neighbour has one', async ({
+    openApp,
+    page
+  }) => {
+    const view = await openApp('find_model_app', { model: 'book' })
+    const { frame } = view
+    await expect(frame.getByRole('button', { name: 'Open Dune', exact: true })).toBeVisible()
+    await expect(frame.getByRole('button', { name: 'Open Dune Messiah' })).toHaveCount(0)
+
+    // The row still selects, by keyboard, and has a cell under every header.
+    const select = frame.getByRole('checkbox', { name: 'Select Dune Messiah' })
+    await view.tabTo(select)
+    await page.keyboard.press('Space')
+    await expect(select).toBeChecked()
+    const row = frame.getByRole('row').filter({ has: select })
+    await expect(row.getByRole('cell')).toHaveCount(await frame.getByRole('columnheader').count())
+
+    // A click on it asks nothing of the conversation.
+    await row.getByRole('cell', { name: 'Dune Messiah', exact: true }).click()
+    await page.waitForTimeout(200)
+    expect((await view.record()).messages).toEqual([])
+  })
+})

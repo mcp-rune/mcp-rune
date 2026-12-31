@@ -37,18 +37,7 @@ import { waitFor } from '@testing-library/dom'
 import { type Event as HappyDOMEvent, Window } from 'happy-dom'
 import { vi } from 'vitest'
 
-// Types only: `view-sources.spec.ts` mocks `view-harness.js` with a factory
-// that imports this module, so a value imported from it would never resolve.
-import type {
-  CallTool,
-  HostCapabilities,
-  MountedView,
-  MountOptions,
-  ToolCall
-} from './view-harness.js'
-
-/** As `DEFAULT_HOST_CAPABILITIES` of `view-harness.ts`: context updates, and no messages. */
-const DEFAULT_HOST_CAPABILITIES: HostCapabilities = { updateModelContext: { text: {} } }
+import type { CallTool, MountedView, MountOptions, ToolCall } from './view-harness.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../..')
 const APPS_DIR = path.join(REPO_ROOT, 'src/mcp/apps')
@@ -155,8 +144,9 @@ export async function mountView(
   callTool: CallTool,
   {
     hostContext,
-    hostCapabilities = DEFAULT_HOST_CAPABILITIES,
-    prefersColorScheme = 'light'
+    hostCapabilities = { updateModelContext: { text: {} } },
+    prefersColorScheme = 'light',
+    answerMessage = async () => ({})
   }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
@@ -203,7 +193,7 @@ export async function mountView(
     for (const block of content) {
       if (block.type === 'text') messages.push(block.text)
     }
-    return {}
+    return answerMessage()
   }
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve()

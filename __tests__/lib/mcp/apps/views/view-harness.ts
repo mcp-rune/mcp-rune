@@ -62,19 +62,21 @@ export type CallTool = (call: ToolCall) => Promise<CallToolResult>
 /** What a host tells a view of itself: its theme and its style variables, such as `--color-background-primary`. */
 export type HostContext = NonNullable<ConstructorParameters<typeof AppBridge>[3]>['hostContext']
 
-/** What a host tells a view it supports, such as `message` or `updateModelContext`. */
+/** What a host says it can do at `ui/initialize`. */
 export type HostCapabilities = ConstructorParameters<typeof AppBridge>[2]
-
-/** What the harness host supports unless a test says otherwise: context updates, and no messages. */
-export const DEFAULT_HOST_CAPABILITIES: HostCapabilities = { updateModelContext: { text: {} } }
 
 export interface MountOptions {
   /** Sent at `ui/initialize`; none, as a host that passes neither theme nor styles. */
   hostContext?: HostContext
-  /** Sent at `ui/initialize`; `DEFAULT_HOST_CAPABILITIES` by default. */
+  /** Declared at `ui/initialize`; a host that takes context updates and nothing else by default. */
   hostCapabilities?: HostCapabilities
   /** The colour scheme the user's system prefers, which `prefers-color-scheme` reads; light by default. */
   prefersColorScheme?: 'light' | 'dark'
+  /**
+   * How the host answers a message the view sends, once its text is recorded:
+   * taken by default. A test passes one that refuses, throws or never answers.
+   */
+  answerMessage?: () => Promise<{ isError?: boolean }>
 }
 
 export interface MountedView {
@@ -218,8 +220,9 @@ export async function mountView(
   callTool: CallTool,
   {
     hostContext,
-    hostCapabilities = DEFAULT_HOST_CAPABILITIES,
-    prefersColorScheme = 'light'
+    hostCapabilities = { updateModelContext: { text: {} } },
+    prefersColorScheme = 'light',
+    answerMessage = async () => ({})
   }: MountOptions = {}
 ): Promise<MountedView> {
   const moduleScript = html.match(MODULE_SCRIPT)
@@ -262,7 +265,7 @@ export async function mountView(
     for (const block of content) {
       if (block.type === 'text') messages.push(block.text)
     }
-    return {}
+    return answerMessage()
   }
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve()

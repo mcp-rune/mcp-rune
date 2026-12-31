@@ -26,7 +26,7 @@ The find and selection views' records carry `id` and their table's columns, for 
 
 ### A view's first paint is a skeleton.
 
-Each bundled view's HTML paints grey bars, `.mr-skeleton` in a `role="status"` container marked `aria-busy="true"` that says "Loading" to a screen reader only, where its content will be, and its own name as its title, until its tool result, or an error result, replaces them; no view shows "Loading…" text. The bars hold still under `prefers-reduced-motion`. Their contrast against the light host background, 1.04:1, is checked by no tool: a note at their style rule leaves it to a person, with the accessibility axes of #482 that own the views.
+Each bundled view's HTML paints grey bars, `.mr-skeleton` in a `role="status"` container marked `aria-busy="true"` that says "Loading" to a screen reader only, where its content will be, and its own name as its title, until its tool result, or an error result, replaces them; no view shows "Loading…" text. A cancelled call, and a host that refuses or cannot answer `ui/initialize`, replace the bars with a line saying so in the same live region, as a status and as an alert. The bars hold still under `prefers-reduced-motion`. Their contrast against the light host background, 1.04:1, is checked by no tool; for the lists, pickers and workflow panel they were judged outside WCAG 1.4.11, being hidden from assistive technology and standing for nothing the live region does not say, and the forms' share is left to their axis of #482.
 
 ### A view declares what it loads, and the bundled views load nothing.
 
@@ -38,7 +38,19 @@ Every token in `shared/base.css` reads one host style variable, with the framewo
 
 ### Views meet WCAG 2.2 AA.
 
-Every control has an accessible name, every record and workflow opens from a native button, focus shows in the host's ring colour, each list announces a new page, refresh or filter through one polite live region, and a popover reports its state, closes on Escape and returns focus. Every text colour of both palettes meets 4.5:1 on every background and tint it is drawn on, held by a test computing each pair from `shared/base.css`.
+Every control has an accessible name that contains what it shows, every record and workflow opens from a native button, focus shows in the host's ring colour, each list announces a new page, refresh or filter through one polite live region, and a popover reports its state, closes on Escape and returns focus. The status bar is a live region from the first paint, empty and taking no room, so what it later says is announced. Every control in a list or picker is at least 44 by 44 points, the target Claude asks of a view, a checkbox drawing its box inside its target. Removing a row moves focus to its neighbour, and no view takes focus without a gesture of the person's. Every text colour of both palettes meets 4.5:1 on every background and tint it is drawn on, held by a test computing each pair from `shared/base.css`.
+
+### A view opens a record by asking the conversation, on a host that takes messages.
+
+A view cannot open another app: only the model calls a tool whose view the host renders. Opening a row in the find view sends a `ui/message` asking the conversation to show the record with `show_model_app`, naming its model and its id as JSON and nothing else, since the message is sent as the user and a title must not speak for the person. An id is named only when it is a plain identifier, 1 to 128 of `A-Za-z0-9._:@~+=%/-` (`PLAIN_IDENTIFIER` in `src/mcp/apps/shared/plain-identifier.ts`, the one place to widen it); a row whose record's id is not one offers no Open control and no click that opens it, and still selects; one such message is in flight at a time, and only on a host whose capabilities take a text message; on any other the view offers no Open control and no clickable row, rather than a control that does nothing.
+
+### Dates are shown in the host's locale and time zone, and a date-only value in UTC.
+
+The views read `locale` and `timeZone` from the host context, falling back to the browser's; a deployer's locale render hint keeps its locale. A `date` value is read as the calendar day it names, whatever shape it is stored in (`1965-08-01`, with a time and no zone, at UTC midnight, or `1965/08/01`), and formatted in UTC, so the day shown is the day stored in every zone; a `datetime` is formatted in the host's zone. A host that changes its locale or time zone after the first paint has every date the view shows redrawn in place.
+
+### A list draws only the answer to the request it made last.
+
+The find view's pages, the selection view's refreshes and the pick view's searches start their requests through one sequence (`shared/request-sequence.ts`), and an answer is drawn only while its request is still the latest; emptying a search drops the one in flight. While a request is in flight its list is marked busy, never a line in the status bar, which would change the view's height twice; a failed one leaves the list as it was and says why. A result that fails after one that rendered disables every control the view still shows.
 
 ### A form is used by keyboard, says where it was refused, tells the model what it saved, and keeps what its user typed.
 
@@ -93,6 +105,9 @@ Each is added, when it reopens, in the browser-side seam (`apps-client.ts`) and 
 - Telling the model through a log alone: a host adds no log to the conversation.
 - Holding Done until the host takes the message: the record is saved, and a host slow to answer would keep a second edit from being saved.
 - Redrawing the form for a result delivered again: it silently drops what the user typed.
+- Opening a row by calling `edit_model_app` or `show_model_app` from the view: a view gets the result of a tool it calls, not the view the host would render for it, so the record would have to be drawn a second time inside the list.
+- Formatting a date-only value in the viewer's zone: west of UTC it shows the day before the one stored.
+- A counter per view for its stale answers: three copies of one rule, one of which, the pick view's, forgot the emptied search.
 
 ## Left open
 

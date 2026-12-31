@@ -139,14 +139,19 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
     section.appendChild(head)
 
     for (const workflow of group.workflows) {
-      const card = document.createElement('button')
-      card.type = 'button'
+      // The card is a region a click anywhere in launches; its control is the
+      // button of its top line, named by what that line shows.
+      const card = document.createElement('div')
       card.className = 'mr-wf-card'
-      card.setAttribute('aria-label', `Run ${workflow.title}`)
       card.addEventListener('click', () => launchWorkflow(workflow.name, workflow.title))
 
-      const top = document.createElement('span')
+      const top = document.createElement('button')
+      top.type = 'button'
       top.className = 'mr-wf-top'
+      top.addEventListener('click', (e) => {
+        e.stopPropagation()
+        void launchWorkflow(workflow.name, workflow.title)
+      })
 
       const name = document.createElement('span')
       name.className = 'mr-wf-name'
@@ -171,7 +176,7 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
       const desc = document.createElement('span')
       desc.className = 'mr-wf-desc'
       desc.id = `wf-desc-${++describedCards}`
-      card.setAttribute('aria-describedby', desc.id)
+      top.setAttribute('aria-describedby', desc.id)
       desc.textContent = truncate(workflow.description)
       card.appendChild(desc)
 

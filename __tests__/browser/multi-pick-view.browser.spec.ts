@@ -48,3 +48,18 @@ test('a person filters and picks several records with the keyboard alone', async
   await expect.poll(async () => (await view.record()).modelContext.length).toBe(1)
   await expectRenderedFromStructuredContent(view, 'multi_pick_model_app')
 })
+
+test('a list partly selected draws its Select all as partly checked', async ({ openApp }) => {
+  const view = await openApp('multi_pick_model_app', { model: 'book' })
+  const { frame } = view
+  await frame.getByRole('checkbox', { name: 'Select Dune', exact: true }).check()
+
+  const selectAll = frame.getByRole('checkbox', { name: 'Select all' })
+  expect(await selectAll.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true)
+  // The bar across the box, which only an indeterminate box draws.
+  const bar = await selectAll.evaluate((el) => {
+    const after = getComputedStyle(el, '::after')
+    return { content: after.content, borderTop: after.borderTopWidth }
+  })
+  expect(bar).toEqual({ content: '""', borderTop: '2px' })
+})

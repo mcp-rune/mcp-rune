@@ -60,8 +60,8 @@
 .mr-result {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 11px 12px;
+  gap: 10px;
+  padding: 2px 12px 2px 2px;
   border-radius: 9px;
   cursor: pointer;
   transition: background 0.12s;

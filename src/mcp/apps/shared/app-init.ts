@@ -12,21 +12,51 @@ import {
   applyHostStyleVariables,
   stopSending
 } from './apps-client.js'
+import { setHostFormat } from './host-format.js'
 
 /** What a status bar says a message is; its class and its live-region role follow. */
 export type StatusType = 'info' | 'success' | 'error'
 
+/**
+ * Apply what the host context says to the document: the theme, the host's
+ * style variables and fonts, its safe-area insets, its container's
+ * dimensions, and the locale and time zone dates are shown in. `ctx` is the whole context the App holds, which it merges from
+ * every change the host sent, so a change that names one field leaves the
+ * others as they were.
+ *
+ * Safe-area insets are added to the view's own gutter (`--mr-safe-*`, read
+ * by `body` in `base.css`), so a host that sends zeros keeps it. A fixed or
+ * maximum container height bounds the document, which then scrolls inside
+ * it; a fixed or maximum width bounds it the same way.
+ */
 export function applyHostContext(ctx: McpUiHostContext | undefined, rootEl?: HTMLElement): void {
   if (ctx?.theme) applyDocumentTheme(ctx.theme)
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
   if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts)
   if (ctx?.safeAreaInsets && rootEl) {
-    const { top = 0, right = 0, bottom = 0, left = 0 } = ctx.safeAreaInsets
-    rootEl.style.paddingTop = `${top}px`
-    rootEl.style.paddingRight = `${right}px`
-    rootEl.style.paddingBottom = `${bottom}px`
-    rootEl.style.paddingLeft = `${left}px`
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+      const inset = Number(ctx.safeAreaInsets[side])
+      rootEl.style.setProperty(`--mr-safe-${side}`, `${inset > 0 ? inset : 0}px`)
+    }
   }
+  if (ctx?.containerDimensions) applyContainerDimensions(ctx.containerDimensions)
+  setHostFormat({ locale: ctx?.locale, timeZone: ctx?.timeZone })
+}
+
+/** The dimensions a host gives the frame it shows the view in. */
+type ContainerDimensions = NonNullable<McpUiHostContext['containerDimensions']>
+
+function applyContainerDimensions(dimensions: ContainerDimensions): void {
+  const root = document.documentElement.style
+  const px = (value: unknown) => (Number(value) > 0 ? `${Number(value)}px` : '')
+  const bounds = dimensions as Partial<
+    Record<'height' | 'maxHeight' | 'width' | 'maxWidth', number>
+  >
+  root.height = px(bounds.height)
+  root.maxHeight = px(bounds.maxHeight)
+  root.width = px(bounds.width)
+  root.maxWidth = px(bounds.maxWidth)
+  root.overflowY = root.height || root.maxHeight ? 'auto' : ''
 }
 
 /**
@@ -46,30 +76,96 @@ export function initApp(
     onTeardown
   }: { rootEl?: HTMLElement; onTeardown?: () => void | Promise<void> } = {}
 ): void {
-  app.onerror = console.error
+  // Called through the console, not handed it: a console whose methods need
+  // their receiver (happy-dom's) throws on an unbound call.
+  app.onerror = (error) => console.error(error)
   app.onteardown = async () => {
     await onTeardown?.()
     stopSending(app)
     return {}
   }
-  app.addEventListener('toolcancelled', (params) =>
-    console.info('Tool call cancelled:', params?.reason)
-  )
-  app.addEventListener('hostcontextchanged', (params) => applyHostContext(params, rootEl))
+  app.addEventListener('toolcancelled', (params) => {
+    const reason = typeof params?.reason === 'string' && params.reason ? `: ${params.reason}` : ''
+    endLoading(`The call was cancelled${reason}`, 'status')
+  })
+  app.addEventListener('hostcontextchanged', () => applyHostContext(app.getHostContext(), rootEl))
+  showHeaderIcon()
+  // A live region is announced only when it is in the page before its text
+  // changes: the status bar is one from the start, empty and taking no room.
+  document.getElementById('status-bar')?.setAttribute('role', 'status')
+  markServerAnswers(app)
 }
 
-/** Connect to the host, then apply the host context it answered `ui/initialize` with. */
-export async function connectApp(
-  app: App,
-  { rootEl = document.body }: { rootEl?: HTMLElement } = {}
-): Promise<void> {
-  await app.connect()
-  applyHostContext(app.getHostContext(), rootEl)
+/** The results the view's own calls to server tools answered, as opposed to the results the host delivers. */
+const serverAnswers = new WeakSet<object>()
+
+/**
+ * Remember each result a call to a server tool answers, so `readToolResult`
+ * tells it from the view's own tool result: only the latter brings back
+ * what a load error disabled.
+ */
+function markServerAnswers(app: App): void {
+  const call = app.callServerTool.bind(app)
+  app.callServerTool = (async (...args: Parameters<App['callServerTool']>) => {
+    const result = await call(...args)
+    if (typeof result === 'object' && result !== null) serverAnswers.add(result)
+    return result
+  }) as App['callServerTool']
 }
 
 /**
- * Show a message in the status bar. An error is announced as an alert; any
- * other message as a polite status.
+ * Connect to the host, then apply the host context it answered `ui/initialize`
+ * with. A host that refuses the handshake, or that cannot be reached, is said
+ * so in place of the loading skeleton; answers whether the view connected.
+ */
+export async function connectApp(
+  app: App,
+  { rootEl = document.body }: { rootEl?: HTMLElement } = {}
+): Promise<boolean> {
+  try {
+    await app.connect()
+  } catch (err) {
+    endLoading(`This view could not connect to the host: ${(err as Error).message}`, 'alert')
+    return false
+  }
+  applyHostContext(app.getHostContext(), rootEl)
+  return true
+}
+
+/**
+ * End a view's loading state that no result will end: the skeleton's live
+ * region, already announced as loading, says `message` in its place, as a
+ * status or, for a failure, an alert. A view that has rendered its result
+ * has no skeleton left, and nothing changes.
+ */
+function endLoading(message: string, role: 'status' | 'alert'): void {
+  const blocks = document.querySelectorAll<HTMLElement>('.mr-skeleton-block')
+  for (const block of blocks) {
+    block.removeAttribute('aria-busy')
+    block.setAttribute('role', role)
+    block.className = 'mr-empty'
+    block.textContent = message
+  }
+  // No result will come for the controls to act on.
+  if (blocks.length > 0) disableActions()
+}
+
+/**
+ * Show the header icon a deployer set (`--header-icon`, from the registry's
+ * `headerIcon` or its theme overrides): the title draws it only when it
+ * carries `data-with-icon`, since a stylesheet cannot test whether a
+ * variable is set.
+ */
+function showHeaderIcon(): void {
+  const icon = getComputedStyle(document.documentElement).getPropertyValue('--header-icon').trim()
+  if (!icon || icon === 'none') return
+  for (const title of document.querySelectorAll('.mr-title'))
+    title.setAttribute('data-with-icon', '')
+}
+
+/**
+ * Show a message in the status bar, the live region `initApp` made of it. An
+ * error is announced as an alert; any other message as a polite status.
  */
 export function showStatus(
   statusBar: HTMLElement,
@@ -91,16 +187,19 @@ export function announce(message: string): void {
   if (region) region.textContent = message
 }
 
+/** Empty the status bar, which stays a polite live region for the next message. */
 export function clearStatus(statusBar: HTMLElement): void {
-  statusBar.removeAttribute('role')
+  statusBar.setAttribute('role', 'status')
   statusBar.className = 'mr-statusbar'
   statusBar.textContent = ''
 }
 
 /**
- * Replace a view's loading state with the error that stopped it from loading:
- * the heading falls back to the document title, the placeholder is removed,
- * and the message is announced in the status bar.
+ * Replace a view's loading state, or the result it showed, with the error
+ * that stopped it from loading: the heading falls back to the document
+ * title, the content is removed, the message is announced in the status
+ * bar, and every control the view still shows is disabled, since what it
+ * would act on is gone.
  */
 export function showLoadError(
   statusBar: HTMLElement,
@@ -109,7 +208,59 @@ export function showLoadError(
 ): void {
   if (title) title.textContent = document.title
   container.replaceChildren()
+  disableActions()
   showStatus(statusBar, message, 'error')
+}
+
+/** Marks a control `disableActions` disabled, which `enableActions` gives back. */
+const DISABLED_BY_LOAD = 'data-mr-load-disabled'
+
+function disableActions(): void {
+  for (const control of document.querySelectorAll<
+    HTMLButtonElement | HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >('button, input, select, textarea')) {
+    if (control.disabled) continue
+    control.disabled = true
+    control.setAttribute(DISABLED_BY_LOAD, '')
+  }
+  for (const link of document.querySelectorAll<HTMLElement>('a[href]')) {
+    if (link.getAttribute('aria-disabled') === 'true') continue
+    link.setAttribute('aria-disabled', 'true')
+    link.tabIndex = -1
+    link.setAttribute(DISABLED_BY_LOAD, '')
+  }
+}
+
+/**
+ * Whether a load error stands: the controls it disabled are still disabled,
+ * waiting for the view's own readable result. A send that ends meanwhile
+ * leaves them so, and does not replace the error with its own news.
+ */
+export function loadErrorStands(doc: Document = document): boolean {
+  return doc.querySelector(`[${DISABLED_BY_LOAD}]`) !== null
+}
+
+/**
+ * Keep `control` disabled while a load error stands, as if the error had
+ * disabled it: for a control a call in flight disabled when the error came,
+ * which the view's own next readable result then enables with the rest.
+ */
+export function keepDisabledUntilLoaded(control: HTMLButtonElement): void {
+  control.disabled = true
+  control.setAttribute(DISABLED_BY_LOAD, '')
+}
+
+/** Enable again what `disableActions` disabled: the view's own readable result has come to act on. */
+function enableActions(doc: Document): void {
+  for (const element of doc.querySelectorAll<HTMLElement>(`[${DISABLED_BY_LOAD}]`)) {
+    element.removeAttribute(DISABLED_BY_LOAD)
+    if (element.tagName === 'A') {
+      element.removeAttribute('aria-disabled')
+      element.removeAttribute('tabindex')
+    } else {
+      ;(element as HTMLButtonElement).disabled = false
+    }
+  }
 }
 
 /**
@@ -131,7 +282,10 @@ export type ToolRead<T> =
  * for a view that answers one failure differently from the others, and
  * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
- * one.
+ * one. The view's own tool result, the one the host delivers, also enables
+ * again the controls a load error disabled; a server tool's answer (one a
+ * call through `app.callServerTool` returned, as `initApp` marks them)
+ * neither enables them nor clears the load error's alert.
  *
  * `T` is the payload the view expects of the tool it renders, from
  * `app-payloads.ts`. It is the view's claim, not a check: a result may come
@@ -143,7 +297,11 @@ export function readToolResult<T extends object = Record<string, unknown>>(
   statusBar: HTMLElement
 ): ToolRead<T> {
   const { data, error, code, failed } = parseToolResult(result)
-  if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
+  const doc = statusBar.ownerDocument
+  const own = !(result && serverAnswers.has(result))
+  const clears = own || !loadErrorStands(doc)
+  if (!error && clears && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
+  if (!error && own) enableActions(doc)
   return { data, error, ...(code && { code }), ...(failed && { failed }) } as ToolRead<T>
 }
 

@@ -10,7 +10,13 @@
 
 import type { FilterValues, PagePayload } from '#src/mcp/apps/app-payloads.js'
 
-import { handResultToModel, readToolResult, showStatus } from './app-init.js'
+import {
+  handResultToModel,
+  keepDisabledUntilLoaded,
+  loadErrorStands,
+  readToolResult,
+  showStatus
+} from './app-init.js'
 import type { App, ToolResult } from './apps-client.js'
 import { byId, humanize, pluralize } from './helpers.js'
 
@@ -82,9 +88,15 @@ export async function storeSelection(
 
 let sending = false
 
+/**
+ * Disable the send buttons, or enable them; while a load error stands they
+ * stay disabled until the view's own readable result comes.
+ */
 function setSendButtonsDisabled(disabled: boolean): void {
+  const held = !disabled && loadErrorStands()
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sends-selection]')) {
-    button.disabled = disabled
+    if (held) keepDisabledUntilLoaded(button)
+    else button.disabled = disabled
   }
 }
 
@@ -112,6 +124,9 @@ async function sendSelection(
   // Not awaited: the view must hold the new handle before the host can act on
   // it, or a second send would store a second selection.
   handResultToModel(app, stored.result)
+
+  // The selection is stored, but the list it was made from is gone: the load error's alert stays.
+  if (loadErrorStands()) return stored.data.selection ?? null
 
   const total = args.total
   const modelLabel = args.model ? humanize(args.model) : 'record'
