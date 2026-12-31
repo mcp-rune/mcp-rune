@@ -39,7 +39,7 @@ A field-level strategy works on any page with records. A GraphRAG-aware strategy
 
 A strategy is a deterministic pure function over a page of records. `SummaryInput`, `SummaryOutput`, and `SummaryStrategy` are exported from `@mcp-rune/mcp-rune/api-extensions`.
 
-```ts file=src/summary-input.ts
+```ts file=src/summary-input.ts check=skip reason=shape
 export interface SummaryEdge {
   src_id: string
   dst_model: string
@@ -322,7 +322,7 @@ function topEntry(counts) {
 
 Register it from an `ApiExtension`, one strategy per `registerSummaryStrategy()` call:
 
-```ts file=src/reading-extension.ts check=skip reason=scaffold
+```ts file=src/reading-extension.ts check=scaffold
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'

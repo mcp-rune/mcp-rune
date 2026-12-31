@@ -560,7 +560,9 @@ new WorkflowDefinition({
 Steps that share a `parallelGroup` or `loopGroup` are returned together by `get_workflow_step`:
 
 ```ts file=examples/domain-knowledge-guide-19.ts
-steps: [
+import type { WorkflowStepConfig } from '@mcp-rune/mcp-rune/domain'
+
+export const steps: WorkflowStepConfig[] = [
   { order: 1, title: 'Find the project', description: '...', tool: 'find_records' },
   {
     order: 2,
@@ -583,7 +585,7 @@ steps: [
 ```
 
 ```js file=examples/domain-knowledge-guide-19.js
-steps: [
+export const steps = [
   { order: 1, title: 'Find the project', description: '...', tool: 'find_records' },
   {
     order: 2,
@@ -877,9 +879,12 @@ Domain search has two strategies, picked by `domainRegistry.initSearch(strategy)
 
 Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup:
 
-```ts file=examples/domain-knowledge-guide-33.ts check=skip reason=scaffold
+```ts file=examples/domain-knowledge-guide-33.ts check=scaffold
+import { logger } from '@mcp-rune/mcp-rune/runtime'
+
+// The scaffold builds domainRegistry only when the domain module is enabled.
 domainRegistry
-  .initSearch('embedding')
+  ?.initSearch('embedding')
   .then(() => logger.info('Domain semantic search initialized'))
   .catch((err) =>
     logger.warn('Domain semantic search unavailable, using substring', { error: err.message })
@@ -887,8 +892,11 @@ domainRegistry
 ```
 
 ```js file=examples/domain-knowledge-guide-33.js
+import { logger } from '@mcp-rune/mcp-rune/runtime'
+
+// The scaffold builds domainRegistry only when the domain module is enabled.
 domainRegistry
-  .initSearch('embedding')
+  ?.initSearch('embedding')
   .then(() => logger.info('Domain semantic search initialized'))
   .catch((err) =>
     logger.warn('Domain semantic search unavailable, using substring', { error: err.message })

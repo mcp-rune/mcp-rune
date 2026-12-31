@@ -337,7 +337,7 @@ export class Book extends BaseModel {
 
 ### 6. Register on `ToolRegistry`
 
-```ts file=src/registry.ts check=skip reason=scaffold
+```ts file=src/registry.ts check=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { bulkActionsExtension } from './api-extensions/bulk-actions/index.js'
 import { Book } from './models/book.js'

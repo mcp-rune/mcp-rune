@@ -206,7 +206,7 @@ Sets the submit mode advertised in every `new_model_app` and `edit_model_app` re
 
 Inject a typed value into the context passed to **every app tool handler** on this server. The `key` is a `ContextKey<T>` from `defineContextKey<T>(name)`, and the value's type must match. Use it to thread extension-owned state (stores, clients, queues) into handlers without coupling them to the extension:
 
-```ts file=src/store.ts check=skip reason=scaffold
+```ts file=src/store.ts check=skip reason=member
 import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
 
 // Define and export the key at the producer site so consumers can import it.

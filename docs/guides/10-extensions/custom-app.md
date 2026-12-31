@@ -295,7 +295,7 @@ The framework's `index.html` files load nothing from the network, and fonts come
 
 With `createDefaultAppRegistry`, register extra apps on the registry it returns:
 
-```ts file=src/registries/app-registry.ts check=skip reason=scaffold
+```ts file=src/registries/app-registry.ts check=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../apps/create-shelf-app.js'
 

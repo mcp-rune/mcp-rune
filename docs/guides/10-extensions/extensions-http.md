@@ -156,14 +156,14 @@ The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-proc
 
 The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
 
-```ts file=examples/extensions-04.ts check=skip reason=scaffold
+```ts file=examples/extensions-04.ts check=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
   port: 3000,
   oauth,
-  mcp,
+  mcp: mcpConfig,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],
@@ -180,7 +180,7 @@ import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 new HttpServer({
   port: 3000,
   oauth,
-  mcp,
+  mcp: mcpConfig,
   extensions: {
     cimd: cimdExtension({
       redirectUris: ['https://app.example.com/callback'],

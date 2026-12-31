@@ -25,7 +25,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { checkGuideFences } from '../../docs/scripts/check-fences.mjs'
 
 // The number of fences in docs/guides marked `check=skip`.
-const SKIP_CEILING = 142
+const SKIP_CEILING = 120
 
 const COMPILE_TIMEOUT = 120_000
 

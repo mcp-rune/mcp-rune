@@ -6,7 +6,7 @@ mcp-rune supports both MCP transports from the same server factory — your tool
 
 Use `StdioServer` for local development (the host process spawns mcp-rune as a child — Claude Desktop, Cursor, VS Code):
 
-```ts file=examples/transport-01.ts check=skip reason=scaffold
+```ts file=examples/transport-01.ts check=scaffold
 import { StdioServer } from '@mcp-rune/mcp-rune/server'
 
 const accessToken = process.env.ACCESS_TOKEN
@@ -30,7 +30,7 @@ await new StdioServer({
 
 Use `HttpServer` for remote, multi-user deployments protected by OAuth:
 
-```ts file=examples/transport-02.ts check=skip reason=scaffold
+```ts file=examples/transport-02.ts check=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
 await new HttpServer({
@@ -65,7 +65,7 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 
 `mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
 
-```ts file=examples/transport-05.ts check=skip reason=scaffold
+```ts file=examples/transport-05.ts check=scaffold
 import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
 
 const mcpConfig = {
@@ -94,7 +94,7 @@ A tool's log message reaches a 2026-07-28 client only when its request names a l
 
 A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists:
 
-```ts file=examples/transport-06.ts check=skip reason=scaffold
+```ts file=examples/transport-06.ts check=scaffold
 import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
 
 const mcpConfig = {
@@ -133,7 +133,7 @@ A tool that [asks the user for input](../04-tools/tool-creation.md#asking-the-us
 
 Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store: at least 32 random bytes, never a passphrase, since whoever guesses the key can forge any state:
 
-```ts file=examples/transport-07.ts check=skip reason=scaffold
+```ts file=examples/transport-07.ts check=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
 const key = process.env.REQUEST_STATE_KEY
@@ -210,15 +210,29 @@ See [`database-reference.md`](../11-reference/database-reference.md) for the ful
 
 The logger honors the standard logging env vars at bootstrap (so logging works before any config is loaded, and `LOG_LEVEL=debug` behaves as expected). To fold those vars into your validated config instead, spread `frameworkConfigSchema` and hand the result to `configureLogging()` — the injected values then supersede the bootstrap, and there is no silent env fallback for anything you declared:
 
-```ts file=examples/transport-04.ts check=skip reason=scaffold
+```ts file=examples/transport-04.ts
 import { loadConfig, frameworkConfigSchema } from '@mcp-rune/mcp-rune/core'
 import { logger } from '@mcp-rune/mcp-rune/runtime'
+
+// The resolved shape of the schema below: loadConfig returns an untyped
+// Config, so the project narrows it once, at the boundary.
+interface AppConfig {
+  api: { url: string }
+  // From frameworkConfigSchema:
+  logging: {
+    level: string
+    format?: 'text' | 'json'
+    fileFormat?: 'text' | 'json'
+    fileEnabled: boolean
+  }
+  runtime: { environment: string }
+}
 
 export const config = loadConfig({
   ...frameworkConfigSchema, // logging.{level,format,fileFormat,fileEnabled}, runtime.environment
   api: { url: { env: 'API_URL', default: 'http://localhost:4001' } }
   // ...rest of your app schema
-})
+}) as unknown as AppConfig & { toString(): string }
 
 logger.configureLogging({
   ...config.logging,

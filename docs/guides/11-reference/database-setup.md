@@ -110,7 +110,7 @@ await pool.end()
 
 The `Migration` shape exported alongside the array is:
 
-```ts file=src/migration.ts
+```ts file=src/migration.ts check=skip reason=shape
 interface Migration {
   version: string // '001', '002', …
   name: string // 'create_oauth_sessions', …
