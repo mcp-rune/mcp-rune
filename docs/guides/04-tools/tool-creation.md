@@ -17,35 +17,7 @@ Tools are the primary way MCP servers expose functionality to AI agents. Each to
 
 ## Tool Architecture
 
-Tools follow a two-layer architecture: **generic tools** in mcp-rune for cross-server reuse, and **server-specific tools** in your server's `tools/` directory.
-
-<!-- illustration: tool-creation#tree -->
-
-```
-mcp-rune/src/mcp/tools/
-├── base-tool.ts              # BaseTool — root base class (with serverContext)
-├── save-model-base-tool.ts   # SaveModelBaseTool — base for create/update tools
-├── tool-registry.ts          # ToolRegistry — convention-based tool registration
-├── tool-pipeline.ts          # ToolInterceptor + wrapToolHandler
-├── interceptors.ts           # Built-in interceptors (logging, error-catch)
-├── validators.ts             # Boot-time input-schema validator
-├── data/                     # Generic CRUD tools (reusable across servers)
-│   ├── list-models-tool.ts
-│   ├── find-records-tool.ts
-│   ├── create-model-tool.ts
-│   ├── update-model-tool.ts
-│   ├── delete-model-tool.ts
-│   └── bulk-action-models-tool.ts
-├── form-strategies/          # Form-strategy tools (get_prompt_guide, validate_form, get_form_summary)
-├── analysis/                 # Analysis tools (vector-storage-backed sessions)
-├── operations/               # Operations tools (CRUD retrospectives over vector storage)
-└── domain/                   # Domain intelligence tools (concepts, rules, workflows)
-
-your-server/tools/
-├── base-tool.js              # ServerBaseTool — extends mcp-rune BaseTool
-├── registry.js               # Factory using mcp-rune ToolRegistry
-└── {custom}-tool.js          # Server-specific tools only
-```
+Tools follow a two-layer architecture: the **generic tools** the framework ships, reusable across servers, and the **server-specific tools** in your server's `tools/` directory, which extend `BaseTool` (usually through a `ServerBaseTool` of your own).
 
 ### Inheritance Chain
 
@@ -58,56 +30,13 @@ BaseTool (mcp-rune)
         └── {custom}-tool.js (server-specific tools)
 ```
 
-### Generic CRUD Tools
+### Generic tools
 
-The following CRUD tools are provided in `src/mcp/tools/data/` (exported together as `DATA_TOOL_CLASSES`) and shared across all servers:
-
-| Tool | Description |
-| --- | --- |
-| `list_models` | Lists available models with attributes and associations |
-| `find_records` | Finds records by ID or search criteria with pagination. Supports compound IDs for nested resources and `parent_path` for listing nested collections. |
-| `create_model` | Creates records with model-key payload wrapping. Supports `parent_path` for nested model creation. |
-| `update_model` | Updates records with model-key payload wrapping. Supports compound IDs. |
-| `delete_model` | Deletes records by ID. Supports compound IDs. |
-| `bulk_action_models` | Batch create/update/delete in one call |
-
-These tools are completely generic — they have zero server-specific logic. They receive their configuration (models, serverContext) via constructor dependency injection.
+The framework's generic tools (`DATA_TOOL_CLASSES` and the form-strategy tools) have no server-specific logic and receive their models and `serverContext` through constructor injection; [Polymorphic tools](./polymorphic-tools.md#the-bundled-nine) lists them.
 
 ### How tools reach data
 
-Tools call **only** the three peer interfaces from [chapter 4](./the-three-layers.md): `this.dataLayer`, `this.modelLayer`, `this.analysisLayer`. The diagram below shows the historical decomposition behind `DataLayer` — `ModelService` (the default `DataLayer` implementation) composes `EndpointResolver` + convention + `ApiClient`, and `SearchEnabledDataLayer` adds search/lookup on top — but **projection-layer code (tools, apps) must not reference these names directly** — the `no-restricted-imports` guard in `eslint.config.js` refuses the files that hold `ModelService`, `EndpointResolver` and `SearchService` and the layer helpers, and the rest is held by review ([`AGENTS.md`](../../../AGENTS.md#seams)). Use the three layers; the rest is internal.
-
-<!-- illustration: tool-creation#service -->
-
-```
-┌─────────────────────────────────────────────────┐
-│  MCP Tool Layer                                  │
-│  (input validation, response formatting,         │
-│   vector storage, usage rules)                   │
-└──────────────┬──────────────────┬───────────────┘
-               │                  │
-    ┌──────────▼──────┐  ┌───────▼────────┐
-    │  ModelService    │  │  SearchService  │
-    │  (CRUD ops)      │  │  (search/lookup)│
-    └──────┬───┬──────┘  └───────┬────────┘
-           │   │                 │
-    ┌──────▼┐ ┌▼──────────┐ ┌───▼──────────┐
-    │Endpoint│ │Convention │ │SearchRequestShaper  │
-    │Resolver│ │(payload/  │ │(query body   │
-    │(URLs)  │ │ response) │ │ building)    │
-    └──────┬┘ └─────┬─────┘ └───┬──────────┘
-           │        │            │
-           └────────┼────────────┘
-                    │
-              ┌─────▼─────┐
-              │ ApiClient  │
-              │ (HTTP)     │
-              └────────────┘
-```
-
-Tools receive services via dependency injection through `ToolRegistry` (see [Tool Registration](#tool-registration) below).
-
-See [The three layers](./the-three-layers.md) for full details on `DataLayer` (the per-request backend seam), `ModelLayer` (per-model-bound model-config reads), and `AnalysisLayer` (per-model analysis projections) — the three peer interfaces every tool consumes through DI.
+Tools call only the three peer interfaces, `this.dataLayer`, `this.modelLayer` and `this.analysisLayer`, and never the services behind them. [The three layers](./the-three-layers.md) states each interface and [the lint guard](./the-three-layers.md#the-lint-guard) that holds the rule. Tools receive the layers through dependency injection from `ToolRegistry` (see [Tool Registration](#tool-registration) below).
 
 ### Tool Pipeline
 
@@ -559,23 +488,6 @@ const toolRegistry = new ToolRegistry({
 
 Create `__tests__/tools/my-new-tool.spec.js`.
 
-### Generic Tools (in mcp-rune)
-
-For tools that are reusable across servers, create them in `src/mcp/tools/`:
-
-```ts file=src/tools/my-generic-tool.ts
-import { BaseTool } from './base-tool.js'
-
-export class MyGenericTool extends BaseTool {
-  // Extend BaseTool directly (not server-specific base)
-}
-```
-
-```js file=src/tools/my-generic-tool.js
-import { BaseTool } from './base-tool.js'
-export class MyGenericTool extends BaseTool {}
-```
-
 ## Titles, icons and structured output
 
 A tool declares the name a person reads with `get title()`, and icons a client may show beside it with `static icons`; both reach `tools/list`. Every bundled tool declares a title. A server's own icons are the `icons` option of `createServer`, served in its identity. No icon is derived from a model, since models carry none and one tool serves every model.
@@ -911,8 +823,7 @@ This is fire-and-forget — it never blocks the tool response. The `sessionId` i
 - [ ] Add to `toolClasses` in your ToolRegistry configuration
 - [ ] Add comprehensive tests
 - [ ] Document in tool descriptions what it does, when to use it, and constraints
-- [ ] If generic/reusable, place in `src/mcp/tools/` in mcp-rune
-- [ ] If server-specific, extend the server's base tool
+- [ ] Extend your server's base tool, when it has one
 
 ## What's next
 

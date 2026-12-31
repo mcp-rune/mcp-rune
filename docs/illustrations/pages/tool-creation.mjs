@@ -1,44 +1,9 @@
 // pages/tool-creation.mjs
 //
 // Authoring source for the tool-creation guide's illustration.
-// Ported from the pilot's tool-creation.html. Four figures: the
-// two-layer directory tree, the inheritance chain, the service-layer
-// composition funnel, and the interceptor pipeline.
+// Two figures: the inheritance chain and the interceptor pipeline.
 
-import { colors, text, rect, line, arrowDown, svg, colorizeTree } from '../illus.mjs'
-
-// Build the two-layer directory tree.
-function buildTreeFigure() {
-  const ascii = `mcp-rune/src/mcp/tools/
-├── base-tool.ts              # BaseTool — root base class (with serverContext)
-├── save-model-base-tool.ts   # SaveModelBaseTool — base for create/update tools
-├── tool-registry.ts          # ToolRegistry — convention-based tool registration
-├── tool-pipeline.ts          # ToolInterceptor + wrapToolHandler
-├── interceptors.ts           # Built-in interceptors (logging, tracing, error-catch)
-├── validators.ts             # Generic model validators
-├── categories.ts             # Tool category definitions
-└── data/                     # Generic CRUD tools (reusable across servers)
-    ├── list-models-tool.ts
-    ├── find-records-tool.ts
-    ├── create-model-tool.ts
-    ├── update-model-tool.ts
-    └── delete-model-tool.ts
-
-your-server/tools/
-├── base-tool.js              # ServerBaseTool — extends mcp-rune BaseTool
-├── registry.js               # Factory using mcp-rune ToolRegistry
-└── {custom}-tool.js          # Server-specific tools only`
-
-  const altText =
-    'Two directory trees: mcp-rune/src/mcp/tools/ contains the framework ' +
-    'BaseTool, SaveModelBaseTool, ToolRegistry, the tool pipeline, ' +
-    'built-in interceptors, validators, categories, and a data/ folder of ' +
-    'generic CRUD tools (list, find, create, update, delete). The server ' +
-    'side has its own ServerBaseTool extending the framework one, a ' +
-    'registry factory, and server-specific custom tools.'
-
-  return { svg: colorizeTree(ascii), alt: altText }
-}
+import { colors, text, rect, line, arrowDown, svg } from '../illus.mjs'
 
 // Build the inheritance-chain figure. Nested class boxes connected
 // by elbow lines: BaseTool branches to data/*.ts and ServerBaseTool;
@@ -111,113 +76,6 @@ function buildInheritFigure() {
   })
 
   const rendered = svg(width, 340, 'TOOL · INHERITANCE CHAIN', body, {
-    alt: altText
-  })
-
-  return { svg: rendered, alt: altText }
-}
-
-// Build the service-layer composition funnel. Inlined from the pilot's
-// shared `serviceFunnel()` composite — written out here so this page is
-// self-contained.
-function buildServiceFigure() {
-  const altText =
-    'The MCP tool layer delegates to ModelService and SearchService; ' +
-    'ModelService composes EndpointResolver and the shared Convention, ' +
-    'SearchService composes SearchAdapter and Convention; all bottom out ' +
-    'at a single HTTP ApiClient.'
-
-  // Helper: a rounded panel with a centred title (and optional sub).
-  function funnelNode(x, y, w, h, title, sub, options = {}) {
-    const fill = options.fill ?? colors.panel
-    const stroke = options.stroke ?? colors.panelStroke
-    const titleSize = options.titleSize ?? 12.5
-    const titleFill = options.titleFill ?? colors.ink
-    let out = rect(x, y, w, h, { radius: 9, fill, stroke })
-    out += text(x + w / 2, y + (sub ? h / 2 - 2 : h / 2 + 4), title, {
-      size: titleSize,
-      fill: titleFill,
-      anchor: 'middle'
-    })
-    if (sub) {
-      out += text(x + w / 2, y + h / 2 + 15, sub, {
-        size: 10.5,
-        fill: colors.inkDim,
-        anchor: 'middle'
-      })
-    }
-    return out
-  }
-
-  // Helper: a smooth cubic-bezier connector between two points.
-  function funnelLink(x1, y1, x2, y2) {
-    const midY = (y1 + y2) / 2
-    return (
-      `<path d="M${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}" ` +
-      `fill="none" stroke="${colors.lineMid}" stroke-width="1.4"></path>`
-    )
-  }
-
-  let body = ''
-
-  // ----- Top band: the MCP Tool Layer --------------------------------
-  body += rect(40, 56, 640, 72, {
-    radius: 10,
-    fill: colors.band,
-    stroke: colors.panelStroke
-  })
-  body += rect(40, 56, 3, 72, { radius: 1.5, fill: colors.accent })
-  body += text(60, 84, 'MCP Tool Layer', { size: 13, fill: colors.ink })
-  body += text(60, 106, 'input validation · response formatting · vector storage · usage rules', {
-    size: 11,
-    fill: colors.inkMuted
-  })
-
-  // ----- Mid row: ModelService + SearchService ----------------------
-  body += funnelLink(240, 128, 220, 168)
-  body += funnelLink(440, 128, 500, 168)
-  body += funnelNode(120, 168, 200, 60, 'ModelService', 'CRUD ops', {
-    titleFill: colors.accentSoft
-  })
-  body += funnelNode(400, 168, 200, 60, 'SearchService', 'search / lookup', {
-    titleFill: colors.accentSoft
-  })
-
-  // ----- Lower row: composition pieces ------------------------------
-  body += funnelNode(56, 288, 150, 60, 'EndpointResolver', 'URLs', {
-    titleSize: 11.5
-  })
-  body += funnelNode(286, 288, 150, 60, 'Convention', 'payload / response', {
-    titleSize: 11.5,
-    stroke: colors.lineMid
-  })
-  body += funnelNode(478, 288, 170, 60, 'SearchAdapter', 'query body building', {
-    titleSize: 11.5
-  })
-
-  // Service-to-component links — crossing into Convention from both sides.
-  body += funnelLink(180, 228, 131, 288)
-  body += funnelLink(240, 228, 340, 288)
-  body += funnelLink(500, 228, 553, 288)
-  body += funnelLink(520, 228, 380, 288)
-
-  // The "shared" caption above the Convention node.
-  body += text(361, 272, 'shared', {
-    size: 9.5,
-    fill: colors.inkDim,
-    anchor: 'middle',
-    letterSpacing: '0.1em'
-  })
-
-  // ----- Bottom: the single ApiClient that everything bottoms out at -
-  body += funnelNode(280, 400, 160, 60, 'ApiClient', 'HTTP', {
-    titleFill: colors.teal
-  })
-  body += funnelLink(131, 348, 330, 400)
-  body += funnelLink(361, 348, 360, 400)
-  body += funnelLink(563, 348, 390, 400)
-
-  const rendered = svg(720, 480, 'SERVICE LAYER · COMPOSITION', body, {
     alt: altText
   })
 
@@ -416,7 +274,5 @@ function buildPipelineFigure() {
   return { svg: rendered, alt: altText }
 }
 
-export const tree = buildTreeFigure()
 export const inherit = buildInheritFigure()
-export const service = buildServiceFigure()
 export const pipeline = buildPipelineFigure()
