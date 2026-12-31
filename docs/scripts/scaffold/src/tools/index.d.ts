@@ -5,10 +5,6 @@
 // it. Its `createApiClient` is a local of the function `createToolRegistry`,
 // not of the module, so no fence has it in scope.
 
-import type { DomainRegistry } from '@mcp-rune/mcp-rune/domain'
-import type { PromptRegistry } from '@mcp-rune/mcp-rune/prompts'
-import type { ModelsRegistry, ServerContext, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
-
 export interface Profile {
   tools?: string[] | null
   toolsExclude?: string[] | null
@@ -31,9 +27,25 @@ export interface CreateToolRegistryDeps {
 
 export declare function createToolRegistry(deps: CreateToolRegistryDeps): ToolRegistry
 
-// ── Module-level locals: in scope only for a fence at this path ──
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import type { ApiClient } from '@mcp-rune/mcp-rune/core'
+import type { DomainRegistry } from '@mcp-rune/mcp-rune/domain'
+import type { PromptRegistry } from '@mcp-rune/mcp-rune/prompts'
+import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+import type { ModelsRegistry, ServerContext, ToolClassMap } from '@mcp-rune/mcp-rune/tools'
+import {
+  ANALYSIS_TOOL_CLASSES,
+  DATA_TOOL_CLASSES,
+  DOMAIN_TOOL_CLASSES,
+  FORM_STRATEGY_TOOL_CLASSES,
+  OPERATIONS_TOOL_CLASSES,
+  ToolRegistry
+} from '@mcp-rune/mcp-rune/tools'
 
 declare const ALL_TOOL_CLASSES: import('@mcp-rune/mcp-rune/tools').ToolClassMap
 declare function selectToolClasses(
   profile: import('./index.js').Profile
 ): import('@mcp-rune/mcp-rune/tools').ToolClassMap
+
+export {}

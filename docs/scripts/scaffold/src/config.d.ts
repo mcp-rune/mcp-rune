@@ -4,14 +4,8 @@
 // declares exactly what that file exports, typed as the template types it.
 // The models its registries hold stand for the reader's own models.
 //
-// Its module-level locals follow the marker line; a fence whose file= is
+// Its imports and module-level locals follow the marker line; a fence whose file= is
 // src/config.ts has them in scope, as a reader editing the file does.
-
-import type { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
-import type { createPromptCache } from '@mcp-rune/mcp-rune/prompts'
-import type { McpServerHandle, McpServerRequest } from '@mcp-rune/mcp-rune/server'
-
-import type { closeDatabase } from './db.js'
 
 export declare const config: AppConfig & { toString(): string }
 
@@ -21,10 +15,30 @@ export declare const mcpConfig: {
   name: string
   promptRegistry: ReturnType<typeof createPromptCache>
   closeDatabase: typeof closeDatabase
-  createServer(request: McpServerRequest): McpServerHandle
+  createServer(request: McpServerRequest): import('@mcp-rune/mcp-rune/server').McpServerHandle
 }
 
-// ── Module-level locals: in scope only for a fence at this path ──
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+import { loadConfig, readPackageInfo, StartupTracker } from '@mcp-rune/mcp-rune/core'
+import { createPromptCache } from '@mcp-rune/mcp-rune/prompts'
+import {
+  createServer as createServerFactory,
+  type McpServerRequest
+} from '@mcp-rune/mcp-rune/server'
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
+import { errorTracking, logger, tracing, vectorStorage } from '@mcp-rune/mcp-rune/runtime'
+import { createPgvectorAdapter } from '@mcp-rune/mcp-rune/runtime/integrations/pgvector'
+import { assertMigrationsCurrent, type Feature } from '@mcp-rune/mcp-rune/db/migrations'
+
+import { type BackendConfig, configSchema, requireBackend } from '../config/schema.js'
+import { closeDatabase, initDatabase } from './db.js'
+import { createDomainRegistry } from './domain/registry.js'
+import { MODEL_CLASSES } from './models/index.js'
+import { getProfile } from './profiles.js'
+import { promptRegistry as basePromptRegistry } from './prompts/index.js'
+import { createToolRegistry } from './tools/index.js'
 
 interface AppConfig {
   api: { url: string }

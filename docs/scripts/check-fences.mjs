@@ -80,12 +80,14 @@ const SCAFFOLD_COMPILER_OPTIONS = {
 // page that imports it tells the reader to install it; a package a reader
 // reaches only because a dependency of the framework is hoisted does not.
 //   pg                        — in the advanced scaffold's dependencies
+//   dotenv                    — in a scaffold's dependencies; its server entry points load .env with it
 //   vitest                    — in a scaffold's devDependencies
 //   @modelcontextprotocol/client — in the devDependencies of a scaffold with apps
 //   zod                       — each page that imports it says `npm install zod`
 //   @modelcontextprotocol/ext-apps — each page that imports it says `npm install @modelcontextprotocol/ext-apps`
 const READER_PACKAGES = new Set([
   'pg',
+  'dotenv',
   'vitest',
   '@modelcontextprotocol/client',
   'zod',
@@ -94,9 +96,9 @@ const READER_PACKAGES = new Set([
 
 // The scaffolded project, for a fence that says `check=scaffold`: one
 // declaration file per template file that exports something, at the path the
-// template has. A file's module-level locals follow LOCALS_MARKER.
+// template has. A file's imports and module-level locals follow LOCALS_MARKER.
 const SCAFFOLD_DIR = join(HERE, 'scaffold')
-const LOCALS_MARKER = /^\/\/ ── Module-level locals.*$/m
+const LOCALS_MARKER = /^\/\/ ── Module-level imports and locals.*$/m
 // Where each page's project holds its copy of the scaffold model; every
 // scaffold path of the project re-exports from it.
 const SCAFFOLD_COPY = '.scaffold'
@@ -275,6 +277,18 @@ function compilerHost(options, virtualFiles) {
 
 const WHOLE_FILE = { start: 0, end: Number.POSITIVE_INFINITY, lines: 0 }
 
+// A diagnostic in the scaffold's lines of a fence's file that repeats one
+// in the fence itself, as the two halves of a duplicate import do, is
+// reported once, at the fence's line.
+function notEchoed(failure, _index, failures) {
+  return (
+    !failure.outside ||
+    !failures.some(
+      (other) => !other.outside && other.code === failure.code && other.message === failure.message
+    )
+  )
+}
+
 function flatMessage(diagnostic) {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').replace(/\s+/g, ' ').trim()
 }
@@ -287,11 +301,12 @@ function flatMessage(diagnostic) {
 function fenceDiagnostic(fence, sourceFile, diagnostic, body = WHOLE_FILE) {
   const start = diagnostic.start ?? body.start
   const lineInFile = sourceFile.getLineAndCharacterOfPosition(start).line - body.lines
-  const line =
-    start < body.start || start > body.end ? fence.fenceLine : fence.bodyLine + lineInFile
+  const outside = start < body.start || start > body.end
+  const line = outside ? fence.fenceLine : fence.bodyLine + lineInFile
   const code = `TS${diagnostic.code}`
   const message = flatMessage(diagnostic)
-  return { page: fence.page, line, code, message, text: `${fence.page}:${line} ${code} ${message}` }
+  const text = `${fence.page}:${line} ${code} ${message}`
+  return { page: fence.page, line, code, message, text, outside }
 }
 
 // The module specifiers a fence imports from, each with the node that names
@@ -332,11 +347,24 @@ function importRefusal(specifier, packageName, fence) {
   return `imports '${name}', which is not a package a reader's project has: add it to READER_PACKAGES in docs/scripts/check-fences.mjs only if a page tells the reader to install it`
 }
 
-function importFailures(fence, sourceFile, packageName, body = WHOLE_FILE) {
+// Why a fence compiled on its own may not import the specifier, or null:
+// it names a fence of the page marked check=scaffold. Compiled without the
+// scaffold, that sibling's own imports fail and its exports read as `any`,
+// which would let this fence pass anything, so it must be marked too.
+function scaffoldSiblingRefusal(specifier, fence, scaffoldPaths) {
+  if (fence.meta.check === 'scaffold' || !specifier.startsWith('.')) return null
+  const target = resolve(dirname(fence.projectPath), specifier).replace(/\.(m|c)?js$/, '.$1ts')
+  if (!scaffoldPaths.has(target)) return null
+  return `imports '${specifier}', a fence marked check=scaffold: mark this fence check=scaffold too, so it is compiled beside the scaffold its sibling leans on`
+}
+
+function importFailures(fence, sourceFile, packageName, scaffoldPaths, body = WHOLE_FILE) {
   const inBody = (node) => node.getStart() >= body.start && node.getStart() <= body.end
   return importedSpecifiers(sourceFile).flatMap((specifier) => {
     if (!inBody(specifier)) return []
-    const refusal = importRefusal(specifier.text, packageName, fence)
+    const refusal =
+      importRefusal(specifier.text, packageName, fence) ??
+      scaffoldSiblingRefusal(specifier.text, fence, scaffoldPaths)
     if (!refusal) return []
     const line =
       fence.bodyLine +
@@ -432,9 +460,11 @@ function statementNames(statement) {
   return statement.name && ts.isIdentifier(statement.name) ? [statement.name.text] : []
 }
 
-// The module-level locals of a scaffold file that a fence at that file has in
-// scope: each one but those the fence declares or imports itself, as a
-// reader's edit replaces them. A local of a function is never among them.
+// The imports and module-level locals of a scaffold file that a fence at
+// that file has in scope: every import the template has, so a fence that
+// imports one of those names again fails as a duplicate, and every local but
+// those the fence declares or imports itself, as a reader's edit replaces
+// them. A local of a function is never among them.
 function localsPrelude(locals, fenceBody) {
   if (!locals) return ''
   const fenceFile = ts.createSourceFile('fence.ts', fenceBody, ts.ScriptTarget.Latest, true)
@@ -442,7 +472,9 @@ function localsPrelude(locals, fenceBody) {
   const localsFile = ts.createSourceFile('locals.ts', locals, ts.ScriptTarget.Latest, true)
   const kept = localsFile.statements.filter(
     (statement) =>
-      !ts.isExportDeclaration(statement) && !statementNames(statement).some((name) => own.has(name))
+      !ts.isExportDeclaration(statement) &&
+      (ts.isImportDeclaration(statement) ||
+        !statementNames(statement).some((name) => own.has(name)))
   )
   return kept.map((statement) => `${statement.getText(localsFile)}\n`).join('')
 }
@@ -585,6 +617,9 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
     // compiled fence of its page, so it still reaches its siblings, and the
     // scaffolded project beside them.
     const programOf = new Map()
+    const scaffoldPaths = new Set(
+      compiledFences.filter((f) => f.meta.check === 'scaffold').map((f) => f.projectPath)
+    )
     const ownProgram = buildProgram(options, compiledFences)
     const scaffoldPages = new Set(
       compiledFences.filter((f) => f.meta.check === 'scaffold').map((f) => f.page)
@@ -605,11 +640,13 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
       const sourceFile = program.getSourceFile(fence.projectPath)
       const body = bodies.get(fence.projectPath)
       const fenceFailures = [
-        ...importFailures(fence, sourceFile, packageName, body),
+        ...importFailures(fence, sourceFile, packageName, scaffoldPaths, body),
         ...[
           ...program.getSyntacticDiagnostics(sourceFile),
           ...program.getSemanticDiagnostics(sourceFile)
-        ].map((diagnostic) => fenceDiagnostic(fence, sourceFile, diagnostic, body))
+        ]
+          .map((diagnostic) => fenceDiagnostic(fence, sourceFile, diagnostic, body))
+          .filter(notEchoed)
       ]
       failures.push(...fenceFailures)
       if (fenceFailures.length > 0) failingFences.add(fence)

@@ -4,10 +4,16 @@
 // enabled, and declares exactly what that file exports, typed as the
 // template types it. The model `author` stands for the reader's own model.
 
-import type { FormStrategyType } from '@mcp-rune/mcp-rune/prompts'
-import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
-
 export declare class AuthorPrompt extends BasePrompt {
   static formStrategy: FormStrategyType
   get promptContent(): string
 }
+
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import { BasePrompt, derivePromptSchema, PromptContentBuilder } from '@mcp-rune/mcp-rune/prompts'
+import type { FormStrategyType } from '@mcp-rune/mcp-rune/prompts'
+
+import { Author } from '../models/author.js'
+
+export {}

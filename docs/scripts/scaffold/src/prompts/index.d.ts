@@ -4,6 +4,15 @@
 // and declares exactly what that file exports, typed as the template types
 // it. The prompts it registers stand for the reader's own models.
 
-import type { BasePromptRegistry } from '@mcp-rune/mcp-rune/prompts'
-
 export declare const promptRegistry: BasePromptRegistry
+
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import { BasePromptRegistry } from '@mcp-rune/mcp-rune/prompts'
+
+import { Book } from '../models/book.js'
+import { Author } from '../models/author.js'
+import { BookPrompt } from './book-prompt.js'
+import { AuthorPrompt } from './author-prompt.js'
+
+export {}

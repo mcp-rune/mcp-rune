@@ -4,13 +4,17 @@
 // and declares exactly what that file exports, typed as the template types
 // it. The model keys `book` and `author` stand for the reader's own models.
 
-import type { Author } from './author.js'
-import type { Book } from './book.js'
-
 export declare const MODEL_CLASSES: {
   book: typeof Book
   author: typeof Author
 }
 
-export { Author } from './author.js'
-export { Book } from './book.js'
+export { Book }
+export { Author }
+
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import { Book } from './book.js'
+import { Author } from './author.js'
+
+export {}

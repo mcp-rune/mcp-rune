@@ -318,21 +318,19 @@ describe('the guide fence check', () => {
   test(
     'a local of a scaffold file is in scope only for a fence at that file',
     () => {
-      const mcpConfig = (file: string) =>
-        page(
-          `\`\`\`ts file=${file} check=scaffold`,
-          "import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'",
-          '',
-          'export const mcpConfig = {',
-          "  name: 'bookshelf',",
-          '  createServer: (request: McpServerRequest) =>',
-          "    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })",
-          '}',
-          '```'
-        )
+      // At src/config.ts the template's imports are in scope as well, so the
+      // fence uses its `createServerFactory` and `McpServerRequest`.
       const guidesRoot = guidesFixture({
         '07-auth-and-transport/at-config.md':
-          mcpConfig('src/config.ts') +
+          page(
+            '```ts file=src/config.ts check=scaffold',
+            'export const mcpConfig = {',
+            "  name: 'bookshelf',",
+            '  createServer: (request: McpServerRequest) =>',
+            "    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })",
+            '}',
+            '```'
+          ) +
           page(
             '',
             '```ts file=src/servers/remote.ts check=scaffold',
@@ -346,11 +344,26 @@ describe('the guide fence check', () => {
             '}).start()',
             '```'
           ),
-        '07-auth-and-transport/elsewhere.md': mcpConfig('src/servers/mcp.ts'),
+        '07-auth-and-transport/elsewhere.md': page(
+          '```ts file=src/servers/mcp.ts check=scaffold',
+          "import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'",
+          '',
+          'export const mcpConfig = {',
+          "  name: 'bookshelf',",
+          '  createServer: (request: McpServerRequest) =>',
+          "    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })",
+          '}',
+          '```'
+        ),
+        '08-domain-knowledge/duplicate-import.md': page(
+          '```ts file=src/config.ts check=scaffold',
+          "import { logger } from '@mcp-rune/mcp-rune/runtime'",
+          '',
+          "logger.info('Domain search ready')",
+          '```'
+        ),
         '04-tools/function-local.md': page(
           '```ts file=src/tools/index.ts check=scaffold',
-          "import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'",
-          '',
           'export const registry = new ToolRegistry({',
           '  toolClasses: DATA_TOOL_CLASSES,',
           '  models: {},',
@@ -364,13 +377,46 @@ describe('the guide fence check', () => {
 
       expect(result.failures.map((failure) => failure.text)).toEqual([
         expect.stringMatching(
-          /^docs\/guides\/04-tools\/function-local\.md:7 TS18004 .*createApiClient/
+          /^docs\/guides\/04-tools\/function-local\.md:5 TS18004 .*createApiClient/
         ),
         expect.stringMatching(
           /^docs\/guides\/07-auth-and-transport\/elsewhere\.md:7 TS(18004|2304|2552) .*'toolRegistry'/
+        ),
+        expect.stringMatching(
+          /^docs\/guides\/08-domain-knowledge\/duplicate-import\.md:2 TS2300 .*'logger'/
         )
       ])
       expect(result.compiledWithScaffold).toBe(2)
+    },
+    COMPILE_TIMEOUT
+  )
+
+  test(
+    'an unmarked fence that imports a check=scaffold fence fails the check',
+    () => {
+      const guidesRoot = guidesFixture({
+        '04-tools/sibling.md': page(
+          '```ts file=src/sib.ts check=scaffold',
+          "import { MODEL_CLASSES } from './models/index.js'",
+          'export const models = MODEL_CLASSES',
+          '```',
+          '',
+          '```ts file=src/use.ts',
+          "import { models } from './sib.js'",
+          'export const j: number = models.nothing.at.all',
+          '```'
+        )
+      })
+
+      const result = checkGuideFences({ guidesRoot })
+
+      expect(result.failures.map((failure) => failure.text)).toEqual([
+        expect.stringMatching(
+          /^docs\/guides\/04-tools\/sibling\.md:7 .*'\.\/sib\.js'.*check=scaffold/
+        )
+      ])
+      expect(result.compiledWithScaffold).toBe(1)
+      expect(result.compiled).toBe(0)
     },
     COMPILE_TIMEOUT
   )

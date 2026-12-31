@@ -3,7 +3,7 @@
 // mcp-rune-cli repository, rendered with domain, apps and OAuth enabled, and
 // declares exactly what that file exports, typed as the template types it.
 
-export declare const configSchema: {
+export declare const configSchema: typeof frameworkConfigSchema & {
   api: {
     url: {
       env: string
@@ -134,3 +134,9 @@ export interface BackendConfig {
   scope: string | undefined
 }
 export declare function requireBackend(backend: BackendConfig): BackendConfig
+
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+import { frameworkConfigSchema, type ConfigSchema } from '@mcp-rune/mcp-rune/core'
+
+export {}

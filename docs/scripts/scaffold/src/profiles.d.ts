@@ -27,3 +27,7 @@ export declare const PROFILES: {
 export type ProfileName = keyof typeof PROFILES
 
 export declare function getProfile(name: string): Profile
+
+// ── Module-level imports and locals: in scope only for a fence at this path ──
+
+export {}

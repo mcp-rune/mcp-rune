@@ -126,23 +126,24 @@ The last line counts the fences, those compiled on their own with no diagnostic,
 A fence that leans on a scaffolded project says `check=scaffold` after its `file=`, and is compiled beside that project. The project is modelled by the declaration files under [`scripts/scaffold/`](./scripts/scaffold/), one at each path a template of the advanced preset has (rendered with domain, apps and OAuth enabled), each declaring exactly what its template exports, typed as the template types it; the header of each names the template it mirrors.
 
 - The fence imports what a template exports by the relative path a reader writes from the fence's `file=`, as `MODEL_CLASSES` from `../models/index.js` or `mcpConfig` from `../config.js`. No name is global.
-- A module-level local of a template file, such as `toolRegistry` in `src/config.ts`, is in scope only for a fence whose `file=` is that file. A local of a function, such as `createApiClient` inside `createToolRegistry` in `src/tools/index.ts`, is in scope for no fence.
-- A fence at a template path is that file as the reader edits it: a local or an export the fence declares replaces the template's, and the template's other exports stay, so another fence of the page still imports them.
+- A module-level local or import of a template file, such as `toolRegistry` or `logger` in `src/config.ts`, is in scope only for a fence whose `file=` is that file. A local of a function, such as `createApiClient` inside `createToolRegistry` in `src/tools/index.ts`, is in scope for no fence.
+- A fence at a template path is that file as the reader edits it. The template's imports are in scope, so the fence imports only what the file does not already import, and importing one of those names again fails as a duplicate. A local or an export the fence declares replaces the template's, and the template's other exports stay, so another fence of the page still imports them.
+- A fence without the marker that imports a `check=scaffold` fence of its page fails with the message to mark it too, since compiled without the scaffold its sibling's exports would read as `any` and let it pass anything.
 - No name exists that the templates do not define. The models `book` and `author` stand for the reader's own.
+
+This fence changes the `mcpConfig` declaration of `src/config.ts`, which already imports `createServerFactory` and `McpServerRequest` and holds `toolRegistry`:
 
 ````markdown
 ```ts file=src/config.ts check=scaffold
-import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
-
 export const mcpConfig = {
   name: 'bookshelf',
   createServer: (request: McpServerRequest) =>
-    createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
 }
 ```
 ````
 
-The fence still imports every package name it uses, and a wrong option fails as it would in the reader's project. A fence that needs a file or a name no scaffold has, or a local it cannot reach from its `file=`, is marked `check=skip reason=scaffold`.
+The fence imports every package name its file does not already import, and a wrong option fails as it would in the reader's project. A fence that needs a file or a name no scaffold has, or a local it cannot reach from its `file=`, is marked `check=skip reason=scaffold`.
 
 ### Marking a fence that cannot stand alone
 
