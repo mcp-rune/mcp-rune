@@ -141,7 +141,7 @@ The reason is one of five, and a marker with no reason or another one fails the 
 | `shape` | states a type or a call's shape for reading, such as a signature with no body |
 | `scaffold` | uses names the scaffolded project or an earlier step of the page defines, which the fence does not show |
 
-The site's renderer and the dualize tool read only `file=`, so the marker changes nothing a reader sees, and the dualize tool keeps it on both halves of a pair it writes.
+The site's renderer and the dualize tool read only `file=`, so the marker changes nothing a reader sees. The marker lives on the `ts` half of a pair only, and the dualize tool keeps it there and leaves it off the `js` half it writes.
 
 ### The ceiling
 

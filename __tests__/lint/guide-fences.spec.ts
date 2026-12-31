@@ -274,7 +274,8 @@ describe('the guide fence check', () => {
 
     const paired = readFileSync(path.join(guidesRoot, '02-the-model/attributes.md'), 'utf8')
     expect(paired).toContain('```ts file=src/models/book.ts check=skip reason=member\n')
-    expect(paired).toContain('```js file=src/models/book.js')
+    expect(paired).toContain('```js file=src/models/book.js\n')
+    expect(paired).not.toMatch(/```js [^\n]*check=skip/)
   })
 
   test(

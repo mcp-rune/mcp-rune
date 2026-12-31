@@ -332,12 +332,14 @@ function dualizeGuide({ filePath, source, tasks, slug }) {
     }
 
     // Replace the original fence with one carrying the new meta, plus the
-    // sibling block immediately after. Both halves keep every meta key the
-    // original carried other than `file=`, such as `check=skip reason=…`.
+    // sibling block immediately after. The `ts` half keeps every meta key the
+    // original carried other than `file=`, such as `check=skip reason=…`; the
+    // `js` half carries `file=` only, since only `ts` fences are compiled.
     const keptMeta = metaWithoutFile(cur.meta)
-    const withKept = (file) => (keptMeta ? `file=${file} ${keptMeta}` : `file=${file}`)
-    const newCurFence = renderFence(srcExt, withKept(srcFile), cur.body)
-    const newDstFence = renderFence(dstExt, withKept(dstFile), dstBody)
+    const tsMeta = (file) => (keptMeta ? `file=${file} ${keptMeta}` : `file=${file}`)
+    const metaFor = (ext, file) => (ext === 'ts' ? tsMeta(file) : `file=${file}`)
+    const newCurFence = renderFence(srcExt, metaFor(srcExt, srcFile), cur.body)
+    const newDstFence = renderFence(dstExt, metaFor(dstExt, dstFile), dstBody)
 
     // Mutation: replace lines[startLine..endLine] with the two stacked fences
     // separated by a blank line.
