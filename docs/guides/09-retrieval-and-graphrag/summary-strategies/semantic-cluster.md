@@ -12,6 +12,26 @@ It declares `requires: ['embeddings']`, which the dispatcher loads for the page'
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#semantic-cluster -->
+
+```
+┌───────────────────────┐    ┌───────────────────────┐    ┌───────────────────────┐
+│         INPUT         │    │       ALGORITHM       │    │        OUTPUT         │
+├───────────────────────┤    ├───────────────────────┤    ├───────────────────────┤
+│ Records +             │    │ Pick first k          │    │ clusters{}            │
+│ embeddings            │    │ embedded records      │    │   keyed cluster_N     │
+│ Float32Array(384)     │    │ as anchors            │    │   size                │
+│                       │    │ (default k = 5)       │    │   mean_distance       │
+│ rec1: [embedding]     │ ─▶ │                       │ ─▶ │   representative_     │
+│ rec2: [embedding]     │    │ Each embedded record: │    │     id + hint         │
+│ …                     │    │ cosine dist to        │    │     (title/name)      │
+│ needs ≥ k embedded    │    │   each anchor;        │    │   member_ids[]        │
+│                       │    │ assign nearest        │    │                       │
+└───────────────────────┘    └───────────────────────┘    └───────────────────────┘
+```
+
 1. The anchors are the first `k` embedded records on the page, in page order, so the result is deterministic.
 2. Every embedded record is assigned to the anchor with the smallest cosine distance, `1 - dot product` for the normalized embeddings.
 3. For each non-empty cluster it reports the size, the representative (the member closest to its anchor), the mean distance, and the member IDs.

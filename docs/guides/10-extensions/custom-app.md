@@ -21,6 +21,26 @@ What the registry does with the fields decides what a definition is worth:
 | No `toolName` | The app is dropped. `new AppRegistry(apps)` skips it without a message, and `registerApp` throws `AppDefinition.toolName is required`. A view with no tool is not supported. |
 | `toolName` and `resourceUri`, no `handleToolCall` | The view is served, the tool is not registered. |
 
+The same four cases as a decision:
+
+<!-- illustration: custom-app#decide -->
+
+```
+                                        What does the definition set?
+                                                       │
+             ┌───────────────────────────┬─────────────┴─────────────┬───────────────────────────┐
+             ▼                           ▼                           ▼                           ▼
+toolName + handleToolCall   toolName + handleToolCall          no toolName            toolName + resourceUri
+ + resourceUri + getHtml          no resourceUri                                        no handleToolCall
+             ▼                           ▼                           ▼                           ▼
+┌────────────────────────┐  ┌────────────────────────┐  ┌────────────────────────┐  ┌────────────────────────┐
+│   Interactive widget   │  │     Tool, no view      │  │        Dropped         │  │     View, no tool      │
+├────────────────────────┤  ├────────────────────────┤  ├────────────────────────┤  ├────────────────────────┤
+│ tool is registered     │  │ tool is registered     │  │ AppRegistry skips it   │  │ view is served         │
+│ view is served         │  │ no view is served      │  │ registerApp throws     │  │ tool is not registered │
+└────────────────────────┘  └────────────────────────┘  └────────────────────────┘  └────────────────────────┘
+```
+
 `resourceUri` must start with `ui://`, or the registry refuses the app, since a host renders a view only from a `ui://` resource. `registerApp` called again with a registered `toolName` replaces that app and logs a warning.
 
 `handleToolCall(args, context)` receives an `AppToolContext`, exported from `@mcp-rune/mcp-rune/apps`:

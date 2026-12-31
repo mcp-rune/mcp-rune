@@ -12,6 +12,25 @@ The strategy reads rules as `input.domainRegistry.rules.getRulesForModel(model)`
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#rule-violation -->
+
+```
+┌─────────────────────────────┐    ┌─────────────────────────────┐    ┌─────────────────────────────┐
+│            INPUT            │    │          ALGORITHM          │    │           OUTPUT            │
+├─────────────────────────────┤    ├─────────────────────────────┤    ├─────────────────────────────┤
+│ Records on the page         │    │ for each rule scoping       │    │ rules[name]                 │
+│ + DomainRegistry rules      │    │ the model:                  │    │ passed / failed             │
+│                             │    │                             │    │ severity                    │
+│ BUSINESSRULE · scope=[book] │ ─▶ │ iterate records             │ ─▶ │ description                 │
+│ completed-books-need-rating │    │ rule.evaluate()             │    │ failed_ids[]                │
+│   severity: warning         │    │ tally pass / fail           │    │   (cap 10)                  │
+│ books-need-author           │    │ collect first 10 ids        │    │ example_messages[]          │
+│   severity: error           │    │ keep 3 distinct msgs        │    │   (cap 3)                   │
+└─────────────────────────────┘    └─────────────────────────────┘    └─────────────────────────────┘
+```
+
 For each rule, the strategy calls `rule.evaluate(record)` for every record. No `context` argument is passed, so a rule that reads `context` takes its no-context path, which is usually a pass. A `BusinessRule` that throws is reported as a failure, because `BusinessRule.evaluate` catches the error; a plain `SummaryRule` that throws is not caught, and the exception ends the page's summary.
 
 Per rule it keeps:

@@ -10,6 +10,24 @@ Source: [`temporal.ts`](../../../../src/mcp/analysis-layer/summary-strategies/te
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#temporal -->
+
+```
+┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+│        INPUT        │    │      ALGORITHM      │    │       OUTPUT        │
+├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
+│ ISO-date fields of  │    │ Pick bucket size:   │    │ fields[name]        │
+│ the first record:   │    │   span ≤ 14d  day   │    │   bucket            │
+│ created_at values:  │    │   span ≤ 90d  week  │    │   earliest/latest   │
+│ 2024-01-04          │ ─▶ │   else      month   │ ─▶ │   span_days         │
+│ 2024-02-11          │    │                     │    │   per_bucket{}      │
+│ 2024-10-22          │    │ Bucket + walk;      │    │   empty_buckets     │
+│ …                   │    │ count empty buckets │    │                     │
+└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+```
+
 For every such date field on the first record, over the values on the page truncated to the date part:
 
 1. `span_days` is the distance between the earliest and latest date, at least 1.

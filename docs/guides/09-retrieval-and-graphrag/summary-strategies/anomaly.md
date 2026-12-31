@@ -10,6 +10,26 @@ It has no `appliesTo` gate and always writes a memory. On a page with fewer than
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#anomaly -->
+
+```
+┌──────────────────────────┐    ┌──────────────────────────┐    ┌──────────────────────────┐
+│          INPUT           │    │        ALGORITHM         │    │          OUTPUT          │
+├──────────────────────────┤    ├──────────────────────────┤    ├──────────────────────────┤
+│ Page of N records        │    │ Numeric fields:          │    │ numeric_outliers[]       │
+│ N < 4: insufficient_data │    │   mean, stddev           │    │   {field, id,            │
+│                          │    │   flag |z| > 2           │    │    value, z}             │
+│ e.g. pages column:       │    │                          │    │                          │
+│ 312, 285, 2854,          │ ─▶ │ String / boolean         │ ─▶ │ rare_values[]            │
+│ 401, 268, …              │    │ (2 to 20 distinct):      │    │   {field, value,         │
+│                          │    │   flag rate < 5%         │    │    count, rate}          │
+│                          │    │                          │    │                          │
+│                          │    │ each list: top 5         │    │                          │
+└──────────────────────────┘    └──────────────────────────┘    └──────────────────────────┘
+```
+
 The field lists come from the first record, and `id` is always skipped.
 
 - **Numeric outliers:** for each number-valued field with at least two values and a non-zero standard deviation (population), a record is an outlier when `|value - mean| / stddev` is greater than 2. The result is sorted by `|z|`, largest first.
