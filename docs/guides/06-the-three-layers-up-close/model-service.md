@@ -38,7 +38,7 @@ You don't construct `ModelService` directly inside a tool — that would violate
 
 The default `ModelService` is the right pick when:
 
-- Your backend follows one of the bundled wire conventions (flat REST, JSON:API) — or you've written a custom convention against the convention seam.
+- Your backend follows the bundled JSON:API-style convention, or you've written a custom convention against the convention seam.
 - Each model maps to one endpoint, named conventionally (`Book` → `books`).
 - Auth is bearer-token on the request and your `ApiClient` knows how to attach it.
 
@@ -46,26 +46,28 @@ When any of those isn't true, you have two options: extend `ModelService` via th
 
 ## `EndpointResolver` — URL composition
 
-`EndpointResolver` answers "what URL backs `find('book', 42)`?" It does this via a layered resolution chain inspired by Ember Data's adapter pattern:
+`EndpointResolver` answers "what URL backs `find('book', 42)`?" It does this via a layered resolution chain, from explicit overrides down to convention-based defaults:
 
-1. **Per-action endpoint override** declared on the model's `static api.endpoints`.
-2. **Standard CRUD route** derived from `static api.endpoint` (`books` → `/books`, `/books/:id`).
-3. **Compound-ID expansion** for nested resources (`books/:book_id/chapters/:id`).
-4. **Custom `pathForType`** if the deployer overrides the namespacing rule.
+1. **Per-action endpoint override** declared on the model's `static api.endpoints` (`create`, `update`, `delete`).
+2. **Collection or record override** (`api.endpoints.collection`, `api.endpoints.record` with `:id`).
+3. **Parent path**: the compound-ID context for nested resources (`books/:book_id/chapters/:id`).
+4. **Namespace + `pathForType`**: the registry `namespace` plus the model's `api.endpoint` (`books` → `/books`, `/books/:id`).
+
+A model declared `standalone: false` with no parent path is refused with a `MissingParentError`. Custom-action URLs are resolved by [the custom-actions extension](../10-extensions/api-extensions.md#the-custom-actions-extension), which composes `pathForType()` and `applyNamespace()`.
 
 You rarely touch `EndpointResolver` directly. You touch it indirectly when you declare a model's `api.endpoint`, when you wire `namespace:` on the registry, or when you declare `endpoints:` for non-CRUD actions. The [API configuration guide](./api-configuration.md) covers the declarative surface.
 
 ## `ApiClient` — HTTP verbs
 
-`ApiClient` is the seam between `ModelService` and the actual HTTP library. The contract is small: `get`, `post`, `patch`, `put`, `delete`, each taking a URL and options, each returning a response with `data` and headers. The default ships axios under the hood.
+`ApiClient` is the seam between `ModelService` and the actual HTTP library. The contract is small: `get`, `post`, `patch`, `put`, `delete`, each taking a URL and options, each returning a response object. You supply the client; the framework ships none.
 
-`ApiClient` is its own seam because the right HTTP client is opinionated: some teams want fetch, some want an internal axios wrapper with custom retry/auth/telemetry, some want a typed contract layer like ts-rest. Naming the seam lets you swap without forking. Full coverage in [API client](./api-client.md).
+`ApiClient` is its own seam because the right HTTP client is opinionated: some teams want fetch, some want an internal axios wrapper with custom retry/auth/telemetry, some want a typed contract layer like ts-rest. Full coverage in [API client](./api-client.md).
 
 ## Convention — wire shape
 
 A convention answers "what does the payload look like on the wire?" Flat REST puts the model fields at the top level; JSON:API wraps them in `data.attributes`. Your custom convention can do anything in between.
 
-As of v0.85.0, the **default convention lives on `DataLayer`**, not on `BaseModel`. You set it via the `dataLayer` factory's `defaultConvention:` option (or implicitly through `ToolRegistry`'s `defaultConvention:` which forwards into the factory). Per-model overrides still live where they always did — on `static api.convention`.
+The **default convention lives on `DataLayer`**. You set it with `ToolRegistry`'s `defaultConvention:` option, which forwards into the `dataLayer` factory; a per-model override is `static api.convention`.
 
 ```ts file=src/task.ts
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
@@ -85,13 +87,13 @@ export class Task extends BaseModel {
 }
 ```
 
-The full convention contract — `serializePayload`, `parseResponse`, association translation, envelope stripping — is covered in [API convention](./api-convention.md).
+The convention contract — `buildRequestPayload`, `resolveAssociationFields` / `resolveAssociationValues`, `normalizeListResponse`, `serializeListParams`, `parseErrorResponse` — is covered in [API convention](./api-convention.md).
 
 ## Swapping `ModelService` out
 
 For most deployments you keep `ModelService` and customize its three collaborators. For two cases you want to bypass it entirely:
 
-- **Tests / quickstart** — `createInMemoryDataLayer({ fixtures })` is a `DataLayer` implementation that lives entirely in memory. No `ModelService`, no `ApiClient`, no convention. The bookshelf quickstart uses it.
+- **Tests / quickstart** — the in-memory `DataLayer` ([in-memory stub](./data-layer.md#in-memory-stub-for-tests)). No `ModelService`, no `ApiClient`, no convention. The bookshelf quickstart uses it.
 - **Wrapping a third-party client library** — Warp Drive / Ember Data, Zodios, ts-rest, an internal company data layer. Wrap the library's CRUD surface in something that satisfies the `DataLayer` interface and pass it to the registry. The projection layer doesn't notice.
 
 In both cases you skip `ModelService` and supply a different `DataLayer` directly. Same one-line swap in `config.ts`.

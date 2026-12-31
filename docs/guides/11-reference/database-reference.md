@@ -1,6 +1,6 @@
 # Database reference
 
-mcp-rune uses PostgreSQL with the [pgvector](https://github.com/pgvector/pgvector) extension for token storage, operation memory, and analysis features. Database features are **opt-in** — if `DATABASE_URL` is not set, everything works without a database (stdio mode, no OAuth, no analysis tools).
+mcp-rune uses PostgreSQL with the [pgvector](https://github.com/pgvector/pgvector) extension for operation memory and analysis features. Database features are **opt-in** — if `DATABASE_URL` is not set, everything works without a database (no operation memory, no analysis tools). OAuth keeps no state in the database: tokens are introspected at the authorization server and backend tokens are cached in process memory.
 
 This chapter is the **schema reference**: which tables exist, what they store, which environment variables drive them. For how to run the migrations that create these tables, see [Database setup](./database-setup.md).
 
@@ -8,7 +8,7 @@ This chapter is the **schema reference**: which tables exist, what they store, w
 
 | Table | Feature group | Purpose |
 | --- | --- | --- |
-| `oauth_sessions` | `core` | No longer used: nothing reads or writes it. Migration `001` still creates it, since migrations are append-only; an existing table may be dropped. |
+| `oauth_sessions` | `core` | Unused: nothing reads or writes it. Migration `001` creates it, since migrations are append-only; an existing table may be dropped. |
 | `tool_memories` | `core` | Semantic operation memory (384-dim embeddings via pgvector) |
 | `analysis_memories` | `analysis` | Analysis findings with embeddings (ephemeral or persistent) |
 | `ingested_records` | `analysis` | Temporary dataset storage plus per-record embeddings (7-day default retention) |
@@ -22,7 +22,7 @@ The framework itself reads only the logging variables below (via `frameworkConfi
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | — | PostgreSQL connection string. Convention: the scaffolded runner passes it to the pgvector adapter and `setPool`. When unset, the runner starts without a database (stdio mode, no OAuth, no analysis). |
+| `DATABASE_URL` | — | PostgreSQL connection string. Convention: the scaffolded runner passes it to the pgvector adapter and `setPool`. When unset, the runner starts without a database (no operation memory, no analysis). |
 | `ANALYSIS_ENABLED` | `false` | Convention: the scaffolded runner reads this to decide whether to run the `analysis` migrations, call `initVectorStorage`, and spread `ANALYSIS_TOOL_CLASSES` into the registry. The six analysis tools are `analysis_ingest`, `analysis_query`, `analysis_summarize`, `analysis_store`, `analysis_act`, `analysis_clear`. |
 | `LOG_LEVEL` | `info` | Logging verbosity: `debug`, `info`, `warn`, `error`. |
 | `LOG_FORMAT` | `text` | Console log format: `text` (human-readable key=value pairs) or `json` (structured JSON for Loki/Grafana). |

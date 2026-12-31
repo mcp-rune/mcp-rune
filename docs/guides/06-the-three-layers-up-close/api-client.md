@@ -1,15 +1,10 @@
-> **Customization:** pass your own `ApiClient` via `createApiClient:` on `ToolRegistry`; the apps use the same data layer. The default is the bundled axios-based client. Sits below `DataLayer`; projection-layer code never sees it directly.
+> **Customization:** pass your own `ApiClient` via `createApiClient:` on `ToolRegistry`; the apps use the same data layer. The framework ships no client: you supply it. Sits below `DataLayer`; projection-layer code never sees it directly.
 
 # API client
 
-`ApiClient` is the universal CRUD HTTP contract `ModelService` ([covered earlier in this chapter](./model-service.md)) depends on. It sits one layer below the [`DataLayer`](./data-layer.md) seam — projection-layer code never imports it directly; only `ModelService` does. `DataLayer` is "data operations against models"; `ApiClient` is "HTTP verbs against URLs." Most deployers never need to write their own — they pass the bundled axios-based client. You write a custom one when:
+`ApiClient` is the universal CRUD HTTP contract `ModelService` ([covered earlier in this chapter](./model-service.md)) depends on. It sits one layer below the [`DataLayer`](./data-layer.md) seam — projection-layer code never imports it directly; only `ModelService` does. `DataLayer` is "data operations against models"; `ApiClient` is "HTTP verbs against URLs."
 
-- Your backend uses a transport that isn't HTTP (gRPC bridge, message queue).
-- You need request-level instrumentation that wrappers can't reach (per-tenant header injection, request signing, mTLS).
-- You want a fast in-process stub for integration tests without spinning a real server.
-- You need streaming/chunked responses that the default client doesn't expose.
-
-This guide covers writing one, plugging it in, and testing it.
+The framework ships no `ApiClient`: you write one over `fetch`, axios, or whatever reaches your backend (per-tenant headers, request signing, mTLS, a non-HTTP bridge), and hand its factory to the registry. For tests, skip it and use the [in-memory `DataLayer`](./data-layer.md#in-memory-stub-for-tests).
 
 The lifecycle is per-request — never reuse a client across users:
 
@@ -44,18 +39,7 @@ The lifecycle is per-request — never reuse a client across users:
               └──────────────────────────────┘
 ```
 
-The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The implementation can be axios, fetch, gRPC bridge, or an in-memory stub for tests. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent callers.
-
-## Table of Contents
-
-- [The Interface](#the-interface)
-- [The `createApiClient` Factory](#the-createapiclient-factory)
-- [Where It Plugs In](#where-it-plugs-in)
-- [Worked Example: Fetch-Based Client](#worked-example-fetch-based-client)
-- [Composing with `OAuthService`](#composing-with-oauthservice)
-- [In-Memory Stub for Tests](#in-memory-stub-for-tests)
-- [`SearchApiClient`: The Read-Only Subset](#searchapiclient-the-read-only-subset)
-- [Don't Reach Past the Interface](#dont-reach-past-the-interface)
+The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent callers.
 
 ## The Interface
 
@@ -63,6 +47,7 @@ The factory is the only contract the framework cares about: `ToolRegistry` calls
 import type { ApiClient, RequestOptions } from '@mcp-rune/mcp-rune/core'
 
 interface RequestOptions {
+  signal?: AbortSignal
   [key: string]: unknown
 }
 
@@ -95,8 +80,10 @@ interface ApiClient {
 ```js file=src/request-options.js
 /**
  * Optional per-request context, passed through to your transport.
+ * `signal` is set by the framework on reads.
  *
- * @typedef {Object<string, unknown>} RequestOptions
+ * @typedef {Object} RequestOptions
+ * @property {AbortSignal} [signal]
  */
 
 /**
@@ -140,11 +127,11 @@ type ApiClientFactory = (token: string) => ApiClient
  */
 ```
 
-The token is the OAuth access token (when OAuth is enabled) or whatever scheme your `getAccessToken` callback returns. Your factory is responsible for injecting auth headers, the base URL, and any per-request transport setup.
+The token is the one your `getAccessToken` callback returns (with OAuth, a token issued for your backend). Your factory is responsible for injecting auth headers, the base URL, and any per-request transport setup.
 
 ## Where It Plugs In
 
-`ToolRegistry` accepts the factory:
+`ToolRegistry` accepts the factory. The [fetch client below](#worked-example-fetch-based-client) is what `myCustomClient` stands for:
 
 ```ts file=src/registries/tool-registry.ts
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
@@ -165,7 +152,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-The apps take no factory of their own. `createServer` hands each app call the `DataLayer` the `ToolRegistry` builds from this factory, so an app invocation calls it exactly as a tool invocation does. [`createDefaultAppRegistry`](../05-apps/mcp-apps.md) and `AppRegistry` have no `createApiClient` option.
+The apps take no factory of their own. `createServer` hands each app call the `DataLayer` the `ToolRegistry` builds from this factory, so an app invocation calls it exactly as a tool invocation does. `AppRegistry` has no `createApiClient` option.
 
 ## Worked Example: Fetch-Based Client
 
@@ -182,7 +169,7 @@ interface FetchClientOpts {
 export function createFetchClient(token: string, opts: FetchClientOpts): ApiClient {
   const baseUrl = opts.apiUrl.replace(/\/$/, '')
 
-  function headers(options?: RequestOptions): HeadersInit {
+  function headers(): HeadersInit {
     const h: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
@@ -192,14 +179,9 @@ export function createFetchClient(token: string, opts: FetchClientOpts): ApiClie
   }
 
   function buildQuery(params?: Record<string, unknown>): string {
-    if (!params || Object.keys(params).length === 0) return ''
     const qs = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) {
-      if (v === undefined || v === null) continue
-      qs.set(k, String(v))
-    }
-    const s = qs.toString()
-    return s ? `?${s}` : ''
+    for (const [k, v] of Object.entries(params ?? {})) if (v != null) qs.set(k, String(v))
+    return qs.size ? `?${qs}` : ''
   }
 
   async function request<T>(
@@ -211,7 +193,7 @@ export function createFetchClient(token: string, opts: FetchClientOpts): ApiClie
     const url = `${baseUrl}${path.startsWith('/') ? path : '/' + path}`
     const res = await fetch(url, {
       method,
-      headers: headers(options),
+      headers: headers(),
       body: body === undefined ? undefined : JSON.stringify(body),
       // Aborted when the MCP client cancels the call; set on reads only.
       signal: options?.signal
@@ -244,7 +226,7 @@ export function createFetchClient(token: string, opts: FetchClientOpts): ApiClie
 export function createFetchClient(token, opts) {
   const baseUrl = opts.apiUrl.replace(/\/$/, '')
 
-  function headers(options) {
+  function headers() {
     const h = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
@@ -254,21 +236,16 @@ export function createFetchClient(token, opts) {
   }
 
   function buildQuery(params) {
-    if (!params || Object.keys(params).length === 0) return ''
     const qs = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) {
-      if (v === undefined || v === null) continue
-      qs.set(k, String(v))
-    }
-    const s = qs.toString()
-    return s ? `?${s}` : ''
+    for (const [k, v] of Object.entries(params ?? {})) if (v != null) qs.set(k, String(v))
+    return qs.size ? `?${qs}` : ''
   }
 
   async function request(method, path, body, options) {
     const url = `${baseUrl}${path.startsWith('/') ? path : '/' + path}`
     const res = await fetch(url, {
       method,
-      headers: headers(options),
+      headers: headers(),
       body: body === undefined ? undefined : JSON.stringify(body),
       // Aborted when the MCP client cancels the call; set on reads only.
       signal: options?.signal
@@ -296,58 +273,13 @@ export function createFetchClient(token, opts) {
 }
 ```
 
-Wire it up:
-
-```ts file=src/registries/tool-registry.ts
-// your-server/config.ts
-import { createFetchClient } from './api-client.js'
-
-export const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: (token) =>
-    createFetchClient(token, {
-      apiUrl: process.env.API_URL!,
-      tenant: process.env.TENANT_ID
-    })
-})
-```
-
-```js file=src/registries/tool-registry.js
-// your-server/config.ts
-import { createFetchClient } from './api-client.js'
-export const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: (token) =>
-    createFetchClient(token, {
-      apiUrl: process.env.API_URL,
-      tenant: process.env.TENANT_ID
-    })
-})
-```
-
-The factory closes over `apiUrl` and `tenant` at startup; the token rotates per request.
+The factory closes over `apiUrl` and `tenant` at startup; the token rotates per request. Register it as `createApiClient: (token) => createFetchClient(token, { apiUrl, tenant })`.
 
 ## Composing with `OAuthService`
 
-When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it yourself in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a `getAccessToken` callback that resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option; pass it straight through to `ToolRegistry.registerTools`:
+When OAuth is enabled, the token comes from the [`OAuthService`](../07-auth-and-transport/oauth2-discovery.md#backend-tokens) — you don't fetch it in the factory. `createApiClient` receives a token issued for your backend, never the token the MCP client presented: that one's audience is the MCP server, and the MCP authorization specification forbids passing it on. `HttpServer` calls your `mcp.createServer` factory once per request, with a `getAccessToken` callback that resolves the backend token for that request's caller, exchanged at the authorization server (RFC 8693) for the backend named in `OAuthService`'s `backend` option. Pass it straight through to `ToolRegistry.registerTools`:
 
 ```ts file=src/oauth.ts
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
-
-const oauth = new OAuthService({
-  authServerUrl: process.env.AUTH_SERVER_URL!,
-  clientId: process.env.CLIENT_ID!,
-  clientSecret: process.env.CLIENT_SECRET!,
-  redirectUri: 'https://example.com/oauth/callback',
-  scopes: 'mcp:read mcp:write',
-  resourceUri: 'https://mcp.example.com/mcp',
-  backend: { resource: 'https://api.example.com' },
-  isProduction: true
-})
-
 const httpServer = new HttpServer({
   port: 3000,
   oauth,
@@ -363,18 +295,6 @@ const httpServer = new HttpServer({
 ```
 
 ```js file=src/oauth.js
-import { HttpServer } from '@mcp-rune/mcp-rune/server'
-import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
-const oauth = new OAuthService({
-  authServerUrl: process.env.AUTH_SERVER_URL,
-  clientId: process.env.CLIENT_ID,
-  clientSecret: process.env.CLIENT_SECRET,
-  redirectUri: 'https://example.com/oauth/callback',
-  scopes: 'mcp:read mcp:write',
-  resourceUri: 'https://mcp.example.com/mcp',
-  backend: { resource: 'https://api.example.com' },
-  isProduction: true
-})
 const httpServer = new HttpServer({
   port: 3000,
   oauth,
@@ -389,151 +309,7 @@ const httpServer = new HttpServer({
 })
 ```
 
-`registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`. Your factory stays simple — it doesn't know OAuth exists. The exchange happens only when a tool or app reaches the backend, and its result is cached per caller and client token until shortly before it expires. Your backend must accept only tokens whose audience names it. An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead, which obtains the token by any other grant.
-
-The framework offers no way to act as another user: whose records a call reaches is decided by its token alone.
-
-## In-Memory Stub for Tests
-
-For integration tests, you usually want to bypass HTTP entirely. Provide a stub client backed by a `Map`:
-
-```ts file=src/clients/create-in-memory-client.ts
-// __tests__/helpers/in-memory-client.ts
-import type { ApiClient, ApiClientHttpError } from '@mcp-rune/mcp-rune/core'
-
-export function createInMemoryClient(seed: Record<string, unknown[]> = {}): ApiClient {
-  const store = new Map<string, Map<string, Record<string, unknown>>>()
-
-  for (const [collection, records] of Object.entries(seed)) {
-    const bucket = new Map()
-    for (const r of records) bucket.set(String(r.id), r as Record<string, unknown>)
-    store.set(collection, bucket)
-  }
-
-  function bucket(url: string): Map<string, Record<string, unknown>> {
-    const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-    const collection = segments[0]!
-    if (!store.has(collection)) store.set(collection, new Map())
-    return store.get(collection)!
-  }
-
-  return {
-    async get(url) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      if (segments.length === 1) {
-        return { data: Array.from(bucket(url).values()) }
-      }
-      const record = bucket(url).get(segments[1]!)
-      if (!record) {
-        const err = new Error(`Not found: ${url}`) as ApiClientHttpError
-        err.response = { status: 404 }
-        throw err
-      }
-      return { data: record }
-    },
-    async post(url, data) {
-      const id = String(bucket(url).size + 1)
-      const record = { ...data, id }
-      bucket(url).set(id, record)
-      return { data: record }
-    },
-    async put(url, data) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      const id = segments[1]!
-      bucket(url).set(id, { ...(data ?? {}), id })
-      return { data: bucket(url).get(id)! }
-    },
-    patch(url, data) {
-      return this.put(url, data)
-    },
-    async delete(url) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      bucket(url).delete(segments[1]!)
-      return {}
-    }
-  }
-}
-```
-
-```js file=src/clients/create-in-memory-client.js
-export function createInMemoryClient(seed = {}) {
-  const store = new Map()
-  for (const [collection, records] of Object.entries(seed)) {
-    const bucket = new Map()
-    for (const r of records) bucket.set(String(r.id), r)
-    store.set(collection, bucket)
-  }
-  function bucket(url) {
-    const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-    const collection = segments[0]
-    if (!store.has(collection)) store.set(collection, new Map())
-    return store.get(collection)
-  }
-  return {
-    async get(url) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      if (segments.length === 1) {
-        return { data: Array.from(bucket(url).values()) }
-      }
-      const record = bucket(url).get(segments[1])
-      if (!record) {
-        // ApiClientHttpError contract: { response?: { status?, data? } }
-        const err = new Error(`Not found: ${url}`)
-        err.response = { status: 404 }
-        throw err
-      }
-      return { data: record }
-    },
-    async post(url, data) {
-      const id = String(bucket(url).size + 1)
-      const record = { ...data, id }
-      bucket(url).set(id, record)
-      return { data: record }
-    },
-    async put(url, data) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      const id = segments[1]
-      bucket(url).set(id, { ...(data ?? {}), id })
-      return { data: bucket(url).get(id) }
-    },
-    patch(url, data) {
-      return this.put(url, data)
-    },
-    async delete(url) {
-      const segments = url.replace(/^\/+|\/+$/g, '').split('/')
-      bucket(url).delete(segments[1])
-      return {}
-    }
-  }
-}
-```
-
-Use it in tests:
-
-```ts file=src/clients/api-client.ts
-const apiClient = createInMemoryClient({
-  books: [{ id: '1', title: 'Clean Code' }]
-})
-
-const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: () => apiClient
-})
-```
-
-```js file=src/clients/api-client.js
-const apiClient = createInMemoryClient({
-  books: [{ id: '1', title: 'Clean Code' }]
-})
-const toolRegistry = new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient: () => apiClient
-})
-```
-
-The `err.response = { status: 404 }` line is what keeps the stub inside the `ApiClientHttpError` contract, so `translateApiError` still turns a missing record into `RecordNotFoundError` in your tests instead of surfacing a raw `Error`. For tests that assert on the error taxonomy, though, stubbing at the higher `DataLayer` boundary is usually easier (no wire format to mock) — see the [In-Memory DataLayer](./data-layer.md#in-memory-stub-for-tests) section instead; it bypasses both `ApiClient` and the convention.
+`registerTools` calls `getAccessToken` once per tool invocation, then invokes `createApiClient(token)`, so your factory doesn't know OAuth exists. The exchange happens only when a tool or app reaches the backend, and its result is cached per caller and client token until shortly before it expires. Your backend must accept only tokens whose audience names it. An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead. The framework offers no way to act as another user: whose records a call reaches is decided by its token alone.
 
 ## `SearchApiClient`: The Read-Only Subset
 
@@ -559,7 +335,7 @@ If you're writing a client that only ever serves search (e.g. an Elasticsearch b
 
 ## Don't Reach Past the Interface
 
-Tools and apps receive an `ApiClient`. They should not import a concrete client class, sniff for axios, or call `baseUrl` to construct URLs themselves — the [`EndpointResolver`](../04-tools/the-three-layers.md) owns URL composition. The whole point of the `ApiClient` seam is that every consumer is interchangeable.
+Tools and apps receive an `ApiClient`. They should not import a concrete client class, sniff for axios, or call `baseUrl` to construct URLs themselves — the `EndpointResolver` owns URL composition. The whole point of the `ApiClient` seam is that every consumer is interchangeable.
 
 If you find yourself needing behavior the interface doesn't expose, the answer is almost always one of:
 

@@ -110,7 +110,7 @@ The router registers the same handler on **two paths**:
 **Why serve both?** Because the two groups of clients in the wild behave differently:
 
 - **Strict clients** (aligned with MCP spec 2025-06-18) parse the `resource_metadata` parameter from the `WWW-Authenticate` header and fetch it verbatim. They hit the `/mcp`-suffixed URL and expect a 200. If the server did not serve this form, these clients would fail discovery entirely.
-- **MCP Inspector** (up to current versions) implements an extra-spec fallback: if the path-suffixed URL 404s, it retries the origin-only URL. This behavior is **not required by RFC 9728** and must not be relied upon in new client implementations. mcp-rune serves the origin-only form so the existing Inspector workflow keeps working.
+- **MCP Inspector** implements an extra-spec fallback: if the path-suffixed URL 404s, it retries the origin-only URL. This behavior is **not required by RFC 9728** and must not be relied upon in new client implementations. mcp-rune serves the origin-only form so the existing Inspector workflow keeps working.
 
 ### Diagnostic: the two log lines
 
@@ -293,7 +293,7 @@ new HttpServer({
 })
 ```
 
-`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential, as before. The decision and the options weighed are in [the authorization record](../../adr/authorization.md).
+`HttpServer` in OAuth mode refuses to start without one of the two, and with both. A backend whose `resource` or `audience` identifies this server is refused at start-up, however it is spelled: this server's resource URI with another case of scheme or host, its default port or a trailing slash, or `oauth.clientId`. A backend token equal to the client's token is refused, so passthrough cannot be configured even through the function. Token mode and stdio reach the backend with their configured credential. The decision and the options weighed are in [the authorization record](../../adr/authorization.md).
 
 ## Rate limiting and requests
 

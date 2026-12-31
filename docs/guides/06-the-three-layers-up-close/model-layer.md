@@ -2,7 +2,7 @@
 
 # Model layer
 
-`ModelLayer` is the synchronous, no-I/O peer of `DataLayer`. Where `DataLayer` answers "fetch me records," `ModelLayer` answers the one static question that must be re-answered per model after every fetch: which `derived: { from, field }` declarations need flattening onto the records.
+`ModelLayer` is the synchronous, no-I/O peer of `DataLayer`. Where `DataLayer` answers "fetch me records," `ModelLayer` answers the static questions about one model: which `derived: { from, field }` declarations to flatten onto fetched records, what JSON Schema a record has, whether a record's values fit their kinds, which form asks the user for some fields, and which attribute a write must not carry.
 
 Inside any tool, app, prompt, or `ApiExtension`, the call is the same:
 
@@ -43,6 +43,15 @@ async execute({ record_id }) {
   return record
 }
 ```
+
+### Check records and writes against the model
+
+The other four members answer questions the built-in data tools ask on every call:
+
+- `recordSchema` is the JSON Schema of one record as the backend sends it: `id`, each attribute typed by its kind or `null`, and the association fields. No property is required and undeclared ones are allowed.
+- `kindContradiction(record)` returns the first attribute whose value is neither `null` nor of its kind's wire shape, or `undefined` when every value fits.
+- `formFor(fields)` returns the form a client can show the user for those fields: the fields a flat form expresses and those it cannot, which include every attribute declared `secret`.
+- `writeRefusal(attributes)` returns the first supplied attribute a write must not carry, with a message naming it, or `undefined`. It checks `url` attributes against the allowed schemes (http, https, mailto).
 
 ### Kind lookups happen beside it, not through it
 
@@ -110,7 +119,7 @@ Rejecting unknown `filters:` keys at the seam is `DataLayer`'s job — call `dat
 
 ## Why `ModelLayer` is separate from `DataLayer`
 
-`ModelLayer` is sync, has no per-request state, and never reaches the network. Keeping the synchronous metadata reads on a separate interface keeps `DataLayer` honest: every method on `DataLayer` is `Promise`-typed, which signals to readers that the seam is the I/O boundary. A sync helper like `resolveDerivedFields` would muddy that signal if it lived there.
+`ModelLayer` is sync, has no per-request state, and never reaches the network. Keeping the synchronous metadata reads on a separate interface keeps `DataLayer` honest: every method on `DataLayer` is `Promise`-typed, which signals to readers that the seam is the I/O boundary. Sync helpers like `resolveDerivedFields` would muddy that signal if it lived there.
 
 ## Interface reference
 
@@ -123,6 +132,18 @@ export interface ModelLayer {
 
   /** Flatten `derived: { from, field }` declarations on a list of records (in place). */
   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+
+  /** The JSON Schema of one record of the bound model. */
+  readonly recordSchema: JsonSchema
+
+  /** The first attribute of `record` not of its kind's wire shape. */
+  kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+
+  /** The form for filling in `fields`, with the fields a flat form cannot express. */
+  formFor(fields: readonly string[]): ModelForm
+
+  /** The first attribute a write must not carry, with a message naming it. */
+  writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
 }
 ```
 
@@ -137,6 +158,18 @@ export interface ModelLayer {
  *
  *   /** Flatten `derived: { from, field }` declarations on a list of records (in place). */
  *   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+ *
+ *   /** The JSON Schema of one record of the bound model. */
+ *   readonly recordSchema: JsonSchema
+ *
+ *   /** The first attribute of `record` not of its kind's wire shape. */
+ *   kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+ *
+ *   /** The form for filling in `fields`, with the fields a flat form cannot express. */
+ *   formFor(fields: readonly string[]): ModelForm
+ *
+ *   /** The first attribute a write must not carry, with a message naming it. */
+ *   writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
  * }
  */
 ```
@@ -171,7 +204,7 @@ You don't construct or override this factory. The framework calls `createModelLa
 
 ## For framework contributors
 
-If you are contributing to mcp-rune itself (not a deployer extending a server), and you need a new sync read against a model's static configuration, the rule is: **extend the interface**, not reach past it — and first prove the read has a real consumer. The layer once carried four speculative methods with none; they were deleted rather than left as inert surface.
+If you are contributing to mcp-rune itself (not a deployer extending a server), and you need a new sync read against a model's static configuration, the rule is: **extend the interface**, not reach past it — and first prove the read has a real consumer.
 
 1. Add the method to `src/mcp/model-layer/model-layer.ts`.
 2. Implement it in the factory.

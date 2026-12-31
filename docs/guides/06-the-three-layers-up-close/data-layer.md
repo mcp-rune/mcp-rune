@@ -6,12 +6,7 @@ This chapter is the entry point to Part II. [Chapter 4](../04-tools/the-three-la
 
 `DataLayer` is the seam between mcp-rune's projection layer (polymorphic CRUD tools, prompt strategies, schema-driven apps, domain workflows) and any concrete data backend. It declares the operations the projection layer needs; the default implementation is `ModelService` wrapping an `ApiClient` (covered in the [next chapter](./model-service.md)), but you can swap in an in-memory stub, a fetch-only adapter, or a third-party library wrapper without changing tools, prompts, or apps.
 
-> **v0.85.0:** the default API convention moved from `BaseModel` to the `DataLayer` factory. The `defaultConvention:` option on `ToolRegistry` (and the underlying `dataLayer` factory) is now the canonical place to set the server-wide wire format. Per-model `static api.convention` overrides still work exactly as before.
-
-The seam exists for two reasons:
-
-1. The projection layer is what makes mcp-rune unique. The data layer overlaps heavily with mature client-side libraries (Warp Drive / Ember Data, Zodios, ts-rest, etc.). Naming the seam lets the ecosystem decide which adapter to use without forking the framework.
-2. The pre-v0.49 framework leaked `apiClient` across tools and apps. Closing the leak — and exposing a single typed surface — makes the boundary auditable.
+The seam exists because the projection layer is what makes mcp-rune unique, while the data layer overlaps heavily with mature client-side libraries (Warp Drive / Ember Data, Zodios, ts-rest, etc.). Naming it lets you choose the adapter without forking the framework, and a single typed surface makes the boundary auditable.
 
 At a glance, the seam and what sits above and below it:
 
@@ -42,19 +37,6 @@ At a glance, the seam and what sits above and below it:
 The projection layer never imports `ApiClient`, `SearchService`, or a `Convention` directly — `DataLayer` is the only seam it crosses. Swap the adapter (in-memory stub, fetch-only, third-party wrapper) without touching anything above the line.
 
 > [`ModelLayer`](./model-layer.md) is the read-only peer seam for static model metadata — sync, no I/O, and unlike `DataLayer` it is **not** swappable on the Registry. Tools and apps consume both: `this.dataLayer` for I/O, `this.modelLayer('book')` for the static reads.
-
-## Table of Contents
-
-- [The Interface](#the-interface)
-- [Error contract](#error-contract)
-- [The Projection-Layer Rule](#the-projection-layer-rule)
-- [The Default Adapter](#the-default-adapter)
-  - [Adding search to the default adapter](#adding-search-to-the-default-adapter)
-- [Swapping the Adapter](#swapping-the-adapter)
-- [Using DataLayer in a Custom Tool](#using-datalayer-in-a-custom-tool)
-- [In-Memory Stub for Tests](#in-memory-stub-for-tests)
-- [Writing Your Own Adapter](#writing-your-own-adapter)
-- [Why Conventions Stay Below the Seam](#why-conventions-stay-below-the-seam)
 
 ## The Interface
 
@@ -131,12 +113,14 @@ Backend failures cross the seam as a typed taxonomy ([the data access record](..
 
 - **`DataLayerError`** — base class for every backend-failure error the seam throws; carries the `model` the operation failed on.
 - **`RecordNotFoundError`** — a record lookup the backend answered with 404; carries `model` and `recordId`, with a message like `No book found with id "9"`.
+- **`MissingRequiredFieldsError`** — a create refused before it reached the backend because the attributes lack required fields; carries `missingFields`, so a tool can ask the user for them. Every adapter throws it, the in-memory stub included.
 - **`ApiRequestError`** — any other backend failure; carries the HTTP `status` and `messages` already parsed through the **failing model's** convention (the server-wide default only applies when no model convention is declared).
 
 ```ts file=src/errors.ts
 import {
   ApiRequestError,
   DataLayerError,
+  MissingRequiredFieldsError,
   RecordNotFoundError,
   translateApiError
 } from '@mcp-rune/mcp-rune/data-layer'
@@ -146,6 +130,7 @@ import {
 import {
   ApiRequestError,
   DataLayerError,
+  MissingRequiredFieldsError,
   RecordNotFoundError,
   translateApiError
 } from '@mcp-rune/mcp-rune/data-layer'
@@ -175,9 +160,9 @@ Why the rule pays off:
 
 - `ApiClient` for HTTP transport
 - `EndpointResolver` for URL composition (per-action override → collection override → parent path → namespace → base)
-- `BaseConvention` for payload wrapping and association resolution (JSON:API, HAL, custom)
+- `BaseConvention` for payload wrapping and association resolution (JSON:API or your own)
 
-If you don't configure anything, `ToolRegistry` instantiates `ModelService` automatically and apply any `ApiExtension` mixins (`custom-actions`, etc.).
+If you don't configure anything, `ToolRegistry` instantiates `ModelService` automatically and applies any `ApiExtension` mixins (`custom-actions`, etc.).
 
 ### Adding search to the default adapter
 
@@ -248,6 +233,7 @@ type DataLayerFactory = (ctx: {
   namespace?: string
   defaultConvention?: BaseConvention
   logger?: ToolLogger
+  signal?: AbortSignal
 }) => DataLayer
 ```
 
@@ -263,12 +249,13 @@ type DataLayerFactory = (ctx: {
  * @property {string} [namespace]
  * @property {BaseConvention} [defaultConvention]
  * @property {ToolLogger} [logger]
+ * @property {AbortSignal} [signal]
  *
  * @typedef {(ctx: DataLayerFactoryCtx) => DataLayer} DataLayerFactory
  */
 ```
 
-`apiClient` is passed by the registry whenever `createApiClient` is configured. Adapters that don't need HTTP (in-memory stub, library-backed wrappers) can ignore it. `defaultConvention` carries the server-wide wire-format default set on the registry; the default `ModelService` factory consumes it, and custom factories may honor or ignore it (same contract as `namespace`).
+`apiClient` is passed by the registry whenever `createApiClient` is configured. Adapters that don't need HTTP (in-memory stub, library-backed wrappers) can ignore it. `defaultConvention` carries the server-wide wire-format default set on the registry; the default `ModelService` factory consumes it, and custom factories may honor or ignore it (same contract as `namespace`). `signal` is the abort signal of the MCP request the data layer serves, aborted when the client cancels the call or disconnects; the default adapter hands it to the API client on reads only, never on a write, so a write once sent completes. The full rules are in the JSDoc of `DataLayerFactoryContext` in `src/mcp/data-layer/data-layer.ts`.
 
 ## Using DataLayer in a Custom Tool
 
@@ -328,7 +315,7 @@ const books = await this.requireDataLayer().list(
 
 ## In-Memory Stub for Tests
 
-`InMemoryDataLayer` (also exported from `@mcp-rune/mcp-rune/data-layer`) is the reference adapter for offline tool tests:
+`InMemoryDataLayer` (also exported from `@mcp-rune/mcp-rune/data-layer`) is the reference adapter for offline tool tests, and `createInMemoryDataLayer({ fixtures })` is the same adapter as a `DataLayerFactory` you pass to a registry's `dataLayer:` option. `loadFixturesFromJson(path)` reads fixtures from a JSON file. The stub holds its records in process memory and matches filters exactly (an array value matches any of its elements).
 
 ```ts file=src/__tests__/find-tool.test.ts
 import { InMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
@@ -354,7 +341,7 @@ const tool = new FindRecordsTool({ dataLayer, models: dataLayer.models })
 const result = await tool.execute({ model: 'book', record_id: '1' })
 ```
 
-The stub is deliberately convention-free — it does not implement HAL `_link` decoration or any other API-specific shape. Use it to verify projection-layer behavior, not to mock a particular backend.
+The stub is deliberately convention-free — it does not implement link decoration or any other API-specific shape. Use it to verify projection-layer behavior, not to mock a particular backend.
 
 It also honors the seam's [error contract](#error-contract): `find`, `update`, and `delete` throw `RecordNotFoundError` for missing records, so error-handling paths behave the same under test as against the default adapter.
 
@@ -465,9 +452,9 @@ Adapters that already speak HTTP can usually subclass `ModelService` and overrid
 
 ## Why Conventions Stay Below the Seam
 
-The `BaseConvention` interface (`JsonApiConvention`, `HalConvention`, custom) is **not** part of `DataLayer`. Conventions are consumed by:
+The `BaseConvention` interface (`jsonApiConvention` or your own) is **not** part of `DataLayer`. Conventions are consumed by:
 
 - The default `ModelService.buildPayload` (internal to the default adapter)
 - Prompt and app schema generators that read `modelConfig.api.convention` as static metadata for deriving form schemas and field documentation
 
-A non-HTTP adapter (in-memory stub, GraphQL-backed adapter) has no use for HAL link generation but still needs to satisfy the projection layer's static introspection. Keeping conventions out of the runtime seam preserves that asymmetry.
+A non-HTTP adapter (in-memory stub, GraphQL-backed adapter) has no use for hypermedia link generation but still needs to satisfy the projection layer's static introspection. Keeping conventions out of the runtime seam preserves that asymmetry.
