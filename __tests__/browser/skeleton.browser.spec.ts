@@ -65,3 +65,24 @@ for (const { bundle, tool, args } of EVERY_VIEW) {
     )
   })
 }
+
+for (const { bundle, tool, args } of EVERY_VIEW) {
+  test(`${bundle}: the skeleton says it is loading in text a person can see`, async ({
+    openApp,
+    page
+  }) => {
+    const release = await holdAppCalls(page)
+    const opening = openApp(tool, args)
+    const loading = page.frameLocator('#host iframe').getByText('Loading', { exact: true })
+
+    try {
+      await expect(loading).toBeVisible()
+      const box = await loading.boundingBox()
+      expect(box!.width).toBeGreaterThan(20)
+      expect(box!.height).toBeGreaterThan(10)
+    } finally {
+      release()
+      await opening
+    }
+  })
+}

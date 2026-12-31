@@ -27,6 +27,7 @@ import {
   createWorkflowPanelApp,
   type WorkflowPanelEntry
 } from '#src/mcp/apps/workflow-panel-app/index.js'
+import type { SearchGroup } from '#src/mcp/data-layer/api-extensions/search/search-service.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { StubFixtures } from '#src/mcp/data-layer/stub.js'
 import { createInMemoryDataLayer } from '#src/mcp/data-layer/stub.js'
@@ -136,6 +137,8 @@ export interface BookshelfAppsOptions {
   apps?: AppDefinition[]
   /** The forms of the new and edit apps, by model; synthesized from each model otherwise. */
   formClasses?: Record<string, AppFormClass>
+  /** Search groups, given to both registries as a deployer does; the data layer answers their searches. */
+  searchGroups?: Record<string, SearchGroup>
 }
 
 export interface BookshelfApps {
@@ -159,7 +162,8 @@ export function bookshelfApps({
   domain,
   centerOfControl = false,
   apps = [],
-  formClasses
+  formClasses,
+  searchGroups
 }: BookshelfAppsOptions = {}): BookshelfApps {
   const dataLayer = createInMemoryDataLayer({ fixtures: structuredClone(fixtures) })
   const inMemory = dataLayer({ models })
@@ -170,6 +174,7 @@ export function bookshelfApps({
     serverContext: { name: 'Bookshelf' },
     dataLayer: wrapDataLayer ? () => store : dataLayer,
     createApiClient: unusedApiClient,
+    ...(searchGroups && { searchGroups }),
     ...(domain && {
       domainRegistry: new DomainRegistry({ adapter: new InMemoryDomainAdapter(domain), models })
     })
@@ -178,7 +183,8 @@ export function bookshelfApps({
     modelClasses: models,
     namespace: 'bookshelf',
     themeOverrides,
-    ...(formClasses && { formClasses })
+    ...(formClasses && { formClasses }),
+    ...(searchGroups && { searchGroups })
   })
   if (workflowPanel) {
     for (const app of createWorkflowPanelApp({ workflows, namespace: 'bookshelf' })) {

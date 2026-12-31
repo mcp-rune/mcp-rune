@@ -53,18 +53,20 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   padding: 15px 17px;
-  cursor: pointer;
   transition:
     border-color 0.15s,
     background 0.15s,
     transform 0.08s;
 }
-.mr-wf-card:hover,
-.mr-wf-card.active {
+/* Only a card that launches looks like a control. */
+.mr-wf-card.launches {
+  cursor: pointer;
+}
+.mr-wf-card.launches:hover {
   border-color: var(--acc-line);
   background: var(--acc-tint);
 }
-.mr-wf-card:active {
+.mr-wf-card.launches:active {
   transform: translateY(1px);
 }
 
@@ -72,6 +74,16 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .mr-wf-name {
   font-size: 14.5px;
@@ -90,8 +102,7 @@
   white-space: nowrap;
 }
 .mr-wf-card:hover .mr-wf-launch,
-.mr-wf-card:focus-visible .mr-wf-launch,
-.mr-wf-card.active .mr-wf-launch {
+.mr-wf-card:focus-within .mr-wf-launch {
   opacity: 1;
 }
 

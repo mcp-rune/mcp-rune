@@ -10,7 +10,13 @@
 
 import type { FilterValues, PagePayload } from '#src/mcp/apps/app-payloads.js'
 
-import { handResultToModel, readToolResult, showStatus } from './app-init.js'
+import {
+  handResultToModel,
+  keepDisabledUntilLoaded,
+  loadErrorStands,
+  readToolResult,
+  showStatus
+} from './app-init.js'
 import type { App, ToolResult } from './apps-client.js'
 import { byId, humanize, pluralize } from './helpers.js'
 
@@ -82,9 +88,16 @@ export async function storeSelection(
 
 let sending = false
 
+/**
+ * Disable the send buttons, or enable them; while a load error stands they
+ * stay disabled until the view draws its content again, from the host's
+ * result or its own fetch, never for a helper tool's answer.
+ */
 function setSendButtonsDisabled(disabled: boolean): void {
+  const held = !disabled && loadErrorStands()
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sends-selection]')) {
-    button.disabled = disabled
+    if (held) keepDisabledUntilLoaded(button)
+    else button.disabled = disabled
   }
 }
 

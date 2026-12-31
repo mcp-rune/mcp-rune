@@ -353,14 +353,15 @@ describe('submitting a form once', () => {
     const { view, screen } = await openNewBook(server)
     const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
 
+    // Disabled as `aria-disabled`, which keeps the focus a person left on Done.
     fireEvent.click(done)
     await created(view, screen)
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
 
     fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
       target: { value: 'Count Zero' }
     })
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(done)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
@@ -559,15 +560,18 @@ describe('tool visibility', () => {
 /**
  * A view that reads a result's `content` or `isError` itself skips what
  * `readToolResult` does for every view: a failure, an empty result and an
- * unreadable one are shown, and a success clears an earlier error. The two
+ * unreadable one are shown, and a success clears an earlier error. The
  * functions allowed to read a result directly need what the helper does not
  * return: the form's per-field validation errors, and the workflow
- * instructions the panel forwards to the model context.
+ * instructions the panel forwards to the model context; the find view's
+ * `askToShow` reads only whether the host refused its message, and the
+ * form's `delivered` only whether the host refused its message or context
+ * update.
  */
 describe('reading tool results', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
   const HELPER = path.join(APPS_DIR, 'shared', 'app-init.ts')
-  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
+  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow', 'askToShow', 'delivered'])
   const DIRECT_READ = /\.(?:content|isError)\b/g
   const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
   const ALLOWED_START = new RegExp(
@@ -625,25 +629,41 @@ describe('reading tool results', () => {
 })
 
 describe('opening a record from the list', () => {
-  it('a row click whose edit call fails shows the failure', async () => {
+  const TAKES_MESSAGES = {
+    serverTools: {},
+    updateModelContext: { text: {} },
+    message: { text: {} }
+  }
+
+  it('a row click asks the conversation to show its record, on a host that takes messages', async () => {
     const server = await startServer()
-    const view = await mountView(bundleHtml('find-model-app'), async (call) =>
-      call.name === 'edit_model_app'
-        ? { isError: true, content: [{ type: 'text', text: 'Record 1 is locked' }] }
-        : (server.client.callTool(call) as Promise<CallToolResult>)
-    )
-    views.push(view)
-    const screen = within(view.document.body)
-    const args = { model: 'book' }
-    await view.sendToolInput(args)
-    await view.sendToolResult(
-      (await server.client.callTool({ name: 'find_model_app', arguments: args })) as CallToolResult
+    const { view, screen } = await open(
+      server,
+      'find_model_app',
+      { model: 'book' },
+      { hostCapabilities: TAKES_MESSAGES }
     )
 
     fireEvent.click(await screen.findByRole('cell', { name: 'Dune' }))
-    await view.waitForToolCall('edit_model_app')
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Record 1 is locked')
+    await waitFor(() => expect(view.messages).toHaveLength(1), { container: view.document.body })
+    expect(view.messages[0]).toBe(
+      'Show the Book with id "1": call show_model_app with model "book" and ids ["1"].'
+    )
+    expect(view.toolCalls.map((call) => call.name)).not.toContain('edit_model_app')
+  })
+
+  it('a host that takes no message gets no Open control, and a row click asks nothing', async () => {
+    const server = await startServer()
+    const { view, screen } = await open(server, 'find_model_app', { model: 'book' })
+
+    fireEvent.click(await screen.findByRole('cell', { name: 'Dune' }))
+
+    expect(screen.queryByRole('button', { name: /^Open / })).toBeNull()
+    expect(view.document.querySelector('th.open')).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(view.messages).toEqual([])
+    expect(view.toolCalls).toEqual([])
   })
 })
 
@@ -1006,7 +1026,7 @@ describe('refresh', () => {
     const { screen } = await open(server, 'view_selection_app', { selectionId })
 
     const row = await screen.findByRole('row', { name: /99 could not be read: No book found/ })
-    expect(within(row).getByRole('button', { name: 'Remove from selection' })).toBeTruthy()
+    expect(within(row).getByRole('button', { name: 'Remove record 99' })).toBeTruthy()
   })
 
   it('removing a record from the selection drops its row', async () => {
@@ -1015,7 +1035,7 @@ describe('refresh', () => {
     const { view, screen } = await open(server, 'view_selection_app', { selectionId })
     const dune = await screen.findByRole('row', { name: /Dune/ })
 
-    fireEvent.click(within(dune).getByRole('button', { name: 'Remove from selection' }))
+    fireEvent.click(within(dune).getByRole('button', { name: 'Remove Dune' }))
 
     await waitFor(() => expect(screen.queryByRole('cell', { name: 'Dune' })).toBeNull(), {
       container: view.document.body
@@ -1444,26 +1464,28 @@ function controlledBy(control: HTMLElement): HTMLElement {
 describe('keyboard', () => {
   it('a list row opens its record from the keyboard', async () => {
     const server = await startServer()
-    const { view, screen } = await open(server, 'find_model_app', { model: 'book' })
+    const { view, screen } = await open(
+      server,
+      'find_model_app',
+      { model: 'book' },
+      { hostCapabilities: { serverTools: {}, message: { text: {} } } }
+    )
 
     pressEnter(await screen.findByRole('button', { name: 'Open Hyperion' }))
 
-    expect((await view.waitForToolCall('edit_model_app')).arguments).toEqual({
-      model: 'book',
-      record_id: '2'
-    })
+    await waitFor(() => expect(view.messages).toHaveLength(1), { container: view.document.body })
+    expect(view.messages[0]).toMatch(/model "book" and ids \["2"\]/)
   })
 
   it('a workflow card launches its workflow from the keyboard', async () => {
     const server = await startServer({ workflowPanel: true, workflows: [READING_REVIEW] })
     const { view, screen } = await open(server, 'workflow_panel_app', {})
 
-    pressEnter(await screen.findByRole('button', { name: 'Run Reading review' }))
+    pressEnter(await screen.findByRole('button', { name: 'Reading review run workflow →' }))
 
-    await waitFor(
-      () => expect(view.messages.join('\n')).toMatch(/"Reading review" workflow.*reading_review/),
-      { container: view.document.body }
-    )
+    await waitFor(() => expect(view.messages.join('\n')).toMatch(/workflow "reading_review"/), {
+      container: view.document.body
+    })
   })
 })
 
@@ -1525,7 +1547,7 @@ describe('accessible names', () => {
     [
       'workflow_panel_app',
       {},
-      (screen) => screen.findByRole('button', { name: 'Run Reading review' })
+      (screen) => screen.findByRole('button', { name: 'Reading review run workflow →' })
     ]
   ]
 

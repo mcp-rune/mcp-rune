@@ -9,6 +9,7 @@ import type { MultiPickPayload, PickResultPayload } from '#src/mcp/apps/app-payl
 import {
   announce,
   connectApp,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError
@@ -45,9 +46,11 @@ app.addEventListener('toolresult', (result) => {
   allRecords = data.records || []
   total = Math.max(Number(data.total) || 0, allRecords.length)
 
-  renderHeader(data.model)
-  renderResults()
-  byId('filter-input').focus()
+  const model = data.model
+  drawContent(statusBar, () => {
+    renderHeader(model)
+    renderResults()
+  })
 })
 
 initApp(app)
