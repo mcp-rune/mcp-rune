@@ -15,6 +15,7 @@ import type { CallToolResult } from '@modelcontextprotocol/client'
 import { fireEvent, waitFor, within } from '@testing-library/dom'
 
 import type { AppFormFieldDefinition, FormPayload } from '#src/mcp/apps/app-payloads.js'
+import type * as AppsClient from '#src/mcp/apps/shared/apps-client.js'
 
 import {
   assertEveryBundleBuilt,
@@ -511,6 +512,94 @@ describe('what a direct save tells the model', () => {
       container: view.document.body
     })
     expect(view.messages).toEqual([])
+  })
+
+  describe('a host that refuses the message', () => {
+    const CLIENT = '#src/mcp/apps/shared/apps-client.js'
+    type Client = typeof AppsClient
+    type App = ReturnType<Client['createApp']>
+
+    /** What the view sent the host's log, in order. */
+    let logs: unknown[]
+
+    /**
+     * Mount the view against a host whose answer to `ui/message` is
+     * `answer`, as a host that rejects a message or cannot deliver it
+     * answers; the harness host takes every message.
+     */
+    function answeringMessagesWith(answer: App['sendMessage']): void {
+      logs = []
+      vi.doMock(CLIENT, async (importOriginal) => {
+        const client = await importOriginal<Client>()
+        return {
+          ...client,
+          createApp: (...args: Parameters<Client['createApp']>) => {
+            const app = client.createApp(...args)
+            app.sendMessage = answer
+            const sendLog = app.sendLog.bind(app)
+            app.sendLog = (params) => {
+              logs.push(params.data)
+              return sendLog(params)
+            }
+            return app
+          }
+        }
+      })
+    }
+
+    afterEach(() => {
+      vi.doUnmock(CLIENT)
+    })
+
+    async function save(options: MountOptions) {
+      const { view, screen } = await render(
+        'new-model-app',
+        taskForm([field('title', 'text', { required: true })]),
+        async () => jsonResult({ status: 'created', model: 'task', id: '9' }),
+        options
+      )
+      fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+        target: { value: 'Book the venue' }
+      })
+      fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Task created'), {
+        container: view.document.body
+      })
+      return view
+    }
+
+    it('a host that refuses the message is told through the model context instead', async () => {
+      answeringMessagesWith(async () => ({ isError: true }))
+      const view = await save(MESSAGES)
+
+      await waitFor(() => expect(view.modelContext).toEqual(['Task created in the form (id 9).']), {
+        container: view.document.body
+      })
+      expect(view.messages).toEqual([])
+      expect(logs).toEqual([])
+    })
+
+    it('a host whose message call fails is told through the model context instead', async () => {
+      answeringMessagesWith(async () => {
+        throw new Error('The host closed the conversation')
+      })
+      const view = await save(MESSAGES)
+
+      await waitFor(() => expect(view.modelContext).toEqual(['Task created in the form (id 9).']), {
+        container: view.document.body
+      })
+      expect(logs).toEqual([])
+    })
+
+    it('a host that refuses the message and takes no context update is sent a log', async () => {
+      answeringMessagesWith(async () => ({ isError: true }))
+      const view = await save({ hostCapabilities: { message: { text: {} } } })
+
+      await waitFor(() => expect(logs).toEqual([{ type: 'completed', summary: 'Task created' }]), {
+        container: view.document.body
+      })
+      expect(view.modelContext).toEqual([])
+    })
   })
 })
 

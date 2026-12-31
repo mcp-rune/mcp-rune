@@ -560,15 +560,16 @@ describe('tool visibility', () => {
 /**
  * A view that reads a result's `content` or `isError` itself skips what
  * `readToolResult` does for every view: a failure, an empty result and an
- * unreadable one are shown, and a success clears an earlier error. The two
+ * unreadable one are shown, and a success clears an earlier error. The
  * functions allowed to read a result directly need what the helper does not
  * return: the form's per-field validation errors, and the workflow
- * instructions the panel forwards to the model context.
+ * instructions the panel forwards to the model context; and the form's
+ * `delivered` reads no tool result, only a host's answer to a message.
  */
 describe('reading tool results', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
   const HELPER = path.join(APPS_DIR, 'shared', 'app-init.ts')
-  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow'])
+  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow', 'delivered'])
   const DIRECT_READ = /\.(?:content|isError)\b/g
   const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
   const ALLOWED_START = new RegExp(

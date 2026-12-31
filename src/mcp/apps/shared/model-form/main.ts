@@ -34,6 +34,9 @@ import { type Combobox, comboboxInputId, createCombobox } from './combobox.js'
 /** The value of each field, by field name. */
 type FieldValues = Record<string, unknown>
 
+/** What a host answers a message or a context update with: `isError` when it refused it. */
+type HostAnswer = { isError?: boolean }
+
 /** A control a field's value is read from and written to. */
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
 
@@ -1030,23 +1033,32 @@ export async function initModelFormApp(): Promise<void> {
    * Tell the model what a direct save did. A host that takes messages
    * (`message` in its capabilities) adds it to the conversation; one that
    * takes only context updates holds it for the model's next turn; one that
-   * takes neither is sent a log, which reaches no model.
+   * takes neither is sent a log, which reaches no model. A host that refuses
+   * the message, or the context update, is told the next way down.
    */
   async function tellModel(text: string, summary: string): Promise<void> {
     const host = app.getHostCapabilities()
     const content = [{ type: 'text' as const, text }]
-    try {
-      if (host?.message) {
-        await app.sendMessage({ role: 'user', content })
-        return
-      }
-      if (host?.updateModelContext) {
-        await app.updateModelContext({ content })
-        return
-      }
-    } catch {
-      // The record is saved; the status bar says so.
+    if (host?.message && (await delivered(() => app.sendMessage({ role: 'user', content })))) {
+      return
     }
+    if (host?.updateModelContext && (await delivered(() => app.updateModelContext({ content })))) {
+      return
+    }
+    // The record is saved and the status bar says so; the log is all that is left.
     app.sendLog({ level: 'info', data: { type: 'completed', summary } })
+  }
+
+  /**
+   * Whether the host took what was sent: a host that rejects it, or cannot
+   * deliver it, answers `isError` (as the workflow panel reads a message's
+   * answer) or fails the call.
+   */
+  async function delivered(send: () => Promise<HostAnswer>): Promise<boolean> {
+    try {
+      return (await send()).isError !== true
+    } catch {
+      return false
+    }
   }
 }
