@@ -203,14 +203,14 @@ export class ActivityPrompt extends BasePrompt {
 
 ## BasePrompt helpers
 
-The rendering helpers that used to live on `BasePrompt` are now generator functions reached through `PromptContentBuilder` steps. What survives on `BasePrompt` is a small set of configuration-read statics:
+Rendering helpers are generator functions reached through `PromptContentBuilder` steps. `BasePrompt` carries a small set of configuration-read statics:
 
 | Static | Purpose |
 | --- | --- |
 | `getStrategyIntro()` | Strategy-appropriate intro fragment for `static description` |
 | `getSectionForGroup(groupName)` | Reverse lookup: section for a fieldGroup |
 | `getDefaults()` | Default values across all field definitions |
-| `toFormSchema()` | Transport-safe schema serialization for `prompts/getFormSchema` |
+| `toFormSchema()` | Transport-safe schema serialization, which the prompt registry's `getFormSchema` returns |
 
 Everything rendered — flow diagram, guidance, section docs, tool usage, attribute reference — comes from builder steps:
 

@@ -115,7 +115,7 @@ The `analysis_*` tools (`analysis_ingest`, `analysis_summarize`, `analysis_query
 
 ## For framework contributors
 
-If you are contributing to mcp-rune itself (not a deployer extending a server) and you need an analysis projection that isn't on the interface, the rule — same as `ModelLayer` — is: **extend the interface** in `src/mcp/analysis-layer/analysis-layer.ts`. Never import `extractEdgesFromRecord`, `buildEmbeddingText`, `expandHops`, or anything from `multi-hop-fetch.ts` directly from projection-layer code; the eslint guard will reject it.
+If you are contributing to mcp-rune itself (not a deployer extending a server) and you need an analysis projection that isn't on the interface, the rule — same as `ModelLayer` — is: **extend the interface** in `src/mcp/analysis-layer/analysis-layer.ts`. The framework's projection-layer code reaches these helpers only through `AnalysisLayer`, and [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses the direct import there.
 
 ## What's next
 

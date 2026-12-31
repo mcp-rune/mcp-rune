@@ -1,321 +1,176 @@
 // pages/mcp-apps-architecture.mjs
 //
-// Authoring source for the mcp-apps-architecture guide's illustrations.
-// Ported from the pilot's mcp-apps-architecture.html. Two figures:
-//   - layered: the three-layer client / server / api architecture diagram,
-//              originally hand-written as a static <svg> in the pilot
-//              (every primitive is reproduced via illus.mjs so the colour
-//              tokens drive the theme).
-//   - tree:    the src/mcp/apps/ directory tree (colourised ASCII).
+// Authoring source for the apps architecture guide's illustrations:
+//   - layered:   the host, server and backend boxes of an app, joined by
+//                the MCP protocol and by HTTP with the caller's token.
+//   - selection: the view, the selection store and tools, and the model.
 
-import { colors, text, rect, line, svg, colorizeTree } from '../illus.mjs'
+import { colors, text, rect, line, band, panel, svg, verticalConnector } from '../illus.mjs'
 
-// Build the three-layer architecture diagram. Top band is the MCP client
-// (with its sandboxed iframe and inbound / outbound notification rows),
-// middle band is the MCP server (AppRegistry, app definitions, schema
-// generators), bottom band is the Rails API. The two bands in between
-// are joined by labelled protocol pills with arrow tips at each end.
+// Build the three-box diagram: the host with its sandboxed view, the
+// server with its registry, and the backend API.
 function buildLayeredFigure() {
   const width = 880
-  const height = 752
+  const height = 640
 
   const altText =
-    'MCP Apps high-level architecture, three layers. Top: the MCP Client ' +
-    '(Claude Desktop or COC) hosts a sandboxed iframe running the ' +
-    'single-file MCP App bundle, which receives inbound notifications ' +
-    '(ontoolinput, ontoolresult, onhostcontextchanged) and makes outbound ' +
-    'callServerTool calls (validate_form, create_model, find_model_app). ' +
-    'Middle, connected by the MCP protocol: the MCP Server, with an ' +
-    'AppRegistry that registers tools and resources, seven App Definitions ' +
-    'pairing a tool with a ui:// resource, and pure-function Schema ' +
-    'Generators (form, list, detail). Bottom, connected by HTTP with a ' +
-    'Bearer token: the Rails API providing association options, record ' +
-    'CRUD and search endpoints.'
+    'An MCP app in three boxes. The MCP host holds a sandboxed iframe with ' +
+    'the view, a single-file HTML bundle. The host sends the view ' +
+    'ontoolinput, the model arguments, ontoolresult, the data to draw, and ' +
+    'onhostcontextchanged, theme, fonts and locale. The view calls ' +
+    "callServerTool({ name: 'create_model', arguments }) and " +
+    "callServerTool({ name: 'find_model_app', arguments }). " +
+    'Over the MCP protocol, the MCP server holds the AppRegistry, which ' +
+    'registers tools such as new_model_app and find_model_app and resources ' +
+    'such as ui://bookshelf/new-model-app, and the schema generators, pure ' +
+    "functions with no API calls. Over HTTP with the caller's token, the " +
+    'backend API serves association options, records and search.'
 
   let body = ''
 
-  // ----- Band 1: MCP CLIENT ------------------------------------------
-  // The outer band rectangle, plus a coloured dot + caps label and a
-  // dim subtitle to the right of the label.
-  body += rect(24, 56, 832, 240, {
-    radius: 12,
-    fill: colors.band,
-    stroke: colors.panelStroke
-  })
-  body += `<circle cx="44" cy="82" r="4" fill="${colors.blue}"></circle>`
-  body += text(56, 86, 'MCP CLIENT', {
-    size: 12,
-    letterSpacing: '0.12em',
-    fill: colors.aqua
-  })
-  body += text(160, 86, 'Claude Desktop / COC', {
-    size: 11,
-    fill: colors.inkDim
-  })
-
-  // Sandboxed iframe sub-panel inside the client band.
-  body += rect(44, 100, 792, 180, {
-    radius: 10,
-    fill: colors.panel,
-    stroke: colors.panelStroke
-  })
-  body += text(64, 128, 'Sandboxed iframe', {
-    size: 12,
-    fill: colors.accentSoft
-  })
-  body += text(190, 128, 'single-file HTML / JS / CSS bundle', {
-    size: 11,
-    fill: colors.inkDim
-  })
-  body += line(64, 140, 816, 140, { stroke: colors.line, dash: '2 4' })
-
-  // ----- Inbound notification rows (client → app) -------------------
-  body += text(64, 166, 'INBOUND · client → app', {
-    size: 10.5,
-    letterSpacing: '0.06em',
-    fill: colors.inkMuted
-  })
-  // Three inbound rows: each is a small left-pointing tip glyph + a
-  // short horizontal stroke + label.
-  const inboundRows = [
-    [184, 'ontoolinput', 'LLM arguments'],
-    [210, 'ontoolresult', 'schema + records'],
-    [236, 'onhostcontextchanged', 'theme, fonts']
+  // ----- Box 1: MCP host with the sandboxed iframe -------------------
+  body += band(24, 56, 832, 256, 'MCP HOST', { dot: colors.teal, labelFill: colors.teal })
+  body += panel(48, 100, 784, 196, 'Sandboxed iframe', { fill: colors.panel })
+  body += text(68, 152, 'The view (single-file HTML bundle)', { size: 11.5, fill: colors.inkMuted })
+  const inbound = [
+    ['← ontoolinput', "the model's arguments"],
+    ['← ontoolresult', 'the data to draw'],
+    ['← onhostcontextchanged', 'theme, fonts, locale']
   ]
-  for (const [rowY, label, sub] of inboundRows) {
-    body +=
-      `<path d="M76 ${rowY} l8 -4 v8 z" fill="${colors.blue}"></path>` +
-      line(76, rowY, 92, rowY, { stroke: colors.blue, strokeWidth: 1.4 })
-    body +=
-      `<text x="100" y="${rowY + 4}" font-size="11.5" fill="${colors.ink}" xml:space="preserve">` +
-      `${label} <tspan fill="${colors.inkDim}">· ${sub}</tspan></text>`
+  let rowY = 180
+  for (const [name, meaning] of inbound) {
+    body += text(68, rowY, name, { size: 11.5, fill: colors.accentSoft })
+    body += text(320, rowY, meaning, { size: 11, fill: colors.inkDim })
+    rowY += 20
+  }
+  const outbound = [
+    "→ callServerTool({ name: 'create_model', arguments: { … } })",
+    "→ callServerTool({ name: 'find_model_app', arguments: { … } })"
+  ]
+  rowY += 8
+  for (const call of outbound) {
+    body += text(68, rowY, call, { size: 11.5, fill: colors.teal })
+    rowY += 20
   }
 
-  // ----- Outbound call rows (app → server) ---------------------------
-  body += line(452, 156, 452, 262, { stroke: colors.line, dash: '2 4' })
-  body += text(472, 166, 'OUTBOUND · app → server', {
-    size: 10.5,
-    letterSpacing: '0.06em',
-    fill: colors.inkMuted
-  })
-  const outboundRows = [
-    [184, 'validate_form'],
-    [210, 'create_model'],
-    [236, 'find_model_app']
-  ]
-  for (const [rowY, toolName] of outboundRows) {
-    body += line(472, rowY, 486, rowY, {
-      stroke: colors.accent,
-      strokeWidth: 1.4
-    })
-    body += `<path d="M486 ${rowY - 4} l8 4 -8 4 z" fill="${colors.accent}"></path>`
-    body +=
-      `<text x="502" y="${rowY + 4}" font-size="11.5" fill="${colors.ink}" xml:space="preserve">` +
-      `callServerTool(<tspan fill="${colors.teal}">'${toolName}'</tspan>)</text>`
-  }
+  body += verticalConnector(440, 312, 356, 'MCP protocol')
 
-  // ----- Connector pill between client and server bands -------------
-  // Vertical line with arrow tips at both ends and a centred pill
-  // labelled "MCP protocol".
-  body += line(440, 296, 440, 350, {
-    stroke: colors.lineMid,
-    strokeWidth: 1.5
+  // ----- Box 2: MCP server -------------------------------------------
+  body += band(24, 356, 832, 134, 'MCP SERVER', {
+    dot: colors.accent,
+    labelFill: colors.accentPale
   })
-  body += `<path d="M436 300 L440 294 L444 300 Z" fill="${colors.accent}"></path>`
-  body += `<path d="M436 346 L440 352 L444 346 Z" fill="${colors.accent}"></path>`
-  body += rect(384, 312, 112, 22, {
-    radius: 11,
-    fill: colors.frame,
-    stroke: colors.lineSoft
-  })
-  body += text(440, 327, 'MCP protocol', {
-    size: 10.5,
-    fill: colors.accentSoft,
-    anchor: 'middle'
-  })
-
-  // ----- Band 2: MCP SERVER ------------------------------------------
-  body += rect(24, 352, 832, 300, {
-    radius: 12,
-    fill: colors.band,
-    stroke: colors.panelStroke
-  })
-  body += `<circle cx="44" cy="378" r="4" fill="${colors.accent}"></circle>`
-  // labelFill '#c9b8ff' has no token in colors; keep as literal (matches
-  // the pilot exactly and is intentionally lighter than accentSoft).
-  body += text(56, 382, 'MCP SERVER', {
-    size: 12,
-    letterSpacing: '0.12em',
-    fill: '#c9b8ff'
-  })
-
-  // AppRegistry sub-panel (single thin row at the top of the server band).
-  body += rect(44, 396, 792, 50, {
-    radius: 9,
-    fill: colors.panel,
-    stroke: colors.panelStroke
-  })
-  body += text(64, 417, 'AppRegistry', { size: 12, fill: colors.accentSoft })
-  body +=
-    `<text x="64" y="435" font-size="11" fill="${colors.inkMuted}" xml:space="preserve">` +
-    `registerTools(mcpServer, { createDataLayer })` +
-    `<tspan fill="${colors.lineMid}">  ·  </tspan>` +
-    `registerResources(mcpServer)</text>`
-
-  // ----- App Definitions sub-panel (left half) ----------------------
-  body += rect(44, 458, 486, 178, {
-    radius: 9,
-    fill: colors.panel,
-    stroke: colors.panelStroke
-  })
-  body +=
-    `<text x="64" y="482" font-size="12" fill="${colors.ink}" xml:space="preserve">` +
-    `App Definitions <tspan fill="${colors.inkDim}">· tool → ui:// resource</tspan></text>`
-  const appDefs = [
-    [506, 'new_model_app', '→ ui://…/new-model-app'],
-    [527, 'edit_model_app', '→ ui://…/edit-model-app'],
-    [548, 'find_model_app', '→ ui://…/find-model-app'],
-    [569, 'show_model_app', '→ ui://…/show-model-app'],
-    [590, 'pick_model_app', '→ ui://…/pick-model-app'],
-    [611, 'multi_pick_model_app', '→ ui://…/multi-pick-model-app'],
-    [632, 'view_selection_app', '→ ui://…/view-selection-app']
-  ]
-  for (const [rowY, toolName, resource] of appDefs) {
-    body += text(64, rowY, toolName, { size: 11, fill: colors.inkSoft })
-    body += text(232, rowY, resource, { size: 11, fill: colors.teal })
-  }
-
-  // ----- Schema Generators sub-panel (right half) -------------------
-  body += rect(546, 458, 290, 178, {
-    radius: 9,
-    fill: colors.panel,
-    stroke: colors.panelStroke
-  })
-  body += text(566, 482, 'Schema Generators', { size: 12, fill: colors.ink })
-  body += text(566, 500, 'pure functions · no API calls', {
-    size: 10.5,
-    fill: colors.inkDim
-  })
-  const generators = [
-    [528, 'generateFormSchema', '(Model, Prompt)'],
-    [556, 'generateListSchema', '(Model)'],
-    [584, 'generateDetailSchema', '(Model, Prompt?)']
-  ]
-  for (const [rowY, fnName, signature] of generators) {
-    body +=
-      `<text x="566" y="${rowY}" font-size="11" fill="${colors.accentSoft}" xml:space="preserve">` +
-      `${fnName}<tspan fill="${colors.inkDim}">${signature}</tspan></text>`
-  }
-  body += line(566, 602, 816, 602, { stroke: colors.line, dash: '2 4' })
-  body += text(566, 622, 'deterministic · cache-friendly', {
-    size: 10.5,
-    fill: colors.inkDim
-  })
-
-  // ----- Connector pill between server and Rails API ----------------
-  body += line(440, 652, 440, 706, {
-    stroke: colors.lineMid,
-    strokeWidth: 1.5
-  })
-  body += `<path d="M436 656 L440 650 L444 656 Z" fill="${colors.amber}"></path>`
-  body += `<path d="M436 702 L440 708 L444 702 Z" fill="${colors.amber}"></path>`
-  body += rect(368, 668, 144, 22, {
-    radius: 11,
-    fill: colors.frame,
-    stroke: colors.lineSoft
-  })
-  body += text(440, 683, 'HTTP · Bearer token', {
-    size: 10.5,
-    fill: colors.amber,
-    anchor: 'middle'
-  })
-
-  // ----- Band 3: RAILS API (thin band at the bottom) ----------------
-  body += rect(24, 708, 832, 44, {
-    radius: 10,
-    fill: colors.panel,
-    stroke: colors.panelStroke
-  })
-  body += `<circle cx="44" cy="730" r="4" fill="${colors.teal}"></circle>`
-  body += text(56, 734, 'RAILS API', {
-    size: 12,
-    letterSpacing: '0.12em',
-    fill: colors.teal
-  })
-  body += text(170, 734, 'association options · record CRUD · search endpoints', {
-    size: 11,
+  body += text(48, 412, 'AppRegistry', { size: 12, fill: colors.ink })
+  body += text(68, 432, 'tools:', { size: 11.5, fill: colors.amber })
+  body += text(148, 432, 'new_model_app, find_model_app, …', { size: 11.5, fill: colors.inkSoft })
+  body += text(68, 450, 'resources:', { size: 11.5, fill: colors.amber })
+  body += text(148, 450, 'ui://bookshelf/new-model-app, …', { size: 11.5, fill: colors.inkSoft })
+  body += text(48, 474, 'Schema generators (pure functions, no API calls)', {
+    size: 11.5,
     fill: colors.inkMuted
   })
 
-  const rendered = svg(width, height, 'MCP APPS · HIGH-LEVEL ARCHITECTURE', body, { alt: altText })
+  body += verticalConnector(440, 490, 534, "HTTP (the caller's token)")
 
+  // ----- Box 3: backend API ------------------------------------------
+  body += band(24, 534, 832, 80, 'BACKEND API', { dot: colors.amber, labelFill: colors.amber })
+  body += text(48, 590, 'Association options, records, search', {
+    size: 11.5,
+    fill: colors.inkSoft
+  })
+
+  const rendered = svg(width, height, 'MCP APP · HOST, SERVER, BACKEND', body, { alt: altText })
   return { svg: rendered, alt: altText }
 }
 
-// Build the src/mcp/apps/ directory tree figure.
-// Verbatim from the pilot's #tree-raw script block.
-function buildTreeFigure() {
-  const ascii = `src/mcp/apps/
-├── lib/                               # Shared server-side helpers
-│   ├── form-schema.ts                 # generateFormSchema() — pure function
-│   ├── list-schema.ts                 # generateListSchema() — pure function
-│   ├── detail-schema.ts               # generateDetailSchema() — pure function
-│   ├── form-app-helpers.ts            # Shared form-app server helpers
-│   ├── registry.ts                    # AppRegistry + createAppRegistry()
-│   └── …                              # types, formatters, stores, etc.
-│
-├── new-model-app/                     # New-record form
-│   ├── index.ts                       # Server factory
-│   └── ui/                            # Iframe entry
-│       ├── index.html
-│       ├── app.ts                     # Thin shim → shared/model-form/main.ts
-│       └── (no per-app CSS — shared)
-│
-├── edit-model-app/                    # Edit-record form
-│   ├── index.ts
-│   └── ui/                            # Thin shim → shared/model-form/main.ts
-│
-├── find-model-app/                    # Browseable table + query + filter popover
-│   ├── index.ts
-│   └── ui/
-│
-├── show-model-app/                    # Record detail
-│   ├── index.ts
-│   └── ui/
-│
-├── view-selection-app/                # Inspect + manage the selection store
-│   ├── index.ts
-│   └── ui/
-│
-├── shared/                            # Cross-app iframe code
-│   ├── app-init.ts
-│   ├── base.css
-│   ├── helpers.ts
-│   ├── formatters.js / .runtime.js
-│   └── model-form/                    # Shared form UI consumed by new + edit
-│       ├── main.ts                    # initModelFormApp() — bulk of form code
-│       └── styles.css
-│
-├── vite.config.js                     # Multi-target build config
-└── dist/                              # Built single-file HTML (git-tracked)
-    ├── new-model-app.html
-    ├── edit-model-app.html
-    ├── find-model-app.html
-    ├── show-model-app.html
-    └── view-selection-app.html`
+// Build the selection figure: the view stores a selection through its
+// app-only tool, the server keeps it per principal behind a handle, and
+// the model reads it back through the shared tools.
+function buildSelectionFigure() {
+  const width = 880
+  const height = 656
 
   const altText =
-    'Directory tree of src/mcp/apps/: lib/ (shared server-side helpers ' +
-    'including form-schema, list-schema, detail-schema, form-app-helpers, ' +
-    'registry); one folder per app (new-model-app, edit-model-app, ' +
-    'find-model-app, show-model-app, view-selection-app), each with an ' +
-    'index.ts server factory and a ui/ iframe entry; shared/ cross-app ' +
-    'iframe code (app-init, base.css, helpers, formatters, model-form ' +
-    'subfolder); vite.config.js; and dist/ holding the git-tracked ' +
-    'single-file HTML build outputs.'
+    'Where a selection lives, in three boxes. The view stores what the user ' +
+    "checked through its app-only tool, callServerTool({ name: 'select_find_records', " +
+    'arguments }) ' +
+    'with model, mode, ids, total and strategy. Over the MCP protocol, the ' +
+    'server holds a SelectionStore, one per process, partitioned by principal ' +
+    'and keyed by selectionId. The per-app tools select_find_records, ' +
+    'select_view_records, select_autocomplete_records and select_multi_records ' +
+    'are visible to the app only. get_selection and add_to_selection are ' +
+    'visible to the model. remove_from_selection, clear_selection and ' +
+    'materialize_selection are visible to the model and the app. The model ' +
+    'reads the selection with get_selection and a selectionId, or lists the ' +
+    'live selections without one.'
 
-  return { svg: colorizeTree(ascii), alt: altText }
+  let body = ''
+
+  // ----- Box 1: the view ---------------------------------------------
+  body += band(24, 56, 832, 130, 'VIEW', { dot: colors.teal, labelFill: colors.teal })
+  body += text(48, 116, 'The user checks records, then sends them:', {
+    size: 11.5,
+    fill: colors.inkSoft
+  })
+  body += rect(48, 128, 784, 42, { radius: 8, fill: colors.frame, stroke: colors.line })
+  body += text(64, 146, "callServerTool({ name: 'select_find_records', arguments: {", {
+    size: 11,
+    fill: colors.accentSoft
+  })
+  body += text(64, 162, "  selectionId?, model, mode: 'ids', ids, total, strategy } })", {
+    size: 11,
+    fill: colors.inkMuted
+  })
+
+  body += verticalConnector(440, 186, 230, 'MCP protocol')
+
+  // ----- Box 2: the server -------------------------------------------
+  body += band(24, 230, 832, 248, 'MCP SERVER', {
+    dot: colors.accent,
+    labelFill: colors.accentPale
+  })
+  body += text(48, 292, 'SelectionStore', { size: 12, fill: colors.ink })
+  body += text(170, 292, 'one per process · partitioned by principal · keyed by selectionId', {
+    size: 10.5,
+    fill: colors.inkDim
+  })
+  body += line(44, 310, 836, 310, { stroke: colors.line, dash: '2 4' })
+
+  body += text(48, 334, 'Per-app tools', { size: 11.5, fill: colors.amber })
+  body += text(160, 334, "visibility: ['app']", { size: 10.5, fill: colors.inkDim })
+  body += text(
+    64,
+    352,
+    'select_find_records · select_view_records · select_autocomplete_records · select_multi_records',
+    { size: 10.5, fill: colors.inkMuted }
+  )
+
+  body += text(48, 384, 'Shared tools', { size: 11.5, fill: colors.teal })
+  body += text(160, 384, "visibility: ['model']", { size: 10.5, fill: colors.inkDim })
+  body += text(64, 402, 'get_selection · add_to_selection', { size: 10.5, fill: colors.inkMuted })
+  body += text(48, 430, 'Shared tools', { size: 11.5, fill: colors.teal })
+  body += text(160, 430, "visibility: ['model', 'app']", { size: 10.5, fill: colors.inkDim })
+  body += text(64, 448, 'remove_from_selection · clear_selection · materialize_selection', {
+    size: 10.5,
+    fill: colors.inkMuted
+  })
+
+  body += verticalConnector(440, 478, 522, 'reads')
+
+  // ----- Box 3: the model --------------------------------------------
+  body += band(24, 522, 832, 108, 'MODEL', { dot: colors.amber, labelFill: colors.amber })
+  body += text(48, 584, 'get_selection({ selectionId })  →  the selection', {
+    size: 11.5,
+    fill: colors.inkSoft
+  })
+  body += text(48, 608, 'get_selection()  →  the live selections', {
+    size: 11.5,
+    fill: colors.inkMuted
+  })
+
+  const rendered = svg(width, height, 'SELECTION · VIEW, STORE, MODEL', body, { alt: altText })
+  return { svg: rendered, alt: altText }
 }
 
 export const layered = buildLayeredFigure()
-export const tree = buildTreeFigure()
+export const selection = buildSelectionFigure()

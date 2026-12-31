@@ -20,7 +20,7 @@ The Rails analogy: one declaration, one fan-out.
    │                  │             │   get_form_summary       │
    │                  │             │                          │
    │                  │             │ Prompt + form validation │
-   │                  │             │ Auto-generated docs      │
+   │                  │             │ The prompt guide         │
    └──────────────────┘             └──────────────────────────┘
 ```
 
@@ -145,5 +145,5 @@ Replace the stub `ApiClient` in `src/config.ts` with a real `createApiClient` fa
 - [Analysis Quickstart](../09-retrieval-and-graphrag/analysis-quickstart.md) — Part 2: bring up pgvector with one `docker compose` block, point the bookshelf at the 5,000-book dataset, and exercise every summary strategy through `analysis_ingest` + `analysis_summarize`.
 - [Project structure](./project-structure.md) — where models, prompts, tools, apps, and the domain registry live in a generated mcp-rune project.
 - [Prompt creation](../03-the-prompt/prompt-creation.md) — the DSL that turns model attributes into agent-fillable forms.
-- [MCP apps](../05-apps/mcp-apps.md) — interactive HTML UIs rendered inside Claude Desktop.
+- [MCP apps](../05-apps/mcp-apps-arch.md) — interactive HTML UIs rendered inside Claude Desktop.
 - [Data layer](../06-the-three-layers-up-close/data-layer.md) — the seam between the projection layer and any concrete data backend (in-memory, HTTP, custom).

@@ -4,13 +4,13 @@
 
 `createDefaultAppRegistry` returns the seven bundled **MCP App tools**: `new_model_app`, `edit_model_app`, `find_model_app`, `show_model_app`, `pick_model_app`, `multi_pick_model_app` and `view_selection_app`, together with the selection tools their views call (`get_selection`, `add_to_selection`, `remove_from_selection`, `clear_selection`, `materialize_selection`). `createWorkflowPanelApp` returns two definitions you register yourself: `workflow_panel_app` and its app-only data tool `workflow_panel_app_data`. They share the [kind taxonomy](../02-the-model/attributes-and-kinds.md), the renderer registry in `apps/shared/kind-renderers.ts`, the form-schema generator, the selection store and theming.
 
-> **Projection-layer rule.** App handlers consume only the `DataLayer` interface: `context.dataLayer` is the single data-access seam, and handlers never receive `searchClient`, `apiClient` or a concrete adapter. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
+> **Projection-layer rule.** An app handler is handed `context.dataLayer` and no raw API client, and the framework holds its own projection code to the same rule with [the lint guard](../04-tools/the-three-layers.md#the-lint-guard).
 
-Write a custom app when the bundled ones do not fit: a dashboard that aggregates several models, a bulk-edit grid, a shelf view over `book` records grouped by reading status, a printable artifact. For the protocol side (iframe messages, the `@modelcontextprotocol/ext-apps` SDK) see [MCP Apps Architecture](../05-apps/mcp-apps-arch.md); for the user-facing introduction see the [MCP Apps Guide](../05-apps/mcp-apps.md).
+Write a custom app when the bundled ones do not fit: a dashboard that aggregates several models, a bulk-edit grid, a shelf view over `book` records grouped by reading status, a printable artifact. For the protocol side (iframe messages, the `@modelcontextprotocol/ext-apps` SDK) and for the user-facing introduction see the [MCP Apps guide](../05-apps/mcp-apps-arch.md).
 
 ## The `AppDefinition`
 
-An app is a plain object satisfying `AppDefinition`, exported from `@mcp-rune/mcp-rune/apps` and defined in `src/mcp/apps/lib/registry.ts`. Only `name` and `description` are required by the type. The fields table, every field with its type and meaning, is in [App Definition Contract](../05-apps/mcp-apps-arch.md#9-app-definition-contract); the fields a custom app sets most are `resourceUri`, `toolName`, `toolDescription`, `toolInputSchema`, `outputSchema`, `annotations`, `needsAuth`, `handleToolCall` and `getHtml`.
+An app is a plain object satisfying `AppDefinition`, exported from `@mcp-rune/mcp-rune/apps` and defined in `src/mcp/apps/lib/registry.ts`. Only `name` and `description` are required by the type. The fields table, every field with its type and meaning, is in [the app definition](../05-apps/mcp-apps-arch.md#the-app-definition); the fields a custom app sets most are `resourceUri`, `toolName`, `toolDescription`, `toolInputSchema`, `outputSchema`, `annotations`, `needsAuth`, `handleToolCall` and `getHtml`.
 
 What the registry does with the fields decides what a definition is worth:
 
@@ -289,7 +289,7 @@ import { createHtmlLoader } from '@mcp-rune/mcp-rune/apps'
 export const loadHtml = createHtmlLoader(new URL('./dist/shelf.html', import.meta.url))
 ```
 
-The framework's `index.html` files load nothing from the network, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps.md#hosts-with-and-without-views)). Before serving the page, `AppRegistry.injectIntoHead` adds the deployment's theme overrides (`themeOverrides`, `headerIcon`) as a `<style>` block and its kind render hints (`kinds`) as a `<script>` block.
+The framework's `index.html` files load nothing from the network, and fonts come from the host's `--font-sans` and `--font-mono` or the system stack. If your view loads anything from another origin, a font, an image or an API, declare that origin in the app's `ui.csp`, or the host blocks it ([Hosts with and without views](../05-apps/mcp-apps-arch.md#hosts-with-and-without-views)). Before serving the page, `AppRegistry.injectIntoHead` adds the deployment's theme overrides (`themeOverrides`, `headerIcon`) as a `<style>` block and its kind render hints (`kinds`) as a `<script>` block.
 
 ## Wiring into the registry
 
@@ -424,7 +424,6 @@ describe('shelf app page', () => {
 
 **Related guides:**
 
-- [MCP Apps Guide](../05-apps/mcp-apps.md): user-facing overview of the apps system.
-- [MCP Apps Architecture](../05-apps/mcp-apps-arch.md): protocol-level reference for iframe and host communication.
+- [MCP Apps guide](../05-apps/mcp-apps-arch.md): the apps system, from the user-facing overview to the iframe and host protocol.
 - [Attribute Kinds](../02-the-model/attributes-and-kinds.md): the kind taxonomy custom apps inherit.
 - [Model Form Customization](../05-apps/model-form.md): layout primitives for the generic `model-form`, often enough that you need no custom app.

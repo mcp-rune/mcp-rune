@@ -11,7 +11,7 @@ This is the last chapter of Part I that covers Tools. Apps — the human-facing 
 - [Overview](#overview)
 - [Schema Reference](#schema-reference)
 - [Step Types](#step-types)
-- [Tool Selection: Data Tools vs View Tools](#tool-selection-data-tools-vs-view-tools)
+- [Tool Selection: Data Tools vs App Tools](#tool-selection-data-tools-vs-app-tools)
 - [Workflow Patterns](#workflow-patterns)
 - [Writing Effective Tips](#writing-effective-tips)
 - [Writing Effective Decisions](#writing-effective-decisions)
@@ -167,7 +167,7 @@ The most common type. Tell the LLM which tool to call and provide example argume
   tool: 'find_records',
   toolArgs: {
     model: 'theme',
-    search: { name: '<topic_name>' }
+    filters: { name: '<topic_name>' }
   },
   tips: [
     'Common themes: "Software Engineering", "Machine Learning", "DevOps"',
@@ -186,7 +186,7 @@ The most common type. Tell the LLM which tool to call and provide example argume
   tool: 'find_records',
   toolArgs: {
     model: 'theme',
-    search: { name: '<topic_name>' }
+    filters: { name: '<topic_name>' }
   },
   tips: [
     'Common themes: "Software Engineering", "Machine Learning", "DevOps"',
@@ -337,7 +337,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 2,
   title: 'Fetch themes',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
   tips: ['...']
@@ -345,7 +345,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
   dependsOn: [],
@@ -357,7 +357,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 2,
   title: 'Fetch themes',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'theme' },
   parallelGroup: 'initial-data',
   tips: ['...']
@@ -365,7 +365,7 @@ Adjacent steps with the same `parallelGroup` are rendered as a group with a note
 {
   order: 3,
   title: 'Fetch categories',
-  tool: 'list_models',
+  tool: 'find_records',
   toolArgs: { model: 'category' },
   parallelGroup: 'initial-data',
   dependsOn: [],
@@ -434,34 +434,34 @@ Use `exhaustive: true` on the data-fetching step within the loop to trigger pagi
 
 Steps that produce intermediate results for a later step can declare `contextHint: { lifecycle?, consumedBy? }` — how long the produced value stays relevant, and which step consumes it. `get_workflow_step` surfaces the current step's hints to the client as `_meta.contextHints`, so the LLM knows what to carry forward and what it can drop.
 
-## Tool Selection: Data Tools vs View Tools
+## Tool Selection: Data Tools vs App Tools
 
 The prompt-chaining approach (`suggest_workflow` → `get_workflow_step`) scopes the LLM to one step's tool at a time, which greatly reduces substitution risk. Additionally, the workflow renderer auto-generates dynamic exclusion warnings for data tools, listing the actual registered app tool names. Vocabulary alignment in step descriptions remains important as a secondary defense.
 
 ### The problem
 
-Data tools and view tools occupy overlapping semantic space:
+Data tools and app tools occupy overlapping semantic space:
 
-| Data tool        | View tool        | Shared semantics              |
+| Data tool        | App tool         | Shared semantics              |
 | ---------------- | ---------------- | ----------------------------- |
-| `list_models`    | `find_model_app` | "list", "show", "browse"      |
+| `find_records`   | `find_model_app` | "list", "show", "browse"      |
 | `search_records` | `find_model_app` | "search", "find", "filter"    |
 | `find_records`   | `show_model_app` | "view", "see", "show details" |
 
-The LLM treats `_view` tools as strictly better (same data + visual UI), so it will substitute them unless the workflow step explicitly steers it away.
+The LLM treats `_app` tools as strictly better (same data + visual UI), so it will substitute them unless the workflow step explicitly steers it away.
 
 ### Rules
 
-**1. Use data tools in workflow steps, not `_view` tools.**
+**1. Use data tools in workflow steps, not `_app` tools.**
 
-Data tools (`list_models`, `search_records`, `find_records`) return raw JSON for programmatic use. View tools (`find_model_app`, `show_model_app`, `view_selection_app`) render interactive MCP Apps. Workflows need data, not UI.
+Data tools (`find_records`, `search_records`) return raw JSON for programmatic use. App tools (`find_model_app`, `show_model_app`, `view_selection_app`) render interactive MCP Apps. Workflows need data, not UI.
 
 ```js file=examples/workflow-creation-guide-09.js
 // WRONG — opens an interactive table when you just need the data
 tool: 'find_model_app'
 
 // CORRECT — returns raw JSON for the LLM to process
-tool: 'list_models'
+tool: 'find_records'
 ```
 
 ```ts file=examples/workflow-creation-guide-09.ts
@@ -469,12 +469,12 @@ tool: 'list_models'
 tool: 'find_model_app'
 
 // CORRECT — returns raw JSON for the LLM to process
-tool: 'list_models'
+tool: 'find_records'
 ```
 
-**2. Step descriptions must use data-tool vocabulary, not view-tool vocabulary.**
+**2. Step descriptions must use data-tool vocabulary, not app-tool vocabulary.**
 
-The LLM matches step descriptions against tool descriptions. Words like "browse", "visually review", "display" match `_view` tools. Words like "fetch", "retrieve", "get data" match data tools.
+The LLM matches step descriptions against tool descriptions. Words like "browse", "visually review", "display" match `_app` tools. Words like "fetch", "retrieve", "get data" match data tools.
 
 ```js file=examples/workflow-creation-guide-10.js
 // WRONG — "browse" semantically matches find_model_app
@@ -492,7 +492,7 @@ description: 'Browse all activities to identify misclassified ones.'
 description: 'Retrieve activity data to identify records with incorrect assignments.'
 ```
 
-| Avoid (matches `_view` tools) | Use instead (matches data tools) |
+| Avoid (matches `_app` tools)  | Use instead (matches data tools) |
 | ----------------------------- | -------------------------------- |
 | browse, display, show         | fetch, retrieve, get             |
 | visually review, view records | check, examine, inspect data     |
@@ -516,9 +516,9 @@ title: 'Browse activities to reclassify'
 title: 'Fetch activities for reclassification'
 ```
 
-### When to use `_view` tools
+### When to use `_app` tools
 
-Use `_view` tools only when the workflow **intentionally** wants to render an interactive UI for the user — e.g., a browsing step where the user should select records visually. In that case, the step description should use view vocabulary ("Browse and select records visually").
+Use `_app` tools only when the workflow **intentionally** wants to render an interactive UI for the user — e.g., a browsing step where the user should select records visually. In that case, the step description should use app-tool vocabulary ("Browse and select records visually").
 
 ## Workflow Patterns
 
@@ -746,7 +746,7 @@ The `plan_id` integrates with the MCP client's changeset system — a human-in-t
 
 When mutations include a `plan_id`, the MCP client groups them in the changeset panel so the user can approve or reject the entire plan with one click. The contract is minimal: MCP servers include `plan_id` as a top-level tool argument, and the MCP client reads it — no coordination or shared state required.
 
-`preview_mutation_plan` is a built-in local tool provided by the MCP client — all connected MCP servers get it for free without any registration.
+The package registers no `preview_mutation_plan` tool. A step that names it needs a client that provides one; the package only accepts the `plan_id` it returns, as an optional argument of `create_model`, `update_model`, `delete_model` and `bulk_action_models`.
 
 ## Registration
 
@@ -814,7 +814,7 @@ export function createDomainRegistry() {
 - [ ] `models` lists all models the workflow touches
 - [ ] Steps have sequential `order` values starting from 1
 - [ ] Each step has a clear `title` (short) and `description` (what the LLM should do)
-- [ ] Data-fetching steps use data tools (`list_models`, `search_records`, `find_records`), not `_view` tools
+- [ ] Data-fetching steps use data tools (`find_records`, `search_records`), not `_app` tools
 - [ ] Step descriptions use data-tool vocabulary ("fetch", "retrieve") — not "browse", "display", "view"
 - [ ] Data-fetching steps that need ALL records use `exhaustive: true`
 - [ ] Steps that loop per page use `loopGroup` with a shared group ID (adjacent steps only)

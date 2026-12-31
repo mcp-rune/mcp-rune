@@ -35,10 +35,9 @@ function buildSeamFigure() {
   body += verticalConnector(360, 136, 196, 'reads / writes through ONLY')
 
   // ----- Band 2: DataLayer interface --------------------------------
-  // labelFill '#c9b8ff' has no token in colors; keep as literal.
   body += band(60, 196, 600, 116, 'DATALAYER', {
     dot: colors.accent,
-    labelFill: '#c9b8ff',
+    labelFill: colors.accentPale,
     sub: 'interface',
     subOffsetX: 118
   })

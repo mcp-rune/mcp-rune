@@ -24,7 +24,7 @@ The polymorphic promise: **the LLM's tool list does not grow with your domain.**
    └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Every tool takes a `model:` argument and uses the registry to look up the matching `ModelClass`. From the LLM's point of view it's "call `find_records` with `model: 'book'`", not "call `find_books`". When you add a model, the polymorphic dispatch picks it up automatically.
+The data tools take a `model:` argument, and so do `validate_form` and `get_form_summary`; `list_models` takes none, and `get_prompt_guide` takes a `guide_name`. Each uses the registry to look up the matching `ModelClass`. From the LLM's point of view it's "call `find_records` with `model: 'book'`", not "call `find_books`". When you add a model, the polymorphic dispatch picks it up automatically.
 
 ## The bundled nine
 

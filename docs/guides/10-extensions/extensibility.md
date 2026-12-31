@@ -2,7 +2,7 @@
 
 Parts I to III happened inside the framework's seams. This part is about adding capability across those seams without forking. mcp-rune ships sensible defaults for everything (a JSON:API convention, an axios-based HTTP client, seven bundled MCP apps, three prompt strategies) and exposes a typed seam at each boundary so deployers can swap, extend or compose.
 
-An extension is the right answer when the existing seams can host the new capability. Bypassing the seams to reach internal helpers is not an extension, it is a fork, and the lint guard described with the [three layers](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule) refuses it.
+An extension is the right answer when the existing seams can host the new capability. Bypassing the seams to reach internal helpers is not an extension, it is a fork, and [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses it in the framework's own projection folders.
 
 **Read in this order:**
 
@@ -69,7 +69,7 @@ The data path: HTTP transport, response normalization, model-aware CRUD, project
 
 The composition is `DataLayer ← ModelService ← (ApiClient, BaseConvention)`. For text search and typeahead, the `search` extension ships a `SearchEnabledDataLayer` decorator that composes a `SearchService` and implements `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` on the `DataLayer` interface; `ToolRegistry` wraps the factory output automatically, and the apps use that data layer. Kinds are orthogonal: they describe attribute values, not transport.
 
-> **Projection-layer rule.** Tools, apps, prompts and domain workflows consume only the `DataLayer` interface, never `SearchService`, `ApiClient` or `ModelService` directly. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
+> **Projection-layer rule.** An extension's tools are handed the bound `DataLayer`, and its apps `context.dataLayer`, with no raw API client; the framework holds its own projection code to the same rule with [the lint guard](../04-tools/the-three-layers.md#the-lint-guard).
 
 ### Tool and app extensions
 
@@ -79,7 +79,7 @@ Where the framework's tool surface and runtime context get extended.
 | --- | --- | --- |
 | **`ApiExtension`** | New MCP tools tied to the model layer (custom verbs like publish/archive, bulk ops, RPC). Optionally contribute `ModelService` mixins and `SummaryStrategy`s for `analysis_ingest`. | [API Extensions](./api-extensions.md) · [Summary Strategies](../09-retrieval-and-graphrag/summary-strategies.md) · [Authoring Extensions](./authoring-extensions.md) |
 | **`ToolFlowExtension`** | The tool/app pipeline: register additional app tools, flip form submit mode (`direct` ↔ `collect`), thread state into handlers via `provideContext`. | [Tool Flow Extension](./tool-flow-extension.md) |
-| **MCP Apps (`AppDefinition`)** | New iframe widgets beyond the seven bundled apps (calendars, dashboards, bulk-edit grids, printable artifacts). | [Custom MCP App](./custom-app.md) · [MCP Apps Guide](../05-apps/mcp-apps.md) · [MCP Apps Architecture](../05-apps/mcp-apps-arch.md) |
+| **MCP Apps (`AppDefinition`)** | New iframe widgets beyond the seven bundled apps (calendars, dashboards, bulk-edit grids, printable artifacts). | [Custom MCP App](./custom-app.md) · [MCP Apps guide](../05-apps/mcp-apps-arch.md) |
 | **Prompts (`BasePrompt`, strategies)** | Domain-specific prompts: which model, which sections, which validation, which strategy (stateless / hybrid / stateful). | [Prompt Creation](../03-the-prompt/prompt-creation.md) · [Stateful Strategies](../03-the-prompt/stateful.md) · [Prompt Derivation Framework](../03-the-prompt/prompt-derivation.md) |
 | **Custom tools (`ToolClass`)** | Tools beyond CRUD/search/prompt: domain workflows, batch operations, anything model-agnostic. | [Tool Creation](../04-tools/tool-creation.md) |
 

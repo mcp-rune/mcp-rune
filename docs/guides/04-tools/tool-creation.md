@@ -17,35 +17,7 @@ Tools are the primary way MCP servers expose functionality to AI agents. Each to
 
 ## Tool Architecture
 
-Tools follow a two-layer architecture: **generic tools** in mcp-rune for cross-server reuse, and **server-specific tools** in your server's `tools/` directory.
-
-<!-- illustration: tool-creation#tree -->
-
-```
-mcp-rune/src/mcp/tools/
-├── base-tool.ts              # BaseTool — root base class (with serverContext)
-├── save-model-base-tool.ts   # SaveModelBaseTool — base for create/update tools
-├── tool-registry.ts          # ToolRegistry — convention-based tool registration
-├── tool-pipeline.ts          # ToolInterceptor + wrapToolHandler
-├── interceptors.ts           # Built-in interceptors (logging, error-catch)
-├── validators.ts             # Boot-time input-schema validator
-├── data/                     # Generic CRUD tools (reusable across servers)
-│   ├── list-models-tool.ts
-│   ├── find-records-tool.ts
-│   ├── create-model-tool.ts
-│   ├── update-model-tool.ts
-│   ├── delete-model-tool.ts
-│   └── bulk-action-models-tool.ts
-├── form-strategies/          # Form-strategy tools (get_prompt_guide, validate_form, get_form_summary)
-├── analysis/                 # Analysis tools (vector-storage-backed sessions)
-├── operations/               # Operations tools (CRUD retrospectives over vector storage)
-└── domain/                   # Domain intelligence tools (concepts, rules, workflows)
-
-your-server/tools/
-├── base-tool.js              # ServerBaseTool — extends mcp-rune BaseTool
-├── registry.js               # Factory using mcp-rune ToolRegistry
-└── {custom}-tool.js          # Server-specific tools only
-```
+Tools follow a two-layer architecture: the **generic tools** the framework ships, reusable across servers, and the **server-specific tools** in your server's `tools/` directory, which extend `BaseTool` (usually through a `ServerBaseTool` of your own).
 
 ### Inheritance Chain
 
@@ -58,56 +30,13 @@ BaseTool (mcp-rune)
         └── {custom}-tool.js (server-specific tools)
 ```
 
-### Generic CRUD Tools
+### Generic tools
 
-The following CRUD tools are provided in `src/mcp/tools/data/` (exported together as `DATA_TOOL_CLASSES`) and shared across all servers:
-
-| Tool | Description |
-| --- | --- |
-| `list_models` | Lists available models with attributes and associations |
-| `find_records` | Finds records by ID or search criteria with pagination. Supports compound IDs for nested resources and `parent_path` for listing nested collections. |
-| `create_model` | Creates records with model-key payload wrapping. Supports `parent_path` for nested model creation. |
-| `update_model` | Updates records with model-key payload wrapping. Supports compound IDs. |
-| `delete_model` | Deletes records by ID. Supports compound IDs. |
-| `bulk_action_models` | Batch create/update/delete in one call |
-
-These tools are completely generic — they have zero server-specific logic. They receive their configuration (models, serverContext) via constructor dependency injection.
+The framework's generic tools (`DATA_TOOL_CLASSES` and the form-strategy tools) have no server-specific logic and receive their models and `serverContext` through constructor injection; [Polymorphic tools](./polymorphic-tools.md#the-bundled-nine) lists them.
 
 ### How tools reach data
 
-Tools call **only** the three peer interfaces from [chapter 4](./the-three-layers.md): `this.dataLayer`, `this.modelLayer`, `this.analysisLayer`. The diagram below shows the historical decomposition behind `DataLayer` — `ModelService` (the default `DataLayer` implementation) composes `EndpointResolver` + convention + `ApiClient`, and `SearchEnabledDataLayer` adds search/lookup on top — but **projection-layer code (tools, apps) must not reference these names directly** — the `no-restricted-imports` guard in `eslint.config.js` refuses the files that hold `ModelService`, `EndpointResolver` and `SearchService` and the layer helpers, and the rest is held by review ([`AGENTS.md`](../../../AGENTS.md#seams)). Use the three layers; the rest is internal.
-
-<!-- illustration: tool-creation#service -->
-
-```
-┌─────────────────────────────────────────────────┐
-│  MCP Tool Layer                                  │
-│  (input validation, response formatting,         │
-│   vector storage, usage rules)                   │
-└──────────────┬──────────────────┬───────────────┘
-               │                  │
-    ┌──────────▼──────┐  ┌───────▼────────┐
-    │  ModelService    │  │  SearchService  │
-    │  (CRUD ops)      │  │  (search/lookup)│
-    └──────┬───┬──────┘  └───────┬────────┘
-           │   │                 │
-    ┌──────▼┐ ┌▼──────────┐ ┌───▼──────────┐
-    │Endpoint│ │Convention │ │SearchRequestShaper  │
-    │Resolver│ │(payload/  │ │(query body   │
-    │(URLs)  │ │ response) │ │ building)    │
-    └──────┬┘ └─────┬─────┘ └───┬──────────┘
-           │        │            │
-           └────────┼────────────┘
-                    │
-              ┌─────▼─────┐
-              │ ApiClient  │
-              │ (HTTP)     │
-              └────────────┘
-```
-
-Tools receive services via dependency injection through `ToolRegistry` (see [Tool Registration](#tool-registration) below).
-
-See [The three layers](./the-three-layers.md) for full details on `DataLayer` (the per-request backend seam), `ModelLayer` (per-model-bound model-config reads), and `AnalysisLayer` (per-model analysis projections) — the three peer interfaces every tool consumes through DI.
+Tools call only the three peer interfaces, `this.dataLayer`, `this.modelLayer` and `this.analysisLayer`, and never the services behind them. [The three layers](./the-three-layers.md) states each interface and [the lint guard](./the-three-layers.md#the-lint-guard) that holds the rule. Tools receive the layers through dependency injection from `ToolRegistry` (see [Tool Registration](#tool-registration) below).
 
 ### Tool Pipeline
 
@@ -151,7 +80,7 @@ Built-in interceptors (`loggingInterceptor`, `errorInterceptor`) cover the commo
 
 ## Tool families and static requirement flags
 
-There is no category enum. Each tool class declares what it needs through four static boolean flags, all defined on `BaseTool` with safe defaults:
+There is no category enum. Each tool class declares what it needs through five static boolean flags, all defined on `BaseTool` with safe defaults:
 
 | Flag | Default on `BaseTool` | Effect |
 | --- | --- | --- |
@@ -241,15 +170,15 @@ Tailor the wording to your product. Add product-line callouts, "X is the Y appli
 
 ## Model Associations
 
-Models define relationships using the `associations` property with `belongsTo`, `hasMany`, and `custom`:
+Models define relationships using the `associations` property with `belongsTo` and `hasMany`:
 
 ```js file=examples/tool-creation-guide-02.js
 static associations = {
   belongsTo: {
-    theme: { rel: 'theme', target_model: 'theme' }
+    theme: { target_model: 'theme' }
   },
   hasMany: {
-    activities: { rel: 'activities', target_model: 'activity' }
+    activities: { target_model: 'activity', many: true }
   }
 }
 ```
@@ -257,10 +186,10 @@ static associations = {
 ```ts file=examples/tool-creation-guide-02.ts
 static associations = {
   belongsTo: {
-    theme: { rel: 'theme', target_model: 'theme' }
+    theme: { target_model: 'theme' }
   },
   hasMany: {
-    activities: { rel: 'activities', target_model: 'activity' }
+    activities: { target_model: 'activity', many: true }
   }
 }
 ```
@@ -559,23 +488,6 @@ const toolRegistry = new ToolRegistry({
 
 Create `__tests__/tools/my-new-tool.spec.js`.
 
-### Generic Tools (in mcp-rune)
-
-For tools that are reusable across servers, create them in `src/mcp/tools/`:
-
-```ts file=src/tools/my-generic-tool.ts
-import { BaseTool } from './base-tool.js'
-
-export class MyGenericTool extends BaseTool {
-  // Extend BaseTool directly (not server-specific base)
-}
-```
-
-```js file=src/tools/my-generic-tool.js
-import { BaseTool } from './base-tool.js'
-export class MyGenericTool extends BaseTool {}
-```
-
 ## Titles, icons and structured output
 
 A tool declares the name a person reads with `get title()`, and icons a client may show beside it with `static icons`; both reach `tools/list`. Every bundled tool declares a title. A server's own icons are the `icons` option of `createServer`, served in its identity. No icon is derived from a model, since models carry none and one tool serves every model.
@@ -762,7 +674,7 @@ export class DeleteBookTool extends BaseTool {
 - **`completeArgs(args)`** is where a tool whose answers become arguments merges them, never in `execute`: `ToolRegistry` calls it before the first interceptor, so a permission or audit hook sees, refuses or rewrites a value the user gave exactly as it would the same argument passed in the call, and `execute` receives what the hooks left. The default returns `args` unchanged; `create_model` merges its form's accepted answers into `attributes` here.
 - **`this.requestState()`** returns the state the previous round passed to `requireInput`, or `undefined` on the first round. A call can carry an answer and no state, since nothing stops a client sending one, so a tool treats either missing as the first round, as the example does. A tool that asks in several rounds keeps what it learned there, so no round depends on the server remembering the call.
 - **Never ask a form for a secret.** The specification forbids a password, an API key, an access token or payment details in a form; those go through a URL the user opens, out of the client's sight.
-- **A URL request (`UrlElicitationRequest`) is passed on, but its flow is not provided yet.** A tool may return `{ method: 'elicitation/create', params: { mode: 'url', message, url } }`, and the client asks the user to open the URL; the page behind it, and how the retry learns that the interaction completed, are the deployer's to build. The specification puts three rules on that page and its URL: the page verifies that whoever opens it is the user the request was made for, so a link passed to someone else completes nothing for them; the URL carries no credentials or personal data about the user; and it is never pre-authenticated, since anyone holding it could act as the user.
+- **A URL request (`UrlElicitationRequest`) is passed on, and its flow is yours.** A tool may return `{ method: 'elicitation/create', params: { mode: 'url', message, url } }`, and the client asks the user to open the URL; the page behind it, and how the retry learns that the interaction completed, are the deployer's to build. The specification puts three rules on that page and its URL: the page verifies that whoever opens it is the user the request was made for, so a link passed to someone else completes nothing for them; the URL carries no credentials or personal data about the user; and it is never pre-authenticated, since anyone holding it could act as the user.
 
 **The state is sealed.** It travels through the client, which the specification treats as an attacker. The server seals it with HMAC-SHA256, bound to the caller the request was authenticated as, the tool and a digest of its arguments, for ten minutes. A state that was altered, has expired, comes from another caller, or arrives on a call to another tool or with other arguments is refused with `-32602`, the same error whichever check failed, before the tool runs. The client can still read the state, so it holds no secret.
 
@@ -776,7 +688,7 @@ export class DeleteBookTool extends BaseTool {
 | 2025-11-25, over stdio | The server sends the client an `elicitation/create` request for each form and calls the tool again with the answers; the tool is written once for both. |
 | 2025-11-25, over HTTP | The endpoint serves this revision without a session, so the server cannot send the client a request. The call answers an error result saying the server cannot reach the client's `elicitation` capability. |
 
-**`create_model` asks for missing fields.** When the data layer refuses a create for missing required fields and `canAsk('form')` holds, the bundled `create_model` asks the user for them in one form, built from the model's attributes, and creates the record on the retry with the answers. It asks only when one form holds every missing field: none is of a kind a flat form cannot express, none is declared `secret`, and there are at most 64. Every other call answers as before, with an error result naming the fields. A data layer a deployer writes refuses such a create with `MissingRequiredFieldsError`, exported from `@mcp-rune/mcp-rune/data-layer`, for the tool to ask. Which kinds a form holds is listed in the [kinds table](../02-the-model/attributes-and-kinds.md#built-in-kinds); the form-strategy tools and the model-form app remain the path for guided and complex models ([the protocol record](../../adr/protocol.md#which-bundled-tool-asks)).
+**`create_model` asks for missing fields.** When the data layer refuses a create for missing required fields and `canAsk('form')` holds, the bundled `create_model` asks the user for them in one form, built from the model's attributes, and creates the record on the retry with the answers. It asks only when one form holds every missing field: none is of a kind a flat form cannot express, none is declared `secret`, and there are at most 64. Every other call answers with an error result naming the fields. A data layer a deployer writes refuses such a create with `MissingRequiredFieldsError`, exported from `@mcp-rune/mcp-rune/data-layer`, for the tool to ask. Which kinds a form holds is listed in the [kinds table](../02-the-model/attributes-and-kinds.md#built-in-kinds); the form-strategy tools and the model-form app remain the path for guided and complex models ([the protocol record](../../adr/protocol.md#which-bundled-tool-asks)).
 
 An interceptor's `after` hook sees the input-required result as a kind of its own; `isInputRequiredResult(result)` tells it apart from a complete result, which alone has `content`.
 
@@ -911,8 +823,7 @@ This is fire-and-forget — it never blocks the tool response. The `sessionId` i
 - [ ] Add to `toolClasses` in your ToolRegistry configuration
 - [ ] Add comprehensive tests
 - [ ] Document in tool descriptions what it does, when to use it, and constraints
-- [ ] If generic/reusable, place in `src/mcp/tools/` in mcp-rune
-- [ ] If server-specific, extend the server's base tool
+- [ ] Extend your server's base tool, when it has one
 
 ## What's next
 

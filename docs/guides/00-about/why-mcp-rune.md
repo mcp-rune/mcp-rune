@@ -1,14 +1,14 @@
 # Why mcp-rune?
 
-Every MCP framework today works at the **transport/tool** level. You register tools, handle HTTP, write one handler per operation per model. 10 models × 5 CRUD operations = 50 hand-written tool handlers. Tool lists bloat, LLM tool selection degrades, and you're maintaining boilerplate across every model.
+Every MCP framework works at the **transport/tool** level. You register tools, handle HTTP, write one handler per operation per model. 10 models × 5 CRUD operations = 50 hand-written tool handlers. Tool lists bloat, LLM tool selection degrades, and you're maintaining boilerplate across every model.
 
 mcp-rune works at the **application** level. You describe your domain, the framework builds the MCP surface:
 
 ```
   You write                         mcp-rune generates
  ┌──────────────────┐     ┌────────────────────────────────────────┐
- │  Model           │────▶│  Polymorphic CRUD tools (9 tools       │
- │  attributes      │     │    serve ALL models, not N × 5)        │
+ │  Model           │────▶│  Polymorphic tools: a fixed set serves │
+ │  attributes      │     │    ALL models, not N × 5               │
  └──────────────────┘     ├────────────────────────────────────────┤
  ┌──────────────────┐     │  Prompt guide with validation          │
  │  Prompt          │────▶│    (stateless / hybrid / stateful)     │

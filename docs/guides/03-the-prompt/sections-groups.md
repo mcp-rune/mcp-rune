@@ -148,7 +148,7 @@ Sections support a `content` property with `intro` and `notes` that are automati
 4. Adds `content.notes` as a bullet list
 5. Adds the `askPrompt` prompt
 
-**Key principle**: Prefer `content.intro` and `content.notes` over custom `generateSectionXDocumentation()` methods. This keeps domain content in configuration and lets the framework auto-generate field tables and enum tables alongside it.
+**Key principle**: Prefer `content.intro` and `content.notes` over a custom section-documentation method on the prompt. This keeps domain content in configuration and lets the framework auto-generate field tables and enum tables alongside it.
 
 ## Per-group content (multi-group sections)
 
@@ -158,8 +158,8 @@ When a section contains multiple groups (`groups: ['group_a', 'group_b']`), each
 
 - `context` defaults to title-cased group name if absent (`snake_case_name` → "Snake Case Name")
 - Groups without `content` render just a heading and field table (no intro/notes)
-- Single-group sections are completely unchanged — they read from `section.content` as before
-- `context` and `content` on fieldGroups are ignored by `StatefulFormStrategy` (no breaking changes to validation)
+- Single-group sections read from `section.content`
+- `context` and `content` on fieldGroups are ignored by `StatefulFormStrategy`, which validates the same either way
 
 ## Defining fieldGroups (simplified)
 

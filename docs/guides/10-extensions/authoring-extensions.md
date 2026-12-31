@@ -38,7 +38,7 @@ Pieces 1 to 3 are pure types and functions callable from anywhere, piece 4 is a 
 
 ## Extend `DataLayer` or compose privately
 
-> **Projection-layer rule.** Apps, tools, prompts and domain workflows consume only the `DataLayer` interface, never `SearchService`, `ApiClient` or `ModelService` directly. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule).
+> **Projection-layer rule.** An extension's tools and apps are handed the bound `DataLayer` and no raw API client, and the framework holds its own projection code to the same rule with [the lint guard](../04-tools/the-three-layers.md#the-lint-guard).
 
 - **Extend `DataLayer`** when projection-layer callers (several apps or tools) would share one method shape. Add the method to the interface, give base adapters a default (delegate or throw), and ship a decorator with the real implementation. The `search` extension is the example: it added `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` to the interface and ships `SearchEnabledDataLayer` to implement them, so apps and tools never see `SearchService`.
 - **Compose privately** when the capability is single-consumer or transport-level. `custom-actions` is this shape: it adds a `ModelService` mixin (`action()`) that its own tool calls on the `DataLayer` returned by `requireDataLayer()`, and adds nothing to the interface. The caller is your own extension code, so the projection-layer rule still holds.

@@ -1,1205 +1,567 @@
-> **Customization:** none — this chapter is the wiring deep-dive (sandbox, channels, schema generators, build). The deployer-facing seams are [`createDefaultAppRegistry({ modelClasses, … })`](./mcp-apps.md) for assembling the default apps (plus `AppRegistry.registerApp` for custom ones) and [`BaseAppForm`](./model-form.md) for tuning the generic form. Architecture below is what runs underneath; you cannot replace it.
+> **Customization:** assemble the apps with [`createDefaultAppRegistry({ modelClasses, namespace, … })`](#assembling-the-apps), tune a model's form with [`BaseAppForm`](./model-form.md), restyle with `themeOverrides`, and add your own with `AppRegistry.registerApp` ([custom apps](../10-extensions/custom-app.md)). What runs underneath, the sandbox and the message channels, is not replaceable.
 
-# Apps architecture
+# MCP apps
 
-The previous chapter showed _what_ an MCP app is and how it talks to the server. This one is the deep reference for _how_ the framework wires it: how a `ui://` resource resolves to an iframe, how the sandbox is constructed, how the message channels are bound to the three layers from [chapter 4](../04-tools/the-three-layers.md). Read it when you need to debug a wiring issue or understand exactly what runs before your app's `init()` callback.
+An MCP app is a sandboxed HTML view that an MCP host renders beside the conversation: a form, a table, a detail card, a picker. The model calls a tool, the host fetches the view from a `ui://` resource and draws it in an iframe, and the view reads the tool's result and calls the server back through the host. Apps consume the same `DataLayer`, `ModelLayer` and `AnalysisLayer` that tools do ([the three layers](../04-tools/the-three-layers.md)), and they follow the `@modelcontextprotocol/ext-apps` extension.
 
-A deep reference for the interactive UI system built on the `@modelcontextprotocol/ext-apps` extension protocol.
+The framework ships seven default apps that cover every model that can support them, with no per-model code, and an opt-in workflow panel. This guide states how an app is built, which models each default app offers, what a result carries, how the apps adapt to a host that renders no views, and how the views are built and styled. The decisions behind them are in [the apps record](../../adr/apps.md).
 
----
+## What an app is
 
-## 1. What Are MCP Apps?
+An app is two MCP primitives that name each other:
 
-MCP Apps are sandboxed HTML applications rendered inside MCP clients (Claude Desktop, COC, MCP Inspector). They provide visual, interactive interfaces — forms, tables, detail cards, search views — that communicate bidirectionally with the MCP server over the MCP protocol.
+| Primitive    | Purpose                                | Example                        |
+| ------------ | -------------------------------------- | ------------------------------ |
+| **Tool**     | The model calls it to open the app     | `new_model_app`                |
+| **Resource** | The host fetches the view from its URI | `ui://bookshelf/new-model-app` |
 
-Unlike traditional web apps, MCP Apps have no server of their own. They are **single-file HTML bundles** served as MCP resources and controlled entirely by MCP tool calls.
-
-### Core Primitives
-
-Every MCP App is composed of two MCP primitives:
-
-| Primitive    | Purpose                           | Example                        |
-| ------------ | --------------------------------- | ------------------------------ |
-| **Tool**     | LLM calls this to launch/interact | `new_model_app`                |
-| **Resource** | Client fetches HTML from this URI | `ui://bookshelf/new-model-app` |
-
-The tool declares its UI resource via `_meta.ui.resourceUri`. When the LLM calls the tool, the MCP client:
-
-1. Fetches the HTML resource
-2. Renders it in a sandboxed iframe
-3. Delivers the tool result to the app via `ontoolresult`
-
----
-
-## 2. System Architecture
-
-### High-Level Flow
+The tool declares its view in `_meta.ui.resourceUri`. When the model calls it, the host reads the resource, renders the single-file HTML in an iframe, and delivers the tool's input and result to the view.
 
 <!-- illustration: mcp-apps-architecture#layered -->
 
 ```
-┌─ MCP Client (Claude Desktop / COC) ─────────────────┐
-│                                                       │
-│  ┌─ Sandboxed iframe ────────────────────────────┐   │
-│  │  MCP App HTML/JS/CSS (single-file bundle)     │   │
-│  │                                                │   │
-│  │  Inbound notifications:                        │   │
-│  │    ← ontoolinput  (LLM arguments)             │   │
-│  │    ← ontoolresult (server data: schema + records)│ │
-│  │    ← onhostcontextchanged (theme, fonts)      │   │
-│  │                                                │   │
-│  │  Outbound tool calls:                          │   │
-│  │    → callServerTool('create_model', {...})     │   │
-│  │    → callServerTool('update_model', {...})     │   │
-│  │      (422 errors render as inline field errors)│   │
-│  │    → callServerTool('find_model_app', {...})   │   │
-│  └────────────────────────────────────────────────┘   │
-│                                                       │
-└───────────────────────────────────────────────────────┘
-                      ↕ MCP protocol
-┌─ MCP Server ─────────────────────────────────────────┐
-│                                                       │
-│  AppRegistry (assembled by createDefaultAppRegistry)  │
-│    ├── registerTools(mcpServer, { createDataLayer })  │
-│    └── registerResources(mcpServer)                   │
-│                                                       │
-│  App Definitions (tool + resource pairs):             │
-│    ├── new_model_app       → ui://…/new-model-app      │
-│    ├── edit_model_app      → ui://…/edit-model-app     │
-│    ├── find_model_app      → ui://…/find-model-app     │
-│    ├── show_model_app      → ui://…/show-model-app     │
-│    ├── pick_model_app      → ui://…/pick-model-app     │
-│    ├── multi_pick_model_app→ ui://…/multi-pick-model-app│
-│    └── view_selection_app  → ui://…/view-selection-app │
-│                                                       │
-│  Schema Generators (pure functions, no API calls):    │
-│    ├── generateAppFormSchema(bindAppForm(Form, Model))│
-│    ├── generateListSchema(Model)                      │
-│    └── generateDetailSchema(Model, Prompt?)           │
-│                                                       │
-└───────────────────────────────────────────────────────┘
-                      ↕ HTTP (Bearer token)
-┌─ Backend REST API ───────────────────────────────────┐
-│  Association options, record CRUD, search endpoints   │
-└───────────────────────────────────────────────────────┘
+┌─ MCP host ───────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ ┌─ Sandboxed iframe ───────────────────────────────────────────────────┐ │
+│ │                                                                      │ │
+│ │  The view (single-file HTML bundle)                                  │ │
+│ │                                                                      │ │
+│ │  ← ontoolinput           the model's arguments                       │ │
+│ │  ← ontoolresult          the data to draw                            │ │
+│ │  ← onhostcontextchanged  theme, fonts, locale                        │ │
+│ │                                                                      │ │
+│ │  → callServerTool({ name: 'create_model', arguments: { … } })        │ │
+│ │  → callServerTool({ name: 'find_model_app', arguments: { … } })      │ │
+│ │                                                                      │ │
+│ └──────────────────────────────────────────────────────────────────────┘ │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+                               ↕ MCP protocol
+┌─ MCP server ─────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ AppRegistry                                                              │
+│   tools:     new_model_app, find_model_app, …                            │
+│   resources: ui://bookshelf/new-model-app, …                             │
+│ Schema generators (pure functions, no API calls)                         │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+                        ↕ HTTP (the caller's token)
+┌─ Backend API ────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ Association options, records, search                                     │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-There is no separate validation tool: the form submits straight to `create_model` / `update_model`, and server-side validation failures (HTTP 422) come back through the same call and render as inline field errors in the form.
+| Host to view (notification) | When                                             |
+| --------------------------- | ------------------------------------------------ |
+| `ontoolinput`               | The model's arguments, for a form to prefill     |
+| `ontoolresult`              | The tool handler's result                        |
+| `onhostcontextchanged`      | Theme, style variables, fonts, locale, time zone |
 
-### Communication Protocol
+| View to host                          | Purpose                                 |
+| ------------------------------------- | --------------------------------------- |
+| `callServerTool({ name, arguments })` | Call a tool the host lets a view call   |
+| `sendMessage`, `updateModelContext`   | Tell the conversation what the user did |
 
-The `App` class from `@modelcontextprotocol/ext-apps` provides the communication layer:
+A view's calls are restricted by the tool's visibility and by nothing else. A tool's `visibility` is `'model'`, `'app'` or both, and the specification lets a view call any tool whose visibility includes `app`, whichever resource that tool names. The edit form therefore calls `update_model`, a data tool, and `collect_form_data`, an app-only tool bound to the new form's view, and both are correct. A tool visible to `'model'` alone cannot be called from a view.
 
-**Host → App (notifications):**
+## The default apps
 
-| Event                  | When                      | Payload                   |
-| ---------------------- | ------------------------- | ------------------------- |
-| `ontoolinput`          | LLM provides prefill data | `{ arguments: { ... } }`  |
-| `ontoolresult`         | Tool handler returns data | `{ content: [{ text }] }` |
-| `onhostcontextchanged` | Theme/fonts change        | `{ theme, styles, ... }`  |
-
-**App → Host (tool calls):**
-
-| Method                                | Purpose                         |
-| ------------------------------------- | ------------------------------- |
-| `callServerTool({ name, arguments })` | Call any registered MCP tool    |
-| `getHostContext()`                    | Get current theme/style context |
-
----
-
-## 3. Default Apps
-
-### App Catalog
-
-| App | Tool Name | Resource URI | Auth | Purpose |
-| --- | --- | --- | --- | --- |
-| New Model App | `new_model_app` | `ui://bookshelf/new-model-app` | Yes | Interactive form to create records |
-| Edit Model App | `edit_model_app` | `ui://bookshelf/edit-model-app` | Yes | Interactive form to edit records |
-| Find Model App | `find_model_app` | `ui://bookshelf/find-model-app` | Yes | Browseable table with optional text query + filter popover |
-| Show Model App | `show_model_app` | `ui://bookshelf/show-model-app` | Yes | Read-only detail cards |
-| Pick Model App | `pick_model_app` | `ui://bookshelf/pick-model-app` | Yes | Type-ahead picker (single-model or cross-model group) |
-| Multi-Pick App | `multi_pick_model_app` | `ui://bookshelf/multi-pick-model-app` | Yes | Browse-and-select picker for small/medium model sets |
-| View Selection App | `view_selection_app` | `ui://bookshelf/view-selection-app` | Yes | Inspect and manage the caller's stored selections |
-
-These seven are the default set assembled by `createDefaultAppRegistry` (the `ui://bookshelf/…` namespace comes from its `namespace` option; use `exclude` to trim the list). An eighth factory, `createWorkflowPanelApp`, is opt-in: it returns the `workflow_panel_app` panel plus its `visibility: ['app']` data tool (see [section 15](#15-tool-response-pattern-ui-data-vs-llm-context)).
-
-Note: `new_model_app` and `edit_model_app` each build their own bundle, but both wrap the same shared client module at `src/mcp/apps/shared/model-form/main.ts` — the rendered DOM is identical, and the mode (`'create'` vs `'update'`) is set from the server's tool result.
-
-> **Projection-layer rule.** App handlers consume only the `DataLayer` interface — `context.dataLayer` is the only data-access seam exposed. The handler signature never receives `searchClient`, `apiClient`, or any concrete adapter. See [The Projection-Layer Rule](../06-the-three-layers-up-close/data-layer.md#the-projection-layer-rule) for the full contract.
-
-### App Data Flows
-
-#### Create Form
-
-```
-User: "Create a book"
-  ↓
-LLM calls new_model_app({ model: 'book', mode: 'form' })
-  ↓
-Server:
-  0. Mode gate — without mode: 'form' the tool refuses and points the LLM
-     at get_prompt_guide to present creation-mode options first
-  1. bindAppForm(BookForm, Book) → BoundAppForm (fields ⊕ attributes ⊕ associations)
-  2. Association pre-check — unresolved *required* associations short-circuit
-     with { status: 'associations_needed', associations: [...instructions] }
-  3. generateAppFormSchema(boundForm) → { fieldsets, fields }
-  4. Defaults: BookPrompt.getDefaultFormState() (or attribute `default`s) + prefill
-  5. resolveAssociationOptions(schema.fields, dataLayer, defaults) → fetch locations, tags
-  ↓
-Returns: { schema, defaults, mode: 'create', submitMode, hiddenValues?, parentContext? }
-  ↓
-App renders dynamic form → User fills → callServerTool('create_model')
-```
-
-#### Update Form
-
-```
-User: "Edit book abc-123"
-  ↓
-LLM calls edit_model_app({ model: 'book', record_id: 'abc-123' })
-  ↓
-Server:
-  1. bindAppForm(BookForm, Book) → generateAppFormSchema(boundForm) → { fieldsets, fields }
-  2. dataLayer.dispatch('GET', 'books/abc-123') → existing record as defaults
-  3. resolveAssociationOptions(schema.fields, dataLayer, defaults) → fetch locations, tags
-  ↓
-Returns: { schema, defaults, mode: 'update', submitMode, recordId: 'abc-123' }
-  ↓
-App renders pre-filled form → User edits → callServerTool('update_model')
-```
-
-#### Find Records
-
-```
-User: "Show me all unread books with rating ≥ 4"
-  ↓
-LLM calls find_model_app({ model: 'book', filters: { status: 'unread', rating: { from: 4 } } })
-  ↓
-Server (handler):
-  1. generateListSchema(Book) → { columns, searchFields, … }
-  2. dataLayer.searchNormalized('book', undefined, filters, { page: 1, perPage: 20 })
-     ← single call; the SearchEnabledDataLayer wrapper routes to a search
-       endpoint, a list endpoint, or a nested-resource path based on the
-       model's `extensions['search']` config — the handler doesn't care
-  3. getSearchConfig(Book)?.filters → filterDefinitions (drives the popover)
-  ↓
-Returns: { schema, records, pagination, activeFilters, filterDefinitions }
-  ↓
-App renders table + Filters button → User edits filters in popover →
-   callServerTool('find_model_app', { filters: <new> })
-                                  → Paginate → callServerTool('find_model_app', { page })
-                                  → Open a row → sendMessage(…show_model_app…), on a host that takes messages
-                                  ← a stale or failed page leaves what was shown
-                                  → Send (Replace|Add) → callServerTool('select_find_records')
-```
-
-#### Show Model App
-
-```
-User: "Show book abc-123"
-  ↓
-LLM calls show_model_app({ model: 'book', ids: ['abc-123'] })
-  ↓
-Server:
-  1. generateDetailSchema(Book, BookPrompt?) → { model, title, endpoint, fields }
-  2. dataLayer.dispatch('GET', 'books/abc-123') → record (parallel per id;
-     association IDs batch-resolved to labels)
-  ↓
-Returns: { schema, records }
-  ↓
-App renders read-only detail card with sections, badges, stars
-```
-
-#### Inspect Selection
-
-```
-User: "What books do I have selected?"
-  ↓
-LLM calls view_selection_app({ selectionId })   // the handle a picker handed it
-  ↓
-Server (handler):
-  1. selectionStore.get(principal, selectionId) → { model: 'book', mode: 'ids', ids: [...] }
-  2. dataLayer.searchNormalized('book', undefined, { id: ids }, …) → records
-  ↓
-Returns: { view: 'ids', schema, records, ids, total }
-  ↓
-App renders table with a Remove per row → User removes one:
-  → callServerTool('remove_from_selection', { selectionId, ids: [<id>] })
-  → callServerTool('view_selection_app', { selectionId })   // refresh
-  → focus moves to the next row's Remove, the previous one's, or the heading
-```
-
-For filter-mode selections (built via the "Select all N results" escalation in `find_model_app`), the app renders the filter chips + a "Materialize as IDs" button that calls `materialize_selection`.
-
----
-
-## 4. Schema Generation Layer
-
-Schema generators are **pure functions** — no API calls, no side effects. They transform model/prompt configuration into JSON schemas that the client-side app renders dynamically.
-
-### Schema Generators
-
-| Generator | Input | Output | Used By |
+| App | Tool | View | Offers |
 | --- | --- | --- | --- |
-| `generateAppFormSchema()` | `BoundAppForm` from `bindAppForm(FormClass, ModelClass)` | `{ model, title, fieldsets, fields }` | New/Edit Model App |
-| `generateListSchema()` | ModelClass | `{ model, title, endpoint, columns, searchFields }` | Find Model App, View Selection App |
-| `generateDetailSchema()` | ModelClass + PromptClass? | `{ model, title, endpoint, fields }` | Show Model App |
+| Find | `find_model_app` | `ui://<namespace>/find-model-app` | A paginated table with a filter popover and a text query; every model that can be listed without a parent |
+| Show | `show_model_app` | `…/show-model-app` | Read-only detail cards; every model |
+| New | `new_model_app` | `…/new-model-app` | A create form; every model with a form class |
+| Edit | `edit_model_app` | `…/edit-model-app` | An edit form; every model with a form class |
+| Pick | `pick_model_app` | `…/pick-model-app` | A type-ahead picker, for one model or a cross-model search group; every model with a lookup it can search, as below |
+| Multi-pick | `multi_pick_model_app` | `…/multi-pick-model-app` | Browse and select from a model's records; every model with lookup fields that can be listed without a parent |
+| View selection | `view_selection_app` | `…/view-selection-app` | Inspect and prune the caller's stored selections; every model |
 
-The form generator never receives raw classes: `bindAppForm(FormClass, ModelClass)` merges the form's `fields`/`fieldsets` declarations with the model's attributes and associations once, and every downstream consumer (schema generation, association resolution, iframe rendering) reads the resulting `BoundAppForm`.
+`createDefaultAppRegistry` builds these seven, and `namespace` is the host part of every `ui://` URI. The eighth app, `workflow_panel_app`, is not a default: `createWorkflowPanelApp({ workflows, namespace })` returns the panel, which shows a deployer's workflows as cards that launch `suggest_workflow`, and its app-only data tool `workflow_panel_app_data`, which answers a panel view that reads its workflows from the tool.
 
-### Single Source of Truth
+Each app offers only the models it can serve, and a model it cannot serve is absent from the tool's `model` argument rather than failing at call time:
 
-The schema generators read from these sources:
+- **A form class** is an explicit `formClasses` entry, or the form the registry synthesizes from a model's attributes (every attribute without `prompt_visible: false`, in declaration order). A model that would synthesize to no field has no form.
+- **Listable without a parent.** A model with `api.standalone: false` is read under a parent record. Find and multi-pick leave it out unless it declares a collection endpoint or a text search of its own, since neither tool takes a parent.
+- **A lookup** is a `lookup` in the model's search configuration. `pick_model_app` offers a model whose lookup has `fields` and either an `endpoint` or a text search (`query.endpoint` or `query.group`) to search them with. `multi_pick_model_app` offers a model whose lookup has `fields` and that can be listed without a parent, since it lists the records rather than searching them.
 
-| What | Source | Example |
-| --- | --- | --- |
-| Field kinds, labels | `Model.attributes` | `title: { type: 'string', label: 'Title' }` |
-| Enum options | `Model.attributes` | `status: { enumValues: ['unread', 'reading'] }` |
-| Validations | `Model.attributes` | `rating: { validation: { min: 1, max: 5 } }` |
-| Which fields render | `AppForm.fields` | `static fields = ['title', 'author', 'status']` |
-| Fieldset layout | `AppForm.fieldsets` | `identity: { title: 'Book Identity', fields: [...] }` |
-| Defaults | `Prompt.getDefaultFormState()`, falling back to attribute `default`s | `{ status: 'unread', formats: [] }` |
-| Associations | `Model.associations` | `belongsTo: { location: { ... } }` |
-| Search filters | `extensions['search']` via `searchConfig({ filters })` | `{ status: { type: 'enum', ... } }` |
+A model's search is declared in its `extensions['search']` slice with the typed `searchConfig({ filters, query, lookup })` helper, and `getSearchConfig`, `hasTextSearch`, `hasLookup` and `isListableAlone` read it, all from `@mcp-rune/mcp-rune/api-extensions/search`.
 
-The backend API is only used for:
+### How a text query is routed
 
-1. **Association options** — fetched at form-open time through the session-scoped `DataLayer`
-2. **Record data** — fetched for update forms and detail views
-3. **CRUD operations** — create, update, delete via tool calls
-4. **Search queries** — routed by `SearchEnabledDataLayer` to the model's declared search endpoint
+`find_model_app` makes one call, `dataLayer.searchNormalized(model, query, filters, { page, perPage })`, and the data layer decides:
 
-### Form Field Type Mapping
+| The model | The call |
+| --- | --- |
+| Declares a text search (`query.endpoint` or `query.group`) | Sent to that search, with the filters, whether or not text was typed |
+| Declares none, and text was typed | Refused with a `DataLayerError` that says to use the model's filters |
+| Declares none, and no text was typed | An ordinary list through `listNormalized`, with the filters |
 
-`generateAppFormSchema()` does not hardcode a type table — it calls `resolveInputType(kind, format, opts)` from the kinds registry (`src/mcp/models/kinds/`), so deployer-registered kinds (`AppRegistry({ kinds })`) slot in automatically. The built-in kinds resolve to:
+The tool's description names the models that take a `query`, so the model sends one only to those. The handler never branches on a model's shape.
 
-| Model Attribute | Form Field Type | HTML Rendered |
-| --- | --- | --- |
-| `type: 'string'` | `text` | `<input type="text">` |
-| `type: 'text'` / `'json'` | `textarea` | `<textarea>` |
-| `type: 'integer'` / `'decimal'` | `number` | `<input type="number">` |
-| `type: 'boolean'` | `checkbox` | `<input type="checkbox">` |
-| `type: 'date'` | `date` | `<input type="date">` |
-| `type: 'datetime'` | `datetime-local` | `<input type="datetime-local">` |
-| `type: 'enum'` | `select` | `<select>` (requires `enumValues`) |
-| `format: 'url'` | `url` | `<input type="url">` (format resolves as a kind) |
-| `type: 'base64'` | `text` | Passthrough input — no dedicated widget |
-| any kind + `enumValues` | `select` | `<select>` — enum-driven widening |
-| `type: 'array'` + `enumValues` | `checkbox_group` | Checkbox list |
-| bound belongsTo field | `select` | `<select>`, options fetched at open time |
-| bound hasMany field | `multiselect` | Checkbox list, options fetched at open time |
+### What the apps do
 
-Association bindings override the base kind, and `enumValues` on any definition widens it to `select` (`checkbox_group` when the kind is `array`) — both rules live in one place (`resolveInputType`). An `enum` attribute without `enumValues` throws; boot validation catches it before any form opens.
+**Create** (`new_model_app({ model, mode: 'form' })`). Without `mode: 'form'` the tool refuses and points the model at `get_prompt_guide`, which offers the user its creation mode options, a guided conversation or a quick one. An association pre-check comes next: when a required association is unresolved the tool answers an error and opens no form, so the model resolves it first. The form is then built from `bindAppForm(Form, Model)` and `generateAppFormSchema`, its defaults come from the prompt's `getDefaultFormState()` when a prompt class is given and otherwise from the attributes' `default`s, with the call's `prefill` laid over them, and the association options are read through the `DataLayer`. A model nested under a parent shows a parent banner.
 
-### Association Resolution
+**Edit** (`edit_model_app({ model, record_id })`). The record is read through `dataLayer.find` and its fields become the defaults; a failed read fails the call, since a blank form would invite a save over values nobody saw. The same view renders in update mode.
 
-Association fields (belongsTo selects, hasMany multiselects) are detected during `bindAppForm`, not by name heuristics in the schema generator. The binder inverts the model's API convention: for each `belongsTo` / `hasMany` entry it asks `convention.resolveAssociationFields(name, config)` which field names carry that association, then maps those names back to the association — so deployments on non-JSON-API conventions (HAL `_link` fields, nested relations) get correct field typing for free. Only when the model declares no `api.convention` does a JSON-API-shaped fallback apply: `<name>_id` for belongsTo, singularized `<name>_ids` for hasMany.
+**Submit.** A form saves directly with `create_model` or `update_model`, and a refusal from the backend (HTTP 422) comes back through that call and renders next to the offending fields. When a tool-flow extension sets the registry's `formSubmitMode` to `'collect'` (the bundled `centerOfControlExtension` does), the form stages its data with `collect_form_data`, which answers a `formDataId`; the model passes it to `get_form_data`, which finds it only for the principal that collected it; called without a `formDataId`, it lists the caller's collected forms.
 
-The schema generator marks bound fields with `association: { endpoint, labelField }` (plus `nested: { parentModel, childEndpoint }` for parent-scoped children). The app's `handleToolCall` fetches options from the API separately:
+**Find** (`find_model_app({ model, query?, filters?, columns?, page? })`). The page of records, the model's filter definitions for the popover, and the active filters. Selecting rows and sending them stores a selection ([below](#selections)). Opening a row asks the conversation to show it with `show_model_app`, on a host that takes a message from the view.
 
-```js file=examples/mcp-apps-architecture-01.js
-// In handleToolCall (server-side):
-await resolveAssociationOptions(schema.fields, dataLayer, defaults)
+**Show** (`show_model_app({ model, ids })` or a `selectionId`). The records are read in parallel through the `DataLayer`, with their associations' ids resolved to labels in one batch.
 
-// Fetches: dataLayer.dispatch('GET', 'locations') → [{ id: 1, name: 'Office' }, ...]
-// Produces: field.options = [{ value: '1', label: 'Office' }, ...]
-```
+**View selection** (`view_selection_app({ selectionId })`). An ids-mode selection renders as a table with a Remove per row; a filter-mode selection renders as filter chips with a Materialize action. Without a `selectionId` it lists the caller's live selections.
 
-```ts file=examples/mcp-apps-architecture-01.ts
-// In handleToolCall (server-side):
-await resolveAssociationOptions(schema.fields, dataLayer, defaults)
+## Assembling the apps
 
-// Fetches: dataLayer.dispatch('GET', 'locations') → [{ id: 1, name: 'Office' }, ...]
-// Produces: field.options = [{ value: '1', label: 'Office' }, ...]
-```
+`createDefaultAppRegistry` is the one place a deployer configures the default apps:
 
-`defaults` matters for the nested case: a child scoped under a parent (e.g. a `category` under a `theme`) resolves its options from `themes/<theme_id>/categories`, and the parent id comes from the defaults/prefill bag.
-
----
-
-## 5. AppRegistry
-
-The `AppRegistry` class manages app registrations on the MCP server. It bridges app definitions with the MCP protocol.
-
-### Registration Flow
-
-```
-createDefaultAppRegistry({ modelClasses, namespace, ... })
-  ↓
-Synthesizes missing form classes, then builds the seven default
-app definitions (factories return plain objects)
-  ↓
-new AppRegistry(apps, { models, headerIcon, themeOverrides, kinds, selectionStore? })
-  → holds the selection store for the life of the process
-  ↓
-Boot validation: validateRegistries over models + resolved form classes
-(explicit and synthesized) + prompt classes — validate: 'throw' | 'warn' | 'off'
-  ↓
-registry.registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews })
-  → For each app: registerAppTool(mcpServer, toolName, metadata, handler)
-  → rendersViews === false: skips app-only tools and apps with listedWithoutViews: false
-  → handler wraps handleToolCall with layer context (dataLayer, modelLayer, rendersViews, …)
-  ↓
-registry.registerResources(mcpServer)
-  → For each unique resourceUri: registerAppResource(mcpServer, ...)
-  → Resource callback returns cached HTML via getHtml(), with theme/kind injection,
-    and the app's ui policy as the content item's _meta.ui
-```
-
-Boot validation runs automatically inside `createDefaultAppRegistry` — it is the composition root that actually holds the form declarations, so it validates them itself rather than deferring to `createServer` (see [the models record](../../adr/models.md)). Declaration errors (unknown kind, form field that doesn't exist on the model, enum without values) fail at boot with a formatted report instead of surfacing as request-time errors; `validate: 'warn'` is the migration hatch, `'off'` skips.
-
-### Authentication Integration
-
-Apps declaring `needsAuth: true` receive an authenticated, search-enabled `DataLayer` — never the raw API client. The registry does not build it: `createServer` passes the `ToolRegistry`'s builder in, so apps and tools share one data layer.
-
-```js file=src/token.js
-// createServer():
-appRegistry.registerTools(mcpServer, {
-  createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
-  principal,
-  extraContext
-})
-
-// AppRegistry.registerTools(), for each call:
-if (app.needsAuth && createDataLayer) {
-  context.dataLayer = await createDataLayer()
-  context.analysisLayer = createAnalysisLayerFactory(models, context.dataLayer)
-}
-return app.handleToolCall(args, context)
-```
-
-```ts file=src/token.ts
-// createServer():
-appRegistry.registerTools(mcpServer, {
-  createDataLayer: () => toolRegistry.createDataLayer(getAccessToken),
-  principal,
-  extraContext
-})
-
-// AppRegistry.registerTools(), for each call:
-if (app.needsAuth && createDataLayer) {
-  context.dataLayer = await createDataLayer()
-  context.analysisLayer = createAnalysisLayerFactory(models, context.dataLayer)
-}
-return app.handleToolCall(args, context)
-```
-
-`ToolRegistry.createDataLayer` reads the current user's access token through `getAccessToken` (from the OAuth2 session, refreshing if needed), turns it into an API client with the `ToolRegistry`'s `createApiClient`, builds the `DataLayer` with its `dataLayer` factory or the default `ModelService` adapter (with its `ApiExtension` mixins, `namespace` and `defaultConvention`), and wraps it in `SearchEnabledDataLayer` with its `searchGroups` and `defaultShaper`. With no token, or no `createApiClient`, it throws, and the app call returns that error. The per-request `apiClient` is wrapped into the `DataLayer` and discarded — the handler context never exposes it, which is how the projection-layer rule is enforced by absence.
-
-### Resource Deduplication
-
-Multiple tools can share the same HTML resource. While `new_model_app` and `edit_model_app` now each own their own URI, deployer-authored apps can still register two tools against one bundle. The registry deduplicates by tracking registered URIs:
-
-```js file=src/registered.js
-registerResources(mcpServer) {
-  const registered = new Set()
-  for (const app of this._apps.values()) {
-    if (!app.resourceUri || registered.has(app.resourceUri)) continue
-    registered.add(app.resourceUri)
-    // ...register once
-  }
-}
-```
-
-```ts file=src/registered.ts
-registerResources(mcpServer) {
-  const registered = new Set()
-  for (const app of this._apps.values()) {
-    if (!app.resourceUri || registered.has(app.resourceUri)) continue
-    registered.add(app.resourceUri)
-    // ...register once
-  }
-}
-```
-
-Apps without a `resourceUri` (data-only tools like `workflow_panel_app_data`) are skipped here — they have a tool surface but no iframe. Each served resource passes through `injectIntoHead()`, which splices the deployment's `themeOverrides` / `headerIcon` style block and kind render hints into the bundled HTML just before `</head>`.
-
-### Model Configuration
-
-There are no per-app model maps to maintain — `createDefaultAppRegistry` is the single configuration surface, and every default app derives its eligibility from it:
-
-```js file=src/filters.js
+```js file=src/apps/registry.js
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 
-const appRegistry = createDefaultAppRegistry({
-  // Required: the models every app serves + the ui:// namespace.
-  modelClasses: { book: Book, author: Author, genre: Genre },
-  namespace: 'bookshelf',
+import { Author } from '../models/author.js'
+import { Book } from '../models/book.js'
+import { Genre } from '../models/genre.js'
+import { BookForm } from '../forms/book-form.js'
+import { BookPrompt } from '../prompts/book-prompt.js'
 
-  // Optional: per-model form classes. Models without an entry get a
-  // synthesized default form (every prompt-visible attribute, in order).
-  formClasses: { book: BookForm },
-
-  // Optional: per-model prompt classes — supply form defaults.
-  promptClasses: { book: BookPrompt },
-
-  // Optional: trim the surface.
-  exclude: ['multi-pick-model-app'],
-
-  // Forwarded to AppRegistry: headerIcon, themeOverrides, kinds.
-  // searchGroups feeds the picker's labels; data access comes from
-  // the ToolRegistry through createServer.
-
-  // Boot-validation policy: 'throw' (default) | 'warn' | 'off'.
-  validate: 'throw'
-})
-```
-
-```ts file=src/filters.ts
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-const appRegistry = createDefaultAppRegistry({
-  // Required: the models every app serves + the ui:// namespace.
-  modelClasses: { book: Book, author: Author, genre: Genre },
-  namespace: 'bookshelf',
-
-  // Optional: per-model form classes. Models without an entry get a
-  // synthesized default form (every prompt-visible attribute, in order).
-  formClasses: { book: BookForm },
-
-  // Optional: per-model prompt classes — supply form defaults.
-  promptClasses: { book: BookPrompt },
-
-  // Optional: trim the surface.
-  exclude: ['multi-pick-model-app'],
-
-  // Forwarded to AppRegistry: headerIcon, themeOverrides, kinds.
-  // searchGroups feeds the picker's labels; data access comes from
-  // the ToolRegistry through createServer.
-
-  // Boot-validation policy: 'throw' (default) | 'warn' | 'off'.
-  validate: 'throw'
-})
-```
-
-Each app then applies its own eligibility gate:
-
-| App | Eligibility gate |
-| --- | --- |
-| `new_model_app` / `edit_model_app` | Model has a form class — an explicit `formClasses` entry, or a synthesized default with at least one field. Models that would synthesize to zero fields are silently ineligible. |
-| `find_model_app` | Every model in `modelClasses`. The text `query` is honored only for models whose search config declares `query`; the Filters popover comes from `searchConfig({ filters })`. |
-| `pick_model_app` / `multi_pick_model_app` / `show_model_app` / `view_selection_app` | Every model in `modelClasses`. |
-
-> Search declarations live in the model's `extensions['search']` slice via the `searchConfig({...})` typed helper, and `getSearchConfig` (both from `@mcp-rune/mcp-rune/api-extensions/search`) is the single read site.
-
----
-
-## 6. Client-Side Architecture
-
-### App Connection Pattern
-
-All client-side apps follow the same initialization pattern:
-
-```js file=src/app.js
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-  applyHostFonts
-} from '@modelcontextprotocol/ext-apps'
-
-const app = new App({ name: 'App Name', version: '1.0.0' })
-
-app.ontoolresult = (result) => {
-  // The view's data is in structuredContent; a server that sends none puts it as JSON in content
-  const data =
-    result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
-  // Render from data (schema, records, etc.)
-}
-
-app.onhostcontextchanged = (params) => {
-  if (params?.theme) applyDocumentTheme(params.theme)
-  if (params?.styles?.variables) applyHostStyleVariables(params.styles.variables)
-  if (params?.styles?.css?.fonts) applyHostFonts(params.styles.css.fonts)
-}
-
-await app.connect()
-
-// Apply initial host context
-const ctx = app.getHostContext()
-if (ctx?.theme) applyDocumentTheme(ctx.theme)
-```
-
-```ts file=src/app.ts
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-  applyHostFonts
-} from '@modelcontextprotocol/ext-apps'
-
-const app = new App({ name: 'App Name', version: '1.0.0' })
-
-app.ontoolresult = (result) => {
-  // The view's data is in structuredContent; a server that sends none puts it as JSON in content
-  const data =
-    result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
-  // Render from data (schema, records, etc.)
-}
-
-app.onhostcontextchanged = (params) => {
-  if (params?.theme) applyDocumentTheme(params.theme)
-  if (params?.styles?.variables) applyHostStyleVariables(params.styles.variables)
-  if (params?.styles?.css?.fonts) applyHostFonts(params.styles.css.fonts)
-}
-
-await app.connect()
-
-// Apply initial host context
-const ctx = app.getHostContext()
-if (ctx?.theme) applyDocumentTheme(ctx.theme)
-```
-
-The framework centralizes this bootstrap in `src/mcp/apps/shared/app-init.ts`: `initApp(app)` wires `onerror`, `onteardown`, `ontoolcancelled`, and `onhostcontextchanged`, and `connectApp(app)` connects and then applies the initial host context (theme, style variables, fonts, safe-area insets added to the view's own gutter, container dimensions, and the locale and time zone dates are shown in), so per-app entry points don't repeat the handlers above. A cancelled call, and a host that refuses or cannot answer `ui/initialize`, each replace the loading skeleton with a line saying so; every change the host sends is applied from the whole context the App has merged.
-
-### State Management
-
-Each app maintains minimal client-side state:
-
-| App | State Variables |
-| --- | --- |
-| New/Edit model form (`shared/model-form/main.ts`) | `formSchema`, `modelName`, `formMode`, `submitMode`, `recordId`, `hiddenValues`, `parentContext` |
-| `find_model_app` | `listSchema`, `currentRecords`, `currentPage`, `currentPagination`, `modelName`, `currentQuery`, `activeFilters`, `filterDefinitions` |
-| `show_model_app` | none — renders directly from each tool result |
-| `view_selection_app` | `currentModel`, `currentSchema`, `currentRecords`, `currentFilters`, `filterDefinitions`, `currentView` (`ids` / `filter` / `summary`), `currentTotal` |
-
-### Dynamic Rendering
-
-The model form app dynamically creates HTML elements from the schema:
-
-```js file=examples/mcp-apps-architecture-06.js
-// For each field in schema.fields:
-switch (field.type) {
-  case 'text':
-    renderTextInput(field)
-  case 'textarea':
-    renderTextarea(field)
-  case 'select':
-    renderSelect(field, field.options)
-  case 'multiselect':
-    renderCheckboxList(field, field.options)
-  case 'checkbox_group':
-    renderCheckboxGroup(field, field.options)
-  // ...
-}
-```
-
-```ts file=examples/mcp-apps-architecture-06.ts
-// For each field in schema.fields:
-switch (field.type) {
-  case 'text':
-    renderTextInput(field)
-  case 'textarea':
-    renderTextarea(field)
-  case 'select':
-    renderSelect(field, field.options)
-  case 'multiselect':
-    renderCheckboxList(field, field.options)
-  case 'checkbox_group':
-    renderCheckboxGroup(field, field.options)
-  // ...
-}
-```
-
-Fields are rendered in the order of `schema.fieldsets`, group by group (`field.group`, laid out by `schema.groupLayouts`), directly in the form with no `<fieldset>` or `<legend>` wrappers.
-
-### Pagination Pattern
-
-Table-based apps (`find_model_app`, `view_selection_app`) paginate by calling their own tool:
-
-```js file=src/fetch-page.js
-async function fetchPage(page) {
-  await app.callServerTool({
-    name: 'find_model_app',
-    arguments: { model: modelName, page, ...extraArgs }
+export function buildAppRegistry() {
+  return createDefaultAppRegistry({
+    modelClasses: { book: Book, author: Author, genre: Genre },
+    namespace: 'bookshelf',
+    formClasses: { book: BookForm },
+    promptClasses: { book: BookPrompt },
+    exclude: ['multi-pick-model-app']
   })
-  // ontoolresult fires → re-renders table
 }
 ```
 
-```ts file=src/fetch-page.ts
-async function fetchPage(page) {
-  await app.callServerTool({
-    name: 'find_model_app',
-    arguments: { model: modelName, page, ...extraArgs }
+```ts file=src/apps/registry.ts
+import { createDefaultAppRegistry, type AppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+import { Author } from '../models/author.js'
+import { Book } from '../models/book.js'
+import { Genre } from '../models/genre.js'
+import { BookForm } from '../forms/book-form.js'
+import { BookPrompt } from '../prompts/book-prompt.js'
+
+export function buildAppRegistry(): AppRegistry {
+  return createDefaultAppRegistry({
+    modelClasses: { book: Book, author: Author, genre: Genre },
+    namespace: 'bookshelf',
+    formClasses: { book: BookForm },
+    promptClasses: { book: BookPrompt },
+    exclude: ['multi-pick-model-app']
   })
-  // ontoolresult fires → re-renders table
 }
 ```
 
-`find_model_app` preserves both `activeFilters` and the optional `query` across pagination calls.
+`author` and `genre` have no form class above, so the registry synthesizes theirs. Adding a model to the apps is one `modelClasses` entry, with no HTML, no tool and no build, since the views ship prebuilt in the package and a model only changes the JSON the server sends them.
+
+| Option | Meaning |
+| --- | --- |
+| `modelClasses`, `namespace` | Required: the models every app serves, and the `ui://` host |
+| `formClasses` | Per-model `BaseAppForm` subclasses ([model form customization](./model-form.md)); a model without one gets a synthesized form |
+| `promptClasses` | Per-model prompt classes; the new form, and the edit form when it is called without a `record_id`, read `getDefaultFormState()` from one, and the show view orders its fields by the prompt's `fieldGroups` |
+| `exclude` | App names to leave out, such as `'multi-pick-model-app'` |
+| `requiredScopes` | The OAuth scopes a token needs for each app, keyed by app name; a helper tool shared by several apps takes the union ([authorization](../07-auth-and-transport/oauth2-discovery.md)) |
+| `searchGroups` | The presentation half of each search group the picker offers (`label`, `description`, `typeField`, `models`); the searches themselves route through the `ToolRegistry`'s `searchGroups`, and the same object goes to both |
+| `headerIcon`, `themeOverrides`, `kinds` | Forwarded to `AppRegistry`: [theming](#theming), and kinds that render in the views ([attributes and kinds](../02-the-model/attributes-and-kinds.md)) |
+| `selectionStore` | Where selections live; an `InMemorySelectionStore` by default ([selections](#selections)) |
+| `validate` | The boot-validation policy: `'throw'` (default), `'warn'` or `'off'` |
+
+Data access has no option here. `createServer` hands every app call the `DataLayer` its `ToolRegistry` builds, so apps and tools share one data layer, and a handler's context never carries an API client.
+
+### Boot validation
+
+`createDefaultAppRegistry` runs `validateRegistries` over the models, the resolved form classes (explicit and synthesized) and the prompt classes, so an unknown kind, an `enum` without `enumValues` or a form field that is not an attribute fails at start-up with a formatted report instead of at request time ([the models record](../../adr/models.md)). `'warn'` logs the report and continues, and `'off'` skips it.
+
+## Schema generation
+
+The generators are pure functions: no API call, no side effect. They turn model and form declarations into the JSON the views render.
+
+| Generator | Input | Output | Used by |
+| --- | --- | --- | --- |
+| `generateAppFormSchema(bound)` | A `BoundAppForm` from `bindAppForm(Form, Model)` | `{ model, title, fieldsets, fields }` | New, edit |
+| `generateListSchema(Model)` | A model class | `{ model, title, endpoint, columns, searchFields }` | Find, view selection |
+| `generateDetailSchema(Model, Prompt?)` | A model class and an optional prompt | `{ model, title, endpoint, fields }` | Show |
+
+`bindAppForm` merges a form's `fields` and `fieldsets` with the model's attributes and associations once, and every later step reads the result. It finds a model's association fields by asking the model's API convention which field names carry each association, so a convention that is not JSON:API gets the right field types; a model with no declared convention falls back to `<name>_id` for a `belongsTo` and `<name>_ids` for a `hasMany`.
+
+The model is the source of truth for structure, and the backend supplies only data: association options, records, and search results.
+
+| What | Source |
+| --- | --- |
+| Field kinds, labels, enum options, validations | `Model.attributes` |
+| Which fields render, and their grouping | `AppForm.fields`, `AppForm.fieldsets` |
+| Defaults | `Prompt.getDefaultFormState()` when a prompt class is given, otherwise attribute `default`s; then the call's `prefill` |
+| Associations | `Model.associations` |
+| Filters, text search, lookup | `extensions['search']` |
+
+Association options are read when a form opens, through the caller's `DataLayer`, so they are fresh and scoped to the user; a nested child resolves its options under the parent id taken from the defaults. A failed read shows the backend's message on the field, and a field offering only the first of many records says so.
+
+### Field types
+
+`generateAppFormSchema` has no type table of its own: it calls `resolveInputType(kind, format, opts)` from the kinds registry, so a kind registered through `AppRegistry({ kinds })` slots in.
+
+| Kind (attribute `type`) | Field type | Rendered as |
+| --- | --- | --- |
+| `string`, `uuid` | `text` | `<input type="text">` |
+| `text`, `json` | `textarea` | `<textarea>` |
+| `integer`, `decimal`, `rating` | `number` | `<input type="number">`, with `min` and `max` from validation |
+| `boolean` | `checkbox` | `<input type="checkbox">` |
+| `date`, `datetime`, `time` | `date`, `datetime-local`, `time` | native inputs |
+| `email`, `url`, `color` | `email`, `url`, `color` | native inputs |
+| any kind with `enumValues` | `select` | a select; more than ten options make an editable combobox searched by typing |
+| `array` with `enumValues` | `checkbox_group` | a checkbox group |
+| `base64` | `text` | a plain input; lists and details leave `format: 'base64'` fields out |
+| a `belongsTo` field | `select` | options read at open time |
+| a `hasMany` field | `multiselect` | a checkbox list, options read at open time |
+
+An association binding overrides the kind, in `generateAppFormSchema`, and `enumValues` widens any kind to a select, in `resolveInputType`.
+
+## What a result carries
+
+An app tool's result has two channels: `content` is what the host shows the model, and `structuredContent` is what it hands the view. Every app tool whose result a view renders declares an `outputSchema` and puts the view's data in `structuredContent`, with a summary first in `content`, so the model is not handed the records, schema and options the user already sees.
+
+| Channel             | Audience  | Carries                                           |
+| ------------------- | --------- | ------------------------------------------------- |
+| `content`           | the model | the summary: a count, a status, the next step     |
+| `structuredContent` | the view  | the payload: schema, records, pagination, options |
+
+```js file=examples/mcp-apps-result.js
+return {
+  content: [{ type: 'text', text: summary }],
+  // The summary again, for a host that shows the model structuredContent in place of content
+  structuredContent: { schema, records, pagination, summary }
+}
+```
+
+```ts file=examples/mcp-apps-result.ts
+return {
+  content: [{ type: 'text', text: summary }],
+  // The summary again, for a host that shows the model structuredContent in place of content
+  structuredContent: { schema, records, pagination, summary }
+}
+```
+
+- `withSummary` adds the `summary` property to an output schema.
+- A result carries only what its view shows: a find or selection record holds its `id` and the table's columns, an edit form's defaults hold the fields it renders, an ids-mode selection holds its count and not its ids, and a form reads at most 1,000 association options (200 for one field). A find result repeats its schema and filter definitions on every page, and the find view resends its query, filters, columns and page size with every page it asks for.
+- Every error path is an `isError` result, since the SDK answers a complete result that lacks the declared structured content with its own validation error. An unresolved required association in `new_model_app` is one.
+- A view reads `structuredContent` and falls back to the JSON in the first text block, through `readToolResult` in `shared/app-init.ts`; a view of your own does the same.
+- The reverse does not hold: a host's cached copy of an earlier view cannot read a changed payload, and shows "The tool returned a result this view cannot read" until the host fetches the view again. The views are served cacheable for five minutes.
+
+The summary tells the model what the user is looking at:
+
+| App | The summary says |
+| --- | --- |
+| `find_model_app` | the record count, the filter and query, the ids |
+| `show_model_app` | the record count, the ids |
+| `view_selection_app` | how many of how many records it lists, the first 20 ids, `get_selection` for every id, and why a record could not be read |
+| `pick_model_app`, `multi_pick_model_app` | what was searched, and that the user picks in the view |
+| `new_model_app`, `edit_model_app` | that the form is open and the user submits it there |
+| `workflow_panel_app` | the workflow count |
+
+State a count and what was shown, mention what the view lets the user do, and keep to one to three sentences. `formatAppSummary`, exported from `@mcp-rune/mcp-rune/apps` with `appResponseMeta` and `extractIds`, words it for the host. Its `viewContext`, what the user can do in the view, is said as given when the host renders views, as a condition ("If the view was shown") when that is unknown, and not at all when the host renders none.
+
+## Hosts with and without views
+
+Not every host renders views. A host that does declares the Apps extension (`io.modelcontextprotocol/ui`, with the `text/html;profile=mcp-app` MIME type) in its client capabilities. The framework reads that from each request and passes it to the `createServer` callback as `client.rendersViews`; forward `client` to `createServer`, or every request is served as a host whose support is unknown.
+
+| `client.rendersViews` | Tools listed | What a result tells the model |
+| --- | --- | --- |
+| `true` | every app tool | the user can see the records, so do not repeat them; the payload of a find, show, selection or picker result is marked `transient` |
+| `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel, and `get_form_data`) | present the records it carries; nothing is `transient` |
+| absent | every app tool | the records may not have been shown: give the count and the ids |
+
+A host known not to render views is listed an app tool without its `outputSchema` and gets the payload as JSON text first in `content`, then the summary, since it has no view to hand `structuredContent` to and may not show it to the model. Its list results carry whole records unless `columns` were asked for.
+
+`transient` marks the results of the find, show, selection and picker apps; the two forms and the workflow panel answer without it.
+
+Only the list differs. A call to a tool a host was not listed is served whatever the request declares, since a host that renders views may leave the extension off a call it makes for a view; the scopes a caller holds still decide which tools exist for it.
+
+An app of your own follows the same rule through its definition and its context:
+
+- `listedWithoutViews: false` marks an app that only collects input in a view; give a host without views a data tool that reaches the same outcome.
+- `toolDescriptionWithoutViews` is the description listed to a host without views, for a tool whose `toolDescription` describes its view.
+- `outputSchema` declares the payload; the result then follows the two channels above.
+- `context.rendersViews` reaches every handler so its summary can say what the user saw.
+
+### Tool hints
+
+Every app tool is listed with a `title` (default: its `name`) and the hints of the specification. An app that changes nothing says `readOnlyHint: true`, so a host may offer it in a lower-risk permission tier, and a tool that stores, selects or collects says `readOnlyHint: false`. The registry always writes out `readOnlyHint` and, when the tool is not read-only, `destructiveHint`, each with the specification's default (`false` and `true`) where the app leaves it out, so a host never approves an unhinted app as a read. `idempotentHint` and `openWorldHint` are listed only when the app declares them.
+
+| Tools | Hints |
+| --- | --- |
+| the seven default apps and `workflow_panel_app` | read-only, idempotent, open-world; the pickers and forms write nothing themselves, since what the user picks or saves is stored by a tool they call |
+| `select_*_records` | writes, destructive (it replaces the selection its `selectionId` names), not idempotent |
+| `add_to_selection` | writes, not destructive, not idempotent |
+| `remove_from_selection`, `clear_selection` | writes, destructive, idempotent |
+| `materialize_selection` | writes, destructive, idempotent, open-world |
+| `get_selection`, `get_form_data`, `workflow_panel_app_data` | read-only, idempotent, closed-world |
+| `collect_form_data` | writes, not destructive, not idempotent |
+
+## Selections
+
+A list view lets the user check records and send them to the server, and the model reads them back for a follow-up such as a bulk action. The selection lives on the server, behind a `selectionId` handle.
+
+- **The store.** One `SelectionStore` per process, held by the `AppRegistry` and partitioned by the caller's principal: in OAuth mode the principal the request authenticated as, and one partition in token mode and over stdio. A handle that another principal presents is not found. A selection expires 30 minutes after its last write. Two bounds evict: a principal holds at most 100 selections, and storing one more drops the oldest; a store keeps at most 10,000 principals, and a write for one more drops the partition of the principal written to least recently, whose callers then find their handles expired. Two bounds refuse: one selection holds at most 10,000 ids, so a larger set is selected as a filter, and a write past it is answered as an error result with no `code`; a selection's filters name at most 64 fields and take at most 16 KiB, and a write past either is answered as an error result with `code: 'store_bound'`, naming the bound, and nothing stored ([the apps record](../../adr/apps.md)). `SELECTION_TTL_MS`, `SELECTIONS_PER_PRINCIPAL`, `IDS_PER_SELECTION`, `FILTERS_PER_SELECTION`, `FILTER_BYTES_PER_SELECTION` and `PRINCIPALS_PER_STORE` are exported from `@mcp-rune/mcp-rune/apps`. To serve one client from several nodes, implement `SelectionStore` over shared storage with the same rules and pass it as `selectionStore`.
+- **The handle** is 128 random bits, base64url, minted by the server. The select tool answers the stored selection with its `selectionId`, and the view puts that result into the model's context when the host accepts it. A model with no handle calls `get_selection` without arguments to list the caller's live selections.
+- **Modes.** `ids` is what the user checks, and `filter` is what "Select all N results" stores: the filters, not the records. `materialize_selection` reads a filter-mode selection's records page by page and rewrites it, under the same handle, as ids-mode.
+- **Strategy.** A select tool takes an optional `selectionId` and `strategy: 'replace' | 'add'`. `replace` (default) overwrites the named selection; `add` unions with an ids-mode selection and is refused with `SelectionMergeError` when either side is filter-mode, so the find view hides Send (Add) once a selection is a filter.
+
+Where a selection lives:
+
+<!-- illustration: mcp-apps-architecture#selection -->
+
+```
+┌─ View ────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ The user checks records, then sends them:                                                         │
+│   callServerTool({ name: 'select_find_records', arguments: {                                      │
+│     selectionId?, model, mode: 'ids', ids, total, strategy } })                                   │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                           ↕ MCP protocol
+┌─ MCP server ──────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ SelectionStore  one per process · partitioned by principal · keyed by selectionId                 │
+│                                                                                                   │
+│ Per-app tools     visibility: ['app']                                                             │
+│   select_find_records · select_view_records · select_autocomplete_records · select_multi_records  │
+│                                                                                                   │
+│ Shared tools     visibility: ['model']                                                            │
+│   get_selection · add_to_selection                                                                │
+│                                                                                                   │
+│ Shared tools     visibility: ['model', 'app']                                                     │
+│   remove_from_selection · clear_selection · materialize_selection                                 │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                               ↕ reads
+┌─ Model ───────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ get_selection({ selectionId })  →  the selection                                                  │
+│ get_selection()  →  the live selections                                                           │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Each view that selects has its own app-only tool: `select_find_records`, `select_view_records`, `select_autocomplete_records` and `select_multi_records`. The model-facing tools are shared, registered once whichever app registers them:
+
+| Tool | Visibility | Behavior |
+| --- | --- | --- |
+| `get_selection` | model | Reads the selection `selectionId` names, or lists the caller's live selections |
+| `add_to_selection` | model | Unions ids into an ids-mode selection, or starts one when `selectionId` is omitted |
+| `remove_from_selection` | model, app | Drops ids; removing the last id deletes the selection, and a filter-mode selection is left as it was |
+| `clear_selection` | model, app | Deletes the named selection, or all of the caller's |
+| `materialize_selection` | model, app | Turns a filter-mode selection into ids-mode |
+
+A `selectionId` the caller does not hold, because it expired, was cleared or belongs to another principal, is answered as an error result saying it was not found. `show_model_app` and `view_selection_app` take a `selectionId` too: `view_selection_app` answers a normal result whose view is `empty` and says the selection was not found, and `show_model_app` answers an error that also covers a filter-mode selection, since it shows records by id.
+
+## Columns
+
+Table views show the columns the model chose, and the model of the conversation can narrow them. The tool description of `find_model_app` and `view_selection_app` lists every column per model, and the model passes the ones the user wants as `columns`. `applyColumnSelection` resolves them in order: the explicit `columns`, then the model's `static defaultColumns`, then every inferred column.
+
+```js file=src/models/task.js
+export class Task extends BaseModel {
+  static defaultColumns = ['title', 'status', 'due_date']
+}
+```
+
+```ts file=src/models/task.ts
+export class Task extends BaseModel {
+  static defaultColumns = ['title', 'status', 'due_date']
+}
+```
+
+The inferred columns leave out `id`, an attribute with `prompt_visible: false` unless it is derived, a long text (except `description`) and a `format: 'base64'` upload.
+
+## The registry
+
+`AppRegistry` bridges app definitions and the MCP server:
+
+- `registerTools(mcpServer, { createDataLayer, principal, extraContext, rendersViews, grantedScopes })` registers each app's tool. The handler builds the call's context, and an app with `needsAuth: true` also gets a `dataLayer` and an `analysisLayer` built for the call from the session's token. It is `createServer` that passes the `ToolRegistry`'s builder in. With no token, or no `createApiClient` on the `ToolRegistry`, the call returns that error.
+- `registerResources(mcpServer)` registers each distinct `resourceUri` once, even when several tools share a view, and serves its HTML with the deployment's theme and kind render hints injected before `</head>` and the app's `ui` policy as the content item's `_meta.ui`.
+- `registerApp(app)` adds or replaces one `AppDefinition` after construction.
+- It derives each registration by view support and granted scopes, and each view's HTML, once per process.
+
+`createServer` validates the apps at start-up: two apps on the same view that declare different `ui` policies, or an app naming a search group the `ToolRegistry` does not route, fail with a `SchemaValidationError` (`validate: 'warn'` logs instead).
+
+### The app definition
+
+An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`, where each property is documented); only `name` and `description` are required. Every field, with what a deployer decides by it:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | `string` | Required. The app's name, used when its resource is registered |
+| `description` | `string` | Required. The app's description in the resource listing |
+| `title` | `string` | The tool's title in `tools/list`; default `name` ([tool hints](#tool-hints)) |
+| `toolName` | `string` | The tool a model calls; an app without one registers no tool |
+| `toolDescription` | `string` | What the tool does, read by the model |
+| `toolDescriptionWithoutViews` | `string` | The description listed to a host without views; default `toolDescription` ([above](#hosts-with-and-without-views)) |
+| `toolInputSchema` | `Record<string, unknown>` | The arguments, as a Zod raw shape; an argument the tool does not declare is refused with an error result |
+| `outputSchema` | `JsonSchema` | The payload's JSON Schema, with an object root ([what a result carries](#what-a-result-carries)) |
+| `annotations` | `{ readOnlyHint?, destructiveHint?, idempotentHint?, openWorldHint? }` | The tool hints ([above](#tool-hints)) |
+| `resourceUri` | `string` | The view's `ui://` URI, which the registry refuses unless it starts with `ui://`; omit it for a data-only tool |
+| `getHtml` | `() => string` | The view's single-file HTML |
+| `ui` | `AppResourcePolicy` | The [policy](#the-view-policy) the view declares to the host |
+| `needsAuth` | `boolean` | Gives the handler a `dataLayer` and an `analysisLayer` |
+| `requiredScopes` | `readonly string[]` | The OAuth scopes a token needs, enforced by `HttpServer` when its `scopes` option names the registry |
+| `visibility` | `AppVisibility[]` | `['model', 'app']` by default; `['app']` hides the tool from the model |
+| `listedWithoutViews` | `boolean` | `false` leaves the tool out of the list a host without views gets ([above](#hosts-with-and-without-views)) |
+| `searchGroups` | `readonly string[]` | The search groups the tool searches through `dataLayer.groupSearchNormalized` |
+| `handleToolCall` | `(args, context) => Promise<ToolResult>` | The handler |
+
+An app that spreads a bundled definition and replaces `handleToolCall` inherits its `outputSchema`, so the new handler returns that structured content or sets `outputSchema` to `undefined`; code that calls a bundled handler reads its `structuredContent`, since `content[0]` is the summary.
+
+`context` is an `AppToolContext`: `modelLayer`, `formSubmitMode`, `selectionStore`, `principal`, `rendersViews`, any `extraContext` a tool-flow extension adds (such as `formDataStore`), and, for `needsAuth` apps, `dataLayer` and `analysisLayer`. It never carries a raw API client.
+
+`getHtml` is called once for each registration of the app, on the first `resources/read` of its view, and what it returns is served to every later caller until the app is registered again. A `getHtml` that answers differently per request or per tenant has its first answer served to everyone: what varies goes in the tool result, and a view per tenant takes an `AppRegistry` per tenant. `createHtmlLoader(file)`, from `@mcp-rune/mcp-rune/apps`, reads an absolute path or a `file:` URL once, on first use, and refuses a relative one.
+
+The hand-written app, with its own HTML, is in [custom apps](../10-extensions/custom-app.md). Use the generic apps for standard CRUD, lists and details; write a custom one for a unique layout, a multi-step flow, or a non-CRUD workflow.
+
+## The views
+
+### Connection
+
+Every view follows one pattern, centralised in `src/mcp/apps/shared/app-init.ts`. `createApp` (from `apps-client.ts`, the one import of the Apps client) builds the `App` in strict mode, declares `availableDisplayModes: ['inline']`, and registers every listener before it connects. `initApp(app)` wires the error, teardown, cancel and host-context handlers, and `connectApp(app)` connects and applies the initial host context: theme, style variables, fonts, safe-area insets added to the view's own gutter, container dimensions, and the locale and time zone dates are shown in.
+
+A view's first paint is a skeleton, grey bars in a `role="status"` container, until its tool result or an error result replaces them. A cancelled call, and a host that refuses or cannot answer `ui/initialize`, replace the bars with a line saying so. After teardown the view sends the host nothing.
+
+### Behaviors a deployer meets
+
+- **A list draws the answer to the request it made last.** The find view's pages, the selection view's refreshes and the pick view's searches share one request sequence; a slow earlier answer never replaces a later one, and a failed one leaves the list as it was and says why.
+- **Done is off while a required field is empty.** The form skips a field its `visibleWhen` hides, and checks again before it sends, since a field shown again without input can slip through.
+- **A form is used by keyboard and says where it was refused.** A refused field, before sending or by the server, is `aria-invalid`, described by its message, and takes the focus. Before anything is sent a form refuses a number field's value below its `min` or above its `max` or text that is not a number, and a required field that is empty. Done keeps the focus through a save.
+- **A direct save tells the model.** The form sends "Book created in the form (id 9)." through `sendMessage` when the host's capabilities include `message`, through a model-context update when they include only `updateModelContext`, and through a log otherwise.
+- **A form keeps what the user typed** when the host delivers the same call's result again; only the fields the user left alone take the new values.
+- **Dates** follow the host's locale and time zone. A `date` shows the calendar day stored, in every zone, and a `datetime` is shown and sent in the host's zone.
+- **Opening a row** sends a `ui/message` asking the conversation to show the record with `show_model_app`, naming the model and the id as JSON, and only when the id is a plain identifier; a host that takes no message gets no Open control. The workflow panel launches a workflow the same way.
+- **Accessibility.** Views meet WCAG 2.2 AA: named controls, a polite live region for each list, targets of at least 44 by 44 points, and text colours measured against every background they sit on.
+
+### The view policy
+
+A host enforces the content security policy a view's resource declares and blocks every origin it does not name; with no policy it allows no network request and no font. The policy has four fields: `csp`, with `connectDomains`, `resourceDomains`, `frameDomains` and `baseUriDomains`, each a list of origins that is empty when omitted; `permissions`, the browser permissions the view asks for (`camera`, `microphone`, `geolocation`, `clipboardWrite`); `prefersBorder`; and `domain`. The bundled views load nothing and declare `ui: { prefersBorder: true }`, and a test fails a bundle whose markup or sources name an origin the policy does not cover. Apps that share a `resourceUri` share one view and one policy: one of them may declare `ui` for the rest, and the view takes the policy of the first app that does. `AppRegistry.getViewPolicyConflicts()` pairs the first app on a view that declares a policy with each later app on it whose policy differs. `createServer` throws a `SchemaValidationError` for those pairs under the default `validate`, logs them under `'warn'` and skips the check under `'off'`. `domain` is passed through as given, since each host sets its format. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
 
 ### Theming
 
-`src/mcp/apps/shared/base.css` ships one tokenized system, and every view stylesheet reads only its tokens. Each token resolves through the host's style variable, with the framework's palette for the host's theme as the fallback:
+`src/mcp/apps/shared/base.css` is one tokenized system, and every view stylesheet reads only its tokens. Each token reads the host's style variable and falls back to the framework's palette for the host's theme:
 
 ```css
 :where(:root) {
   --app-bg: var(--color-background-primary, #ffffff);
-  --ink: var(--color-text-primary, #16161c); /* --ink-2 … --ink-4 step down */
+  --ink: var(--color-text-primary, #16161c);
   --line: var(--color-border-tertiary, #e9e9ef);
   --ring: var(--color-ring-primary, #6b4fe6); /* the focus outline */
-  --radius-md: var(--border-radius-md, 8px);
-  --acc: #6b4fe6; /* no host variable: the accent is the framework's */
+  --acc: #6b4fe6; /* the accent: hosts pass none */
 }
 ```
 
-A view's colours, borders, focus ring, radii, border width, shadow, weights and body and title sizes come from three places, first match wins:
+A view's colours, borders, focus ring, radii, border width, shadow, weights and text sizes come from three places, first match wins:
 
-1. **The deployer**: `themeOverrides.cssVariables` writes the framework's tokens in a `:root { … }` block injected before `</head>` by `AppRegistry.injectIntoHead()`. The token blocks in `base.css` sit in `:where()`, so this block wins in either theme. `themeOverrides.css` is appended verbatim, and `headerIcon` is sugar for the `--header-icon` variable.
-2. **The host**: `applyHostStyleVariables()` writes the variables the host passes (`--color-background-primary`, `--color-text-primary`, …) on the root at `ui/initialize` and on every `ui/notifications/host-context-changed`, and each token takes the host's value.
-3. **The framework's palette** for the theme on the root: dark when `applyDocumentTheme()` sets `[data-theme='dark']`, or when the host sets no theme and `prefers-color-scheme` is dark; light otherwise.
+1. **Your `themeOverrides`**: `cssVariables` write the framework's tokens in a `:root { … }` block injected before `</head>`, `css` is appended verbatim, and `headerIcon` is sugar for `--header-icon`. The token blocks sit in `:where()`, so the override wins in either theme.
+2. **The host's style variables**, applied at start and on every host-context change.
+3. **The framework's palette** for the host's theme: dark when the host says so, or when it says nothing and the platform prefers dark.
 
-The mapping is in `base.css`, one host variable per token, and the [apps record](../../adr/apps.md) states the precedence.
-
----
-
-## 7. Build System
-
-### Vite + Single-File HTML
-
-Apps are built with Vite and `vite-plugin-singlefile`, which inlines all CSS and JavaScript into a single HTML file. This is required because MCP resources must be self-contained.
-
-This build is framework-contributor-only: deployers never run it. The built HTML ships in the npm package, and deployer-authored custom apps are bundled in the deployer's own repo with whatever tool they like (see [section 10](#10-generic-vs-custom-apps)).
-
-### Build Configuration
-
-There is no per-app config map. `src/mcp/apps/vite.config.js` builds the one view `BUILD_TARGET` names, which only the build entry below sets, and maps it directly to a sibling app directory — every app ships its iframe entry at `<app>/ui/index.html` and bundles to `dist/<app>.html`:
-
-```js file=src/configs.js
-// src/mcp/apps/vite.config.js — no per-app config map
-const target = process.env.BUILD_TARGET
-// fails fast if BUILD_TARGET is not set: the views are built through build:all-apps
-const targetRoot = path.resolve(import.meta.dirname, target, 'ui')
-// fails fast if <target>/ui/index.html does not exist
-const outFile = `${target}.html`
+```js file=examples/mcp-apps-theming.js
+const appRegistry = createDefaultAppRegistry({
+  modelClasses: { book: Book },
+  namespace: 'bookshelf',
+  // SVG data URI rendered as the h1::before glyph (sugar for --header-icon)
+  headerIcon: 'data:image/svg+xml;base64,…',
+  themeOverrides: {
+    cssVariables: { '--acc': '#0a84ff', '--acc-2': '#0a84ff' },
+    css: '.mr-banner { border-radius: 0; }' // appended verbatim
+  }
+})
 ```
 
-```ts file=src/configs.ts
-// src/mcp/apps/vite.config.js — no per-app config map
-const target = process.env.BUILD_TARGET
-// fails fast if BUILD_TARGET is not set: the views are built through build:all-apps
-const targetRoot = path.resolve(import.meta.dirname, target, 'ui')
-// fails fast if <target>/ui/index.html does not exist
-const outFile = `${target}.html`
+```ts file=examples/mcp-apps-theming.ts
+const appRegistry = createDefaultAppRegistry({
+  modelClasses: { book: Book },
+  namespace: 'bookshelf',
+  // SVG data URI rendered as the h1::before glyph (sugar for --header-icon)
+  headerIcon: 'data:image/svg+xml;base64,…',
+  themeOverrides: {
+    cssVariables: { '--acc': '#0a84ff', '--acc-2': '#0a84ff' },
+    css: '.mr-banner { border-radius: 0; }' // appended verbatim
+  }
+})
 ```
 
-Adding a new app to the build is a filesystem-only change: drop in `src/mcp/apps/<new-app>/ui/index.html` and it joins. Its name is then written in two more places, and a test holds them to the directory: `APP_VIEW_NAMES` in `src/mcp/apps/lib/app-view.ts`, and the one `appView('<new-app>')` call of its factory, which gives the factory both the bundle's loader and the `ui://` resource URI.
+An override of a token such as `--app-bg` replaces the host's colour as well as the framework's, so override only what your brand needs; the accent is the usual one.
 
-The views are TypeScript with no framework. Each `ui/index.html` names its `app.ts`, which Vite compiles as it bundles; type-checking is not the bundler's job but `npm run build:check`'s, which runs `tsc` over the views with `src/mcp/apps/tsconfig.json` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noEmit`, the DOM library and no Node types) after the server's own check. A view reads its tool result under the payload type derived from its tool's `outputSchema`, in `src/mcp/apps/app-payloads.ts`, and each handler writes its payload `satisfies` that type; the file's own doc says which parts of a result the schema states and which only an interface does.
+A font loaded from another origin through an `@font-face` in `themeOverrides.css` is blocked, since each bundled view declares no `resourceDomains`. Declare the origin on every view by re-registering each app with it added to its `ui.csp`. `registerApp` logs that it overwrites each app, which is expected here, and a host that passes its own font still wins:
 
-### Build Command
+```ts file=examples/mcp-apps-theming-font.ts
+import type { AppRegistry } from '@mcp-rune/mcp-rune/apps'
+
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry: AppRegistry): AppRegistry {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+```js file=examples/mcp-apps-theming-font.js
+export const FONT_ORIGIN = 'https://cdn.jsdelivr.net'
+
+export const fontOverrides = {
+  cssVariables: { '--font-sans': "'Inter', system-ui, sans-serif" },
+  css:
+    "@font-face { font-family: 'Inter'; font-weight: 400; src: " +
+    `url('${FONT_ORIGIN}/npm/@fontsource/inter@5.0.0/files/inter-latin-400-normal.woff2') format('woff2'); }`
+}
+
+/** Declare the font's origin on every view the registry serves. */
+export function allowFontOrigin(appRegistry) {
+  for (const toolName of appRegistry.getToolNames()) {
+    const app = appRegistry.getApp(toolName)
+    if (!app?.resourceUri || !app.ui) continue
+    const csp = app.ui.csp ?? {}
+    const resourceDomains = [...(csp.resourceDomains ?? []), FONT_ORIGIN]
+    appRegistry.registerApp({ ...app, ui: { ...app.ui, csp: { ...csp, resourceDomains } } })
+  }
+  return appRegistry
+}
+```
+
+Pass `fontOverrides` as `themeOverrides` to `createDefaultAppRegistry`, then the registry it returns to `allowFontOrigin`, before handing it to `createServer`.
+
+## Building the views (contributors)
+
+Deployers never build a view: the built HTML ships in the npm package, and a deployer's own apps are bundled in the deployer's repository with any tool. For the framework's own views:
 
 ```bash
-npm run build:all-apps
+npm run build:all-apps                       # every view
+npm run build:all-apps -- find-model-app     # only the views named
 ```
 
-This runs `src/mcp/apps/scripts/build-all.mjs`, which discovers every `src/mcp/apps/<name>/ui/index.html` and runs `BUILD_TARGET=<name> vite build -c src/mcp/apps/vite.config.js` for each (the first build cleans `dist/`, the rest run in parallel with `SKIP_CLEAN=1`). It is the one build entry. To iterate on a single bundle, name it after `--`: `npm run build:all-apps -- find-model-app` builds that view and leaves the other bundles as they are.
-
-Output goes to `src/mcp/apps/dist/<app>.html` (git-tracked); `npm run build:full` copies the bundles into the published `dist/` tree.
-
-### HTML Caching
-
-At runtime, each app factory gets its `getHtml` from `appView(name)` (`src/mcp/apps/lib/app-view.ts`), which also gives it the view's resource URI, so the two cannot name different views. The loader is `bundledViewLoader(name)` (`src/mcp/apps/lib/html-loader.ts`), which hands `createHtmlLoader` the absolute path of `dist/<name>.html`; `createHtmlLoader`, exported from `@mcp-rune/mcp-rune/apps`, takes an absolute path or a `file:` URL, refuses a relative path, since it would be read against the process's working directory, and reads the file once, on its first call:
-
-```js file=src/get-html.js
-export function createHtmlLoader(file) {
-  const htmlPath = file instanceof URL ? fileURLToPath(file) : file
-  if (!path.isAbsolute(htmlPath)) {
-    throw new Error(`createHtmlLoader: ${JSON.stringify(htmlPath)} is relative`)
-  }
-  let cached = null
-  return () => {
-    if (cached === null) cached = fs.readFileSync(htmlPath, 'utf-8')
-    return cached
-  }
-}
-
-export function bundledViewLoader(name) {
-  return createHtmlLoader(path.join(DIST_DIR, `${name}.html`))
-}
-```
-
-```ts file=src/get-html.ts
-export function createHtmlLoader(file: string | URL): () => string {
-  const htmlPath = file instanceof URL ? fileURLToPath(file) : file
-  if (!path.isAbsolute(htmlPath)) {
-    throw new Error(`createHtmlLoader: ${JSON.stringify(htmlPath)} is relative`)
-  }
-  let cached: string | null = null
-  return () => {
-    if (cached === null) cached = fs.readFileSync(htmlPath, 'utf-8')
-    return cached
-  }
-}
-
-export function bundledViewLoader(name: string): () => string {
-  return createHtmlLoader(path.join(DIST_DIR, `${name}.html`))
-}
-```
-
-The `AppRegistry` calls an app's `getHtml` once for each registration of the app, on the first `resources/read` of its view, injects the deployment's theme and kind renderers, and serves that page to every later caller until the app is registered again with `registerApp`, after which it calls it once more; a server built before that re-registration re-derives that app's view, and no other, on each read. A `getHtml` that answers differently per request or per tenant has its first answer served to everyone: what varies per request goes in the tool result the view reads, and a view per tenant takes an `AppRegistry` per tenant.
-
----
-
-## 8. File Structure
-
-<!-- illustration: mcp-apps-architecture#tree -->
-
-```
-src/mcp/apps/
-├── lib/                               # Shared server-side helpers
-│   ├── registry.ts                    # AppRegistry — tools, resources, theme/kind injection
-│   ├── create-default-registry.ts     # createDefaultAppRegistry() — 7 default apps + boot validation
-│   ├── create-model-form-app.ts       # Factory for new_model_app + edit_model_app
-│   ├── bind-app-form.ts               # bindAppForm() — form ⊕ model merge, convention-aware
-│   ├── app-form-schema.ts             # generateAppFormSchema() — pure function
-│   ├── app-form-helpers.ts            # resolveAssociationOptions(), defaults helpers
-│   ├── list-schema.ts                 # generateListSchema() — pure function
-│   ├── detail-schema.ts               # generateDetailSchema() — pure function
-│   ├── base-app-form.ts               # BaseAppForm — deployer form base class
-│   ├── synthesize-form-class.ts       # Default form when formClasses omits a model
-│   ├── app-view.ts                    # appView(name) — a view's bundle loader and resource URI
-│   ├── html-loader.ts                 # createHtmlLoader() — cached dist/<app>.html reads
-│   ├── selection-store.ts / selection-tools.ts
-│   └── …                              # validators, data stores, formatters, entities
-│
-├── new-model-app/                     # New-record form (no index.ts — built by
-│   └── ui/                            #   lib/create-model-form-app.ts)
-│       ├── index.html
-│       └── app.ts                     # Thin shim → shared/model-form/main.ts
-│
-├── edit-model-app/                    # Edit-record form (same shim pattern)
-│   └── ui/
-│
-├── find-model-app/                    # Browseable table + query + filter popover
-│   ├── index.ts                       # Server factory
-│   └── ui/
-│
-├── show-model-app/                    # Record detail cards
-│   ├── index.ts
-│   └── ui/
-│
-├── pick-model-app/                    # Type-ahead picker
-│   ├── index.ts
-│   └── ui/
-│
-├── multi-pick-model-app/              # Browse-and-select picker
-│   ├── index.ts
-│   └── ui/
-│
-├── view-selection-app/                # Inspect + manage the selection store
-│   ├── index.ts
-│   └── ui/
-│
-├── workflow-panel-app/                # Opt-in workflow launcher (panel + data tool)
-│   ├── index.ts
-│   └── ui/
-│
-├── shared/                            # Cross-app iframe code, TypeScript with no framework
-│   ├── apps-client.ts                 # The one import of the Apps client; createApp()
-│   ├── app-init.ts                    # connect + host-context bootstrap, readToolResult()
-│   ├── base.css                       # Tokenized light/dark theme
-│   ├── helpers.ts
-│   ├── kind-renderers.ts / .runtime.ts
-│   ├── filter-chips.ts / filter-popover.ts
-│   ├── selection.ts                   # Table selection + storing a selection
-│   ├── record-table.ts                # The table of find + view-selection
-│   ├── result-list.ts / .css          # The result rows of pick + multi-pick
-│   └── model-form/                    # Shared form UI consumed by new + edit
-│       ├── main.ts                    # initModelFormApp() — bulk of form code
-│       └── styles.css
-│
-├── app-payloads.ts                    # What each app result carries: schema + view type
-├── tsconfig.json                      # The views' own type-check (strict, DOM, noEmit)
-├── scripts/build-all.mjs              # The one build entry: every <app>/ui/index.html
-├── vite.config.js                     # BUILD_TARGET=<app> → dist/<app>.html
-└── dist/                              # Built single-file HTML (git-tracked)
-    ├── new-model-app.html
-    ├── edit-model-app.html
-    ├── find-model-app.html
-    ├── show-model-app.html
-    ├── pick-model-app.html
-    ├── multi-pick-model-app.html
-    ├── view-selection-app.html
-    └── workflow-panel-app.html
-```
-
----
-
-## 9. App Definition Contract
-
-Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`). Only `name` and `description` are required:
-
-| Property | Type | Required | Description |
-| --- | --- | --- | --- |
-| `name` | `string` | Yes | Human-readable app name (used when registering the resource) |
-| `description` | `string` | Yes | App description for resource listing |
-| `resourceUri` | `string` | No | MCP resource URI (e.g., `ui://bookshelf/...`); omit for data-only tools with no iframe |
-| `toolName` | `string` | No | MCP tool name (e.g., `new_model_app`); required for `registerApp` and for the tool to register |
-| `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` from the server's `ToolRegistry`, built per call from the session token |
-| `requiredScopes` | `string[]` | No | OAuth scopes a token must hold to call the tool, enforced by `HttpServer` when its `scopes` option names this registry; default none |
-| `visibility` | `AppVisibility[]` (`'model' \| 'app'`) | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM, and a host known not to render views does not see it in `tools/list`, though a call to it is still served |
-| `listedWithoutViews` | `boolean` | No | `false` for an app that exists only to collect input in a view (a picker, a form): not listed to a host known not to render views, though a call to it is still served; default listed |
-| `ui` | `AppResourcePolicy` | No | What the view declares to the host on its `resources/read` content item (`_meta.ui`): `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `prefersBorder`, `domain`. Apps sharing a `resourceUri` share one policy: start-up validation in `createServer` refuses apps on the same view that declare different `ui`, naming both apps and the view (`validate: 'warn'` logs it instead); the same `ui` on each, or `ui` on one of them only, is accepted |
-| `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
-| `toolDescription` | `string` | No | Tool description for the LLM |
-| `toolDescriptionWithoutViews` | `string` | No | The description listed to a host known not to render views, for an app whose `toolDescription` describes its view; defaults to `toolDescription` |
-| `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
-| `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
-| `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
-| `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource; called once per registry for each registration of the app, on the first read of the view, and served as it answered from then on; a server built before the app is registered again calls the earlier app's `getHtml` on each read of that view only |
-
-The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, `rendersViews` (`true`, `false`, or absent when the host did not say), and any `extraContext` contributed by extensions. It never carries a raw API client.
-
----
-
-## 10. Generic vs Custom Apps
-
-### When to Use Generic
-
-The schema-driven generic apps handle any model that has `attributes` — the form class is synthesized when you don't supply one. Adding a new model requires **zero new HTML** — just a `createDefaultAppRegistry` entry.
-
-Use generic for:
-
-- Standard CRUD model forms
-- Simple list/browse views
-- Record detail views
-- Any model with standard field types
-
-### When to Use Custom
-
-Build a custom app when:
-
-- Unique layout or multi-step wizard
-- Non-CRUD workflow (import, dashboard, visualization)
-- Conditional fields or complex interactions
-- Domain-specific rendering not covered by field types
-
-### Creating a Custom App
-
-Custom apps live in the deployer's repo, not the framework's — you bring your own bundle and register it:
-
-1. Build a **single-file HTML bundle** with your own tooling (any bundler works; everything must be inlined — MCP resources are self-contained)
-2. Define a plain `AppDefinition` object: `name`, `description`, `toolName`, `resourceUri: 'ui://bookshelf/my-app'`, `toolInputSchema`, `handleToolCall`, and a `getHtml` that returns your bundle
-3. Register it on the registry returned by `createDefaultAppRegistry`: `appRegistry.registerApp(myApp)`
-
-Framework contributors adding a default app instead drop `src/mcp/apps/<name>/ui/index.html` (plus an `index.ts` factory) into the framework repo — `npm run build:all-apps` discovers it with no vite-config changes.
-
----
-
-## 11. Search System Integration
-
-The search view app works alongside the search tool system:
-
-### Discovery Flow
-
-```
-1. LLM calls list_models
-   → Response includes filterable_search: { available: true, filter_count: N, hint }
-   → LLM now knows which models support search-backed filtering
-
-2. LLM calls get_filters_guide({ model })        [strategy category, no auth]
-   → Returns filter reference: types, enum values, date_range format, examples
-
-3. LLM calls search_records({ model, filters })   [crud category, auth required]
-   → Returns JSON results for LLM processing
-   → Usage rule hints: "call find_model_app to display visually"
-
-4. LLM calls find_model_app({ model, filters })  [app tool, auth required]
-   → Renders visual table with filter popover + chips in the host
-```
-
-### Tool Precedence
-
-- `search_records` is the **preferred** tool for models with `filterable_search`
-- `find_records` usage rules direct LLM to prefer `search_records` for filterable models
-- `find_records` remains the tool for ID lookups and simple text search on non-filterable models
-
-### How `find_model_app` routes searches
-
-`find_model_app` is the single browseable surface for every model. The handler makes one call:
-
-```ts file=src/result.ts
-const result = await dataLayer.searchNormalized(model, query, filters, { page, perPage })
-```
-
-```js file=src/result.js
-const result = await dataLayer.searchNormalized(model, query, filters, { page, perPage })
-```
-
-The `SearchEnabledDataLayer` decorator (composed by `ToolRegistry.createDataLayer`, whose data layer the apps receive) picks the right backend:
-
-| Model shape | Routing |
-| --- | --- |
-| Called with a non-empty text `query`, or declares `query` in `extensions['search']` | POST to the model's search endpoint |
-| `api.standalone === false` (nested) | Routed through search to avoid a top-level list call |
-| Plain model, no query, just filters | Plain `listNormalized` — GET on the model endpoint |
-
-The app handler never branches on model shape; the seam does it.
-
----
-
-## 12. Adding a New Model to Apps
-
-### Step 1: Model Configuration
-
-Ensure the model has `attributes`, `endpoint`, and optionally `associations`:
-
-```js file=src/project.js
-export class Project extends BaseModel {
-  static api = { endpoint: 'projects' }
-  static associations = {
-    belongsTo: { category: { rel: 'category', target_model: 'category' } }
-  }
-  static attributes = {
-    name: { type: 'string', required: true, label: 'Name' },
-    status: { type: 'enum', enumValues: ['planning', 'active'], default: 'planning' },
-    category_id: { type: 'integer', label: 'Category' }
-  }
-}
-```
-
-```ts file=src/project.ts
-export class Project extends BaseModel {
-  static api = { endpoint: 'projects' }
-  static associations = {
-    belongsTo: { category: { rel: 'category', target_model: 'category' } }
-  }
-  static attributes = {
-    name: { type: 'string', required: true, label: 'Name' },
-    status: { type: 'enum', enumValues: ['planning', 'active'], default: 'planning' },
-    category_id: { type: 'integer', label: 'Category' }
-  }
-}
-```
-
-### Step 2: Form and Prompt Configuration (Optional)
-
-Both are optional. Without a form class, the registry synthesizes one from the model's prompt-visible attributes; supply a `BaseAppForm` subclass only when you want to control which fields render and how they group. A prompt class contributes form defaults via `getDefaultFormState()` (and detail-view field ordering via `fieldGroups`):
-
-```js file=src/prompts/project-prompt.js
-import { BaseAppForm } from '@mcp-rune/mcp-rune/apps'
-import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
-
-export class ProjectForm extends BaseAppForm {
-  static fields = ['name', 'status', 'category_id']
-  static fieldsets = {
-    identity: { title: 'Project Identity', fields: ['name', 'status', 'category_id'] }
-  }
-}
-
-export class ProjectPrompt extends BasePrompt {
-  getDefaultFormState() {
-    return { name: '', status: 'planning', category_id: null }
-  }
-}
-```
-
-```ts file=src/prompts/project-prompt.ts
-import { BaseAppForm } from '@mcp-rune/mcp-rune/apps'
-import { BasePrompt } from '@mcp-rune/mcp-rune/prompts'
-
-export class ProjectForm extends BaseAppForm {
-  static fields = ['name', 'status', 'category_id']
-  static fieldsets = {
-    identity: { title: 'Project Identity', fields: ['name', 'status', 'category_id'] }
-  }
-}
-
-export class ProjectPrompt extends BasePrompt {
-  getDefaultFormState() {
-    return { name: '', status: 'planning', category_id: null }
-  }
-}
-```
-
-### Step 3: Register in App Registry
-
-One `modelClasses` entry in `createDefaultAppRegistry` is the whole registration:
-
-```js file=examples/mcp-apps-architecture-12.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-import { Project } from '../models/project.js'
-import { ProjectForm, ProjectPrompt } from '../prompts/project-prompt.js'
-
-const appRegistry = createDefaultAppRegistry({
-  modelClasses: { book: Book, project: Project }, // ← the one required entry
-  formClasses: { project: ProjectForm }, // optional — synthesized when omitted
-  promptClasses: { project: ProjectPrompt }, // optional — form defaults
-  namespace: 'bookshelf'
-})
-// find_model_app routing is derived automatically: models with filters declared
-// via `searchConfig({ filters: ... })` in their `extensions['search']` slice get
-// the Filters popover; models declaring `query` honor text search.
-```
-
-```ts file=examples/mcp-apps-architecture-12.ts
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-import { Project } from '../models/project.js'
-import { ProjectForm, ProjectPrompt } from '../prompts/project-prompt.js'
-
-const appRegistry = createDefaultAppRegistry({
-  modelClasses: { book: Book, project: Project }, // ← the one required entry
-  formClasses: { project: ProjectForm }, // optional — synthesized when omitted
-  promptClasses: { project: ProjectPrompt }, // optional — form defaults
-  namespace: 'bookshelf'
-})
-// find_model_app routing is derived automatically: models with filters declared
-// via `searchConfig({ filters: ... })` in their `extensions['search']` slice get
-// the Filters popover; models declaring `query` honor text search.
-```
-
-### Step 4: There Is No Build Step
-
-That's it — the seven generic apps ship prebuilt in the npm package, so all of them (create, update, find, detail, pickers, selection) now work with the new model. Zero new HTML. Boot validation runs inside `createDefaultAppRegistry`, so a typo'd form field, an unknown attribute kind, or an enum without values fails at server start with a formatted report — not at request time.
-
----
-
-## 13. Dependencies
-
-| Package | Purpose |
-| --- | --- |
-| `@modelcontextprotocol/ext-apps` | MCP Apps protocol: the `App` class in the views, created through `createApp` in `src/mcp/apps/shared/apps-client.ts`; the app tool and resource registration on the server, through `src/mcp/protocol/index.ts` |
-| `@modelcontextprotocol/server`, `@modelcontextprotocol/node` | Core MCP protocol (the server, its transports, the wire types), imported only through `src/mcp/protocol/index.ts` |
-| `vite` | Build tool for single-file HTML (framework build only) |
-| `vite-plugin-singlefile` | Inlines CSS/JS into single HTML (framework build only) |
-| `zod` | Input schema validation |
-
-Exact versions live in the root `package.json` — the table above tracks purpose, not pins.
-
----
-
-## 14. Design Decisions
-
-### MCP Server as Source of Truth
-
-The MCP server owns all metadata — field kinds, validations, grouping, labels, filter definitions. The backend API provides data, not structure. This keeps the MCP server decoupled from the backend's internal implementation.
-
-### Schema-Driven Rendering
-
-One generic renderer handles all model forms, lists, and details. Adding a new model requires zero UI code. This eliminates per-model maintenance burden and ensures consistent UX.
-
-### Single-File HTML Bundles
-
-MCP resources must be self-contained. Vite + singlefile plugin inlines all CSS and JS into one HTML file, so a bundled view loads nothing from the network.
-
-### A Declared Policy for Every View
-
-A host enforces the content security policy a view's resource declares and blocks every origin it does not name; without one it applies the MCP Apps default, which allows no network request and no font from anywhere. Each bundled app declares `ui: { prefersBorder: true }` and no CSP domains, since it loads nothing, and asks for a border because hosts' defaults differ. The registry serves the policy as `_meta.ui` on the `resources/read` content item, where every host reads it. A test reads each built bundle with the policy its resource declares and fails on an origin the policy does not cover among those it can read without running the view: a `link`, `script`, `img` or `iframe` origin, a CSS `url()` or `@import` in the served markup, and, in the view's sources, the address given to `fetch`, `WebSocket`, `EventSource`, `sendBeacon` or an XMLHttpRequest, a `.src` assignment, or an absolute address in a string's `url(…)` or `src="…"`. An address assembled at run time from a variable is outside what it reads, so a view declares every origin it loads from whether the test sees it or not. `domain` is passed through as given, since each host sets its format ([the apps record](../../adr/apps.md)).
-
-Fonts are inherited, never loaded: `--font-sans` and `--font-mono` in `shared/base.css` fall back to the platform's system stacks, and a host that passes its own font variables sets them on the root, so its font wins.
-
-### Lazy Association Resolution
-
-Association options (locations, tags) are fetched when the form opens, not at schema time. This ensures options are fresh, user-scoped, and the schema generator stays pure.
-
-### Unified Find Surface
-
-A single `find_model_app` handles every browseable scenario — plain list, text query, structured filter, or both — across every registered model. Routing decisions (search endpoint vs. plain list vs. nested fallback) live inside the `SearchEnabledDataLayer` decorator, not the app handler. The user always lands on the same UI with an optional `query` input and the Filters popover.
-
-### Separate Selection-Management Surface
-
-`view_selection_app` is a dedicated surface for inspecting and pruning the caller's stored selections. Picker apps (`find_model_app`, `pick_model_app`, `multi_pick_model_app`) write to the store; `view_selection_app` is the read/manage view. Keeping them separate means the selection store has one canonical visualization without overloading the picker UIs.
-
-## 15. Tool Response Pattern: UI Data vs LLM Context
-
-An MCP App tool's result has two channels ([the apps record](../../adr/apps.md)): `content` is what the host shows the model, and `structuredContent` is what it hands the view. Every app tool whose result a view renders declares an `outputSchema` and puts the view's data in `structuredContent`, with a short summary first in `content`, so the model is not handed the records, the schema and the form options the user already sees.
-
-| Channel             | Audience  | Content                                           |
-| ------------------- | --------- | ------------------------------------------------- |
-| `content`           | the model | the summary: count, status, interaction hints     |
-| `structuredContent` | the view  | the payload: schema, records, pagination, options |
-
-```js file=examples/mcp-apps-architecture-14.js
-return {
-  content: [{ type: 'text', text: summary }],
-  // The summary again, for a host that shows the model structuredContent in place of content
-  structuredContent: { schema, records, pagination, summary }
-}
-```
-
-```ts file=examples/mcp-apps-architecture-14.ts
-return {
-  content: [{ type: 'text', text: summary }],
-  // The summary again, for a host that shows the model structuredContent in place of content
-  structuredContent: { schema, records, pagination, summary }
-}
-```
-
-The `summary` is declared in the output schema by `withSummary` (`format-summary.ts`). A find result carries the schema and filter definitions once per result, so again on every page the view fetches, and the view sends the columns it was opened with on each of those calls.
-
-A view reads `structuredContent`, and the JSON in the first text block when there is none, as a stored conversation or a server older than this shape sends it; the bundled views do both through `readToolResult` in `shared/app-init.ts`. The reverse does not hold: a host's cached copy of an earlier view cannot read a new result until the host fetches the view again.
-
-```js file=src/data.js
-const data =
-  result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
-```
-
-```ts file=src/data.ts
-const data =
-  result.structuredContent ?? JSON.parse(result.content.find((c) => c.type === 'text').text)
-```
-
-A host known not to render views has no view to hand `structuredContent` to, and may not show it to the model: the registry lists it each such tool without its `outputSchema`, and returns the payload as JSON text first in `content`, then the summary, so the model reads the records itself, whole unless `columns` were asked for. A host that renders views, or whose support is unknown, gets the two channels, with records narrowed to the columns the view shows.
-
-Every error path of an app tool returns `isError: true`: the SDK checks a complete result against the declared `outputSchema`, and answers one without the structured content it declares with its own validation error, not the app's reason.
-
-### The workflow panel
-
-`workflow_panel_app` returns its workflows in `structuredContent`, so the panel renders its cards from the result the host hands it, with no call back to the server. Its data tool, `workflow_panel_app_data` (`visibility: ['app']`), stays for one release: a host that cached the earlier view calls it at connect time, and the panel calls it when a result carries no workflows.
-
-```js file=examples/mcp-apps-architecture-16.js
-const panelApp = {
-  toolName: 'workflow_panel_app',
-  resourceUri: `ui://${namespace}/workflow-panel-app`,
-  outputSchema: { type: 'object', properties: { workflows: { type: 'array' } } },
-  handleToolCall() {
-    return Promise.resolve({
-      content: [
-        { type: 'text', text: `Workflow panel displayed with ${workflows.length} workflows.` }
-      ],
-      structuredContent: { workflows }
-    })
-  },
-  getHtml
-}
-```
-
-```ts file=examples/mcp-apps-architecture-16.ts
-const panelApp = {
-  toolName: 'workflow_panel_app',
-  resourceUri: `ui://${namespace}/workflow-panel-app`,
-  outputSchema: { type: 'object', properties: { workflows: { type: 'array' } } },
-  handleToolCall() {
-    return Promise.resolve({
-      content: [
-        { type: 'text', text: `Workflow panel displayed with ${workflows.length} workflows.` }
-      ],
-      structuredContent: { workflows }
-    })
-  },
-  getHtml
-}
-```
-
-### Summary Block Guidelines
-
-- State the count or summary of what was displayed
-- Word it for what the host renders: `formatAppSummary` (exported from `@mcp-rune/mcp-rune/apps`) takes the handler context's `rendersViews` and tells the model the user can see the records only when it is `true`, to present them when it is `false`, and that they may not have been shown when it is absent ([the apps record](../../adr/apps.md))
-- Include "Do not repeat or summarize the data" only where the host renders views, to prevent the LLM from echoing JSON
-- Mention interactive capabilities (selection, card clicks, pagination)
-- Keep to 1-3 sentences — the goal is minimal LLM context overhead
-
-### What each app tells the model
-
-| App | `content`, for a host that renders views or may |
-| --- | --- |
-| `find_model_app` | record count, filter and query summary, the ids |
-| `show_model_app` | record count and the ids |
-| `view_selection_app` | how many of how many records it lists, the first 20 ids, `get_selection` for every id, and why any record could not be read |
-| `pick_model_app` / `multi_pick_model_app` | what was searched, and that the user picks in the view |
-| `new_model_app` / `edit_model_app` | that the form is open and the user submits it there |
-| `workflow_panel_app` | the workflow count |
+- **Single-file HTML.** Vite with `vite-plugin-singlefile` inlines every script and stylesheet, since a resource is self-contained. Each view is `src/mcp/apps/<app>/ui/index.html`, which names its TypeScript entry, and builds to `dist/<app>.html`; `build:all-apps` discovers every one, and `vite.config.js` builds the one view `BUILD_TARGET` names.
+- **TypeScript, no framework.** The views and `src/mcp/apps/shared/` build their DOM by hand and are type-checked by `npm run build:check` with the views' own `src/mcp/apps/tsconfig.json` (`strict`, the DOM library, no Node types).
+- **One name.** An app's name is its view's directory. `APP_VIEW_NAMES` in `lib/app-view.ts` is the union, and a factory names its view once, `appView('find-model-app')`, to get both the bundle's loader and the `ui://` URI; a test holds the directories, factories and union to one another.
+- **One payload type.** `src/mcp/apps/app-payloads.ts` holds each tool's `outputSchema` and derives the type its view reads from it; a handler writes its payload `satisfies` that type.
+- **A bundle budget.** Each bundle stays within 275 kB, and a test fails one over it.
+
+## Related
+
+- [Model form customization](./model-form.md) tunes which fields a form renders and how they group.
+- [Custom apps](../10-extensions/custom-app.md) writes an app with its own HTML.
+- [The apps record](../../adr/apps.md) states the decisions behind the views and the results.
