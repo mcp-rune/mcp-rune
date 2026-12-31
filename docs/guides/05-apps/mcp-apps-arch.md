@@ -66,8 +66,8 @@ A view's calls are restricted by the tool's visibility and by nothing else. A to
 | Show | `show_model_app` | `…/show-model-app` | Read-only detail cards; every model |
 | New | `new_model_app` | `…/new-model-app` | A create form; every model with a form class |
 | Edit | `edit_model_app` | `…/edit-model-app` | An edit form; every model with a form class |
-| Pick | `pick_model_app` | `…/pick-model-app` | A type-ahead picker, for one model or a cross-model search group; every model with a lookup |
-| Multi-pick | `multi_pick_model_app` | `…/multi-pick-model-app` | Browse and select from a model's records; every model that declares lookup fields and can be listed without a parent |
+| Pick | `pick_model_app` | `…/pick-model-app` | A type-ahead picker, for one model or a cross-model search group; every model with a lookup it can search, as below |
+| Multi-pick | `multi_pick_model_app` | `…/multi-pick-model-app` | Browse and select from a model's records; every model with lookup fields that can be listed without a parent |
 | View selection | `view_selection_app` | `…/view-selection-app` | Inspect and prune the caller's stored selections; every model |
 
 `createDefaultAppRegistry` builds these seven, and `namespace` is the host part of every `ui://` URI. The eighth app, `workflow_panel_app`, is not a default: `createWorkflowPanelApp({ workflows, namespace })` returns the panel, which shows a deployer's workflows as cards that launch `suggest_workflow`, and its app-only data tool `workflow_panel_app_data`, which answers a panel view that reads its workflows from the tool.
@@ -76,7 +76,7 @@ Each app offers only the models it can serve, and a model it cannot serve is abs
 
 - **A form class** is an explicit `formClasses` entry, or the form the registry synthesizes from a model's attributes (every attribute without `prompt_visible: false`, in declaration order). A model that would synthesize to no field has no form.
 - **Listable without a parent.** A model with `api.standalone: false` is read under a parent record. Find and multi-pick leave it out unless it declares a collection endpoint or a text search of its own, since neither tool takes a parent.
-- **A lookup** is a `lookup` in the model's search configuration with `fields` and either an `endpoint` or a text search that takes the text. The picker offers a model only when it has one; multi-pick needs only the fields, since it lists the records rather than searching them.
+- **A lookup** is a `lookup` in the model's search configuration. `pick_model_app` offers a model whose lookup has `fields` and either an `endpoint` or a text search (`query.endpoint` or `query.group`) to search them with. `multi_pick_model_app` offers a model whose lookup has `fields` and that can be listed without a parent, since it lists the records rather than searching them.
 
 A model's search is declared in its `extensions['search']` slice with the typed `searchConfig({ filters, query, lookup })` helper, and `getSearchConfig`, `hasTextSearch`, `hasLookup` and `isListableAlone` read it, all from `@mcp-rune/mcp-rune/api-extensions/search`.
 
@@ -156,7 +156,7 @@ export function buildAppRegistry(): AppRegistry {
 | --- | --- |
 | `modelClasses`, `namespace` | Required: the models every app serves, and the `ui://` host |
 | `formClasses` | Per-model `BaseAppForm` subclasses ([model form customization](./model-form.md)); a model without one gets a synthesized form |
-| `promptClasses` | Per-model prompt classes; the new form reads `getDefaultFormState()` from one, and the show view orders its fields by the prompt's `fieldGroups` |
+| `promptClasses` | Per-model prompt classes; the new form, and the edit form when it is called without a `record_id`, read `getDefaultFormState()` from one, and the show view orders its fields by the prompt's `fieldGroups` |
 | `exclude` | App names to leave out, such as `'multi-pick-model-app'` |
 | `requiredScopes` | The OAuth scopes a token needs for each app, keyed by app name; a helper tool shared by several apps takes the union ([authorization](../07-auth-and-transport/oauth2-discovery.md)) |
 | `searchGroups` | The presentation half of each search group the picker offers (`label`, `description`, `typeField`, `models`); the searches themselves route through the `ToolRegistry`'s `searchGroups`, and the same object goes to both |
@@ -264,13 +264,13 @@ Not every host renders views. A host that does declares the Apps extension (`io.
 
 | `client.rendersViews` | Tools listed | What a result tells the model |
 | --- | --- | --- |
-| `true` | every app tool | the user can see the records, so do not repeat them; the payload of a record view is marked `transient` |
+| `true` | every app tool | the user can see the records, so do not repeat them; the payload of a find, show, selection or picker result is marked `transient` |
 | `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel, and `get_form_data`) | present the records it carries; nothing is `transient` |
 | absent | every app tool | the records may not have been shown: give the count and the ids |
 
 A host known not to render views is listed an app tool without its `outputSchema` and gets the payload as JSON text first in `content`, then the summary, since it has no view to hand `structuredContent` to and may not show it to the model. Its list results carry whole records unless `columns` were asked for.
 
-`transient` marks the record views only; the two forms answer without it.
+`transient` marks the results of the find, show, selection and picker apps; the two forms and the workflow panel answer without it.
 
 Only the list differs. A call to a tool a host was not listed is served whatever the request declares, since a host that renders views may leave the extension off a call it makes for a view; the scopes a caller holds still decide which tools exist for it.
 
@@ -377,7 +377,7 @@ A view's first paint is a skeleton, grey bars in a `role="status"` container, un
 
 - **A list draws the answer to the request it made last.** The find view's pages, the selection view's refreshes and the pick view's searches share one request sequence; a slow earlier answer never replaces a later one, and a failed one leaves the list as it was and says why.
 - **Done is off while a required field is empty.** The form skips a field its `visibleWhen` hides, and checks again before it sends, since a field shown again without input can slip through.
-- **A form is used by keyboard and says where it was refused.** A refused field, before sending or by the server, is `aria-invalid`, described by its message, and takes the focus. Before anything is sent a form refuses only what the model declared of a number field: a value below `min` or above `max`, or text that is not a number. Done keeps the focus through a save.
+- **A form is used by keyboard and says where it was refused.** A refused field, before sending or by the server, is `aria-invalid`, described by its message, and takes the focus. Before anything is sent a form refuses a number field's value below its `min` or above its `max` or text that is not a number, and a required field that is empty. Done keeps the focus through a save.
 - **A direct save tells the model.** The form sends "Book created in the form (id 9)." through `sendMessage` when the host's capabilities include `message`, through a model-context update when they include only `updateModelContext`, and through a log otherwise.
 - **A form keeps what the user typed** when the host delivers the same call's result again; only the fields the user left alone take the new values.
 - **Dates** follow the host's locale and time zone. A `date` shows the calendar day stored, in every zone, and a `datetime` is shown and sent in the host's zone.
@@ -386,7 +386,7 @@ A view's first paint is a skeleton, grey bars in a `role="status"` container, un
 
 ### The view policy
 
-A host enforces the content security policy a view's resource declares and blocks every origin it does not name; with no policy it allows no network request and no font. The policy has four fields: `csp`, with `connectDomains`, `resourceDomains`, `frameDomains` and `baseUriDomains`, each a list of origins that is empty when omitted; `permissions`, the browser permissions the view asks for (`camera`, `microphone`, `geolocation`, `clipboardWrite`); `prefersBorder`; and `domain`. The bundled views load nothing and declare `ui: { prefersBorder: true }`, and a test fails a bundle whose markup or sources name an origin the policy does not cover. Apps that share a `resourceUri` share one view and one policy: one of them may declare `ui` for the rest, and the view takes the policy of the first app that does. `AppRegistry.getViewPolicyConflicts()` lists each pair of apps on one view that declare different policies, which is what `createServer` refuses at start-up. `domain` is passed through as given, since each host sets its format. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
+A host enforces the content security policy a view's resource declares and blocks every origin it does not name; with no policy it allows no network request and no font. The policy has four fields: `csp`, with `connectDomains`, `resourceDomains`, `frameDomains` and `baseUriDomains`, each a list of origins that is empty when omitted; `permissions`, the browser permissions the view asks for (`camera`, `microphone`, `geolocation`, `clipboardWrite`); `prefersBorder`; and `domain`. The bundled views load nothing and declare `ui: { prefersBorder: true }`, and a test fails a bundle whose markup or sources name an origin the policy does not cover. Apps that share a `resourceUri` share one view and one policy: one of them may declare `ui` for the rest, and the view takes the policy of the first app that does. `AppRegistry.getViewPolicyConflicts()` pairs the first app on a view that declares a policy with each later app on it whose policy differs. `createServer` throws a `SchemaValidationError` for those pairs under the default `validate`, logs them under `'warn'` and skips the check under `'off'`. `domain` is passed through as given, since each host sets its format. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
 
 ### Theming
 
