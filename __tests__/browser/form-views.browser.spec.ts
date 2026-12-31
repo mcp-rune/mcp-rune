@@ -2,8 +2,9 @@
  * The form views by keyboard, in a real engine: the searchable select a
  * form draws for a long list of options, found by its roles (`combobox` and
  * its `listbox`); a submit refused on a field, which takes the person to the
- * field; and the forms checked by axe with nothing left for a person to
- * judge. What the view does for each result is in the happy-dom suite
+ * field; a decimal sent as typed; Done keeping the focus after a save and
+ * after a refusal that names no field; and the forms checked by axe with
+ * nothing left for a person to judge. What the view does for each result is in the happy-dom suite
  * (`__tests__/lib/mcp/apps/views/model-form.spec.ts`).
  */
 
