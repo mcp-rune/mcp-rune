@@ -20,13 +20,14 @@ The data flow of one page:
 ├──────────────────────────┤    ├──────────────────────────┤    ├──────────────────────────┤
 │ Page of N records        │    │ Numeric fields:          │    │ numeric_outliers[]       │
 │ N < 4: insufficient_data │    │   mean, stddev           │    │   {field, id,            │
-│                          │    │   flag |z| > 2           │    │    value, z}             │
-│ e.g. pages column:       │    │                          │    │                          │
-│ 312, 285, 2854,          │ ─▶ │ String / boolean         │ ─▶ │ rare_values[]            │
-│ 401, 268, …              │    │ (2 to 20 distinct):      │    │   {field, value,         │
-│                          │    │   flag rate < 5%         │    │    count, rate}          │
+│ fields: first record     │    │   flag |z| > 2           │    │    value, z}             │
 │                          │    │                          │    │                          │
-│                          │    │ each list: top 5         │    │                          │
+│ e.g. pages, N = 10:      │ ─▶ │ String / boolean         │ ─▶ │ rare_values[]            │
+│ 312, 285, 401, 268,      │    │ (2 to 20 distinct):      │    │   {field, value,         │
+│ 297, 330, 275, 290,      │    │   flag rate < 5%         │    │    count, rate}          │
+│ 305, 2854                │    │                          │    │                          │
+│ mean 561.7, σ 764.9      │    │ each list: top 5         │    │                          │
+│ 2854 → z = 3.00          │    │                          │    │                          │
 └──────────────────────────┘    └──────────────────────────┘    └──────────────────────────┘
 ```
 
@@ -41,14 +42,14 @@ Each list is capped at 5 entries.
 
 ```json
 {
-  "finding": "Page 7/100 of book records (50 records). Numeric outliers (|z|>2): pages=2854 (id=2147) z=3.41. Rare values (<5%): status=\"archived\" 1/50 (2%).",
+  "finding": "Page 7/100 of book records (50 records). Numeric outliers (|z|>2): pages=2854 (id=2147) z=6.81. Rare values (<5%): status=\"archived\" 1/50 (2%).",
   "metadata": {
     "page": 7,
     "model": "book",
     "record_count": 50,
     "z_threshold": 2,
     "rare_value_rate": 0.05,
-    "numeric_outliers": [{ "field": "pages", "id": "2147", "value": 2854, "z": 3.41 }],
+    "numeric_outliers": [{ "field": "pages", "id": "2147", "value": 2854, "z": 6.81 }],
     "rare_values": [{ "field": "status", "value": "archived", "count": 1, "rate": 0.02 }]
   }
 }

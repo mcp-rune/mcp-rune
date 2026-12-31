@@ -4,7 +4,7 @@
 // decision from the fields a definition sets to what the registry does
 // with it, and the directory anatomy tree.
 
-import { colors, text, rect, line, arrowDown, svg, colorizeTree } from '../illus.mjs'
+import { colors, text, rect, line, dot, arrowDown, svg, colorizeTree } from '../illus.mjs'
 
 // Build the "What does the definition set?" decision figure. A question
 // pill fans out into four columns: the fields the definition sets, then
@@ -19,20 +19,20 @@ function buildDecideFigure() {
     'whose tool is registered and whose view is served. toolName and ' +
     'handleToolCall without resourceUri: a tool with no view. No toolName: ' +
     'the app is dropped, skipped by the registry constructor and refused by ' +
-    'registerApp. toolName and resourceUri without handleToolCall: the view ' +
+    'registerApp. toolName, resourceUri and getHtml without handleToolCall: the view ' +
     'is served and the tool is not registered.'
 
   const columns = [
     {
       centreX: 125,
-      sets: ['toolName + handleToolCall', '+ resourceUri + getHtml'],
+      sets: ['toolName, handleToolCall,', 'resourceUri, getHtml'],
       name: 'Interactive widget',
       does: ['tool is registered', 'view is served'],
       accent: colors.accent
     },
     {
       centreX: 335,
-      sets: ['toolName + handleToolCall', 'no resourceUri'],
+      sets: ['toolName, handleToolCall', 'no resourceUri'],
       name: 'Tool, no view',
       does: ['tool is registered', 'no view is served'],
       accent: colors.amber
@@ -46,7 +46,7 @@ function buildDecideFigure() {
     },
     {
       centreX: 755,
-      sets: ['toolName + resourceUri', 'no handleToolCall'],
+      sets: ['toolName, resourceUri,', 'getHtml; no handleToolCall'],
       name: 'View, no tool',
       does: ['view is served', 'tool is not registered'],
       accent: colors.teal
@@ -74,13 +74,7 @@ function buildDecideFigure() {
     strokeWidth: 1.4
   })
   for (const column of columns) {
-    body += line(column.centreX, 100, column.centreX, 120, {
-      stroke: colors.lineMid,
-      strokeWidth: 1.4
-    })
-    body +=
-      `<path d="M${column.centreX - 4} 116 L${column.centreX} 124 ` +
-      `L${column.centreX + 4} 116 Z" fill="${column.accent}"></path>`
+    body += arrowDown(column.centreX, 100, 122, { color: column.accent })
   }
 
   for (const column of columns) {
@@ -115,7 +109,7 @@ function buildDecideFigure() {
     })
     let rowY = cardY + 64
     for (const outcome of column.does) {
-      body += `<circle cx="${cardX + 20}" cy="${rowY - 3}" r="2.5" fill="${column.accent}"></circle>`
+      body += dot(cardX + 20, rowY - 3, 2.5, column.accent)
       body += text(cardX + 32, rowY, outcome, { size: 11.5, fill: colors.inkSoft })
       rowY += 22
     }

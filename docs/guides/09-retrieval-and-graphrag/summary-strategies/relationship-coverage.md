@@ -21,11 +21,12 @@ The data flow of one page:
 │ Records + edges      │    │ Per edge_type:       │    │ edge_types[name]     │
 │ from the persisted   │    │   unique src_ids     │    │   coverage_pct       │
 │ ingested_edges       │    │   coverage_pct =     │    │   mean_degree        │
-│                      │ ─▶ │     unique / records │ ─▶ │   max_degree         │
-│ belongsTo:author     │    │   mean degree        │    │   target_models{}    │
-│ belongsTo:genre      │    │   max degree         │    │   gap_ids[]          │
-│ hasMany:tags         │    │   target dist.       │    │    (first 10 page    │
-│                      │    │   first 10 gaps      │    │     ids, no edge)    │
+│                      │    │    round(100 ×       │    │   max_degree         │
+│ belongsTo:author     │ ─▶ │    unique / records) │ ─▶ │   target_models{}    │
+│ belongsTo:genre      │    │   mean degree        │    │   gap_ids[]          │
+│                      │    │   max degree         │    │    (first 10 page    │
+│ requires: edges      │    │   target dist.       │    │     ids, no edge)    │
+│                      │    │   first 10 gaps      │    │                      │
 └──────────────────────┘    └──────────────────────┘    └──────────────────────┘
 ```
 

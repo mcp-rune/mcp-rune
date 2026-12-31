@@ -86,6 +86,11 @@ export function rect(x, y, width, height, options = {}) {
   )
 }
 
+// A filled dot — used as a bullet or a panel marker.
+export function dot(cx, cy, radius, fill) {
+  return `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${fill}"></circle>`
+}
+
 // A line segment — used for connectors and dividers.
 //   options: { stroke, strokeWidth, dash }
 export function line(x1, y1, x2, y2, options = {}) {
