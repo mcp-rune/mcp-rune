@@ -3,15 +3,16 @@
  * `modelLayer(name).writeRefusal(attributes)`, which the tools that write
  * attributes ask before they send anything.
  *
- * Today that is a link a view would refuse to follow: a value of an
- * attribute of the `url` kind (resolved as `getKind` resolves it, so
- * `{ type: 'string', format: 'url' }` and a deployer's `url:<format>`
+ * A value of an attribute of the `url` kind (resolved as `getKind` resolves
+ * it, so `{ type: 'string', format: 'url' }` and a deployer's `url:<format>`
  * narrowing count) that parses as an absolute URL, as a browser parses it,
  * whose scheme is not one of `URL_ATTRIBUTE_SCHEMES` (http, https). A value
  * that is not an absolute URL (`example.com/a`, `/uploads/cover.png`) is
  * written as before, and the view shows it as text. Only the attributes the
- * write supplies are checked. `validate_form` keeps the kind's own, stricter
- * `validate`.
+ * write supplies are checked. `validate_form` runs the kind's own `validate`,
+ * which for `type: 'url'` and `format: 'url'` refuses the same schemes and
+ * also a value that is not an absolute URL, and for a deployer's narrowing is
+ * whatever that kind declares.
  */
 
 import '#src/mcp/models/kinds/index.js'

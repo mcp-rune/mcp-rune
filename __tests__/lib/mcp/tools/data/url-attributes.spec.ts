@@ -105,7 +105,9 @@ describe('a write of a url attribute', () => {
     const { create, dataLayer } = setUp()
     for (const attributes of [
       { name: 'X', photo: 'javascript:alert(1)' },
-      { name: 'X', homepage: 'javascript:alert(1)' }
+      { name: 'X', homepage: 'javascript:alert(1)' },
+      { name: 'X', photo: 'mailto:a@b.c' },
+      { name: 'X', homepage: 'mailto:a@b.c' }
     ]) {
       const result = await create.execute({ model: 'author', attributes })
       expect(result.isError, JSON.stringify(attributes)).toBe(true)
@@ -176,13 +178,16 @@ describe('a write of a url attribute', () => {
       action: 'create',
       records: [
         { name: 'X', website: 'javascript:alert(1)' },
-        { name: 'Y', website: 'https://y.example' }
+        { name: 'Y', website: 'https://y.example' },
+        { name: 'Z', website: 'mailto:z@example.com' }
       ]
     })
     const { results } = JSON.parse(text(created))
     expect(results[0]).toMatchObject({ status: 'validation_error' })
     expect(results[0].errors[0]).toMatch(/website must be an http or https URL/)
     expect(results[1]).toMatchObject({ status: 'created' })
+    expect(results[2]).toMatchObject({ status: 'validation_error' })
+    expect(results[2].errors[0]).toMatch(/website must be an http or https URL/)
     expect(dispatch).toHaveBeenCalledTimes(1)
 
     const uniform = await bulk.execute({
@@ -196,9 +201,15 @@ describe('a write of a url attribute', () => {
     const perRecord = await bulk.execute({
       model: 'author',
       action: 'update',
-      records: [{ record_id: '7', website: 'vbscript:x' }]
+      records: [
+        { record_id: '7', website: 'vbscript:x' },
+        { record_id: '7', website: 'mailto:a@b.c' }
+      ]
     })
-    expect(JSON.parse(text(perRecord)).results[0]).toMatchObject({ status: 'validation_error' })
+    expect(JSON.parse(text(perRecord)).results.map((r: { status: string }) => r.status)).toEqual([
+      'validation_error',
+      'validation_error'
+    ])
     expect(dispatch).toHaveBeenCalledTimes(1)
   })
 })
