@@ -149,7 +149,7 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
       // launch would name it in what the panel sends as the user.
       const launchable = isPlainIdentifier(workflow.name)
       const card = document.createElement('div')
-      card.className = 'mr-wf-card'
+      card.className = launchable ? 'mr-wf-card launches' : 'mr-wf-card'
       const top = document.createElement(launchable ? 'button' : 'div')
       top.className = 'mr-wf-top'
       if (launchable) {
