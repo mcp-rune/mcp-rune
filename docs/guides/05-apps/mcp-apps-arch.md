@@ -698,29 +698,45 @@ Output goes to `src/mcp/apps/dist/<app>.html` (git-tracked); `npm run build:full
 
 ### HTML Caching
 
-At runtime, each app factory gets its `getHtml` from `appView(name)` (`src/mcp/apps/lib/app-view.ts`), which also gives it the view's resource URI, so the two cannot name different views. The loader is `createHtmlLoader(appName)` (`src/mcp/apps/lib/html-loader.ts`), which reads `dist/<appName>.html` once from disk and caches it:
+At runtime, each app factory gets its `getHtml` from `appView(name)` (`src/mcp/apps/lib/app-view.ts`), which also gives it the view's resource URI, so the two cannot name different views. The loader is `bundledViewLoader(name)` (`src/mcp/apps/lib/html-loader.ts`), which hands `createHtmlLoader` the absolute path of `dist/<name>.html`; `createHtmlLoader`, exported from `@mcp-rune/mcp-rune/apps`, takes an absolute path or a `file:` URL, refuses a relative path, since it would be read against the process's working directory, and reads the file once, on its first call:
 
 ```js file=src/get-html.js
-export function createHtmlLoader(appName) {
-  const htmlPath = path.join(DIST_DIR, `${appName}.html`)
+export function createHtmlLoader(file) {
+  const htmlPath = file instanceof URL ? fileURLToPath(file) : file
+  if (!path.isAbsolute(htmlPath)) {
+    throw new Error(`createHtmlLoader: ${JSON.stringify(htmlPath)} is relative`)
+  }
   let cached = null
   return () => {
-    if (!cached) cached = fs.readFileSync(htmlPath, 'utf-8')
+    if (cached === null) cached = fs.readFileSync(htmlPath, 'utf-8')
     return cached
   }
+}
+
+export function bundledViewLoader(name) {
+  return createHtmlLoader(path.join(DIST_DIR, `${name}.html`))
 }
 ```
 
 ```ts file=src/get-html.ts
-export function createHtmlLoader(appName: string): () => string {
-  const htmlPath = path.join(DIST_DIR, `${appName}.html`)
+export function createHtmlLoader(file: string | URL): () => string {
+  const htmlPath = file instanceof URL ? fileURLToPath(file) : file
+  if (!path.isAbsolute(htmlPath)) {
+    throw new Error(`createHtmlLoader: ${JSON.stringify(htmlPath)} is relative`)
+  }
   let cached: string | null = null
   return () => {
-    if (!cached) cached = fs.readFileSync(htmlPath, 'utf-8')
+    if (cached === null) cached = fs.readFileSync(htmlPath, 'utf-8')
     return cached
   }
 }
+
+export function bundledViewLoader(name: string): () => string {
+  return createHtmlLoader(path.join(DIST_DIR, `${name}.html`))
+}
 ```
+
+The `AppRegistry` calls an app's `getHtml` once, on the first `resources/read` of its view, injects the deployment's theme and kind renderers, and serves that page to every later caller until the app is registered again with `registerApp`. A `getHtml` that answers differently per request or per tenant has its first answer served to everyone: what varies per request goes in the tool result the view reads, and a view per tenant takes an `AppRegistry` per tenant.
 
 ---
 
@@ -821,8 +837,8 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `toolName` | `string` | No | MCP tool name (e.g., `new_model_app`); required for `registerApp` and for the tool to register |
 | `needsAuth` | `boolean` | No | When true, the handler context gains `dataLayer` + `analysisLayer` from the server's `ToolRegistry`, built per call from the session token |
 | `requiredScopes` | `string[]` | No | OAuth scopes a token must hold to call the tool, enforced by `HttpServer` when its `scopes` option names this registry; default none |
-| `visibility` | `string[]` | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM, and from a host known not to render views it is not registered at all |
-| `listedWithoutViews` | `boolean` | No | `false` for an app that exists only to collect input in a view (a picker, a form): not registered for a host known not to render views; default listed |
+| `visibility` | `AppVisibility[]` (`'model' \| 'app'`) | No | `_meta.ui.visibility`; defaults to `['model', 'app']` — `['app']` hides the tool from the LLM, and a host known not to render views is not listed it in `tools/list`, though a call to it is still served |
+| `listedWithoutViews` | `boolean` | No | `false` for an app that exists only to collect input in a view (a picker, a form): not listed to a host known not to render views, though a call to it is still served; default listed |
 | `ui` | `AppResourcePolicy` | No | What the view declares to the host on its `resources/read` content item (`_meta.ui`): `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `prefersBorder`, `domain`. Apps sharing a `resourceUri` share one policy: start-up validation in `createServer` refuses apps on the same view that declare different `ui`, naming both apps and the view (`validate: 'warn'` logs it instead); the same `ui` on each, or `ui` on one of them only, is accepted |
 | `searchGroups` | `string[]` | No | Names of the search groups the tool searches through `dataLayer.groupSearchNormalized`; start-up validation in `createServer` refuses a configuration whose `ToolRegistry` `searchGroups` does not route each one, naming the group |
 | `toolDescription` | `string` | No | Tool description for the LLM |
@@ -830,7 +846,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
 | `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
-| `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource |
+| `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource; called once per registry, on the first read of the view, and served as it answered from then on |
 
 The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, `rendersViews` (`true`, `false`, or absent when the host did not say), and any `extraContext` contributed by extensions. It never carries a raw API client.
 
