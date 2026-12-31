@@ -181,7 +181,7 @@ The storage backend is therefore called a `DomainAdapter` (see `src/mcp/domain/a
 
 If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. The interfaces are designed to grow; the projection layer is designed to stay narrow.
 
-[`AGENTS.md`](../../../AGENTS.md) at the repo root is the canonical source for these rules and lists every forbidden import.
+[`AGENTS.md`](../../../AGENTS.md) at the repo root states these rules and names the guard that holds each; the forbidden imports are the patterns in `eslint.config.js`.
 
 ## When each layer is `undefined`
 
