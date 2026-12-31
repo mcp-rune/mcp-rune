@@ -21,13 +21,16 @@ The data flow of one page:
 │            INPUT            │    │          ALGORITHM          │    │           OUTPUT            │
 ├─────────────────────────────┤    ├─────────────────────────────┤    ├─────────────────────────────┤
 │ Records on the page         │    │ for each rule scoping       │    │ rules[name]                 │
-│ + DomainRegistry rules      │    │ the model:                  │    │ passed / failed             │
-│                             │    │                             │    │ severity                    │
-│ BUSINESSRULE · scope=[book] │ ─▶ │ iterate records             │ ─▶ │ description                 │
-│ completed-books-need-rating │    │ rule.evaluate()             │    │ failed_ids[]                │
-│   severity: warning         │    │ tally pass / fail           │    │   (cap 10)                  │
-│ books-need-author           │    │ collect first 10 ids        │    │ example_messages[]          │
-│   severity: error           │    │ keep 3 distinct msgs        │    │   (cap 3)                   │
+│ + input.domainRegistry      │    │ the model:                  │    │ passed / failed             │
+│   .rules.getRulesForModel   │    │                             │    │ severity                    │
+│                             │    │ iterate records             │    │ description                 │
+│ scope includes [book]       │    │ rule.evaluate()             │    │ failed_ids[]                │
+│ completed-books-need-rating │ ─▶ │ tally pass / fail           │ ─▶ │   (cap 10)                  │
+│   severity: warning         │    │ collect first 10 ids        │    │ example_messages[]          │
+│ books-need-author           │    │ keep 3 distinct msgs        │    │   (cap 3)                   │
+│   severity: error           │    │                             │    │                             │
+│                             │    │                             │    │                             │
+│ requires: domainRegistry    │    │                             │    │                             │
 └─────────────────────────────┘    └─────────────────────────────┘    └─────────────────────────────┘
 ```
 

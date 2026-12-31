@@ -15,19 +15,19 @@ The data flow of one page:
 <!-- illustration: summary-strategies#distribution -->
 
 ```
-┌───────────────────────┐    ┌───────────────────────┐    ┌───────────────────────┐
-│         INPUT         │    │       ALGORITHM       │    │        OUTPUT         │
-├───────────────────────┤    ├───────────────────────┤    ├───────────────────────┤
-│ First record's        │    │ By value type:        │    │ distributions         │
-│ fields, then          │    │ string/bool/null →    │    │   {field: counts}     │
-│ scan all records:     │    │   distinct ≤ 20,      │    │ numericStats          │
-│                       │    │   and ≤ ½ × records   │    │   min/max/avg/        │
-│ status (string)       │ ─▶ │ number → stats        │ ─▶ │   median/count        │
-│ rating (number)       │    │ ISO date → range      │    │ dateRanges            │
-│ created_at (ISO date) │    │ else → skipped        │    │   earliest/latest/    │
-│ title (many values)   │    │                       │    │   count               │
-│                       │    │                       │    │ top 5 in finding      │
-└───────────────────────┘    └───────────────────────┘    └───────────────────────┘
+┌─────────────────────────┐    ┌─────────────────────────┐    ┌─────────────────────────┐
+│          INPUT          │    │        ALGORITHM        │    │         OUTPUT          │
+├─────────────────────────┤    ├─────────────────────────┤    ├─────────────────────────┤
+│ First record's          │    │ Per field type:         │    │ distributions           │
+│ fields, then            │    │ string/bool/null →      │    │   {field: counts}       │
+│ scan all records:       │    │   counts if ≤ 20        │    │ numericStats            │
+│                         │    │   distinct, ≤ ½ records │    │   min/max/avg/          │
+│ status (string)         │ ─▶ │ number → stats          │ ─▶ │   median/count          │
+│ pages (number)          │    │ ISO-date string →       │    │ dateRanges              │
+│ created_at (ISO date)   │    │   range (and counts)    │    │   earliest/latest/      │
+│ title (many values)     │    │ else → skipped          │    │   count                 │
+│                         │    │                         │    │ top 5 in finding        │
+└─────────────────────────┘    └─────────────────────────┘    └─────────────────────────┘
 ```
 
 The field lists come from the first record on the page, and `id` is always skipped.

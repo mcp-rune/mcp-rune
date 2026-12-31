@@ -8,7 +8,7 @@
 // threshold and cap in a descriptor is in the strategy's source file
 // under `src/mcp/analysis-layer/summary-strategies/`.
 
-import { colors, text, svg } from '../illus.mjs'
+import { colors, text, rect, line, dot, arrowRight, svg } from '../illus.mjs'
 
 // ---- typography tables for the three-panel template -------------------
 // Each line of a panel column is tagged with a single letter that picks
@@ -41,80 +41,91 @@ function escapeXml(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-// One labelled panel column (INPUT, ALGORITHM, or OUTPUT). Each `lines`
-// entry is a `tag:text` string; an empty string or one starting with `S`
-// is a spacer row.
-function renderPanel(x, label, dotFill, labelFill, lines) {
-  // Panel body: rounded rect, header strip, divider, dot, caps label.
-  let painted =
-    `<rect x="${x}" y="52" width="248" height="304" rx="10" ` +
-    `fill="${colors.panel}" stroke="${colors.panelStroke}"></rect>` +
-    `<path d="M${x} 62a10 10 0 0 1 10-10h228a10 10 0 0 1 10 10v28H${x}z" ` +
-    `fill="${colors.panelHead}"></path>` +
-    `<line x1="${x}" y1="90" x2="${x + 248}" y2="90" ` +
-    `stroke="${colors.panelStroke}"></line>` +
-    `<circle cx="${x + 18}" cy="76" r="4" fill="${dotFill}"></circle>` +
-    `<text x="${x + 32}" y="80" font-size="11.5" letter-spacing="0.14em" ` +
-    `fill="${labelFill}">${escapeXml(label)}</text>`
+// ---- the three-panel geometry -------------------------------------------
+// Three panels of one width share the canvas, with equal gaps between them
+// for the arrows. The panels are as tall as the tallest descriptor needs.
+const CANVAS_WIDTH = 900
+const CANVAS_MARGIN = 28
+const PANEL_WIDTH = 248
+const PANEL_TOP = 52
+const HEADER_HEIGHT = 38
+const FIRST_BASELINE = 118
+const LINE_STEP = 18.5
+const SPACER_STEP = 11
+const PANEL_BOTTOM_MARGIN = 24
+const GAP = (CANVAS_WIDTH - 2 * CANVAS_MARGIN - 3 * PANEL_WIDTH) / 2
+const PANEL_X = [0, 1, 2].map((i) => CANVAS_MARGIN + i * (PANEL_WIDTH + GAP))
 
-  // Stack the body lines below the header. Empty strings (and lines
-  // tagged `S` for "space") advance the cursor without painting.
-  let cursorY = 118
+// The baseline of the last text line of a column. An empty string or one
+// starting with `S` is a spacer row.
+function lastBaseline(lines) {
+  let cursorY = FIRST_BASELINE
+  let last = FIRST_BASELINE
   for (const ln of lines) {
     if (ln === '' || ln[0] === 'S') {
-      cursorY += 11
+      cursorY += SPACER_STEP
+      continue
+    }
+    last = cursorY
+    cursorY += LINE_STEP
+  }
+  return last
+}
+
+// One labelled panel column (INPUT, ALGORITHM, or OUTPUT). Each `lines`
+// entry is a `tag:text` string.
+function renderPanel(x, height, label, dotFill, labelFill, lines) {
+  // Panel body, header strip (rounded top, square bottom), divider, dot, caps label.
+  let painted = rect(x, PANEL_TOP, PANEL_WIDTH, height, {
+    radius: 10,
+    fill: colors.panel,
+    stroke: colors.panelStroke
+  })
+  painted += rect(x, PANEL_TOP, PANEL_WIDTH, HEADER_HEIGHT, { radius: 10, fill: colors.panelHead })
+  painted += rect(x, PANEL_TOP + 24, PANEL_WIDTH, HEADER_HEIGHT - 24, { fill: colors.panelHead })
+  painted += line(x, PANEL_TOP + HEADER_HEIGHT, x + PANEL_WIDTH, PANEL_TOP + HEADER_HEIGHT, {
+    stroke: colors.panelStroke
+  })
+  painted += dot(x + 18, 76, 4, dotFill)
+  painted += text(x + 32, 80, label, { size: 11.5, letterSpacing: '0.14em', fill: labelFill })
+
+  let cursorY = FIRST_BASELINE
+  for (const ln of lines) {
+    if (ln === '' || ln[0] === 'S') {
+      cursorY += SPACER_STEP
       continue
     }
     const tag = ln[0]
-    const body = ln.slice(2)
-    painted +=
-      `<text x="${x + 20}" y="${cursorY}" font-size="${LINE_SIZE[tag]}" ` +
-      `fill="${LINE_FILL[tag]}" xml:space="preserve">${escapeXml(body)}</text>`
-    cursorY += 18.5
+    painted += text(x + 20, cursorY, ln.slice(2), { size: LINE_SIZE[tag], fill: LINE_FILL[tag] })
+    cursorY += LINE_STEP
   }
   return painted
 }
 
-// Shared three-panel diagram: INPUT → ALGORITHM → OUTPUT. `IN`, `ALG`
-// and `OUT` are line arrays as described above.
-function diagram(title, requires, IN, ALG, OUT) {
-  const width = 900
-  const height = 384
-  const altText = `${title} strategy dataflow: INPUT to ALGORITHM to OUTPUT.`
+// Shared three-panel diagram: INPUT → ALGORITHM → OUTPUT.
+function diagram(strategy, panelHeight) {
+  const { title, alt, IN, ALG, OUT } = strategy
+  const height = PANEL_TOP + panelHeight + CANVAS_MARGIN
+  const arrowY = PANEL_TOP + panelHeight / 2
+  const gapInset = 6
 
   let body = ''
-
-  // Right-aligned "requires:" caption sits to the right of the standard
-  // svg() caption. svg() adds its own captionLeft; we add captionRight
-  // via the options below.
-  body += renderPanel(28, 'INPUT', colors.inkDim, colors.inkMuted, IN)
-
-  // INPUT → ALGORITHM arrow.
-  body +=
-    `<g transform="translate(288,204)">` +
-    `<line x1="0" y1="0" x2="30" y2="0" ` +
-    `stroke="${colors.accentDeep}" stroke-width="2"></line>` +
-    `<path d="M28 -6 L41 0 L28 6 Z" fill="${colors.accent}"></path>` +
-    `</g>`
-
-  body += renderPanel(332, 'ALGORITHM', colors.accent, colors.accentSoft, ALG)
-
-  // ALGORITHM → OUTPUT arrow.
-  body +=
-    `<g transform="translate(592,204)">` +
-    `<line x1="0" y1="0" x2="30" y2="0" ` +
-    `stroke="${colors.tealDeep}" stroke-width="2"></line>` +
-    `<path d="M28 -6 L41 0 L28 6 Z" fill="${colors.teal}"></path>` +
-    `</g>`
-
-  body += renderPanel(624, 'OUTPUT', colors.teal, colors.teal, OUT)
-
-  const rendered = svg(width, height, title.toUpperCase() + ' · STRATEGY DATAFLOW', body, {
-    alt: altText,
-    captionRight: requires
+  body += renderPanel(PANEL_X[0], panelHeight, 'INPUT', colors.inkDim, colors.inkMuted, IN)
+  body += arrowRight(PANEL_X[0] + PANEL_WIDTH + gapInset, arrowY, PANEL_X[1] - gapInset - 2, {
+    color: colors.accent,
+    lineColor: colors.accentDeep
   })
+  body += renderPanel(PANEL_X[1], panelHeight, 'ALGORITHM', colors.accent, colors.accentSoft, ALG)
+  body += arrowRight(PANEL_X[1] + PANEL_WIDTH + gapInset, arrowY, PANEL_X[2] - gapInset - 2, {
+    color: colors.teal,
+    lineColor: colors.tealDeep
+  })
+  body += renderPanel(PANEL_X[2], panelHeight, 'OUTPUT', colors.teal, colors.teal, OUT)
 
-  return { svg: rendered, alt: altText }
+  const rendered = svg(CANVAS_WIDTH, height, title.toUpperCase() + ' · STRATEGY DATAFLOW', body, {
+    alt
+  })
+  return { svg: rendered, alt }
 }
 
 // ---- the nine strategy descriptors -----------------------------------
@@ -122,16 +133,23 @@ const strategies = [
   {
     slug: 'rule-violation',
     title: 'rule-violation',
-    req: 'requires: domainRegistry',
+    alt:
+      'rule-violation: the records on the page and the rules the domain registry returns for the ' +
+      'model go in; the algorithm evaluates every rule against every record and tallies passes ' +
+      'and failures; the output is, per rule, the passed and failed counts, severity, ' +
+      'description, up to 10 failed ids and up to 3 example messages.',
     IN: [
       'H:Records on the page',
-      'M:+ DomainRegistry rules',
+      'M:+ input.domainRegistry',
+      'M:  .rules.getRulesForModel',
       'S',
-      'D:BUSINESSRULE · scope=[book]',
+      'D:scope includes [book]',
       'W:completed-books-need-rating',
       'W:  severity: warning',
       'R:books-need-author',
-      'R:  severity: error'
+      'R:  severity: error',
+      'S',
+      'D:requires: domainRegistry'
     ],
     ALG: [
       'M:for each rule scoping',
@@ -157,14 +175,22 @@ const strategies = [
   {
     slug: 'anomaly',
     title: 'anomaly',
-    req: 'insufficient_data below 4 records',
+    alt:
+      'anomaly: a page of records goes in, and with fewer than 4 records the output is only ' +
+      'insufficient_data; the algorithm flags numeric values whose z-score is above 2 and string ' +
+      'or boolean values with 2 to 20 distinct values that make up less than 5% of the page; ' +
+      'the output is the lists numeric_outliers and rare_values, each capped at 5.',
     IN: [
       'H:Page of N records',
       'M:N < 4: insufficient_data',
+      'M:fields: first record',
       'S',
-      'M:e.g. pages column:',
-      'B:312, 285, 2854,',
-      'B:401, 268, …'
+      'M:e.g. pages, N = 10:',
+      'B:312, 285, 401, 268,',
+      'B:297, 330, 275, 290,',
+      'B:305, 2854',
+      'D:mean 561.7, σ 764.9',
+      'D:2854 → z = 3.00'
     ],
     ALG: [
       'H:Numeric fields:',
@@ -190,7 +216,11 @@ const strategies = [
   {
     slug: 'coverage',
     title: 'coverage',
-    req: 'all records · all fields',
+    alt:
+      'coverage: all records and every field they carry go in; for each field the algorithm ' +
+      'counts the values that are null, undefined or an empty string and divides by the number ' +
+      'of records; the output is present, missing and missing_rate per field, and the list of ' +
+      'sparse fields with a rate of 0.5 or more, worst first.',
     IN: [
       'H:All records, all',
       'H:fields:',
@@ -224,24 +254,29 @@ const strategies = [
   {
     slug: 'distribution',
     title: 'distribution',
-    req: 'scans all records',
+    alt:
+      'distribution: the records of a page go in, with the fields taken from the first record; ' +
+      'the algorithm counts values of string, boolean and null fields with few distinct values, ' +
+      'computes statistics for number fields and a range for ISO-date strings; the output is ' +
+      'distributions, numericStats and dateRanges, and the finding shows the top 5 values.',
     IN: [
       "H:First record's",
       'H:fields, then',
       'H:scan all records:',
       'S',
       'B:status (string)',
-      'B:rating (number)',
+      'B:pages (number)',
       'B:created_at (ISO date)',
       'B:title (many values)'
     ],
     ALG: [
-      'H:By value type:',
+      'H:Per field type:',
       'B:string/bool/null →',
-      'A:  distinct ≤ 20,',
-      'A:  and ≤ ½ × records',
+      'A:  counts if ≤ 20',
+      'A:  distinct, ≤ ½ records',
       'B:number → stats',
-      'B:ISO date → range',
+      'B:ISO-date string →',
+      'A:  range (and counts)',
       'M:else → skipped'
     ],
     OUT: [
@@ -259,24 +294,27 @@ const strategies = [
   {
     slug: 'entity-extraction',
     title: 'entity-extraction',
-    req: 'scans *_id scalars',
+    alt:
+      'entity-extraction: the records of a page go in, and every key other than id that ends in ' +
+      '_id is a field to tally; the algorithm skips null and missing values, counts each value as ' +
+      'text, sorts by count and takes the top 5; the output is, per field, total_refs, ' +
+      'unique_refs and the top entries with id and count.',
     IN: [
-      'H:Records with *_id',
-      'H:scalar fields',
-      'M:(not ‘id’):',
+      'H:Records with keys',
+      'H:ending in _id',
+      'M:(other than ‘id’):',
       'S',
       'B:author_id: a-3',
       'B:author_id: a-7',
-      'B:genre_id:  g-sw',
-      'B:genre_id:  g-arch'
+      'B:genre_id:  g-software',
+      'B:genre_id:  g-architecture'
     ],
     ALG: [
-      'H:For each *_id',
-      'H:field (excluding',
-      'M:‘id’ itself):',
+      'H:For each such key',
+      'M:(union over records):',
       'S',
       'A:skip null / missing',
-      'A:count per value',
+      'A:count per String(value)',
       'A:sort descending',
       'A:take top 5'
     ],
@@ -293,7 +331,11 @@ const strategies = [
   {
     slug: 'temporal',
     title: 'temporal',
-    req: 'ISO-date fields of the first record',
+    alt:
+      'temporal: the ISO-date fields of the first record, with their values across the page, go ' +
+      'in; the algorithm picks day, week or month buckets from the span in days, counts the ' +
+      'records per bucket and counts the empty buckets inside the span; the output is, per ' +
+      'field, bucket, earliest, latest, span_days, per_bucket and empty_buckets.',
     IN: [
       'H:ISO-date fields of',
       'H:the first record:',
@@ -324,7 +366,11 @@ const strategies = [
   {
     slug: 'semantic-cluster',
     title: 'semantic-cluster',
-    req: 'requires: embeddings',
+    alt:
+      'semantic-cluster: records with their embeddings go in, and at least k of them must be ' +
+      'embedded; the algorithm takes the first k embedded records as anchors and assigns every ' +
+      'embedded record to the anchor with the smallest cosine distance; the output is clusters ' +
+      'keyed cluster_N, each with size, mean_distance, a representative id and hint, and member_ids.',
     IN: [
       'H:Records +',
       'H:embeddings',
@@ -333,7 +379,9 @@ const strategies = [
       'B:rec1: [embedding]',
       'B:rec2: [embedding]',
       'B:…',
-      'M:needs ≥ k embedded'
+      'M:needs ≥ k embedded',
+      'S',
+      'D:requires: embeddings'
     ],
     ALG: [
       'H:Pick first k',
@@ -353,21 +401,32 @@ const strategies = [
       'B:  mean_distance',
       'B:  representative_',
       'B:    id + hint',
-      'M:    (title/name)',
+      'M:    (title, name',
+      'M:     or subject)',
       'B:  member_ids[]'
     ]
   },
   {
     slug: 'concept-touch',
     title: 'concept-touch',
-    req: 'requires: edges + domainRegistry',
+    alt:
+      'concept-touch: the records of a page, their edges and the concepts the domain registry ' +
+      'returns for the model go in; for each concept the algorithm takes the concept models other ' +
+      'than the current one as targets and counts the records with at least one edge into a ' +
+      'target; the output is, per concept, touched and total, target_models, touched_by_target ' +
+      'and up to 10 missing_ids.',
     IN: [
       'H:Records + edges +',
-      'H:DomainRegistry',
+      'H:input.domainRegistry',
+      'M:  .knowledge',
+      'M:  .getConceptsForModel',
       'S',
       'M:Concept "catalogue"',
       'B:  = [book, author,',
-      'B:      genre]'
+      'B:      genre]',
+      'S',
+      'D:requires: edges,',
+      'D:  domainRegistry'
     ],
     ALG: [
       'H:For each concept',
@@ -393,7 +452,12 @@ const strategies = [
   {
     slug: 'relationship-coverage',
     title: 'relationship-coverage',
-    req: 'requires: edges',
+    alt:
+      'relationship-coverage: the records of a page and their edges from the persisted ' +
+      'ingested_edges table go in; for each edge type the algorithm counts the records with an ' +
+      'edge, computes coverage as a rounded percentage of the page, the mean and maximum degree ' +
+      'and the target models, and lists the first 10 records without an edge; the output is ' +
+      'edge_types with those fields.',
     IN: [
       'H:Records + edges',
       'H:from the persisted',
@@ -401,13 +465,15 @@ const strategies = [
       'S',
       'B:belongsTo:author',
       'B:belongsTo:genre',
-      'B:hasMany:tags'
+      'S',
+      'D:requires: edges'
     ],
     ALG: [
       'H:Per edge_type:',
       'B:  unique src_ids',
       'B:  coverage_pct =',
-      'B:    unique / records',
+      'B:   round(100 ×',
+      'B:   unique / records)',
       'A:  mean degree',
       'A:  max degree',
       'A:  target dist.',
@@ -522,18 +588,17 @@ function buildFamiliesFigure() {
   return { svg: rendered, alt: altText }
 }
 
-// Build one figure per strategy, exported by slug. The slug-keyed map
-// below holds all nine — the spread at the bottom re-exports each as
-// a top-level named export.
+// Build one figure per strategy, exported by slug. The panels share one
+// height: that of the tallest descriptor.
+const panelHeight =
+  Math.max(
+    ...strategies.flatMap((strategy) => [strategy.IN, strategy.ALG, strategy.OUT].map(lastBaseline))
+  ) +
+  PANEL_BOTTOM_MARGIN -
+  PANEL_TOP
 const strategyFigures = {}
 for (const strategy of strategies) {
-  strategyFigures[strategy.slug] = diagram(
-    strategy.title,
-    strategy.req,
-    strategy.IN,
-    strategy.ALG,
-    strategy.OUT
-  )
+  strategyFigures[strategy.slug] = diagram(strategy, panelHeight)
 }
 
 // The family-split overview.
