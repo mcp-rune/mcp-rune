@@ -1,8 +1,8 @@
 # The three layers
 
-Chapter 3 ended with a Prompt that knows how to read a Model. This chapter — the foundation for everything in Tools and Apps — answers the next question: _what does the code that actually runs see at runtime?_ The answer is **three peer interfaces**, injected per request, that every Tool, App, Prompt, and `ApiExtension` consumes.
+Chapter 3 ended with a Prompt that knows how to read a Model. This chapter — the foundation for everything in Tools and Apps — answers the next question: _what does the code that actually runs see at runtime?_ The answer is **three peer interfaces**, injected per request, that every Tool and App receives and that the lint guard holds Prompts and `ApiExtension`s to as well.
 
-You will never write a tool that imports `ApiClient` directly, or `resolveDerivedFields`, or `extractEdgesFromRecord`. The eslint config forbids it. What you write instead is `this.dataLayer.find(...)`, `this.modelLayer('book').resolveDerivedFields(...)`, `this.analysisLayer('book').extractEdges(...)`. The three layers are how your tool reaches the rest of the framework.
+You will never write a tool that imports `resolveDerivedFields` or `extractEdgesFromRecord`: the eslint config forbids it. Importing `ApiClient` is kept out by review, as [the lint guard](#the-lint-guard) says. What you write instead is `this.dataLayer.find(...)`, `this.modelLayer('book').resolveDerivedFields(...)`, `this.analysisLayer('book').extractEdges(...)`. The three layers are how your tool reaches the rest of the framework.
 
 ## The shape
 
@@ -43,7 +43,7 @@ export interface ToolDependencies {
 
 ```
               ┌──────────────────────────┐
-              │  Tool / App / Prompt     │  (projection layer — what you write)
+              │  Tool / App              │  (projection layer — what you write)
               └────┬──────────┬────────┬─┘
                    │          │        │
        this.dataLayer  this.modelLayer  this.analysisLayer
@@ -182,7 +182,7 @@ Projection code (`src/mcp/apps`, `src/mcp/tools`, `src/mcp/prompts` and `src/mcp
 
 If a method you need is missing from one of the three interfaces, the rule is **extend the interface** rather than reach past it. A new helper file is open to import until its pattern is added to the guard, and `__tests__/lint/layer-guard.spec.ts` keeps the blocks from going inert.
 
-The same table orders the whole source tree. Every folder of `src` belongs to a layer in `LAYERS` (foundation, runtime, vocabulary, the three layers, projection, server, entry), imports only from its own layer and those below it, and `__tests__/lint/import-direction.spec.ts` fails an upward import or a cycle. [`AGENTS.md`](../../../AGENTS.md) states the rules and names the guard that holds each.
+A second table, `LAYERS`, orders the whole source tree. Every folder of `src` belongs to a layer in it (foundation, runtime, vocabulary, the three layers, projection, server, entry), imports only from its own layer and those below it, and `__tests__/lint/import-direction.spec.ts` fails an upward import or a cycle. [`AGENTS.md`](../../../AGENTS.md) states the rules and names the guard that holds each.
 
 ## When each layer is `undefined`
 

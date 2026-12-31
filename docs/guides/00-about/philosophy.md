@@ -35,7 +35,7 @@ Projection-layer code never imports the underlying helpers directly, and a lint 
 
 ## Definition vs consumption
 
-The folder layout reflects a deliberate split: **what a thing IS** (`src/mcp/models/`, the declaration files of `src/mcp/prompts/`) lives apart from **what consumes it** (`model-layer/`, `data-layer/`, `analysis-layer/`, the prompt registry and validator), so helpers that read a model never land beside its declaration. [Definition vs consumption](../02-the-model/definition-vs-consumption.md) walks the rule, and the same table that enforces it orders the whole source tree by layer.
+The folder layout reflects a deliberate split: **what a thing IS** (`src/mcp/models/`, the declaration files of `src/mcp/prompts/`) lives apart from **what consumes it** (`model-layer/`, `data-layer/`, `analysis-layer/`, the prompt registry and validator), so helpers that read a model never land beside its declaration. [Definition vs consumption](../02-the-model/definition-vs-consumption.md) walks the rule, and a second table in the lint config, `LAYERS`, orders the whole source tree by layer.
 
 ## Design principles
 
@@ -44,7 +44,7 @@ The framework is held to seven invariants. They are the test you can apply to an
 - **Model is the single source of truth** — model declarations drive tools, prompts, forms, and docs. Change the model, everything downstream re-derives.
 - **Convention over configuration** — sensible defaults, override when needed. The default path should always be the short path.
 - **Polymorphic tools** — [nine bundled tools](../04-tools/polymorphic-tools.md#the-bundled-nine) serve all models, keeping LLM context clean. Adding the eleventh model does not add a tenth tool.
-- **Declarative auth** — tools declare static booleans (`requiresAuth`, `requiresVectorStorage`, `requiresDomainRegistry`, `requiresPromptRegistry`) and the registry wires auth and services from them. You never wire auth imperatively per tool call.
+- **Declarative auth** — tools declare static booleans (`requiresAuth`, `requiresVectorStorage`, `requiresAnalysisStorage`, `requiresDomainRegistry`, `requiresPromptRegistry`) and the registry wires auth and services from them. You never wire auth imperatively per tool call.
 - **API-agnostic** — pluggable `DataLayer`, conventions, and search request shapers for any REST backend. The framework knows nothing about your wire format until you tell it.
 - **Layer discipline** — projection-layer code consumes `DataLayer`, `ModelLayer`, `AnalysisLayer` only. Concrete adapters and internal helpers stay behind the interface, and [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) makes this a build error.
 - **Pure framework** — zero domain knowledge; your server adds the domain. mcp-rune ships no built-in business concepts.
