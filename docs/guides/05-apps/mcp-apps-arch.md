@@ -17,6 +17,8 @@ An app is two MCP primitives that name each other:
 
 The tool declares its view in `_meta.ui.resourceUri`. When the model calls it, the host reads the resource, renders the single-file HTML in an iframe, and delivers the tool's input and result to the view.
 
+<!-- illustration: mcp-apps-architecture#layered -->
+
 ```
 ┌─ MCP host ───────────────────────────────────────────┐
 │                                                       │
@@ -303,6 +305,42 @@ A list view lets the user check records and send them to the server, and the mod
 - **The handle** is 128 random bits, base64url, minted by the server. The select tool answers the stored selection with its `selectionId`, and the view puts that result into the model's context when the host accepts it. A model with no handle calls `get_selection` without arguments to list the caller's live selections.
 - **Modes.** `ids` is what the user checks, and `filter` is what "Select all N results" stores: the filters, not the records. `materialize_selection` reads a filter-mode selection's records page by page and rewrites it, under the same handle, as ids-mode.
 - **Strategy.** A select tool takes an optional `selectionId` and `strategy: 'replace' | 'add'`. `replace` (default) overwrites the named selection; `add` unions with an ids-mode selection and is refused with `SelectionMergeError` when either side is filter-mode, so the find view hides Send (Add) once a selection is a filter.
+
+Where a selection lives:
+
+<!-- illustration: mcp-apps-architecture#selection -->
+
+```
+┌─ View ──────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                         │
+│ The user checks records, then sends them:                                               │
+│   callServerTool('select_find_records', {                                               │
+│     selectionId?, model, mode: 'ids', ids, total, strategy })                           │
+│                                                                                         │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+                                       ↕ MCP protocol
+┌─ MCP server ────────────────────────────────────────────────────────────────────────────┐
+│                                                                                         │
+│ SelectionStore  one per process · partitioned by principal · keyed by selectionId       │
+│                                                                                         │
+│ Per-app tools     visibility: ['app']                                                   │
+│   select_find_records · select_view_records ·                                           │
+│   select_autocomplete_records · select_multi_records                                    │
+│                                                                                         │
+│ Shared tools     visibility: ['model']                                                  │
+│   get_selection · add_to_selection                                                      │
+│ Shared tools     visibility: ['model', 'app']                                           │
+│   remove_from_selection · clear_selection · materialize_selection                       │
+│                                                                                         │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+                                          ↕ reads
+┌─ Model ─────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                         │
+│ get_selection({ selectionId })  →  the selection                                        │
+│ get_selection()  →  the live selections                                                 │
+│                                                                                         │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Each view that selects has its own app-only tool: `select_find_records`, `select_view_records`, `select_autocomplete_records` and `select_multi_records`. The model-facing tools are shared, registered once whichever app registers them:
 
