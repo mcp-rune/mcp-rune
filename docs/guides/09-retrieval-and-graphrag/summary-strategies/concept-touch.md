@@ -12,6 +12,25 @@ The strategy reads concepts as `input.domainRegistry.knowledge.getConceptsForMod
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#concept-touch -->
+
+```
+┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+│        INPUT        │    │      ALGORITHM      │    │       OUTPUT        │
+├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
+│ Records + edges +   │    │ For each concept    │    │ concepts[name]      │
+│ DomainRegistry      │    │ covering the model: │    │   touched / total   │
+│                     │    │   targets =         │    │   target_models[]   │
+│ Concept "catalogue" │ ─▶ │    concept.models   │ ─▶ │   touched_by_       │
+│   = [book, author,  │    │    - { model }      │    │     target{model}   │
+│       genre]        │    │   count records     │    │   missing_ids[]     │
+│                     │    │   with ≥ 1 edge     │    │    (first 10 with   │
+│                     │    │   into any target   │    │     no touch)       │
+└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+```
+
 For each concept, the target models are the concept's `models` minus the current model; a concept with no other model is ignored. Then:
 
 - `touched` counts the records with an edge into any target model, out of `total`.

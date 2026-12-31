@@ -10,6 +10,25 @@ It declares `requires: ['edges']`, and the dispatcher loads the outgoing edges o
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#relationship-coverage -->
+
+```
+┌──────────────────────┐    ┌──────────────────────┐    ┌──────────────────────┐
+│        INPUT         │    │      ALGORITHM       │    │        OUTPUT        │
+├──────────────────────┤    ├──────────────────────┤    ├──────────────────────┤
+│ Records + edges      │    │ Per edge_type:       │    │ edge_types[name]     │
+│ from the persisted   │    │   unique src_ids     │    │   coverage_pct       │
+│ ingested_edges       │    │   coverage_pct =     │    │   mean_degree        │
+│                      │ ─▶ │     unique / records │ ─▶ │   max_degree         │
+│ belongsTo:author     │    │   mean degree        │    │   target_models{}    │
+│ belongsTo:genre      │    │   max degree         │    │   gap_ids[]          │
+│ hasMany:tags         │    │   target dist.       │    │    (first 10 page    │
+│                      │    │   first 10 gaps      │    │     ids, no edge)    │
+└──────────────────────┘    └──────────────────────┘    └──────────────────────┘
+```
+
 For each edge type present among the page's edges (for example `belongsTo:author`):
 
 - `total` edges and `unique_sources`, the records on the page that have at least one.

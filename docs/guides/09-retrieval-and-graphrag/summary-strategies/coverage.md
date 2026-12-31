@@ -10,6 +10,25 @@ Always. It declares no `requires` and no `appliesTo`.
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#coverage -->
+
+```
+┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+│        INPUT        │    │      ALGORITHM      │    │       OUTPUT        │
+├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
+│ All records, all    │    │ Per field:          │    │ coverage[field]     │
+│ fields:             │    │   count null,       │    │   {present,         │
+│ (present / records) │    │   undefined, ""     │    │    missing,         │
+│                     │ ─▶ │                     │ ─▶ │    missing_rate}    │
+│ title    50/50      │    │ missing_rate =      │    │                     │
+│ rating   38/50      │    │   missing / records │    │ sparse_fields[]     │
+│ notes    21/50      │    │ Sparse if ≥ 0.5     │    │   rate ≥ 0.5        │
+│ genre_id 50/50      │    │                     │    │   worst first       │
+└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+```
+
 1. It takes the union of the keys of every record on the page.
 2. A value counts as missing when it is `null`, `undefined`, or `""`, so an absent key counts as missing. An empty array or object is present.
 3. Each field gets `missing_rate`, `missing / records`, rounded to three decimals.

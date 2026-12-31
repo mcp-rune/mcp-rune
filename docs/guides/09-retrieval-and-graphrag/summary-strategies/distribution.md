@@ -10,6 +10,26 @@ Always. It declares no `requires` and no `appliesTo`, and an empty page still wr
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#distribution -->
+
+```
+┌───────────────────────┐    ┌───────────────────────┐    ┌───────────────────────┐
+│         INPUT         │    │       ALGORITHM       │    │        OUTPUT         │
+├───────────────────────┤    ├───────────────────────┤    ├───────────────────────┤
+│ First record's        │    │ By value type:        │    │ distributions         │
+│ fields, then          │    │ string/bool/null →    │    │   {field: counts}     │
+│ scan all records:     │    │   distinct ≤ 20,      │    │ numericStats          │
+│                       │    │   and ≤ ½ × records   │    │   min/max/avg/        │
+│ status (string)       │ ─▶ │ number → stats        │ ─▶ │   median/count        │
+│ rating (number)       │    │ ISO date → range      │    │ dateRanges            │
+│ created_at (ISO date) │    │ else → skipped        │    │   earliest/latest/    │
+│ title (many values)   │    │                       │    │   count               │
+│                       │    │                       │    │ top 5 in finding      │
+└───────────────────────┘    └───────────────────────┘    └───────────────────────┘
+```
+
 The field lists come from the first record on the page, and `id` is always skipped.
 
 - **Distributions:** string, boolean, and null-valued fields with at most 20 distinct values and no more than half as many distinct values as records. The finding lists the top 5 values per field, and the metadata keeps every count.
