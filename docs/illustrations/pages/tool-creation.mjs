@@ -118,9 +118,8 @@ function buildInheritFigure() {
 }
 
 // Build the service-layer composition funnel. Inlined from the pilot's
-// shared `serviceFunnel()` composite — duplicated here so this page is
-// self-contained. The same composite is also inlined in
-// service-layer.mjs; duplication is accepted per the porting plan.
+// shared `serviceFunnel()` composite — written out here so this page is
+// self-contained.
 function buildServiceFigure() {
   const altText =
     'The MCP tool layer delegates to ModelService and SearchService; ' +
