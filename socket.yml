@@ -4,7 +4,6 @@ projectIgnorePaths:
   - 'dist/'
   - 'vendor/'
   - 'coverage/'
-  - 'docs/illustrations/dist/'
 
 triggerPaths:
   - 'package.json'

@@ -120,4 +120,3 @@ function buildLifecycleFigure() {
 }
 
 export const lifecycle = buildLifecycleFigure()
-export default lifecycle

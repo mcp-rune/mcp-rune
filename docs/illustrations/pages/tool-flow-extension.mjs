@@ -169,4 +169,3 @@ function buildFlowFigure() {
 }
 
 export const flow = buildFlowFigure()
-export default flow

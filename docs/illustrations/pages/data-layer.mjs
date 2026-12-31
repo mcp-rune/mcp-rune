@@ -88,4 +88,3 @@ function buildSeamFigure() {
 }
 
 export const seam = buildSeamFigure()
-export default seam

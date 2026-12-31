@@ -175,7 +175,7 @@ If you are contributing to mcp-rune itself (not a deployer extending a server), 
 
 1. Add the method to `src/mcp/model-layer/model-layer.ts`.
 2. Implement it in the factory.
-3. Add any new internal helper to [`AGENTS.md`](../../../AGENTS.md)'s forbidden-from-projection-layer list. The `no-restricted-imports` eslint rule from [chapter 4](../04-tools/the-three-layers.md) enforces it.
+3. Add any new internal helper to the model-layer patterns of the `no-restricted-imports` guard in `eslint.config.js`, the rule from [chapter 4](../04-tools/the-three-layers.md), which is what refuses it in projection code.
 
 Importing helpers like `resolveDerivedFields` or `collectValidFieldNames` from `src/mcp/model-layer/` into projection-layer code (tools, prompts, apps, api-extensions) is a lint error by design — projection-layer code talks only through the three peer interfaces. Kinds imports are the deliberate exception, per [the models record](../../adr/models.md).
 

@@ -75,7 +75,7 @@ These tools are completely generic — they have zero server-specific logic. The
 
 ### How tools reach data
 
-Tools call **only** the three peer interfaces from [chapter 4](./the-three-layers.md): `this.dataLayer`, `this.modelLayer`, `this.analysisLayer`. The diagram below shows the historical decomposition behind `DataLayer` — `ModelService` (the default `DataLayer` implementation) composes `EndpointResolver` + convention + `ApiClient`, and `SearchEnabledDataLayer` adds search/lookup on top — but **projection-layer code (tools, apps) must not reference these names directly** — AGENTS.md forbids it and the eslint layer-guard enforces the layer-helper half. Use the three layers; the rest is internal.
+Tools call **only** the three peer interfaces from [chapter 4](./the-three-layers.md): `this.dataLayer`, `this.modelLayer`, `this.analysisLayer`. The diagram below shows the historical decomposition behind `DataLayer` — `ModelService` (the default `DataLayer` implementation) composes `EndpointResolver` + convention + `ApiClient`, and `SearchEnabledDataLayer` adds search/lookup on top — but **projection-layer code (tools, apps) must not reference these names directly** — the `no-restricted-imports` guard in `eslint.config.js` refuses the files that hold `ModelService`, `EndpointResolver` and `SearchService` and the layer helpers, and the rest is held by review ([`AGENTS.md`](../../../AGENTS.md#seams)). Use the three layers; the rest is internal.
 
 <!-- illustration: tool-creation#service -->
 
