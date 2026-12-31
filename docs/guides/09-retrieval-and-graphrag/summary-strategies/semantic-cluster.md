@@ -26,9 +26,10 @@ The data flow of one page:
 │                       │    │ (default k = 5)       │    │   mean_distance       │
 │ rec1: [embedding]     │ ─▶ │                       │ ─▶ │   representative_     │
 │ rec2: [embedding]     │    │ Each embedded record: │    │     id + hint         │
-│ …                     │    │ cosine dist to        │    │     (title/name)      │
-│ needs ≥ k embedded    │    │   each anchor;        │    │   member_ids[]        │
-│                       │    │ assign nearest        │    │                       │
+│ …                     │    │ cosine dist to        │    │     (title, name      │
+│ needs ≥ k embedded    │    │   each anchor;        │    │      or subject)      │
+│                       │    │ assign nearest        │    │   member_ids[]        │
+│ requires: embeddings  │    │                       │    │                       │
 └───────────────────────┘    └───────────────────────┘    └───────────────────────┘
 ```
 

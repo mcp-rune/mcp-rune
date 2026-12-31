@@ -20,31 +20,37 @@ The tool declares its view in `_meta.ui.resourceUri`. When the model calls it, t
 <!-- illustration: mcp-apps-architecture#layered -->
 
 ```
-┌─ MCP host ───────────────────────────────────────────┐
-│                                                       │
-│  ┌─ Sandboxed iframe ────────────────────────────┐   │
-│  │  The view (single-file HTML bundle)           │   │
-│  │                                                │   │
-│  │  ← ontoolinput        the model's arguments   │   │
-│  │  ← ontoolresult       the data to draw        │   │
-│  │  ← onhostcontextchanged  theme, fonts, locale │   │
-│  │                                                │   │
-│  │  → callServerTool('create_model', { … })       │   │
-│  │  → callServerTool('find_model_app', { … })     │   │
-│  └────────────────────────────────────────────────┘   │
-│                                                       │
-└───────────────────────────────────────────────────────┘
-                      ↕ MCP protocol
-┌─ MCP server ─────────────────────────────────────────┐
-│  AppRegistry                                          │
-│    ├── tools:     new_model_app, find_model_app, …    │
-│    └── resources: ui://bookshelf/new-model-app, …     │
-│  Schema generators (pure functions, no API calls)     │
-└───────────────────────────────────────────────────────┘
-                      ↕ HTTP (the caller's token)
-┌─ Backend API ────────────────────────────────────────┐
-│  Association options, records, search                 │
-└───────────────────────────────────────────────────────┘
+┌─ MCP host ───────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ ┌─ Sandboxed iframe ───────────────────────────────────────────────────┐ │
+│ │                                                                      │ │
+│ │  The view (single-file HTML bundle)                                  │ │
+│ │                                                                      │ │
+│ │  ← ontoolinput           the model's arguments                       │ │
+│ │  ← ontoolresult          the data to draw                            │ │
+│ │  ← onhostcontextchanged  theme, fonts, locale                        │ │
+│ │                                                                      │ │
+│ │  → callServerTool({ name: 'create_model', arguments: { … } })        │ │
+│ │  → callServerTool({ name: 'find_model_app', arguments: { … } })      │ │
+│ │                                                                      │ │
+│ └──────────────────────────────────────────────────────────────────────┘ │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+                               ↕ MCP protocol
+┌─ MCP server ─────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ AppRegistry                                                              │
+│   tools:     new_model_app, find_model_app, …                            │
+│   resources: ui://bookshelf/new-model-app, …                             │
+│ Schema generators (pure functions, no API calls)                         │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+                        ↕ HTTP (the caller's token)
+┌─ Backend API ────────────────────────────────────────────────────────────┐
+│                                                                          │
+│ Association options, records, search                                     │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Host to view (notification) | When                                             |
@@ -311,35 +317,35 @@ Where a selection lives:
 <!-- illustration: mcp-apps-architecture#selection -->
 
 ```
-┌─ View ──────────────────────────────────────────────────────────────────────────────────┐
-│                                                                                         │
-│ The user checks records, then sends them:                                               │
-│   callServerTool('select_find_records', {                                               │
-│     selectionId?, model, mode: 'ids', ids, total, strategy })                           │
-│                                                                                         │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
-                                       ↕ MCP protocol
-┌─ MCP server ────────────────────────────────────────────────────────────────────────────┐
-│                                                                                         │
-│ SelectionStore  one per process · partitioned by principal · keyed by selectionId       │
-│                                                                                         │
-│ Per-app tools     visibility: ['app']                                                   │
-│   select_find_records · select_view_records ·                                           │
-│   select_autocomplete_records · select_multi_records                                    │
-│                                                                                         │
-│ Shared tools     visibility: ['model']                                                  │
-│   get_selection · add_to_selection                                                      │
-│ Shared tools     visibility: ['model', 'app']                                           │
-│   remove_from_selection · clear_selection · materialize_selection                       │
-│                                                                                         │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
-                                          ↕ reads
-┌─ Model ─────────────────────────────────────────────────────────────────────────────────┐
-│                                                                                         │
-│ get_selection({ selectionId })  →  the selection                                        │
-│ get_selection()  →  the live selections                                                 │
-│                                                                                         │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
+┌─ View ────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ The user checks records, then sends them:                                                         │
+│   callServerTool({ name: 'select_find_records', arguments: {                                      │
+│     selectionId?, model, mode: 'ids', ids, total, strategy } })                                   │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                           ↕ MCP protocol
+┌─ MCP server ──────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ SelectionStore  one per process · partitioned by principal · keyed by selectionId                 │
+│                                                                                                   │
+│ Per-app tools     visibility: ['app']                                                             │
+│   select_find_records · select_view_records · select_autocomplete_records · select_multi_records  │
+│                                                                                                   │
+│ Shared tools     visibility: ['model']                                                            │
+│   get_selection · add_to_selection                                                                │
+│                                                                                                   │
+│ Shared tools     visibility: ['model', 'app']                                                     │
+│   remove_from_selection · clear_selection · materialize_selection                                 │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                               ↕ reads
+┌─ Model ───────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                   │
+│ get_selection({ selectionId })  →  the selection                                                  │
+│ get_selection()  →  the live selections                                                           │
+│                                                                                                   │
+└───────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Each view that selects has its own app-only tool: `select_find_records`, `select_view_records`, `select_autocomplete_records` and `select_multi_records`. The model-facing tools are shared, registered once whichever app registers them:
