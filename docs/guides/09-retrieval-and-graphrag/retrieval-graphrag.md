@@ -60,7 +60,7 @@ Every ingested page gets a page summary, searchable before the agent has written
   - `rule-violation` — requires **domain**
   - `semantic-cluster` — requires **embeddings**
 
-The dispatcher loads each strategy's requirements lazily and skips any whose inputs are not present. See [Summary Strategies](./summary-strategies.md).
+The tools load the slices a strategy names in `requires`, and each strategy's own `appliesTo` skips the page when its inputs are not present. `concept-touch` and `rule-violation` read `domainRegistry.knowledge` and `domainRegistry.rules`, which a `DomainRegistry` does not have, so with that registry both are skipped. See [Summary Strategies](./summary-strategies.md).
 
 ## Proximity sampling
 
@@ -81,7 +81,7 @@ The LLM drives the loop; the framework provides the seams:
 
 ## Enable it
 
-Retrieval is opt-in, with a three-part gate: a pgvector adapter passed to `initVectorStorage({ adapter })`, `analysisStorageEnabled` on the `ToolRegistry`, and `ANALYSIS_TOOL_CLASSES` in its `toolClasses`. [Analysis Memories → Setup](./analysis-memories.md#setup) shows the wiring. You provide a Postgres database with the `pgvector` extension, and embeddings run locally with MiniLM, with no external vector database and no embedding API.
+Retrieval is opt-in, with a four-part gate: a pgvector adapter passed to `initVectorStorage({ adapter })`, `ANALYSIS_TOOL_CLASSES` in the registry's `toolClasses`, `analysisStorageEnabled` on the `ToolRegistry` (five of the six tools), and `vectorStorageEnabled` (for `analysis_act`). [Analysis Memories → Setup](./analysis-memories.md#setup) shows the wiring. You provide a Postgres database with the `pgvector` extension, and embeddings run locally with MiniLM, with no external vector database and no embedding API.
 
 ## Where to go next
 

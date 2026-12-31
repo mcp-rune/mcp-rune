@@ -2,7 +2,7 @@
 
 Models tell the framework about your _data_. Domain knowledge tells it about your _business_. This section covers the second declarative layer mcp-rune supports, the one that turns a polymorphic CRUD server into something an LLM can reason against, not just operate.
 
-A domain declaration is a registry of `DomainConcept`s, `BusinessRule`s, and `WorkflowDefinition`s. The framework serves them through the tools `get_domain_context`, `check_business_rules`, `suggest_workflow`, and `get_workflow_step`, and through the GraphRAG `concept-touch` and `rule-violation` summary strategies covered in chapter 9.
+A domain declaration is a registry of `DomainConcept`s, `BusinessRule`s, and `WorkflowDefinition`s. The framework serves them through the tools `get_domain_context`, `check_business_rules`, `suggest_workflow`, and `get_workflow_step`. The GraphRAG `concept-touch` and `rule-violation` summary strategies of chapter 9 read concepts and rules through `domainRegistry.knowledge` and `domainRegistry.rules`, which a `DomainRegistry` does not have, so with a `DomainRegistry` both are skipped.
 
 **Read in this order:**
 

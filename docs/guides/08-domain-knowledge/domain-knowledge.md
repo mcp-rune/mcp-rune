@@ -2,7 +2,7 @@
 
 Models tell the framework about your data. Domain knowledge tells it about your business: how entities relate, which constraints must hold, and which multi-step processes a user follows.
 
-A domain declaration is a set of `DomainConcept`s, `BusinessRule`s, and `WorkflowDefinition`s, bundled per area into `DomainModule`s, stored by a `DomainAdapter`, and served to the model by four domain tools. The summary strategies `concept-touch` and `rule-violation` ([chapter 9](../09-retrieval-and-graphrag/index.md)) read the same registry.
+A domain declaration is a set of `DomainConcept`s, `BusinessRule`s, and `WorkflowDefinition`s, bundled per area into `DomainModule`s, stored by a `DomainAdapter`, and served to the model by four domain tools. The summary strategies `concept-touch` and `rule-violation` ([chapter 9](../09-retrieval-and-graphrag/index.md)) read concepts and rules through `domainRegistry.knowledge` and `domainRegistry.rules`, which a `DomainRegistry` does not have, so with a `DomainRegistry` both are skipped.
 
 The framework is declarative: every component is a data structure, not procedural code.
 

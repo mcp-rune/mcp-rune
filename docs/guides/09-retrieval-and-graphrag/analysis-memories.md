@@ -185,7 +185,7 @@ Without an `adapter`, vector storage stays disabled: `initVectorStorage` returns
 
 ### 3. Wire the registry
 
-Spread `ANALYSIS_TOOL_CLASSES` into `toolClasses` and pass `analysisStorageEnabled`, so the `requiresAnalysisStorage` gate can pass. Missing either one leaves the tools out of `tools/list` without an error.
+Spread `ANALYSIS_TOOL_CLASSES` into `toolClasses` and pass the two flags. `analysisStorageEnabled` lets the tools with `requiresAnalysisStorage` register (all but `analysis_act`), and `vectorStorageEnabled` lets `analysis_act`, which has `requiresVectorStorage`, register; it defaults to `false`. Missing the class spread or a flag leaves those tools out of `tools/list` without an error.
 
 ```ts file=src/registry.ts
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
@@ -196,7 +196,8 @@ const toolRegistry = new ToolRegistry({
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server', namespace: 'my-server' },
   createApiClient: (token) => createApiClient(token, { apiUrl }),
-  analysisStorageEnabled: vectorStorage.isVectorStorageEnabled() // half two
+  analysisStorageEnabled: vectorStorage.isVectorStorageEnabled(), // half two
+  vectorStorageEnabled: vectorStorage.isVectorStorageEnabled() // half three: analysis_act
 })
 ```
 
@@ -209,7 +210,8 @@ const toolRegistry = new ToolRegistry({
   models: MODEL_CLASSES,
   serverContext: { name: 'My Server', namespace: 'my-server' },
   createApiClient: (token) => createApiClient(token, { apiUrl }),
-  analysisStorageEnabled: vectorStorage.isVectorStorageEnabled() // half two
+  analysisStorageEnabled: vectorStorage.isVectorStorageEnabled(), // half two
+  vectorStorageEnabled: vectorStorage.isVectorStorageEnabled() // half three: analysis_act
 })
 ```
 
@@ -219,7 +221,7 @@ Embeddings run locally through `@huggingface/transformers` with `sentence-transf
 
 ## The six tools
 
-All six are in the `ANALYSIS` tool category and gated by `requiresVectorStorage`. `analysis_ingest` and `analysis_act` call the upstream API; the rest work on the local pgvector tables.
+Five of the six are gated by `requiresAnalysisStorage` and `analysis_act` by `requiresVectorStorage`, so a registry with `analysisStorageEnabled` alone holds five. `analysis_ingest` and `analysis_act` call the upstream API; the rest work on the local pgvector tables.
 
 ### `analysis_ingest`
 
@@ -407,7 +409,7 @@ The seven-day TTL on `ingested_records` is the working window of a session: long
 
 ## Troubleshooting
 
-**The six tools do not appear in `tools/list`.** Check that `initVectorStorage` was called with a live adapter (it returns `false` and logs a warning without one), that the `ToolRegistry` got `ANALYSIS_TOOL_CLASSES` and `analysisStorageEnabled` ([Setup](#3-wire-the-registry)), and that the three tables exist because the migrations were applied.
+**The tools do not appear in `tools/list`.** Check that `initVectorStorage` was called with a live adapter (it returns `false` and logs a warning without one), that the `ToolRegistry` got `ANALYSIS_TOOL_CLASSES`, `analysisStorageEnabled` and, for `analysis_act`, `vectorStorageEnabled` ([Setup](#3-wire-the-registry)), and that the three tables exist because the migrations were applied.
 
 **The tools appear but fail with `column "embedding" does not exist`.** The analysis migrations are missing or behind. Apply them, and guard startup with `assertMigrationsCurrent`, described in [Database setup → Detecting drift at startup](../11-reference/database-setup.md#detecting-drift-at-startup).
 
@@ -421,7 +423,7 @@ The seven-day TTL on `ingested_records` is the working window of a session: long
 
 | Path | Purpose |
 | --- | --- |
-| `src/mcp/tools/analysis/` | The six tools, `base-analysis-tool.ts` (category and `requiresVectorStorage`), and `stratifier-validator.ts` (the `stratifiers` schema) |
+| `src/mcp/tools/analysis/` | The six tools, `base-analysis-tool.ts` (`requiresAnalysisStorage`), and `stratifier-validator.ts` (the `stratifiers` schema) |
 | `src/mcp/analysis-layer/analysis-layer.ts` | The per-model `AnalysisLayer` seam: `extractEdges`, `buildEmbeddingText`, `walkHops` |
 | `src/mcp/analysis-layer/summary-strategies/` | The strategy interface, the registry, and the nine built-ins |
 | `src/runtime/vector-storage.ts` | The vendor-agnostic facade: `initVectorStorage`, `isVectorStorageEnabled`, and the store, query, and clear entry points |

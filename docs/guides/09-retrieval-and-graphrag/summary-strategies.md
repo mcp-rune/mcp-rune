@@ -33,7 +33,7 @@ For the tool family, see [Analysis Memories](./analysis-memories.md). To registe
                                       auxiliary data
 ```
 
-A field-level strategy works on any page with records. A GraphRAG-aware strategy needs auxiliary data that `analysis_ingest` populates: `edges` extracted at ingest (`hop_depth`, `hop_follow`), `embeddings` from `embed_records: true`, or a `domainRegistry` passed at boot. Each strategy declares its needs in `requires`; the dispatcher loads them lazily and silently skips strategies whose requirements are not met.
+A field-level strategy works on any page with records. A GraphRAG-aware strategy needs auxiliary data that `analysis_ingest` populates: `edges` extracted at ingest (`hop_depth`, `hop_follow`), `embeddings` from `embed_records: true`, or a `domainRegistry` passed at boot. Each strategy declares its needs in `requires`, and the tool loads those slices for the page before calling the strategy. Whether a strategy runs is decided by its own `appliesTo`, which returns `false` when a slice is missing; `requires` alone never skips a strategy, so a custom strategy that declares it also guards in `appliesTo`.
 
 ## The contract
 
