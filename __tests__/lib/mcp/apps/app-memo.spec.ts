@@ -153,7 +153,7 @@ it('two requests that differ in view support, granted scopes or cache scope neve
   expect(again.columns[0]!.label).not.toBe('Changed by the first caller')
 })
 
-it('a schema derived for one request is reused by the next identical one', async () => {
+it('a tool registration and a view derived for one request are reused by the next identical one', async () => {
   const registry = appRegistry()
   const injected = vi.spyOn(registry, 'injectIntoHead')
 
