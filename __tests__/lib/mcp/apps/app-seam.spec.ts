@@ -40,7 +40,11 @@ import {
 } from '#src/mcp/apps/lib/app-form-data-store.js'
 import { createAppFormDataTools } from '#src/mcp/apps/lib/app-form-data-tools.js'
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import { PrincipalEntries, StoreBoundError } from '#src/mcp/apps/lib/principal-entries.js'
+import {
+  jsonBytes,
+  PrincipalEntries,
+  StoreBoundError
+} from '#src/mcp/apps/lib/principal-entries.js'
 import { type AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
 import {
   FILTER_BYTES_PER_SELECTION,
@@ -417,6 +421,36 @@ describe('a selection or form store refuses fields and filters beyond its bound'
     ).resolves.toMatchObject({ filters: atBound })
   })
 
+  it('a selection or form store takes fields and filters up to its bound exactly', async () => {
+    const selections = new InMemorySelectionStore()
+    const atFieldBound = Object.fromEntries(Object.entries(tooManyFilters).slice(1))
+    await expect(
+      selections.set(undefined, { model: 'book', mode: 'filter', filters: atFieldBound })
+    ).resolves.toMatchObject({ filters: atFieldBound })
+    // Filters and query of exactly FILTER_BYTES_PER_SELECTION bytes as JSON.
+    const overhead = jsonBytes({ filters: {}, query: '' })
+    const query = 'x'.repeat(FILTER_BYTES_PER_SELECTION - overhead)
+    expect(jsonBytes({ filters: {}, query })).toBe(FILTER_BYTES_PER_SELECTION)
+    await expect(
+      selections.set(undefined, { model: 'book', mode: 'filter', query })
+    ).resolves.toMatchObject({ query })
+
+    const forms = new InMemoryAppFormDataStore()
+    const atFormBound = Object.fromEntries(Object.entries(tooManyFields).slice(1))
+    expect(Object.keys(atFormBound)).toHaveLength(FIELDS_PER_FORM)
+    await expect(
+      forms.set(undefined, { model: 'book', fields: atFormBound })
+    ).resolves.toMatchObject({ fields: atFormBound })
+    // Fields of exactly FORM_DATA_BYTES bytes as JSON.
+    const notes = 'x'.repeat(FORM_DATA_BYTES - jsonBytes({ notes: '' }))
+    expect(jsonBytes({ notes })).toBe(FORM_DATA_BYTES)
+    await expect(forms.set(undefined, { model: 'book', fields: { notes } })).resolves.toMatchObject(
+      {
+        fields: { notes }
+      }
+    )
+  })
+
   it('a select or collect call past a bound is answered as an error result that names it', async () => {
     const [selectTool] = createSelectionTools(
       'select_find_records',
@@ -481,6 +515,8 @@ describe('an app whose resource URI does not start with ui:// is refused at regi
       /show_shelf_app.*https:\/\/bookshelf\.example\/shelf.*ui:\/\//
     )
     expect(() => new AppRegistry().registerApp(app('bookshelf/shelf'))).toThrow(/ui:\/\//)
+    // The scheme alone is not enough: a ui: URI without its // names no resource a host loads.
+    expect(() => new AppRegistry([app('ui:bookshelf/shelf')])).toThrow(/ui:bookshelf\/shelf/)
     expect(() => new AppRegistry([app('ui://bookshelf/shelf')])).not.toThrow()
   })
 })

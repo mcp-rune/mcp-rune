@@ -24,7 +24,11 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { z } from 'zod'
 
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import { type AppDefinition, AppRegistry } from '#src/mcp/apps/lib/registry.js'
+import {
+  APP_PLANS_PER_REGISTRY,
+  type AppDefinition,
+  AppRegistry
+} from '#src/mcp/apps/lib/registry.js'
 import type * as ProtocolModule from '#src/mcp/protocol/index.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
 import { createServer } from '#src/mcp/server-factory.js'
@@ -176,6 +180,22 @@ it('a schema derived for one request is reused by the next identical one', async
   expect(reads[1]).toBe(reads[0])
   expect(reads[0]).toContain('--acc:#0a84ff')
   expect(injected).toHaveBeenCalledTimes(1)
+})
+
+it('a registry keeps the registrations of at most APP_PLANS_PER_REGISTRY sets of facets, deriving the least recently used again', () => {
+  const registry = appRegistry()
+  const registrationFor = (scope: string) =>
+    toolsOf(build(registry, { rendersViews: true, grantedScopes: [scope] })).get('show_model_app')!
+      .registration
+
+  const kept = Array.from({ length: APP_PLANS_PER_REGISTRY }, (_, i) => registrationFor(`s${i}`))
+  // A set used again is the one used last, and is kept.
+  expect(registrationFor('s0')).toBe(kept[0])
+  // One set more drops the one used least recently, s1, and no other.
+  registrationFor(`s${APP_PLANS_PER_REGISTRY}`)
+  expect(registrationFor('s0')).toBe(kept[0])
+  expect(registrationFor('s1')).not.toBe(kept[1])
+  expect(registrationFor('s1')).toBe(registrationFor('s1'))
 })
 
 describe('a model is read as it is on each call', () => {
