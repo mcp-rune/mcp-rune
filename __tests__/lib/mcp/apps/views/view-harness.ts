@@ -30,18 +30,21 @@
  * uses, and it is bound to an object carrying the document URL.
  */
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
 import {
   type CallToolResult,
-  Client,
+  type Client,
   type JSONRPCMessage,
   type Transport
 } from '@modelcontextprotocol/client'
 import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
 import { waitFor } from '@testing-library/dom'
 import { type Event as HappyDOMEvent, Window } from 'happy-dom'
+
+export { renderingHostClient } from '../../../../__fixtures__/bookshelf-apps.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../..')
 const APPS_DIR = path.join(REPO_ROOT, 'src/mcp/apps')
@@ -86,20 +89,6 @@ export interface MountedView {
   close(): Promise<void>
 }
 
-/** A client that declares the MCP Apps extension, as a host that renders views does. */
-export function renderingHostClient(): Client {
-  return new Client(
-    { name: 'view-harness', version: '1.0.0' },
-    {
-      capabilities: {
-        extensions: {
-          'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] }
-        }
-      }
-    }
-  )
-}
-
 /** A tool result whose single text block is `data` as JSON, the shape every app tool returns. */
 export function jsonResult(data: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(data) }] }
@@ -110,36 +99,61 @@ function appNameOf(resourceUri: string): string {
   return resourceUri.split('/').pop()!
 }
 
-/** The files a bundle was built from, as the Vite build lists them in `<app>.inputs.json` beside it. */
-function bundleInputs(appName: string): string[] | undefined {
-  const manifest = path.join(BUNDLE_DIR, `${appName}.inputs.json`)
+/**
+ * The files a bundle was built from, each with the SHA-256 of its content at
+ * build time, as the Vite build records them in `<app>.inputs.json` beside it.
+ */
+export function bundleInputs(
+  bundleDir: string,
+  appName: string
+): Record<string, string> | undefined {
+  const manifest = path.join(bundleDir, `${appName}.inputs.json`)
   if (!fs.existsSync(manifest)) return undefined
-  return JSON.parse(fs.readFileSync(manifest, 'utf8')) as string[]
+  const inputs: unknown = JSON.parse(fs.readFileSync(manifest, 'utf8'))
+  return inputs && typeof inputs === 'object' && !Array.isArray(inputs)
+    ? (inputs as Record<string, string>)
+    : undefined
+}
+
+function sha256(file: string): string {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+}
+
+/** Where `assertBundleBuilt` looks; the repository's own by default. */
+export interface BundleLocation {
+  /** The folder holding `<app>.html` and `<app>.inputs.json`. */
+  bundleDir?: string
+  /** The folder the manifest's paths are relative to. */
+  root?: string
 }
 
 /**
- * Fail with the command to run when a view's bundle is missing or older than
- * any source it was built from, so a test never runs against a stale view.
+ * Fail with the command to run when a view's bundle is missing, or when any
+ * source it was built from is gone or no longer has the content it was built
+ * from, so a test never runs against a stale view. Content, not timestamps:
+ * a checkout, a merge or a copy sets a file's time whatever its content.
  */
-export function assertBundleBuilt(appName: string): void {
-  const bundle = path.join(BUNDLE_DIR, `${appName}.html`)
-  const relativeBundle = path.relative(REPO_ROOT, bundle)
+export function assertBundleBuilt(
+  appName: string,
+  { bundleDir = BUNDLE_DIR, root = REPO_ROOT }: BundleLocation = {}
+): void {
+  const bundle = path.join(bundleDir, `${appName}.html`)
+  const relativeBundle = path.relative(root, bundle)
   const rebuild = 'Run `npm run build:all-apps` (or `npm run build:full`) before the view tests.'
   if (!fs.existsSync(bundle)) {
     throw new Error(`View bundle not built: ${relativeBundle}. ${rebuild}`)
   }
-  const inputs = bundleInputs(appName)
+  const inputs = bundleInputs(bundleDir, appName)
   if (!inputs) {
-    throw new Error(`View bundle has no inputs manifest: ${relativeBundle}. ${rebuild}`)
+    throw new Error(`View bundle has no hashed inputs manifest: ${relativeBundle}. ${rebuild}`)
   }
-  const builtAt = fs.statSync(bundle).mtimeMs
-  const changed = inputs.find((input) => {
-    const source = path.join(REPO_ROOT, input)
-    return !fs.existsSync(source) || fs.statSync(source).mtimeMs > builtAt
+  const changed = Object.entries(inputs).find(([input, hash]) => {
+    const source = path.join(root, input)
+    return !fs.existsSync(source) || sha256(source) !== hash
   })
   if (changed) {
     throw new Error(
-      `View bundle is older than its sources: ${relativeBundle} (${changed} changed). ${rebuild}`
+      `View bundle is stale: ${relativeBundle} (${changed[0]} changed since it was built). ${rebuild}`
     )
   }
 }

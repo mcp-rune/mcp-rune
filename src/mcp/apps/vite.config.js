@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -37,21 +38,34 @@ export default defineConfig({
         }
       }
     },
-    // The view tests compare each bundle against the files listed here to
-    // refuse a bundle older than any source it was built from.
+    // The view tests compare each input a bundle was built from against the
+    // hash recorded here, to refuse a bundle built from other content. The
+    // inputs are every module bundled, the bundled dependencies' own files
+    // included, so a dependency bump makes the bundle stale; this build
+    // configuration; and the package manifests of the tools that build it.
     {
       name: 'inputs-manifest',
       generateBundle() {
-        const inputs = [...this.getModuleIds()]
+        const modules = [...this.getModuleIds()]
           .filter((id) => !id.startsWith('\0'))
           .map((id) => id.split('?')[0])
-          .filter((file) => path.isAbsolute(file) && !file.split(path.sep).includes('node_modules'))
-          .map((file) => path.relative(repoRoot, file))
-          .sort()
+          .filter((file) => path.isAbsolute(file) && fs.existsSync(file))
+        const toolchain = ['vite', 'vite-plugin-singlefile'].map((name) =>
+          path.join(repoRoot, 'node_modules', name, 'package.json')
+        )
+        const files = [...modules, import.meta.filename, ...toolchain]
+        const inputs = Object.fromEntries(
+          [...new Set(files)]
+            .map((file) => [
+              path.relative(repoRoot, file),
+              crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+            ])
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        )
         this.emitFile({
           type: 'asset',
           fileName: `${target}.inputs.json`,
-          source: `${JSON.stringify([...new Set(inputs)], null, 2)}\n`
+          source: `${JSON.stringify(inputs, null, 2)}\n`
         })
       }
     }

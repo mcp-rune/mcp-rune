@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
-CHANGED=$(git diff HEAD@{1} --name-only -- src/)
+# A merge that changed the source or the lockfile leaves dist/ and the view
+# bundles built from other content: rebuild them.
+CHANGED=$(git diff HEAD@{1} --name-only -- src/ package-lock.json)
 if [ -n "$CHANGED" ]; then
-  echo "Source files changed — rebuilding dist/..."
-  npm run build
+  echo "Source files or the lockfile changed — rebuilding dist/ and the view bundles..."
+  npm run build:full
 fi

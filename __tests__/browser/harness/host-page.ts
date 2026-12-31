@@ -1,0 +1,234 @@
+/**
+ * The host page: the browser side of the test host, bundled in memory by
+ * `host-site.ts` and served on the host origin.
+ *
+ * It is a host as the MCP Apps specification describes one, built from the
+ * real parts: the MCP SDK's `Client` over Streamable HTTP, pinned to revision
+ * 2026-07-28 and declaring the Apps extension, reaches the framework's HTTP
+ * server through `/mcp`; the Apps package's own `AppBridge` speaks to the view
+ * over its `PostMessageTransport`. To open an app it reads the tool's
+ * `ui://` resource, hands the HTML and its declared `_meta.ui` to the site,
+ * which serves the view on the sandbox origin under the policy it declares,
+ * mounts that in a sandboxed iframe, completes `ui/initialize`, then sends
+ * the tool input and the tool's result. Every tool call the view makes is
+ * forwarded to the server and recorded, as are its context updates, its
+ * messages and its size changes, which also set the iframe's height.
+ *
+ * Tests drive it through `window.mcpHost`. Opened with `?tool=<name>` and,
+ * optionally, `&args=<json>` and `&theme=dark`, it opens that app itself, for
+ * a person or an agent's browser; with no tool it lists the app tools.
+ */
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import {
+  AppBridge,
+  buildAllowAttribute,
+  type McpUiHostContext,
+  type McpUiResourceMeta,
+  PostMessageTransport
+} from '@modelcontextprotocol/ext-apps/app-bridge'
+
+const REVISION = '2026-07-28'
+const HOST_INFO = { name: 'mcp-rune-test-host', version: '1.0.0' }
+
+export interface ToolCallRecord {
+  name: string
+  arguments: Record<string, unknown>
+}
+
+/** What the host saw of the view it has open. */
+export interface HostRecord {
+  toolCalls: ToolCallRecord[]
+  /** The text of every context update the view handed the model. */
+  modelContext: string[]
+  /** The text of every message the view sent the conversation. */
+  messages: string[]
+  /** Every `ui/notifications/size-changed` the view sent. */
+  sizes: Array<{ width?: number; height?: number }>
+  /** Every link the view asked the host to open. */
+  links: string[]
+}
+
+export interface OpenOptions {
+  hostContext?: McpUiHostContext
+}
+
+export interface McpHost {
+  /** Open an app tool, as a host does when the model calls it; resolves once its result is sent. */
+  open(tool: string, args: Record<string, unknown>, options?: OpenOptions): Promise<void>
+  /** Send the open view a new host context, as a host whose theme changes does. */
+  setHostContext(hostContext: McpUiHostContext): void
+  /** Ask the open view to tear down, as a host does before unmounting it; resolves with its answer. */
+  teardown(): Promise<unknown>
+  /** Remove the open view's iframe. */
+  unmount(): void
+  record: HostRecord
+}
+
+declare global {
+  interface Window {
+    mcpHost: McpHost
+  }
+}
+
+const APPS_EXTENSION = {
+  'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] }
+}
+
+let connected: Promise<Client> | undefined
+
+function client(): Promise<Client> {
+  connected ??= (async () => {
+    const mcp = new Client(HOST_INFO, {
+      versionNegotiation: { mode: { pin: REVISION } },
+      capabilities: { extensions: APPS_EXTENSION }
+    })
+    await mcp.connect(new StreamableHTTPClientTransport(new URL('/mcp', location.href)))
+    return mcp
+  })()
+  return connected
+}
+
+const record: HostRecord = { toolCalls: [], modelContext: [], messages: [], sizes: [], links: [] }
+let bridge: AppBridge | undefined
+let frame: HTMLIFrameElement | undefined
+
+function texts(content: Array<{ type: string; text?: string }> | undefined): string[] {
+  return (content ?? []).flatMap((block) => (block.type === 'text' ? [block.text ?? ''] : []))
+}
+
+async function serveView(uri: string, html: string, ui: McpUiResourceMeta): Promise<string> {
+  const reply = await fetch('/views', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ uri, html, ui })
+  })
+  const { url } = (await reply.json()) as { url: string }
+  return url
+}
+
+async function open(
+  tool: string,
+  args: Record<string, unknown>,
+  { hostContext }: OpenOptions = {}
+): Promise<void> {
+  unmount()
+  record.toolCalls = []
+  record.modelContext = []
+  record.messages = []
+  record.sizes = []
+  record.links = []
+
+  const mcp = await client()
+  const { tools } = await mcp.listTools()
+  const listed = tools.find((candidate) => candidate.name === tool)
+  const resourceUri = (listed?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri
+  if (!listed || !resourceUri) throw new Error(`${tool} is not an app tool on this server`)
+  const { contents } = await mcp.readResource({ uri: resourceUri })
+  const item = contents[0] as { text: string; _meta?: { ui?: McpUiResourceMeta } }
+  const ui = item._meta?.ui ?? {}
+  const url = await serveView(resourceUri, item.text, ui)
+
+  const iframe = document.createElement('iframe')
+  iframe.title = listed.title ?? listed.name
+  iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms')
+  const allow = buildAllowAttribute(ui.permissions)
+  if (allow) iframe.setAttribute('allow', allow)
+  document.getElementById('host')!.replaceChildren(iframe)
+  frame = iframe
+
+  const appBridge = new AppBridge(
+    null,
+    HOST_INFO,
+    {
+      serverTools: {},
+      updateModelContext: { text: {} },
+      message: { text: {} },
+      openLinks: {},
+      logging: {}
+    },
+    { hostContext: hostContext ?? { theme: 'light', displayMode: 'inline' } }
+  )
+  appBridge.oncalltool = async (params) => {
+    record.toolCalls.push({ name: params.name, arguments: params.arguments ?? {} })
+    return mcp.callTool(params) as ReturnType<NonNullable<AppBridge['oncalltool']>>
+  }
+  appBridge.onupdatemodelcontext = async ({ content }) => {
+    record.modelContext.push(...texts(content as Array<{ type: string; text?: string }>))
+    return {}
+  }
+  appBridge.onmessage = async ({ content }) => {
+    record.messages.push(...texts(content as Array<{ type: string; text?: string }>))
+    return {}
+  }
+  appBridge.onopenlink = async ({ url: link }) => {
+    record.links.push(link)
+    return {}
+  }
+  appBridge.onsizechange = ({ width, height }) => {
+    record.sizes.push({ width, height })
+    if (height !== undefined) iframe.style.height = `${height}px`
+  }
+  const initialized = new Promise<void>((resolve) => {
+    appBridge.oninitialized = () => resolve()
+  })
+  await appBridge.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!))
+  bridge = appBridge
+  iframe.src = url
+  await initialized
+
+  await appBridge.sendToolInput({ arguments: args })
+  await appBridge.sendToolResult(
+    (await mcp.callTool({ name: tool, arguments: args })) as Parameters<
+      AppBridge['sendToolResult']
+    >[0]
+  )
+}
+
+function setHostContext(hostContext: McpUiHostContext): void {
+  if (!bridge) throw new Error('No app is open')
+  bridge.setHostContext(hostContext)
+}
+
+async function teardown(): Promise<unknown> {
+  if (!bridge) throw new Error('No app is open')
+  return bridge.teardownResource({})
+}
+
+function unmount(): void {
+  void bridge?.close()
+  bridge = undefined
+  frame?.remove()
+  frame = undefined
+}
+
+window.mcpHost = { open, setHostContext, teardown, unmount, record }
+
+/** The page a person opens: the app the address names, or a list of the app tools. */
+async function openFromAddress(): Promise<void> {
+  const params = new URLSearchParams(location.search)
+  const tool = params.get('tool')
+  if (tool) {
+    const theme = params.get('theme') === 'dark' ? 'dark' : 'light'
+    await open(tool, JSON.parse(params.get('args') ?? '{}'), { hostContext: { theme } })
+    return
+  }
+  if (!params.has('list')) return
+  const { tools } = await (await client()).listTools()
+  const list = document.createElement('ul')
+  const opened = tools.filter((tool) => {
+    const ui = tool._meta?.ui as { resourceUri?: string; visibility?: string[] } | undefined
+    return ui?.resourceUri && (ui.visibility ?? ['model', 'app']).includes('model')
+  })
+  for (const listed of opened) {
+    const item = document.createElement('li')
+    const link = document.createElement('a')
+    link.href = `?tool=${encodeURIComponent(listed.name)}`
+    link.textContent = listed.title ?? listed.name
+    item.append(link)
+    list.append(item)
+  }
+  document.getElementById('host')!.replaceChildren(list)
+}
+
+void openFromAddress()

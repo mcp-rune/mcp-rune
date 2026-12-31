@@ -37,3 +37,5 @@ dist/
 # AI
 .claude/settings.local.json
 .claude/workspaces
+test-results/
+playwright-report/

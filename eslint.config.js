@@ -299,10 +299,10 @@ export default [
   // TypeScript source and test files
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
-    files: ['src/**/*.ts', '**/__tests__/**/*.ts']
+    files: ['src/**/*.ts', '**/__tests__/**/*.ts', 'playwright.config.ts']
   })),
   {
-    files: ['src/**/*.ts', '**/__tests__/**/*.ts'],
+    files: ['src/**/*.ts', '**/__tests__/**/*.ts', 'playwright.config.ts'],
     plugins: {
       'simple-import-sort': simpleImportSort,
       unicorn,

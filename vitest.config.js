@@ -13,7 +13,8 @@ export default defineConfig({
     include: ['**/__tests__/**/*.spec.{js,ts}'],
     // The executable-docs suite is heavy (scaffolds, network installs, spawns
     // servers) and runs on its own config — keep it out of the fast unit run.
-    exclude: [...configDefaults.exclude, '__tests__/docs/**'],
+    // The browser suite runs in Playwright (`npm run test:browser`).
+    exclude: [...configDefaults.exclude, '__tests__/docs/**', '**/*.browser.spec.ts'],
     testTimeout: 10000,
     coverage: {
       provider: 'v8',

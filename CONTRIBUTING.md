@@ -27,6 +27,7 @@ npm test              # Run all tests
 npm run test:watch    # Watch mode
 npm run test:coverage # Tests with coverage; fails below the thresholds in vitest.config.js
 npm run test:conformance # The official MCP conformance suite against a started server
+npm run test:browser  # Every app view in the installed Chrome (after build:full)
 npm run lint          # ESLint
 npm run format        # Prettier
 npm run verify        # Every CI gate but the executable docs; the pre-push hook runs it
@@ -47,6 +48,8 @@ npm run verify        # Every CI gate but the executable docs; the pre-push hook
 Tests use [Vitest](https://vitest.dev/) with `describe`/`it`/`expect` and `vi.mock`/`vi.hoisted` for mocking. Tests live in `__tests__/` mirroring the `src/` structure. Tests are TypeScript (`.spec.ts`) with vitest globals enabled — no need to import `describe`/`it`/`expect`/`vi` explicitly.
 
 Coverage thresholds are enforced by `npm run test:coverage`, in the weekly CI run and in `npm run verify:release`. The thresholds in `vitest.config.js` are the project's one stated bar, set below what the suite measures: raise them when coverage grows, and never lower them to make a change pass.
+
+The app views have two suites. `__tests__/lib/mcp/apps/views/` runs each built bundle in happy-dom against a real server and keeps what a view shows and stores. `npm run test:browser` runs Playwright specs (`__tests__/browser/*.browser.spec.ts`) in the Chrome already installed, never a downloaded browser (`MCP_RUNE_BROWSER` names another channel or executable), and proves what only a browser can: the bundle running as a module in a sandboxed frame on its own origin, the declared policy enforced, layout and size, keyboard journeys, WCAG 2.2 AA with axe, the host theme and teardown. `npm run test:browser:serve` serves the same test host on a port to open any app by hand.
 
 Two kinds of test exercise the protocol on the wire rather than through mocks:
 

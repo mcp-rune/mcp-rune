@@ -143,12 +143,14 @@
     "docs:verify": "vitest run -c vitest.docs.config.js",
     "docs:stamp": "node docs/scripts/verified-stamp.mjs",
     "docs:stamp:check": "node docs/scripts/verified-stamp.mjs --check",
-    "verify": "npm run audit && npm run format:check && npm run lint && npm run build:check && npm run docs:stamp:check && npm run build:full && npm run test:coverage && npm run test:conformance",
+    "verify": "npm run audit && npm run format:check && npm run lint && npm run build:check && npm run docs:stamp:check && npm run build:full && npm run test:browser && npm run test:coverage && npm run test:conformance",
     "verify:release": "npm run verify && npm run docs:verify",
     "illustrations:build": "node docs/illustrations/scripts/build-illustrations.mjs",
     "illustrations:check": "node docs/illustrations/scripts/check-illustrations.mjs",
     "prepublishOnly": "npm run build:full",
-    "prepare": "git config core.hooksPath .githooks || exit 0"
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "test:browser": "playwright test",
+    "test:browser:serve": "node --experimental-transform-types --no-warnings=ExperimentalWarning --import ./__tests__/__fixtures__/source-loader.mjs __tests__/browser/harness/serve.ts"
   },
   "engines": {
     "node": ">=24.0.0",
@@ -219,11 +221,13 @@
     }
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@langfuse/otel": "^6.2.0",
     "@langfuse/tracing": "^6.2.0",
     "@modelcontextprotocol/conformance": "0.2.0",
     "@opentelemetry/sdk-node": "^0.220.0",
+    "@playwright/test": "^1.66.1",
     "@sentry/node": "^11.24.0",
     "@testing-library/dom": "^10.4.2",
     "@types/cors": "^2.8.18",
