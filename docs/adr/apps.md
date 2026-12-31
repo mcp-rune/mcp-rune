@@ -42,7 +42,7 @@ Every control has an accessible name that contains what it shows, every record a
 
 ### A view opens a record by asking the conversation, on a host that takes messages.
 
-A view cannot open another app: only the model calls a tool whose view the host renders. Opening a row in the find view sends a `ui/message` asking the conversation to show the record with `show_model_app`, naming its model and its id as JSON and nothing a record's fields hold, since the message is sent as the user and a title must not speak for the person; one such message is in flight at a time, and only on a host whose capabilities take a text message; on any other the view offers no Open control and no clickable row, rather than a control that does nothing.
+A view cannot open another app: only the model calls a tool whose view the host renders. Opening a row in the find view sends a `ui/message` asking the conversation to show the record with `show_model_app`, naming its model and its id as JSON and nothing else, since the message is sent as the user and a title must not speak for the person. An id is named only when it is a plain identifier, 1 to 128 of `A-Za-z0-9._:@~+=%/-` (`PLAIN_IDENTIFIER` in `src/mcp/apps/shared/plain-identifier.ts`, the one place to widen it); a row whose record's id is not one offers no Open control and no click that opens it, and still selects; one such message is in flight at a time, and only on a host whose capabilities take a text message; on any other the view offers no Open control and no clickable row, rather than a control that does nothing.
 
 ### Dates are shown in the host's locale and time zone, and a date-only value in UTC.
 

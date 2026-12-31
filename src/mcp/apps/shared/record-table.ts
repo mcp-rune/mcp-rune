@@ -18,7 +18,7 @@ export interface RecordRowParts {
   leading?: HTMLTableCellElement
   /** Why the record could not be read: shown across the columns, in place of their cells. */
   error?: string | undefined
-  /** The control that acts on the record, in the row's last cell; none for a table without one. */
+  /** The control that acts on the record, in the row's last cell, left empty without one. */
   action?: HTMLElement
 }
 
@@ -84,10 +84,12 @@ export function buildRecordTable(
       }
     }
 
-    if (action && parts.action) {
+    // A row with no control still has its last cell, empty, so every row
+    // has a cell under each header.
+    if (action) {
       const actionTd = document.createElement('td')
       actionTd.className = action.className
-      actionTd.appendChild(parts.action)
+      if (parts.action) actionTd.appendChild(parts.action)
       tr.appendChild(actionTd)
     }
 

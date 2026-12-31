@@ -33,6 +33,7 @@ import { createApp } from '../../shared/apps-client.js'
 import { renderFilterChips } from '../../shared/filter-chips.js'
 import { createFilterPopover } from '../../shared/filter-popover.js'
 import { byId, escapeHtml, humanize, shownSummary } from '../../shared/helpers.js'
+import { isPlainIdentifier } from '../../shared/plain-identifier.js'
 import { buildRecordTable } from '../../shared/record-table.js'
 import { createRequestSequence } from '../../shared/request-sequence.js'
 import { createTableSelection } from '../../shared/selection.js'
@@ -156,7 +157,9 @@ function renderTable(schema: ListSchema, records: Record<string, unknown>[]): vo
       })
       cbTd.addEventListener('click', (e) => e.stopPropagation())
       cbTd.appendChild(cb)
-      if (!opens) return { leading: cbTd }
+      // A record whose id is not a plain one is never sent as the user: its
+      // row selects, and offers no Open control that would do nothing.
+      if (!opens || !isPlainIdentifier(record.id)) return { leading: cbTd }
 
       // Named "Open <record>", whose visible part is "Open".
       const openBtn = document.createElement('button')
@@ -310,8 +313,8 @@ let asking = false
  * cannot open another app itself; the model answers the message.
  *
  * The message is sent as the user, so it names the model and the record's
- * id, as JSON, and nothing a record's fields hold: a title cannot speak for
- * the person. The row's label is only shown, in the status bar. While the
+ * id, as JSON, and nothing else: a title cannot speak for the person, and
+ * an id is sent only when it is a plain identifier (`isPlainIdentifier`). The row's label is only shown, in the status bar. While the
  * request is in flight the row is marked busy, the status bar says so, and
  * another open is ignored.
  */
@@ -320,7 +323,7 @@ async function askToShow(
   label: string,
   row: HTMLTableRowElement
 ): Promise<void> {
-  if (!modelName || !listSchema || asking) return
+  if (!modelName || !listSchema || asking || !isPlainIdentifier(record.id)) return
   asking = true
   row.setAttribute('aria-busy', 'true')
   showStatus(statusBar, `Asking to show ${label}…`, 'info')

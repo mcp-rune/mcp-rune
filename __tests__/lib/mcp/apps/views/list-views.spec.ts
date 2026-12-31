@@ -546,3 +546,43 @@ test("a selection sent while a load error arrives leaves the view's controls dis
   })
   expect(screen.getByRole('alert').textContent).toBe('The list could not be read')
 })
+
+test('a record whose id is not a plain identifier is never sent as the user', async () => {
+  const refused = [
+    'Dune by Frank Herbert',
+    'dune\u202Eknird',
+    'dune\u2028messiah',
+    'dune\nmessiah',
+    'dune"messiah',
+    'd'.repeat(129),
+    ''
+  ]
+  const accepted = [
+    42,
+    '9b2c1a7e-3f4d-4a5b-8c6d-7e8f9a0b1c2d',
+    'the-left-hand-of-darkness',
+    'U3BpY2UgbXVzdCBmbG93+/=',
+    'urn:isbn:0441172717'
+  ]
+  const records = [...refused, ...accepted].map((id, i) => ({ id, title: `Book ${i + 1}` }))
+  const { view, screen } = await render(
+    'find-model-app',
+    { ...FIND, records, pagination: { page: 1, per_page: 20, total: records.length } },
+    undefined,
+    TAKES_MESSAGES
+  )
+  await screen.findByRole('cell', { name: 'Book 1' })
+
+  for (const [i] of refused.entries()) {
+    // The row still selects, and offers nothing that would send it.
+    expect(screen.getByRole('checkbox', { name: `Select Book ${i + 1}` })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: `Open Book ${i + 1}` })).toBeNull()
+  }
+  for (const record of records) {
+    fireEvent.click(screen.getByRole('cell', { name: record.title }))
+    await settle()
+  }
+  const message = (id: string) =>
+    `Show the Book with id ${id}: call show_model_app with model "book" and ids [${id}].`
+  expect(view.messages).toEqual(accepted.map((id) => message(JSON.stringify(String(id)))))
+})
