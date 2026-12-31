@@ -327,3 +327,44 @@ it('an app registered again is listed, called and served as it now is', async ()
     rowAccepted: true
   })
 })
+
+it('a server built before an app is registered again serves the view it was built with, and keeps nothing a later server serves', async () => {
+  const app = (body: string) =>
+    ({
+      name: 'Shelf',
+      description: 'Shows a shelf',
+      toolName: 'show_shelf_app',
+      resourceUri: 'ui://bookshelf/shelf',
+      handleToolCall: async () => ({ content: [{ type: 'text' as const, text: body }] }),
+      getHtml: () => `<html><head></head><body>${body}</body></html>`
+    }) satisfies AppDefinition
+  const registry = new AppRegistry([app('first shelf')])
+  const serve = () =>
+    connect(
+      createServer({
+        name: 'bookshelf',
+        version: '1.0.0',
+        transport: 'in-memory',
+        client: { name: 'host', rendersViews: true },
+        toolRegistry,
+        appRegistry: registry,
+        getAccessToken: async () => 'token'
+      })
+    )
+  const read = async (client: Client) =>
+    ((await client.readResource({ uri: 'ui://bookshelf/shelf' })).contents[0] as { text: string })
+      .text
+
+  const older = await serve()
+  registry.registerApp(app('second shelf'))
+
+  // The older server reads after the registration: it serves its own app's view, as its tools are.
+  expect(await read(older)).toContain('first shelf')
+  const newer = await serve()
+  expect(await read(newer)).toContain('second shelf')
+  // What the newer server keeps does not reach the older one.
+  expect(await read(older)).toContain('first shelf')
+  expect(await read(newer)).toContain('second shelf')
+  await older.close()
+  await newer.close()
+})

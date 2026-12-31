@@ -58,11 +58,23 @@
  * per server build. An app's `getHtml` is therefore called once per registry,
  * and its first answer is served to every caller: a view that varies per
  * request carries what varies in its tool result, and one per tenant is
- * served by an `AppRegistry` per tenant (see `getHtml`). To change an app, register it again with `registerApp`,
- * under the same tool name: that drops everything derived, and the next
- * request lists, validates and serves the app as it then is, even one changed
- * in place. An app changed in place and not registered again keeps what was
- * derived from it.
+ * served by an `AppRegistry` per tenant (see `getHtml`).
+ *
+ * To change an app, register it again with `registerApp`, under the same tool
+ * name, even an app changed in place: that drops everything derived, and
+ * every server built afterwards lists the app as it then is, validates a
+ * call's arguments against its input shape as it then is, and serves its
+ * view as `getHtml` then answers. The start-up checks `createServer` runs on
+ * a set of registries (apps sharing a view with different `ui` policies,
+ * search groups the `ToolRegistry` does not route) ran once, on its first
+ * build, and are not run again. A server built before the re-registration
+ * keeps serving what it was built with: its tool registrations, and the view
+ * of the app it was built with, which it derives on each read and never keeps
+ * for a later server, nor reads from what a later server kept. An app changed
+ * in place and not registered again keeps the input shape it was registered
+ * with and every registration already derived from it, while a facet set
+ * derived for the first time after the change, such as a caller with other
+ * scopes, reads its current description and title.
  */
 
 import { createAnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
@@ -396,8 +408,15 @@ export class AppRegistry {
   private _toolPlans = new BoundedMemo<string, ToolPlanEntry[]>(APP_PLANS_PER_REGISTRY)
   /** Resource registrations, by the facets of the requests they serve. */
   private _resourcePlans = new BoundedMemo<string, ResourcePlanEntry[]>(APP_PLANS_PER_REGISTRY)
-  /** Each view as served, by its resource URI. */
+  /** Each view as served, by its resource URI, for the servers of the current generation. */
   private _views = new Map<string, string>()
+  /**
+   * How many times an app was registered after construction. A plan records
+   * the generation it was derived in, and only a plan of the current one
+   * reads or fills `_views`, so a server built before a re-registration
+   * neither serves a view kept for the new apps nor puts its own back.
+   */
+  private _generation = 0
   /**
    * Each app's input shape as it was when the app was registered, by tool
    * name: a copy, so the protocol seam, which keeps a schema by its shape
@@ -458,8 +477,11 @@ export class AppRegistry {
   /**
    * Register an additional app at runtime (e.g. from a `ToolFlowExtension`),
    * or an app again under its tool name, to replace it or to take a change
-   * made to it in place. Everything derived from the apps is dropped, so the
-   * next server built lists, validates and serves each app as it now is.
+   * made to it in place. Everything derived from the apps is dropped, so
+   * every server built afterwards lists each app, validates a call's
+   * arguments and serves its view as the app now is; `createServer`'s
+   * start-up checks are not run again, and a server built before keeps what
+   * it was built with (the file-level doc says what each serves).
    * Returns the registry to allow chaining.
    *
    * Apps must declare a `toolName` to be registerable; resource-only apps
@@ -484,6 +506,7 @@ export class AppRegistry {
     this._toolPlans.clear()
     this._resourcePlans.clear()
     this._views.clear()
+    this._generation++
     return this
   }
 
@@ -685,6 +708,7 @@ export class AppRegistry {
   ): ResourcePlanEntry[] {
     const plan: ResourcePlanEntry[] = []
     const registered = new Set<string>()
+    const generation = this._generation
     for (const app of this._apps.values()) {
       if (!app.resourceUri || registered.has(app.resourceUri)) continue
       if (!granted(app, grantedScopes)) continue
@@ -700,7 +724,7 @@ export class AppRegistry {
             {
               uri: resourceUri,
               mimeType: APP_RESOURCE_MIME_TYPE,
-              text: this.viewHtml(app, resourceUri),
+              text: this.viewHtml(app, resourceUri, generation),
               ...(ui && { _meta: { ui } })
             }
           ]
@@ -714,14 +738,18 @@ export class AppRegistry {
    * The view at `resourceUri` as it is served: the app's HTML with the
    * deployment's overrides injected, derived on the first read and kept. It
    * depends only on the app's bundle and the registry's theme and kinds,
-   * which are the same for every caller.
+   * which are the same for every caller. A read by a server built in an
+   * earlier `generation`, before an app was registered again, derives the
+   * view of the app that server was built with on each read and keeps
+   * nothing.
    */
-  private viewHtml(app: AppDefinition, resourceUri: string): string {
-    const kept = this._views.get(resourceUri)
+  private viewHtml(app: AppDefinition, resourceUri: string, generation: number): string {
+    const current = generation === this._generation
+    const kept = current ? this._views.get(resourceUri) : undefined
     if (kept !== undefined) return kept
     try {
       const html = this.injectIntoHead(app.getHtml!())
-      this._views.set(resourceUri, html)
+      if (current) this._views.set(resourceUri, html)
       return html
     } catch (err) {
       logger.error('Failed to load app HTML', {
