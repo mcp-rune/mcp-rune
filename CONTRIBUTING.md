@@ -13,7 +13,7 @@ npm ci
 npm run build:full
 ```
 
-`npm ci` points git at the hooks in `.githooks`: `pre-commit` formats and lints the staged files, `post-merge` rebuilds `dist/` and the view bundles when a merge changed the source or the lockfile, and `pre-push` runs the gate. Never bypass a hook. A worktree uses the same hooks, and the gate fails in one that has no `node_modules` of its own, so run `npm ci` in each worktree or its push is refused.
+`npm ci` points git at the hooks in `.githooks`: `pre-commit` formats and lints the staged files, `post-merge` rebuilds `dist/` and the view bundles when a merge changed the source or the lockfile, and `pre-push` runs the gate. Never bypass a hook. Run `npm ci` in each worktree before pushing from it, because the gate must run on that worktree's own dependencies, and without them it fails or resolves another checkout's.
 
 The scripts are the `scripts` of [`package.json`](package.json); `npm run build:check` is the fast type check and `npm run test:watch` re-runs the tests on a change.
 

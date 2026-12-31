@@ -12,6 +12,6 @@ A stateful strategy appends section progress to the renderer's output itself, so
 
 ## Logging
 
-Every log carries `service: 'form-strategy'` and the strategy in `formStrategy`. The stateless strategy logs nothing. The hybrid strategy logs `validateFields` and `generateSummary` at debug level. The stateful strategy logs the same two and also `validateSection` and `getProgress`, which exist only on it. An error thrown by a callback a prompt supplies, `crossSectionValidation` on a hybrid or stateful prompt or a group's `validateSection` on a stateful one, is logged at error level. `LOG_LEVEL=debug` shows the rest.
+The strategies log through a child logger carrying `service: 'form-strategy'` and `formStrategy` set to the strategy that wrote the line. The stateless strategy logs nothing. The hybrid strategy logs `validateFields` and `generateSummary` at debug level. The stateful strategy logs those two and also `validateSection` and `getProgress`, which exist only on it; its `validateFields` and `generateSummary` delegate to the hybrid strategy, so each call also writes the hybrid strategy's lines. An error thrown by a prompt's `crossSectionValidation` is logged at error level by the hybrid strategy, so with `formStrategy: 'hybrid'` even for a stateful prompt, and an error thrown by a stateful prompt's group `validateSection` is logged at error level with `formStrategy: 'stateful'`. `LOG_LEVEL=debug` shows the debug lines.
 
-An unknown strategy name passed to `getFormStrategy` logs a warning and falls back to the stateless strategy.
+An unknown strategy name passed to `getFormStrategy` logs a warning on the root logger, without those fields, and falls back to the stateless strategy.
