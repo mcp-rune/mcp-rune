@@ -353,14 +353,15 @@ describe('submitting a form once', () => {
     const { view, screen } = await openNewBook(server)
     const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
 
+    // Disabled as `aria-disabled`, which keeps the focus a person left on Done.
     fireEvent.click(done)
     await created(view, screen)
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
 
     fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
       target: { value: 'Count Zero' }
     })
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(done)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)
@@ -563,12 +564,14 @@ describe('tool visibility', () => {
  * functions allowed to read a result directly need what the helper does not
  * return: the form's per-field validation errors, and the workflow
  * instructions the panel forwards to the model context; the find view's
- * `askToShow` reads only whether the host refused its message.
+ * `askToShow` reads only whether the host refused its message, and the
+ * form's `delivered` only whether the host refused its message or context
+ * update.
  */
 describe('reading tool results', () => {
   const APPS_DIR = path.resolve(import.meta.dirname, '../../../../../src/mcp/apps')
   const HELPER = path.join(APPS_DIR, 'shared', 'app-init.ts')
-  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow', 'askToShow'])
+  const ALLOWED_READERS = new Set(['parseToolError', 'launchWorkflow', 'askToShow', 'delivered'])
   const DIRECT_READ = /\.(?:content|isError)\b/g
   const DESTRUCTURED_READ = /\{[^{}]*\b(?:content|isError)\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>)/g
   const ALLOWED_START = new RegExp(

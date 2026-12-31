@@ -180,7 +180,7 @@ The `.mr-field` grid is `grid-template-columns: 168px 1fr` with an `18px` gap an
 
 ### Stacked variant
 
-Field types with inline option labels — `checkbox_group`, `multiselect`, and `checkbox` — automatically get the `mr-field--stacked` class, collapsing the grid to a single column (label above, options below):
+Field types with inline option labels — `checkbox_group`, `multiselect`, and `checkbox` — automatically get the `mr-field--stacked` class, collapsing the grid to a single column (label above, options below). A group's name is a `.mr-flabel` text that names its checkboxes as a `role="group"`; a single checkbox is named by the label that wraps it, and has no field label of its own:
 
 <!-- illustration: model-form-customization#stacked -->
 
@@ -221,7 +221,10 @@ All form classes carry the `mr-` prefix (they come from the default app theme in
 | `.mr-field` | Every field container | Horizontal grid layout (`168px 1fr`, label left, input right) |
 | `.mr-field--stacked` | `checkbox_group`, `multiselect`, `checkbox` fields | Single-column layout for inline options |
 | `.mr-field-row` | Group wrapper when a `row` layout is passed | Flex row, equal-width children (see [the layout gap](#the-layout-gap-renderer-support-without-a-declaration-path)) |
-| `.mr-field--error` / `.mr-field__err` | Fields with validation errors | Red border on the input; message spans the full grid via `grid-column: 1 / -1` |
+| `.mr-flabel` | The name of a `checkbox_group` or `multiselect` | Styled as a field label; names the group through `aria-labelledby` |
+| `.mr-select` | The wrapper of a native `<select>` | Draws the select's arrow, so the select's own background stays plain |
+| `.mr-srselect`, `.mr-srselect__input`, `.mr-srselect__dropdown`, `.mr-srselect__option` | A `select` of more than 10 options | The combobox, its listbox popup and its options; `.mr-srselect__option--active` marks the option a key moved to |
+| `.mr-field--error` / `.mr-field__err` | Fields with validation errors | Red border on the input; message spans the full grid via `grid-column: 1 / -1`, and describes the field's controls (`aria-describedby`) |
 
 ## Responsive behavior
 

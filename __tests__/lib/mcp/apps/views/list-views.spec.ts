@@ -20,6 +20,7 @@ import {
   type ToolCall
 } from './view-harness.js'
 import { mountView } from './view-source-harness.js'
+import { alertLines, alertText, loadDisabled, viewState } from './view-state.js'
 
 beforeAll(assertEveryBundleBuilt)
 
@@ -591,19 +592,6 @@ test('a record whose id is not a plain identifier is never sent as the user', as
 // ─── Loaded, or a load error stands ─────────────────────────────────────────
 
 const LOAD_ERROR = 'The list could not be read'
-/** What the status bar shows as an alert, or null when it shows none. */
-const alertText = (view: MountedView) =>
-  view.document.querySelector('[role="alert"]')?.textContent || null
-/** The lines of the view's alert, first to last, or none when there is no alert. */
-const alertLines = (view: MountedView) => {
-  const alert = view.document.querySelector('[role="alert"]')
-  if (!alert) return []
-  const lines = [...alert.children].map((line) => line.textContent)
-  return lines.length > 0 ? lines : [alert.textContent]
-}
-/** The controls a load error disabled that are disabled still. */
-const loadDisabled = (view: MountedView) =>
-  view.document.querySelectorAll('[data-mr-load-disabled]').length
 const PICK = {
   model: 'book',
   searchFields: ['title'],
@@ -832,31 +820,6 @@ const VIEWS: Array<{
     sentStatus: 'Launched: Reading review'
   }
 ]
-
-/**
- * What a person and a screen reader can tell of a view's state: each
- * control, whether it is disabled or `aria-disabled`, what is marked busy,
- * the controls a load error holds, and the status bar's role and text.
- */
-function viewState(view: MountedView) {
-  const doc = view.document
-  const name = (el: Element) =>
-    el.id || el.getAttribute('aria-label') || el.textContent?.trim().replace(/\s+/g, ' ') || ''
-  const statusBar = doc.getElementById('status-bar')!
-  return {
-    controls: [...doc.querySelectorAll('button, input, select, textarea, a[href]')].map(
-      (el) =>
-        `${el.tagName.toLowerCase()} ${name(el)}: ` +
-        `${(el as HTMLButtonElement).disabled ? 'disabled' : 'enabled'}` +
-        `${el.getAttribute('aria-disabled') ? ` aria-disabled=${el.getAttribute('aria-disabled')}` : ''}`
-    ),
-    busy: [...doc.querySelectorAll('[aria-busy]')].map(
-      (el) => `${name(el) || el.tagName}: ${el.getAttribute('aria-busy')}`
-    ),
-    marks: loadDisabled(view),
-    status: `${statusBar.getAttribute('role')}: ${statusBar.textContent}`
-  }
-}
 
 type Ordering = 'error, then a host result' | 'fetch' | 'send answered' | 'send refused'
 const ORDERINGS: Ordering[] = [

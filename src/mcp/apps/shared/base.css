@@ -92,7 +92,7 @@
     --amber: var(--color-text-warning, #f0c674);
     --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
     --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
-    --rose: var(--color-text-danger, #e95a4b);
+    --rose: var(--color-text-danger, #ff7b6e);
     --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
     --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
     --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
@@ -122,7 +122,7 @@
   --amber: var(--color-text-warning, #f0c674);
   --amber-tint: var(--color-background-warning, rgba(240, 198, 116, 0.1));
   --amber-line: var(--color-border-warning, rgba(240, 198, 116, 0.32));
-  --rose: var(--color-text-danger, #e95a4b);
+  --rose: var(--color-text-danger, #ff7b6e);
   --rose-tint: var(--color-background-danger, rgba(231, 76, 60, 0.12));
   --rose-line: var(--color-border-danger, rgba(231, 76, 60, 0.36));
   --shadow: var(--shadow-md, 0 1px 2px rgba(0, 0, 0, 0.4), 0 14px 40px rgba(0, 0, 0, 0.5));
@@ -437,12 +437,11 @@ input[type='checkbox']:not(.mr-check) {
 
 /* ── skeleton: a view's first paint, until its tool result arrives ── */
 /* The bars are 1.04:1 against the light host background. No tool checks
-   them (axe checks text, and runs after the result has replaced them). For
-   the lists, pickers and workflow panel (axis 6b of #482) they were judged
-   outside WCAG 1.4.11: they are hidden from assistive technology, and what
-   they stand for, that the view is loading, is the text of the live region
-   around them, so no information depends on seeing them. The forms are
-   axis 6a's to judge. */
+   them (axe checks text, and runs after the result has replaced them). In
+   every view they are judged outside WCAG 1.4.11: they are hidden from
+   assistive technology, and what they stand for, that the view is loading,
+   is the visible text of the live region around them, so no information
+   depends on seeing them. */
 .mr-skeleton-block {
   display: flex;
   flex-direction: column;
@@ -649,7 +648,7 @@ a[aria-disabled='true'] {
   color: var(--ink);
 }
 
-/* ── the lists' and pickers' skeleton says it is loading ────── */
+/* ── every view's skeleton says it is loading ──────────────── */
 /* The skeleton's "Loading" is shown, not only announced: the note on the
    bars above rests on a text a person can read. */
 .mr-skeleton-label {
