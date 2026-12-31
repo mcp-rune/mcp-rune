@@ -390,77 +390,87 @@ One declaration, four surfaces.
 
 ## Worked Example: Currency Kind
 
-Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path:
+Custom `parse` / `serialize` logic is just function fields on the same `KindExtension`. No separate "imperative" path. The kind is a module of its own, so a test can import it:
 
-```ts file=src/registries/app-registry.ts check=scaffold
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
+```ts file=src/kinds/currency.ts
+import type { KindExtension } from '@mcp-rune/mcp-rune/apps'
 
-import { MODEL_CLASSES } from '../models/index.js'
-
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    currency: {
-      label: 'Currency',
-      htmlInputType: 'number',
-      promptType: 'number',
-      parse: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        if (typeof v === 'number') return v
-        return Number(String(v).replace(/[^0-9.-]/g, ''))
-      },
-      serialize: (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null),
-      describe: (v) => {
-        if (v === null || v === undefined) return ''
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
-          Number(v)
-        )
-      },
-      toInput: (v) => (v === null || v === undefined ? '' : String(v)),
-      fromInput: (v) => (v === '' ? null : Number(v)),
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        return typeof v === 'number' && Number.isFinite(v) ? null : 'must be a number'
-      }
-    }
+export const currencyKind = {
+  label: 'Currency',
+  htmlInputType: 'number',
+  promptType: 'number',
+  parse: (v) => {
+    if (v === null || v === undefined || v === '') return null
+    if (typeof v === 'number') return v
+    return Number(String(v).replace(/[^0-9.-]/g, ''))
+  },
+  serialize: (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null),
+  describe: (v) => {
+    if (v === null || v === undefined) return ''
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(v))
+  },
+  toInput: (v) => (v === null || v === undefined ? '' : String(v)),
+  fromInput: (v) => (v === '' ? null : Number(v)),
+  validate: (v) => {
+    if (v === null || v === undefined || v === '') return null
+    return typeof v === 'number' && Number.isFinite(v) ? null : 'must be a number'
   }
-})
+} satisfies KindExtension
 ```
 
-```js file=src/registries/app-registry.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
-
-import { MODEL_CLASSES } from '../models/index.js'
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    currency: {
-      label: 'Currency',
-      htmlInputType: 'number',
-      promptType: 'number',
-      parse: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        if (typeof v === 'number') return v
-        return Number(String(v).replace(/[^0-9.-]/g, ''))
-      },
-      serialize: (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null),
-      describe: (v) => {
-        if (v === null || v === undefined) return ''
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
-          Number(v)
-        )
-      },
-      toInput: (v) => (v === null || v === undefined ? '' : String(v)),
-      fromInput: (v) => (v === '' ? null : Number(v)),
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        return typeof v === 'number' && Number.isFinite(v) ? null : 'must be a number'
-      }
-    }
+```js file=src/kinds/currency.js
+export const currencyKind = {
+  label: 'Currency',
+  htmlInputType: 'number',
+  promptType: 'number',
+  parse: (v) => {
+    if (v === null || v === undefined || v === '') return null
+    if (typeof v === 'number') return v
+    return Number(String(v).replace(/[^0-9.-]/g, ''))
+  },
+  serialize: (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null),
+  describe: (v) => {
+    if (v === null || v === undefined) return ''
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(v))
+  },
+  toInput: (v) => (v === null || v === undefined ? '' : String(v)),
+  fromInput: (v) => (v === '' ? null : Number(v)),
+  validate: (v) => {
+    if (v === null || v === undefined || v === '') return null
+    return typeof v === 'number' && Number.isFinite(v) ? null : 'must be a number'
   }
-})
+}
+```
+
+In `src/config.ts`, import the kind and add it to the `kinds` option of the `createDefaultAppRegistry` call, beside any other entry:
+
+```ts file=src/config.ts check=scaffold
+import { currencyKind } from './kinds/currency.js'
+
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: { currency: currencyKind }
+        })
+      )
+    : undefined
+```
+
+```js file=src/config.js
+import { currencyKind } from './kinds/currency.js'
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: { currency: currencyKind }
+        })
+      )
+    : undefined
 ```
 
 At `AppRegistry` construction the descriptor half registers with the shared kind registry; server-side prompt summaries, form-schema generation, and `validate_form` all pick it up immediately. Boot validation runs automatically after construction (`createDefaultAppRegistry` and `createServer` both run `validateRegistries` with a `validate: 'throw' | 'warn' | 'off'` policy), so deployer-defined kinds are registered by the time model attribute types are checked.
@@ -544,55 +554,54 @@ Same kind, eight call sites, one descriptor.
 
 ## Testing Custom Kinds
 
-Test the descriptor's pure functions directly. A kind is registered when the registry that declares it is constructed, so a test imports the module that builds the registry, `src/registries/app-registry.ts` above, before it reads the kind:
+Test the descriptor's pure functions directly, by importing the kind:
 
-```ts file=test/currency-kind.test.ts check=scaffold
-import { getKind } from '@mcp-rune/mcp-rune/models'
+```ts file=test/currency-kind.test.ts
 import { describe, expect, it } from 'vitest'
 
-import '../src/registries/app-registry.js' // registers the kind
+import { currencyKind } from '../src/kinds/currency.js'
 
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
-    expect(getKind('currency').parse('$1,234.56')).toBe(1234.56)
+    expect(currencyKind.parse('$1,234.56')).toBe(1234.56)
   })
 
   it('describe humanizes for LLM summary', () => {
-    expect(getKind('currency').describe(1234.5)).toBe('$1,234.50')
+    expect(currencyKind.describe(1234.5)).toBe('$1,234.50')
   })
 
   it('validate rejects non-numbers', () => {
-    expect(getKind('currency').validate('not a number')).toBe('must be a number')
+    expect(currencyKind.validate('not a number')).toBe('must be a number')
   })
 })
 ```
 
 ```js file=test/currency-kind.test.js
-import { getKind } from '@mcp-rune/mcp-rune/models'
 import { describe, expect, it } from 'vitest'
-import '../src/registries/app-registry.js' // registers the kind
+import { currencyKind } from '../src/kinds/currency.js'
 describe('currency kind', () => {
   it('parses string with $ sign to number', () => {
-    expect(getKind('currency').parse('$1,234.56')).toBe(1234.56)
+    expect(currencyKind.parse('$1,234.56')).toBe(1234.56)
   })
   it('describe humanizes for LLM summary', () => {
-    expect(getKind('currency').describe(1234.5)).toBe('$1,234.50')
+    expect(currencyKind.describe(1234.5)).toBe('$1,234.50')
   })
   it('validate rejects non-numbers', () => {
-    expect(getKind('currency').validate('not a number')).toBe('must be a number')
+    expect(currencyKind.validate('not a number')).toBe('must be a number')
   })
 })
 ```
 
-Round-trips:
+Round-trips through the registry. A test that reads the kind with `getKind` registers it first, with `registerKind`, which is what constructing the `AppRegistry` does for each entry of `kinds`:
 
-```ts file=test/currency-round-trip.test.ts check=scaffold
-import { getKind } from '@mcp-rune/mcp-rune/models'
+```ts file=test/currency-round-trip.test.ts
+import { getKind, registerKind } from '@mcp-rune/mcp-rune/models'
 import { expect, it } from 'vitest'
 
-import '../src/registries/app-registry.js' // registers the kind
+import { currencyKind } from '../src/kinds/currency.js'
 
 it('round-trips through input', () => {
+  registerKind('currency', currencyKind)
   const k = getKind('currency')
   const api = '$42.99'
   const internal = k.parse(api)
@@ -603,12 +612,11 @@ it('round-trips through input', () => {
 ```
 
 ```js file=test/currency-round-trip.test.js
-import { getKind } from '@mcp-rune/mcp-rune/models'
+import { getKind, registerKind } from '@mcp-rune/mcp-rune/models'
 import { expect, it } from 'vitest'
-
-import '../src/registries/app-registry.js' // registers the kind
-
+import { currencyKind } from '../src/kinds/currency.js'
 it('round-trips through input', () => {
+  registerKind('currency', currencyKind)
   const k = getKind('currency')
   const api = '$42.99'
   const internal = k.parse(api)

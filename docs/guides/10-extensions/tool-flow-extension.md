@@ -150,17 +150,17 @@ Register a new app tool. `registerTool` calls `AppRegistry.registerApp`, so the 
 ```ts file=examples/tool-flow-extension-guide-02.ts check=skip reason=scaffold
 ctx.registerTool({
   name: 'review_pending_form',
-  description: 'Show the user the staged form payload and let them confirm or edit.',
+  description: 'Show the user the form again, to confirm or edit.',
   toolName: 'review_pending_form',
   toolDescription: 'Returns the form HTML for review.',
-  toolInputSchema: {},
+  toolInputSchema: formApp.toolInputSchema,
+  needsAuth: formApp.needsAuth,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
-    // context includes whatever provideContext() injected
-    return {
-      content: [{ type: 'text', text: 'The staged form is open. Confirm it, or ask for an edit.' }]
-    }
+    // The view draws a form from the payload `new_model_app` answers, so this
+    // handler answers the same one. context includes whatever provideContext() injected.
+    return formApp.handleToolCall!(input, context)
   }
 })
 ```
@@ -168,20 +168,22 @@ ctx.registerTool({
 ```js file=examples/tool-flow-extension-guide-02.js
 ctx.registerTool({
   name: 'review_pending_form',
-  description: 'Show the user the staged form payload and let them confirm or edit.',
+  description: 'Show the user the form again, to confirm or edit.',
   toolName: 'review_pending_form',
   toolDescription: 'Returns the form HTML for review.',
-  toolInputSchema: {},
+  toolInputSchema: formApp.toolInputSchema,
+  needsAuth: formApp.needsAuth,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
-    // context includes whatever provideContext() injected
-    return {
-      content: [{ type: 'text', text: 'The staged form is open. Confirm it, or ask for an edit.' }]
-    }
+    // The view draws a form from the payload `new_model_app` answers, so this
+    // handler answers the same one. context includes whatever provideContext() injected.
+    return formApp.handleToolCall(input, context)
   }
 })
 ```
+
+A view draws a form only from a result that carries the form's schema, as `new_model_app` answers it. A result of plain text is read as an error, and the view shows it in place of the form, so a handler that reuses a form view answers a payload of that shape.
 
 ### `getApp(toolName)`
 
@@ -209,39 +211,48 @@ Sets the submit mode advertised in every `new_model_app` and `edit_model_app` re
 
 Inject a typed value into the context passed to **every app tool handler** on this server. The `key` is a `ContextKey<T>` from `defineContextKey<T>(name)`, and the value's type must match. Use it to thread extension-owned state (stores, clients, queues) into handlers without coupling them to the extension:
 
-```ts file=src/store.ts check=skip reason=member
-import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
+```ts file=src/extensions/context-example.ts
+import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+import type { ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
 
-// Define and export the key at the producer site so consumers can import it.
-export const APPROVAL_STORE_KEY = defineContextKey<MyApprovalStore>('approvalStore')
+// The key is defined and exported at the producer site, with the store, as the
+// worked example below shows, so consumers can import it.
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
 
-// Inside the extension's register(ctx):
-const store = new MyApprovalStore()
-ctx.provideContext(APPROVAL_STORE_KEY, store)
+export const producer: ToolFlowExtension = {
+  register(ctx) {
+    // Built once, with the extension.
+    ctx.provideContext(APPROVAL_STORE_KEY, new ApprovalStore())
+  }
+}
 
-// Later, inside any app tool's handleToolCall:
-async handleToolCall(input, context) {
-  const store = context[APPROVAL_STORE_KEY.name] as MyApprovalStore
-  await store.enqueue(input)
-  return { content: [{ type: 'text', text: 'Queued for approval.' }] }
+// Any app tool on the server reads it from the context its handler receives.
+export const consumer: Pick<AppDefinition, 'handleToolCall'> = {
+  async handleToolCall(input, context) {
+    const store = context[APPROVAL_STORE_KEY.name] as ApprovalStore
+    const id = store.stage(context.principal, String(input.model), {})
+    return { content: [{ type: 'text', text: `Staged: ${id}` }] }
+  }
 }
 ```
 
-```js file=src/store.js
-import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
-
-// Define and export the key at the producer site so consumers can import it.
-export const APPROVAL_STORE_KEY = defineContextKey('approvalStore')
-
-// Inside the extension's register(ctx):
-const store = new MyApprovalStore()
-ctx.provideContext(APPROVAL_STORE_KEY, store)
-
-// Later, inside any app tool's handleToolCall:
-async handleToolCall(input, context) {
-  const store = context[APPROVAL_STORE_KEY.name]
-  await store.enqueue(input)
-  return { content: [{ type: 'text', text: 'Queued for approval.' }] }
+```js file=src/extensions/context-example.js
+// The key is defined and exported at the producer site, with the store, as the
+// worked example below shows, so consumers can import it.
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
+export const producer = {
+  register(ctx) {
+    // Built once, with the extension.
+    ctx.provideContext(APPROVAL_STORE_KEY, new ApprovalStore())
+  }
+}
+// Any app tool on the server reads it from the context its handler receives.
+export const consumer = {
+  async handleToolCall(input, context) {
+    const store = context[APPROVAL_STORE_KEY.name]
+    const id = store.stage(context.principal, String(input.model), {})
+    return { content: [{ type: 'text', text: `Staged: ${id}` }] }
+  }
 }
 ```
 
@@ -275,7 +286,7 @@ The code below imports `zod`, which a scaffolded project does not install. Add i
 npm install "zod@^4.4.2"
 ```
 
-A custom extension that stages every create or update a form collects and holds it until a reviewer decides. It builds on nothing but the package. The store keeps what was staged, each entry under the principal that staged it, and mints the id the model polls with:
+A custom extension that stages what a form collects when the user clicks Done and holds it until a reviewer decides. It builds on nothing but the package. The store keeps what was staged, each entry under the principal that staged it, and mints the id the model polls with:
 
 ```ts file=src/extensions/approval-store.ts
 import { randomUUID } from 'node:crypto'
@@ -284,9 +295,10 @@ import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 
-interface StagedWrite {
+export interface StagedWrite {
   principal: string | undefined
   model: string
+  mode: string
   fields: Record<string, unknown>
   status: ApprovalStatus
 }
@@ -294,17 +306,21 @@ interface StagedWrite {
 export class ApprovalStore {
   private readonly staged = new Map<string, StagedWrite>()
 
-  stage(principal: string | undefined, model: string, fields: Record<string, unknown>): string {
+  stage(
+    principal: string | undefined,
+    model: string,
+    fields: Record<string, unknown>,
+    mode = 'create'
+  ): string {
     const id = randomUUID()
-    this.staged.set(id, { principal, model, fields, status: 'pending' })
+    this.staged.set(id, { principal, model, mode, fields, status: 'pending' })
     return id
   }
 
   // Answers only for a write the caller staged.
-  status(principal: string | undefined, id: string): ApprovalStatus | undefined {
+  find(principal: string | undefined, id: string): StagedWrite | undefined {
     const write = this.staged.get(id)
-    if (!write || write.principal !== principal) return undefined
-    return write.status
+    return write?.principal === principal ? write : undefined
   }
 
   // The reviewer's side calls this, with an id the reviewer was shown.
@@ -324,16 +340,15 @@ import { randomUUID } from 'node:crypto'
 import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
 export class ApprovalStore {
   staged = new Map()
-  stage(principal, model, fields) {
+  stage(principal, model, fields, mode = 'create') {
     const id = randomUUID()
-    this.staged.set(id, { principal, model, fields, status: 'pending' })
+    this.staged.set(id, { principal, model, mode, fields, status: 'pending' })
     return id
   }
   // Answers only for a write the caller staged.
-  status(principal, id) {
+  find(principal, id) {
     const write = this.staged.get(id)
-    if (!write || write.principal !== principal) return undefined
-    return write.status
+    return write?.principal === principal ? write : undefined
   }
   // The reviewer's side calls this, with an id the reviewer was shown.
   decide(id, status) {
@@ -346,7 +361,7 @@ export class ApprovalStore {
 export const APPROVAL_STORE_KEY = defineContextKey('approvalStore')
 ```
 
-The extension flips the forms to `'collect'`, so on Done the form calls `collect_form_data` with `{ model, fields, mode }`. It registers that tool itself, app-only, to stage the write, and a `check_approval` tool the model polls. Both reach the store through the context key:
+The extension flips the forms to `'collect'`, so on Done the form calls `collect_form_data` with `{ model, fields, mode }`, and nothing else: an edit form sends no record id. The extension registers that tool itself, app-only, to stage the write, and a `check_approval` tool the model polls. The form reads the answer of `collect_form_data` as JSON and shows plain text as an error, then hands the text to the model, so the answer is a JSON object that carries the approval id and what to do next. Both tools reach the store through the context key:
 
 ```ts file=src/extensions/approval-extension.ts
 import { z } from 'zod'
@@ -386,9 +401,16 @@ export function approvalExtension(config: ApprovalConfig = {}): ToolFlowExtensio
           const id = approvals.stage(
             context.principal,
             String(input.model),
-            input.fields as Record<string, unknown>
+            input.fields as Record<string, unknown>,
+            String(input.mode ?? 'create')
           )
-          return { content: [{ type: 'text', text: `Staged for approval: ${id}` }] }
+          // The form reads this as JSON and hands the text to the model.
+          const answer = {
+            ok: true,
+            approvalId: id,
+            message: `Staged for approval as ${id}. Call check_approval with it until it answers approved, then write the fields it returns.`
+          }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
 
@@ -396,19 +418,22 @@ export function approvalExtension(config: ApprovalConfig = {}): ToolFlowExtensio
         name: 'check_approval',
         description: 'Poll for the approval status of a staged write.',
         toolName: 'check_approval',
-        toolDescription: 'Returns "pending", "approved" or "rejected".',
+        toolDescription:
+          'Returns the status, "pending", "approved" or "rejected", and once approved the model, mode and fields to write.',
         toolInputSchema: { id: z.string() },
         annotations: { readOnlyHint: true },
         async handleToolCall(input, context) {
           const approvals = context[APPROVAL_STORE_KEY.name] as ApprovalStore
-          const status = approvals.status(context.principal, String(input.id))
-          if (!status) {
-            return {
-              isError: true,
-              content: [{ type: 'text', text: `No staged write ${input.id}` }]
-            }
+          const write = approvals.find(context.principal, String(input.id))
+          if (!write) {
+            const error = `No staged write ${input.id}`
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] }
           }
-          return { content: [{ type: 'text', text: status }] }
+          const answer =
+            write.status === 'approved'
+              ? { status: write.status, model: write.model, mode: write.mode, fields: write.fields }
+              : { status: write.status }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
 
@@ -445,27 +470,41 @@ export function approvalExtension(config = {}) {
         visibility: ['app'],
         async handleToolCall(input, context) {
           const approvals = context[APPROVAL_STORE_KEY.name]
-          const id = approvals.stage(context.principal, String(input.model), input.fields)
-          return { content: [{ type: 'text', text: `Staged for approval: ${id}` }] }
+          const id = approvals.stage(
+            context.principal,
+            String(input.model),
+            input.fields,
+            String(input.mode ?? 'create')
+          )
+          // The form reads this as JSON and hands the text to the model.
+          const answer = {
+            ok: true,
+            approvalId: id,
+            message: `Staged for approval as ${id}. Call check_approval with it until it answers approved, then write the fields it returns.`
+          }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
       const checkTool = {
         name: 'check_approval',
         description: 'Poll for the approval status of a staged write.',
         toolName: 'check_approval',
-        toolDescription: 'Returns "pending", "approved" or "rejected".',
+        toolDescription:
+          'Returns the status, "pending", "approved" or "rejected", and once approved the model, mode and fields to write.',
         toolInputSchema: { id: z.string() },
         annotations: { readOnlyHint: true },
         async handleToolCall(input, context) {
           const approvals = context[APPROVAL_STORE_KEY.name]
-          const status = approvals.status(context.principal, String(input.id))
-          if (!status) {
-            return {
-              isError: true,
-              content: [{ type: 'text', text: `No staged write ${input.id}` }]
-            }
+          const write = approvals.find(context.principal, String(input.id))
+          if (!write) {
+            const error = `No staged write ${input.id}`
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] }
           }
-          return { content: [{ type: 'text', text: status }] }
+          const answer =
+            write.status === 'approved'
+              ? { status: write.status, model: write.model, mode: write.mode, fields: write.fields }
+              : { status: write.status }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
       ctx.registerTool(collectTool)
@@ -478,7 +517,7 @@ export function approvalExtension(config = {}) {
 
 The reviewer's side is the deployer's: whatever shows a staged write to a person calls `store.decide(id, 'approved')` on the store the composition root built, a route of an [`HttpExtension`](./extensions-http.md) for one. Nothing here approves a write.
 
-The LLM workflow: the form's Done stages the write and answers `Staged for approval: <id>`, the model polls `check_approval` with that id until it answers `approved`, and then calls `create_model`. The same shape serves a pull request review, a signed write request and an asynchronous email confirmation: intercept the submit, stage it in extension state, expose tools the LLM uses to drive the human step, and let the LLM call the real write tool on confirmation.
+The LLM workflow: the form's Done stages the write, and the model is handed the approval id. It polls `check_approval` with that id until the answer is `approved`, which carries the model, the mode and the fields to write, and then calls `create_model` with them. For an edit, the staged mode is `update` and the record's id is not among the fields: the model passes the id of the record it opened the form for to `update_model`. The same shape serves a pull request review, a signed write request and an asynchronous email confirmation: intercept the submit, stage it in extension state, expose tools the LLM uses to drive the human step, and let the LLM call the real write tool on confirmation.
 
 ## Ordering and composition
 
@@ -522,14 +561,25 @@ describe('approvalExtension', () => {
     expect(tools.map((t) => t.toolName)).toEqual(['collect_form_data', 'check_approval'])
     expect(context.approvalStore).toBe(store)
 
-    const id = store.stage('ana', 'task', { title: 'Shelve the returns' })
-    store.decide(id, 'approved')
-    const check = tools[1].handleToolCall!
+    const [collect, check] = tools.map((t) => t.handleToolCall!)
+    const ana = { ...context, principal: 'ana' }
 
-    const mine = await check({ id }, { ...context, principal: 'ana' })
-    expect(mine.content).toEqual([{ type: 'text', text: 'approved' }])
+    const collected = await collect({ model: 'task', fields: { title: 'Shelve the returns' } }, ana)
+    const { approvalId } = JSON.parse((collected.content[0] as { text: string }).text)
+    const answer = async (id: string, as = ana) =>
+      JSON.parse(((await check({ id }, as)).content[0] as { text: string }).text)
 
-    const theirs = await check({ id }, { ...context, principal: 'bo' })
+    expect(await answer(approvalId)).toEqual({ status: 'pending' })
+
+    store.decide(approvalId, 'approved')
+    expect(await answer(approvalId)).toEqual({
+      status: 'approved',
+      model: 'task',
+      mode: 'create',
+      fields: { title: 'Shelve the returns' }
+    })
+
+    const theirs = await check({ id: approvalId }, { ...context, principal: 'bo' })
     expect(theirs.isError).toBe(true)
   })
 })
@@ -563,12 +613,20 @@ describe('approvalExtension', () => {
     expect(ctx.setFormSubmitMode).toHaveBeenCalledWith('collect')
     expect(tools.map((t) => t.toolName)).toEqual(['collect_form_data', 'check_approval'])
     expect(context.approvalStore).toBe(store)
-    const id = store.stage('ana', 'task', { title: 'Shelve the returns' })
-    store.decide(id, 'approved')
-    const check = tools[1].handleToolCall
-    const mine = await check({ id }, { ...context, principal: 'ana' })
-    expect(mine.content).toEqual([{ type: 'text', text: 'approved' }])
-    const theirs = await check({ id }, { ...context, principal: 'bo' })
+    const [collect, check] = tools.map((t) => t.handleToolCall)
+    const ana = { ...context, principal: 'ana' }
+    const collected = await collect({ model: 'task', fields: { title: 'Shelve the returns' } }, ana)
+    const { approvalId } = JSON.parse(collected.content[0].text)
+    const answer = async (id, as = ana) => JSON.parse((await check({ id }, as)).content[0].text)
+    expect(await answer(approvalId)).toEqual({ status: 'pending' })
+    store.decide(approvalId, 'approved')
+    expect(await answer(approvalId)).toEqual({
+      status: 'approved',
+      model: 'task',
+      mode: 'create',
+      fields: { title: 'Shelve the returns' }
+    })
+    const theirs = await check({ id: approvalId }, { ...context, principal: 'bo' })
     expect(theirs.isError).toBe(true)
   })
 })
