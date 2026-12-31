@@ -85,7 +85,7 @@ export interface ModelLayer {
    * The first of the supplied `attributes` a write of the bound model must
    * not carry, with a message naming it; `undefined` when the write may go.
    * Only the attributes given are checked. Today: a `url` attribute whose
-   * scheme is not http, https or mailto (`LINK_SCHEMES`).
+   * scheme is not http or https (`URL_ATTRIBUTE_SCHEMES`).
    */
   writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
 }

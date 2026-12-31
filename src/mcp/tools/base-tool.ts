@@ -411,7 +411,7 @@ export class BaseTool {
   /**
    * Throw, naming the attribute, when `attributes` hold a value a write of
    * `modelName` must not carry (`ModelLayer.writeRefusal`), such as a `url`
-   * whose scheme is not http, https or mailto. Only the attributes given are
+   * whose scheme is not http or https. Only the attributes given are
    * checked; a tool that writes calls it before it sends anything.
    */
   refuseUnwritableAttributes(modelName: string, attributes: Record<string, unknown>): void {

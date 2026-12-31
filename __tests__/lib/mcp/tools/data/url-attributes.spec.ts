@@ -1,6 +1,6 @@
 /**
  * A write of a `url` attribute: the tools that write attributes refuse a
- * scheme other than http, https or mailto, the schemes a view links to, and
+ * scheme other than http or https, the schemes a web address has, and
  * check only the attributes the call supplies.
  */
 
@@ -32,15 +32,10 @@ const REFUSED = [
   ' JaVaScript:alert(1)',
   'java\tscript:alert(1)',
   'data:text/html,<p>x</p>',
-  'vbscript:x'
+  'vbscript:x',
+  'mailto:a@b.c'
 ]
-const WRITTEN = [
-  'example.com/a',
-  '/uploads/cover.png',
-  'www.example.com',
-  'mailto:a@b.c',
-  'https://example.com'
-]
+const WRITTEN = ['example.com/a', '/uploads/cover.png', 'www.example.com', 'https://example.com']
 
 function setUp() {
   const dataLayer: DataLayer = createInMemoryDataLayer({
@@ -60,21 +55,42 @@ function setUp() {
 const text = (result: { content: Array<{ text?: string }> }) => result.content[0]!.text!
 
 describe('a write of a url attribute', () => {
-  it('create_model refuses a url attribute whose scheme is not http, https or mailto', async () => {
+  it('create_model refuses a url attribute whose scheme is not http or https', async () => {
     const { create, dataLayer } = setUp()
     for (const website of REFUSED) {
       const result = await create.execute({ model: 'author', attributes: { name: 'X', website } })
 
       expect(result.isError, website).toBe(true)
-      expect(text(result)).toMatch(/website must be an http, https or mailto URL/)
+      expect(text(result)).toMatch(/website must be an http or https URL/)
     }
     expect((await dataLayer.list('author')).records).toHaveLength(1)
 
     const accepted = await create.execute({
       model: 'author',
-      attributes: { name: 'Ada', website: 'mailto:ada@example.com' }
+      attributes: { name: 'Ada', website: 'https://ada.example' }
     })
     expect(accepted.isError).toBeFalsy()
+  })
+
+  it('a mailto URL in a url attribute is refused on write', async () => {
+    const { create, update, dataLayer } = setUp()
+
+    const created = await create.execute({
+      model: 'author',
+      attributes: { name: 'Ada', website: 'mailto:ada@example.com' }
+    })
+    expect(created.isError).toBe(true)
+    expect(text(created)).toMatch(/website must be an http or https URL/)
+    expect((await dataLayer.list('author')).records).toHaveLength(1)
+
+    const updated = await update.execute({
+      model: 'author',
+      record_id: '7',
+      attributes: { website: 'mailto:ada@example.com' }
+    })
+    expect(updated.isError).toBe(true)
+    expect(text(updated)).toMatch(/website must be an http or https URL/)
+    expect((await dataLayer.find('author', '7')).website).toBe('https://dune.example')
   })
 
   it('a value that is not an absolute URL is written as before', async () => {
@@ -85,7 +101,7 @@ describe('a write of a url attribute', () => {
     }
   })
 
-  it('create_model refuses a scheme outside http, https and mailto in an attribute of the url kind by its format', async () => {
+  it('create_model refuses a scheme outside http and https in an attribute of the url kind by its format', async () => {
     const { create, dataLayer } = setUp()
     for (const attributes of [
       { name: 'X', photo: 'javascript:alert(1)' },
@@ -93,7 +109,7 @@ describe('a write of a url attribute', () => {
     ]) {
       const result = await create.execute({ model: 'author', attributes })
       expect(result.isError, JSON.stringify(attributes)).toBe(true)
-      expect(text(result)).toMatch(/must be an http, https or mailto URL/)
+      expect(text(result)).toMatch(/must be an http or https URL/)
     }
     expect((await dataLayer.list('author')).records).toHaveLength(1)
     const accepted = await create.execute({
@@ -124,7 +140,7 @@ describe('a write of a url attribute', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
-  it('update_model refuses a url attribute whose scheme is not http, https or mailto', async () => {
+  it('update_model refuses a url attribute whose scheme is not http or https', async () => {
     const { update, dataLayer } = setUp()
 
     const result = await update.execute({
@@ -134,7 +150,7 @@ describe('a write of a url attribute', () => {
     })
 
     expect(result.isError).toBe(true)
-    expect(text(result)).toMatch(/website must be an http, https or mailto URL/)
+    expect(text(result)).toMatch(/website must be an http or https URL/)
     expect((await dataLayer.find('author', '7')).website).toBe('https://dune.example')
   })
 
@@ -151,7 +167,7 @@ describe('a write of a url attribute', () => {
     expect((await dataLayer.find('author', '7')).name).toBe('Frank')
   })
 
-  it('bulk_action_models refuses a url attribute whose scheme is not http, https or mailto', async () => {
+  it('bulk_action_models refuses a url attribute whose scheme is not http or https', async () => {
     const { bulk, dataLayer } = setUp()
     const dispatch = vi.spyOn(dataLayer, 'dispatch')
 
@@ -165,7 +181,7 @@ describe('a write of a url attribute', () => {
     })
     const { results } = JSON.parse(text(created))
     expect(results[0]).toMatchObject({ status: 'validation_error' })
-    expect(results[0].errors[0]).toMatch(/website must be an http, https or mailto URL/)
+    expect(results[0].errors[0]).toMatch(/website must be an http or https URL/)
     expect(results[1]).toMatchObject({ status: 'created' })
     expect(dispatch).toHaveBeenCalledTimes(1)
 

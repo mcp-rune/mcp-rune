@@ -276,7 +276,7 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     ])
   })
 
-  it('analysis_act refuses a url attribute whose scheme is not http, https or mailto', async () => {
+  it('analysis_act refuses a url attribute whose scheme is not http or https', async () => {
     const models = {
       author: { api: { endpoint: 'authors' }, attributes: { website: { type: 'url' } } }
     }
@@ -296,7 +296,7 @@ describe('lib/mcp/tools/analysis/analysis-act-tool', () => {
     })
 
     expect(result.isError).toBe(true)
-    expect(result.content[0].text).toMatch(/website must be an http, https or mailto URL/)
+    expect(result.content[0].text).toMatch(/website must be an http or https URL/)
     expect(mockApiClient.patch).not.toHaveBeenCalled()
   })
 

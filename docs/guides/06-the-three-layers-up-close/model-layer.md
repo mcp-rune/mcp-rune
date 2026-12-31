@@ -51,7 +51,7 @@ The other four members answer questions the built-in data tools ask on every cal
 - `recordSchema` is the JSON Schema of one record as the backend sends it: `id`, each attribute typed by its kind or `null`, and the association fields. No property is required and undeclared ones are allowed.
 - `kindContradiction(record)` returns the first attribute whose value is neither `null` nor of its kind's wire shape, or `undefined` when every value fits.
 - `formFor(fields)` returns the form a client can show the user for those fields: the fields a flat form expresses and those it cannot, which include every attribute declared `secret`.
-- `writeRefusal(attributes)` returns the first supplied attribute a write must not carry, with a message naming it, or `undefined`. It checks `url` attributes against the allowed schemes (http, https, mailto).
+- `writeRefusal(attributes)` returns the first supplied attribute a write must not carry, with a message naming it, or `undefined`. It checks `url` attributes against the allowed schemes (http, https).
 
 ### Kind lookups happen beside it, not through it
 

@@ -7,7 +7,7 @@
  * attribute of the `url` kind (resolved as `getKind` resolves it, so
  * `{ type: 'string', format: 'url' }` and a deployer's `url:<format>`
  * narrowing count) that parses as an absolute URL, as a browser parses it,
- * whose scheme is not one of `LINK_SCHEMES` (http, https, mailto). A value
+ * whose scheme is not one of `URL_ATTRIBUTE_SCHEMES` (http, https). A value
  * that is not an absolute URL (`example.com/a`, `/uploads/cover.png`) is
  * written as before, and the view shows it as text. Only the attributes the
  * write supplies are checked. `validate_form` keeps the kind's own, stricter
@@ -16,7 +16,7 @@
 
 import '#src/mcp/models/kinds/index.js'
 
-import { kindKey, LINK_SCHEMES } from '#src/mcp/models/kinds/index.js'
+import { kindKey, URL_ATTRIBUTE_SCHEMES } from '#src/mcp/models/kinds/index.js'
 import type { AttributeDefinition } from '#src/mcp/models/model-definitions.js'
 import type { ModelClassLike } from '#src/mcp/schema/types.js'
 
@@ -52,8 +52,8 @@ export function writeRefusal(
     if (definition === null || typeof definition !== 'object') continue
     if (!isUrlKind(definition as AttributeDefinition)) continue
     const scheme = schemeOf(value)
-    if (scheme !== undefined && !LINK_SCHEMES.has(scheme)) {
-      return { attribute: name, message: `${name} must be an http, https or mailto URL` }
+    if (scheme !== undefined && !URL_ATTRIBUTE_SCHEMES.has(scheme)) {
+      return { attribute: name, message: `${name} must be an http or https URL` }
     }
   }
   return undefined
