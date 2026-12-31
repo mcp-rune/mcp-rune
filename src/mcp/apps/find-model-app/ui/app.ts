@@ -24,7 +24,7 @@ import {
   announce,
   clearStatus,
   connectApp,
-  contentDrawn,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError,
@@ -69,12 +69,14 @@ app.addEventListener('toolresult', (result) => {
   filterDefinitions = data.filterDefinitions || {}
   currentPagination = data.pagination || null
 
-  renderHeader(data.schema)
-  renderChips()
-  updateFilterButton()
-  renderTable(data.schema, currentRecords)
-  renderPagination(data.pagination)
-  contentDrawn(statusBar)
+  const { schema, pagination } = data
+  drawContent(statusBar, () => {
+    renderHeader(schema)
+    renderChips()
+    updateFilterButton()
+    renderTable(schema, currentRecords)
+    renderPagination(pagination)
+  })
 })
 
 initApp(app)
@@ -282,13 +284,15 @@ async function fetchPage(
     currentQuery = data.query ?? nextQuery
     activeFilters = data.activeFilters ?? nextFilters
 
-    renderHeader(listSchema)
-    renderChips()
-    updateFilterButton()
-    renderTable(listSchema, currentRecords)
-    renderPagination(data.pagination)
     // A page of the view's own tool is its content, whoever asked for it.
-    contentDrawn(statusBar)
+    const schema = listSchema
+    drawContent(statusBar, () => {
+      renderHeader(schema)
+      renderChips()
+      updateFilterButton()
+      renderTable(schema, currentRecords)
+      renderPagination(data.pagination)
+    })
     announce(
       shownSummary({
         shown: currentRecords.length,

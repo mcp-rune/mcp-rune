@@ -11,7 +11,7 @@ import {
   announce,
   clearStatus,
   connectApp,
-  contentDrawn,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError,
@@ -73,10 +73,12 @@ app.addEventListener('toolresult', (result) => {
     maxLimit = data.limit || 10
     currentResults = data.results || []
 
-    renderHeader(`Search ${groupLabel || humanize(groupName)}`, 'Search across all entity types')
-    fillSearchInput(data.query)
-    renderResults(currentResults)
-    contentDrawn(statusBar)
+    const title = `Search ${groupLabel || humanize(groupName)}`
+    drawContent(statusBar, () => {
+      renderHeader(title, 'Search across all entity types')
+      fillSearchInput(data.query)
+      renderResults(currentResults)
+    })
     return
   }
 
@@ -90,13 +92,12 @@ app.addEventListener('toolresult', (result) => {
     maxLimit = data.limit || 10
     currentResults = data.results || []
 
-    renderHeader(
-      `Search ${pluralize(humanize(modelName))}`,
-      `Search by ${searchFields.join(', ') || 'text'}`
-    )
-    fillSearchInput(data.query)
-    renderResults(currentResults)
-    contentDrawn(statusBar)
+    const title = `Search ${pluralize(humanize(modelName))}`
+    drawContent(statusBar, () => {
+      renderHeader(title, `Search by ${searchFields.join(', ') || 'text'}`)
+      fillSearchInput(data.query)
+      renderResults(currentResults)
+    })
     return
   }
 
@@ -235,8 +236,7 @@ async function doSearch(query: string): Promise<void> {
     }
 
     currentResults = data.results || []
-    renderResults(currentResults)
-    contentDrawn(statusBar)
+    drawContent(statusBar, () => renderResults(currentResults))
     announce(`${currentResults.length} ${currentResults.length === 1 ? 'result' : 'results'} found`)
   } catch (err) {
     if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')

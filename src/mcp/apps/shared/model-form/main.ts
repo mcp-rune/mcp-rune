@@ -19,7 +19,7 @@ import type {
 import {
   clearStatus,
   connectApp,
-  contentDrawn,
+  drawContent,
   handResultToModel,
   initApp,
   keepDisabledUntilLoaded,
@@ -119,8 +119,8 @@ export async function initModelFormApp(): Promise<void> {
       parentContext = data.parentContext || null
       drawnFor = call
       edited.clear()
-      renderForm(data.schema)
-      contentDrawn(statusBar)
+      const { schema } = data
+      drawContent(statusBar, () => renderForm(schema))
     }
     if (data.schema) {
       if (formMode === 'update') {
@@ -598,7 +598,7 @@ export async function initModelFormApp(): Promise<void> {
     const btn = document.getElementById('btn-done') as HTMLButtonElement | null
     if (!btn) return
     // A load error took the form away: Done stays off until a result draws
-    // it again (`contentDrawn`), whatever a submit that was in flight answers.
+    // it again (`drawContent`), whatever a submit that was in flight answers.
     if (loadErrorStands()) {
       keepDisabledUntilLoaded(btn)
       return

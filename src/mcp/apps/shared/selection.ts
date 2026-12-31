@@ -90,7 +90,8 @@ let sending = false
 
 /**
  * Disable the send buttons, or enable them; while a load error stands they
- * stay disabled until the view's own readable result comes.
+ * stay disabled until the view draws its content again, from the host's
+ * result or its own fetch, never for a helper tool's answer.
  */
 function setSendButtonsDisabled(disabled: boolean): void {
   const held = !disabled && loadErrorStands()

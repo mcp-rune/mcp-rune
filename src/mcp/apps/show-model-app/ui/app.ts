@@ -16,7 +16,7 @@ import type {
 
 import {
   connectApp,
-  contentDrawn,
+  drawContent,
   initApp,
   readToolResult,
   showLoadError
@@ -39,8 +39,8 @@ app.addEventListener('toolresult', (result) => {
     return
   }
 
-  renderRecords(data.schema, data.records, data.cappedMessage)
-  contentDrawn(statusBar)
+  const { schema, records, cappedMessage } = data
+  drawContent(statusBar, () => renderRecords(schema, records, cappedMessage))
 })
 
 initApp(app)
