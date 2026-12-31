@@ -184,14 +184,22 @@ export async function connectOverHttp(
   }
 }
 
-/** Spawns `script` from the framework's sources and connects over its stdin and stdout. */
+/** Spawns `script` from the framework's TypeScript sources and connects over its stdin and stdout. */
 export async function connectOverStdio(
   script: string,
   options: ConnectOptions = {}
 ): Promise<Connection> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ['--import', SOURCE_LOADER, script],
+    // Transformed rather than stripped, so a server built from any framework
+    // source, parameter properties included, runs as the in-process tests do.
+    args: [
+      '--experimental-transform-types',
+      '--no-warnings=ExperimentalWarning',
+      '--import',
+      SOURCE_LOADER,
+      script
+    ],
     env: { ...(process.env as Record<string, string>), LOG_LEVEL: 'error' },
     stderr: 'inherit'
   })

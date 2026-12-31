@@ -1,6 +1,7 @@
 import { vi } from 'vitest'
 
 import { createModelFormApp } from '../../../../src/mcp/apps/lib/create-model-form-app.js'
+import { ModelService } from '../../../../src/mcp/data-layer/model-service/model-service.js'
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -84,7 +85,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
     it('returns mode "update" and echoes recordId on the result', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', record_id: '42' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.mode).toBe('update')
       expect(data.recordId).toBe('42')
       expect(data.schema).toBeDefined()
@@ -100,7 +101,7 @@ describe('lib/mcp/apps/edit-model-app', () => {
     it('returns error for unknown model', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'unknown', record_id: '1' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.error).toContain('Unknown model')
     })
 
@@ -112,13 +113,89 @@ describe('lib/mcp/apps/edit-model-app', () => {
       const result = await app.handleToolCall({ model: 'book', record_id: '42' }, {
         dataLayer
       } as unknown as Record<string, unknown>)
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.defaults).toMatchObject({
         id: 42,
         title: 'Refactoring',
         status: 'active'
       })
       expect(dataLayer.find).toHaveBeenCalledWith('book', '42')
+    })
+
+    it('sends the values of the fields its form renders, not the whole record', async () => {
+      const dataLayer = {
+        find: vi.fn(async () => ({
+          data: { id: 42, title: 'Refactoring', status: 'active', notes: 'x'.repeat(5000) }
+        }))
+      }
+      const result = await createApp().handleToolCall({ model: 'book', record_id: '42' }, {
+        dataLayer
+      } as unknown as Record<string, unknown>)
+      const data = (result.structuredContent ?? JSON.parse(result.content[0].text)) as {
+        defaults: Record<string, unknown>
+      }
+      expect(data.defaults).toEqual({ id: 42, title: 'Refactoring', status: 'active' })
+    })
+
+    it("reads a nested association's options under the parent the record holds, though the form does not show the parent", async () => {
+      const Genre = {
+        api: { endpoint: 'genres' },
+        singularName: 'genre',
+        attributes: { name: { type: 'string' } },
+        associations: {}
+      }
+      const Category = {
+        api: { endpoint: 'categories', parent: 'genre', standalone: false },
+        singularName: 'category',
+        attributes: { name: { type: 'string' } },
+        associations: {}
+      }
+      const ShelvedBook = {
+        api: { endpoint: 'books' },
+        singularName: 'book',
+        attributes: {
+          title: { type: 'string', required: true },
+          category_id: { type: 'integer' },
+          genre_id: { type: 'integer' }
+        },
+        associations: {
+          belongsTo: { category: { rel: 'category', target_model: 'category' } }
+        }
+      }
+      const models = { book: ShelvedBook, category: Category, genre: Genre }
+      const get = vi.fn(async (path: string) =>
+        path.endsWith('books/1')
+          ? { data: { id: 1, title: 'Dune', category_id: 5, genre_id: 7 } }
+          : { data: [{ id: 5, name: 'Space opera' }] }
+      )
+      const dataLayer = new ModelService({
+        apiClient: { get },
+        models,
+        namespace: 'api/v1'
+      } as never)
+      const app = createModelFormApp({
+        mode: 'update',
+        modelClasses: models as never,
+        formClasses: {
+          book: { fields: ['title', 'category_id'] },
+          category: { fields: ['name'] },
+          genre: { fields: ['name'] }
+        } as never,
+        promptClasses: {},
+        namespace: 'test'
+      })
+
+      const result = await app.handleToolCall!({ model: 'book', record_id: '1' }, {
+        dataLayer
+      } as never)
+      const { schema, defaults } = result.structuredContent as {
+        schema: { fields: Array<{ name: string; optionsError?: string; options?: unknown[] }> }
+        defaults: Record<string, unknown>
+      }
+      const field = schema.fields.find((f) => f.name === 'category_id')!
+      expect(field.optionsError).toBeUndefined()
+      expect(get.mock.calls.map(([path]) => path)).toContain('api/v1/genres/7/categories')
+      expect(defaults).toEqual({ id: 1, title: 'Dune', category_id: 5 })
     })
 
     it('opens no form when the record cannot be read', async () => {
@@ -138,14 +215,14 @@ describe('lib/mcp/apps/edit-model-app', () => {
         { model: 'book', record_id: '42' },
         { formSubmitMode: 'collect' }
       )
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('collect')
     })
 
     it('defaults submitMode to "direct" when no context is provided', async () => {
       const app = createApp()
       const result = await app.handleToolCall({ model: 'book', record_id: '42' })
-      const data = JSON.parse(result.content[0].text)
+      const data = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(data.submitMode).toBe('direct')
     })
   })

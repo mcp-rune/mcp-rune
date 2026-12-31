@@ -149,8 +149,8 @@ The server file (`show-model-app/index.ts`):
 
 ```ts file=examples/show-model-app-shape.ts
 // A faithful sketch of the shipped show-model-app's handler. The data the
-// iframe renders travels as JSON in `content[0].text`; the summary, worded
-// for whether the host renders views, is `content[1]`.
+// iframe renders travels in `structuredContent`, of the shape `outputSchema`
+// declares; the summary, worded for whether the host renders views, is `content`.
 export function createShowModelApp(opts: {
   modelClasses: Record<string, AppModelClass>
   namespace: string
@@ -162,6 +162,7 @@ export function createShowModelApp(opts: {
     toolName: 'show_model_app',
     toolDescription: 'Open the show-model-app viewer with the given IDs.',
     toolInputSchema: { model: z.enum(modelNames), ids: z.array(z.string()).optional() },
+    outputSchema: SHOW_OUTPUT_SCHEMA,
     annotations: { readOnlyHint: true },
     getHtml: () => loadHtml(),
     needsAuth: true,
@@ -175,12 +176,10 @@ export function createShowModelApp(opts: {
         rendersViews: context.rendersViews
       })
       return {
-        content: [
-          // The iframe consumes this JSON payload via the host message.
-          { type: 'text', text: JSON.stringify({ schema, records }) },
-          // The model reads this summary, which says whether the user saw the cards.
-          { type: 'text', text: summary }
-        ],
+        // The model reads this summary, which says whether the user saw the cards.
+        content: [{ type: 'text', text: summary }],
+        // The iframe consumes this payload via the host message.
+        structuredContent: { schema, records },
         // Marks the payload transient, only where the host renders views.
         ...appResponseMeta(summary, context.rendersViews)
       }
@@ -198,6 +197,7 @@ export function createShowModelApp(opts) {
     toolName: 'show_model_app',
     toolDescription: 'Open the show-model-app viewer with the given IDs.',
     toolInputSchema: { model: z.enum(modelNames), ids: z.array(z.string()).optional() },
+    outputSchema: SHOW_OUTPUT_SCHEMA,
     annotations: { readOnlyHint: true },
     getHtml: () => loadHtml(),
     needsAuth: true,
@@ -211,10 +211,8 @@ export function createShowModelApp(opts) {
         rendersViews: context.rendersViews
       })
       return {
-        content: [
-          { type: 'text', text: JSON.stringify({ schema, records }) },
-          { type: 'text', text: summary }
-        ],
+        content: [{ type: 'text', text: summary }],
+        structuredContent: { schema, records },
         ...appResponseMeta(summary, context.rendersViews)
       }
     }
@@ -222,11 +220,11 @@ export function createShowModelApp(opts) {
 }
 ```
 
-The handler fetches data, ships `{ schema, records }` as JSON in `content[0].text` (the channel the iframe reads), and a short summary from `formatAppSummary` in `content[1].text`; `appResponseMeta(summary, context.rendersViews)` marks the payload transient only for a host that renders views, so a harness may drop it from the model's context only where the cards show it. All three are exported from `@mcp-rune/mcp-rune/apps`. The summary says what is true for the host: where it renders views, the cards already display the records, so the model does not re-narrate them; where it does not, the model presents them from the payload; where that is unknown, the model gives the count and the ids.
+The handler fetches data, ships `{ schema, records }` in `structuredContent` (the channel the iframe reads, of the shape its `outputSchema` declares), and a short summary from `formatAppSummary` in `content`, which the host shows the model; a host known not to render views is listed the tool without its `outputSchema` and gets the payload as JSON text before the summary ([the apps record](../../adr/apps.md)); `appResponseMeta(summary, context.rendersViews)` marks the payload transient only for a host that renders views, so a harness may drop it from the model's context only where the cards show it. All three are exported from `@mcp-rune/mcp-rune/apps`. The summary says what is true for the host: where it renders views, the cards already display the records, so the model does not re-narrate them; where it does not, the model presents them from the payload; where that is unknown, the model gives the count and the ids.
 
-The iframe (`show-model-app/ui/app.js`) parses the records out of the host message, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
+The iframe (`show-model-app/ui/app.js`) reads the records out of the host message through `readToolResult`, which takes `structuredContent` and falls back to the JSON in `content`, walks the schema, calls `renderCellValue(value, field)` from `apps/shared/kind-renderers.ts` for each field, and appends nodes to the DOM. Kind-aware rendering, theming, and selection state are inherited automatically.
 
-> The custom booking-calendar example below uses its own `_meta['mcp-rune/payload']` key to pass data to a hand-authored iframe. That's a valid deployer choice — `_meta` is a free-form envelope reaching the iframe via `ontoolresult` — but note it differs from how the framework's own apps ship data (JSON in `content`, summary in `_meta`). Pick one channel and use it consistently.
+> The custom booking-calendar example below uses its own `_meta['mcp-rune/payload']` key to pass data to a hand-authored iframe. That's a valid deployer choice — `_meta` is a free-form envelope reaching the iframe via `ontoolresult` — but note it differs from how the framework's own apps ship data (the payload in `structuredContent`, the summary in `content`). Pick one channel and use it consistently.
 
 ## Single-File Custom App
 

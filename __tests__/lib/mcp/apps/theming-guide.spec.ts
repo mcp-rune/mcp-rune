@@ -122,6 +122,13 @@ describe("the apps guide's example of loading a font from another origin", () =>
     const client = new Client({ name: 'host', version: '1.0.0' })
     await client.connect(clientTransport)
 
+    // A re-registered app keeps its handler with the output schema it answers.
+    const form = appRegistry.getApp('new_model_app')!
+    const opened = await form.handleToolCall!({ model: 'book', mode: 'form' }, {})
+    expect(form.outputSchema).toBeDefined()
+    expect(opened.isError).toBeFalsy()
+    expect(opened.structuredContent).toMatchObject({ mode: 'create' })
+
     const { resources } = await client.listResources()
     const views = resources.filter((resource) => resource.uri.startsWith('ui://'))
     expect(views.length).toBeGreaterThan(0)

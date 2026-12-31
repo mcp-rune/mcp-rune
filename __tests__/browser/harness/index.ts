@@ -34,6 +34,7 @@
 
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-bridge'
 import {
+  expect as expectOf,
   type Frame,
   type FrameLocator,
   type Locator,
@@ -61,6 +62,23 @@ export const HOST_ORIGIN = 'https://host.mcp-rune.test'
 export const SANDBOX_ORIGIN = 'https://sandbox.mcp-rune.test'
 
 export type { McpUiHostContext, ToolCallRecord }
+
+/**
+ * Expect every result of `tool` the host handed the open view, the one it
+ * opened with and each it called for, to have carried the view's data in
+ * `structuredContent` and none as JSON text in `content`: the view rendered
+ * from the structured content, as the dated Apps revision has a view do.
+ */
+export async function expectRenderedFromStructuredContent(
+  view: AppView,
+  tool: string
+): Promise<void> {
+  const results = (await view.record()).toolResults.filter((result) => result.name === tool)
+  expectOf(results.length).toBeGreaterThan(0)
+  expectOf(results).toEqual(
+    results.map(() => ({ name: tool, structured: true, payloadInContent: false }))
+  )
+}
 
 /** One thing the rule fails a test for. */
 export interface HarnessFailure {

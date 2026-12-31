@@ -101,4 +101,25 @@ describe('the options of an association field', () => {
     expect((await resolved(associationField('genre'), answering(450))).optionsTotal).toBe(450)
     expect((await resolved(associationField('genre'), answering(1))).optionsTotal).toBeUndefined()
   })
+
+  it('of a form with several association fields are read at most 1,000 in all', async () => {
+    const get = vi.fn().mockResolvedValue({ data: [] })
+    const dataLayer = new ModelService({ apiClient: { get }, models, namespace: 'api/v1' } as never)
+    const fieldsOf = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...associationField(i % 2 === 0 ? 'genre' : 'category'),
+        name: `association_${i}_id`
+      }))
+    const perPage = async (count: number) => {
+      get.mockClear()
+      await resolveAssociationOptions(fieldsOf(count), dataLayer)
+      return get.mock.calls.map(([, params]) => params.per_page)
+    }
+
+    // Up to five association fields each read 200, as a field always did.
+    expect(await perPage(2)).toEqual([200, 200])
+    expect(await perPage(5)).toEqual(Array(5).fill(200))
+    // A larger form shares the 1,000 between its fields.
+    expect(await perPage(8)).toEqual(Array(8).fill(125))
+  })
 })

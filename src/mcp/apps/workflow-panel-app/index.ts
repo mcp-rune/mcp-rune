@@ -15,12 +15,35 @@
  * `HttpServer` when its `scopes: { appRegistry }` names the registry holding them.
  */
 
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import { withSummary } from '#src/mcp/apps/lib/format-summary.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import { createHtmlLoader } from '../lib/html-loader.js'
 import type { AppDefinition } from '../lib/registry.js'
 
 const getHtml = createHtmlLoader('workflow-panel-app')
+
+/** The workflows the panel renders as cards. */
+const WORKFLOW_PANEL_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    workflows: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+          draftRequired: { type: 'boolean' }
+        },
+        required: ['name', 'title']
+      }
+    }
+  },
+  required: ['workflows']
+}
 
 export interface WorkflowPanelEntry {
   /** Stable identifier passed back to `suggest_workflow` on click. */
@@ -49,9 +72,11 @@ export interface WorkflowPanelOptions {
 
 /**
  * Create the workflow panel app. Returns a `[panelApp, dataApp]` pair: the
- * panel is LLM-visible (so the model can suggest it); the data tool is
- * `visibility: ['app']` and serves the full JSON list to the iframe at
- * connect time. A host known not to render views is listed neither, since
+ * panel is LLM-visible (so the model can suggest it), and its result carries
+ * the workflows the view renders in `structuredContent`; the data tool is
+ * `visibility: ['app']` and serves the same list, for a copy of the earlier
+ * view a host has cached, which calls it at connect time. It stays for one
+ * release. A host known not to render views is listed neither, since
  * `suggest_workflow` launches the same workflows.
  */
 export function createWorkflowPanelApp({
@@ -77,6 +102,7 @@ export function createWorkflowPanelApp({
       `Use this when the user wants to browse or launch workflows.`,
 
     toolInputSchema: {},
+    outputSchema: withSummary(WORKFLOW_PANEL_OUTPUT_SCHEMA),
 
     handleToolCall(_args, context): Promise<ToolResult> {
       const count = `${workflows.length} workflow${workflows.length === 1 ? '' : 's'}`
@@ -88,7 +114,10 @@ export function createWorkflowPanelApp({
           : `Workflow panel opened with ${count}; it may not have been shown, since this host did not say whether it renders views. ` +
             `If the user did not see it, offer these workflows, each launched via suggest_workflow: ` +
             `${workflows.map((w) => `${w.title} (${w.name})`).join('; ') || 'none'}.`
-      return Promise.resolve({ content: [{ type: 'text', text }] })
+      return Promise.resolve({
+        content: [{ type: 'text', text }],
+        structuredContent: { workflows, summary: text }
+      })
     },
 
     getHtml
@@ -98,7 +127,8 @@ export function createWorkflowPanelApp({
     toolName: 'workflow_panel_app_data',
     name: 'Workflow Panel Data',
     description: 'Returns workflow data for the panel UI',
-    toolDescription: 'Internal: returns workflow data for the panel app.',
+    toolDescription:
+      'Internal: returns workflow data for a copy of the panel view a host cached before the panel result carried it.',
     visibility: ['app'],
     annotations: { readOnlyHint: true, idempotentHint: true },
     toolInputSchema: {},

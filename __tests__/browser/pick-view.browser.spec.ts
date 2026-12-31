@@ -6,7 +6,7 @@
  * this proves the search is sent, not what a backend matches.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 test('a person searches and picks a record with the keyboard alone', async ({ openApp, page }) => {
   const view = await openApp('pick_model_app', { model: 'book' })
@@ -37,4 +37,5 @@ test('a person searches and picks a record with the keyboard alone', async ({ op
   })
   await expect(frame.getByRole('status').first()).toHaveText('1 Book selected')
   await expect.poll(async () => (await view.record()).modelContext.length).toBe(1)
+  await expectRenderedFromStructuredContent(view, 'pick_model_app')
 })

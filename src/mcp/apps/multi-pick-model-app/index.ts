@@ -12,19 +12,41 @@
 
 import { z } from 'zod'
 
+import {
+  appResponseMeta,
+  extractIds,
+  formatAppSummary,
+  withSummary
+} from '#src/mcp/apps/lib/format-summary.js'
+import { appError } from '#src/mcp/apps/lib/helpers.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
 import {
   getSearchConfig,
   isListableAlone
 } from '#src/mcp/data-layer/api-extensions/search/index.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 
 import type { AppModelClass } from '../lib/app-shared-entities.js'
 import { createHtmlLoader } from '../lib/html-loader.js'
 
 const MAX_RECORDS = 200
 const getHtml = createHtmlLoader('multi-pick-model-app')
+
+/** What the multi-picker lists: the first records of the model, and how many it holds. */
+const MULTI_PICK_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    model: { type: 'string' },
+    records: {
+      type: 'array',
+      items: { type: 'object' },
+      description: "Each record's id and the text it is shown by"
+    },
+    total: { type: 'number' }
+  },
+  required: ['model', 'records', 'total']
+}
 
 interface MultiSelectOptions {
   modelClasses: Record<string, AppModelClass>
@@ -69,24 +91,16 @@ export function createMultiPickModelApp({
     toolInputSchema: {
       model: z.enum(modelNames as [string, ...string[]]).describe('Model to browse and select from')
     },
+    outputSchema: withSummary(MULTI_PICK_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
-      { dataLayer }: { dataLayer?: DataLayer } = {}
+      { dataLayer, rendersViews }: { dataLayer?: DataLayer; rendersViews?: boolean } = {}
     ): Promise<ToolResult> {
       const { model } = args as { model?: string }
 
       if (!model || !eligible[model]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model]!
@@ -112,20 +126,20 @@ export function createMultiPickModelApp({
       }
       total = Math.max(total, records.length)
 
+      const summary = formatAppSummary({
+        toolName: 'multi_pick_model_app',
+        count: records.length,
+        ids: extractIds(records),
+        totalRecords: total,
+        rendersViews,
+        context: `The ${model} records the picker offers.`,
+        viewContext:
+          'The user checks records and sends them; when they refer to what they picked, call get_selection to read the stored IDs.'
+      })
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({ model, records, total })
-          },
-          {
-            type: 'text',
-            text:
-              total > records.length
-                ? `Multi-select picker opened for ${model} with the first ${records.length} of ${total} records. Select items and send.`
-                : `Multi-select picker opened for ${model} with ${records.length} records. Select items and send.`
-          }
-        ]
+        content: [{ type: 'text', text: summary }],
+        structuredContent: { model, records, total, summary },
+        ...appResponseMeta(summary, rendersViews)
       }
     },
 

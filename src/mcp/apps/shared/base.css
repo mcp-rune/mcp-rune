@@ -416,6 +416,41 @@ input[type='checkbox']:not(.mr-check) {
   background: var(--surface);
 }
 
+/* ── skeleton: a view's first paint, until its tool result arrives ── */
+/* The bars are 1.04:1 against the light host background. No tool checks
+   them (axe checks text, and runs after the result has replaced them): a
+   person judges them against WCAG 1.4.11, for the forms under axis 6a of
+   #482 and for the lists, pickers and workflow panel under axis 6b. */
+.mr-skeleton-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 0;
+}
+.mr-skeleton {
+  display: block;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  animation: mr-skeleton-pulse 1.4s ease-in-out infinite;
+}
+.mr-skeleton:nth-child(2n) {
+  width: 82%;
+}
+.mr-skeleton:nth-child(3n) {
+  width: 64%;
+}
+@keyframes mr-skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mr-skeleton {
+    animation: none;
+  }
+}
+
 /* ── empty state ─────────────────────────────────────────────── */
 .mr-empty {
   text-align: center;

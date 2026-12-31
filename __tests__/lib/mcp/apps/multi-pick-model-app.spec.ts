@@ -60,7 +60,7 @@ describe('multi_pick_model_app', () => {
     }
 
     const result = await multiSelectTool.handleToolCall({ model: 'fake' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
 
     expect(payload.model).toBe('fake')
     expect(payload.records).toHaveLength(2)
@@ -76,7 +76,7 @@ describe('multi_pick_model_app', () => {
 
   it('returns empty records list when dataLayer is unavailable', async () => {
     const result = await multiSelectTool.handleToolCall({ model: 'fake' }, {})
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.records).toEqual([])
   })
 
@@ -98,7 +98,7 @@ describe('multi_pick_model_app', () => {
       }
     }
     const result = await multiSelectTool.handleToolCall({ model: 'unknown' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.error).toMatch(/Unknown model/)
   })
 

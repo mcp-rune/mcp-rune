@@ -23,9 +23,10 @@ import {
 } from '#src/mcp/apps/lib/app-form-associations.js'
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
 import { findRecord } from '#src/mcp/apps/lib/find-record.js'
-import { errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
+import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
-import type { ToolResult } from '#src/mcp/tools/tool-result.js'
+import type { JsonSchema, ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
 
 import type { AppFormClass } from './app-form-entities.js'
@@ -64,6 +65,21 @@ interface BuildContext {
 
 const getNewAppHtml = createHtmlLoader('new-model-app')
 const getEditAppHtml = createHtmlLoader('edit-model-app')
+
+/** The form a form view renders, the values it opens with, and how it submits. */
+const FORM_OUTPUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    schema: { type: 'object', description: 'The fields and fieldsets the form renders' },
+    defaults: { type: 'object', description: 'The value each field opens with' },
+    mode: { type: 'string', enum: ['create', 'update'] },
+    submitMode: { type: 'string', enum: ['direct', 'collect'] },
+    recordId: { type: 'string' },
+    hiddenValues: { type: 'object' },
+    parentContext: { type: 'object' }
+  },
+  required: ['schema', 'defaults', 'mode', 'submitMode']
+}
 
 export function createModelFormApp(options: CreateModelFormAppOptions): AppDefinition {
   const { mode, modelClasses, formClasses, promptClasses = {}, namespace } = options
@@ -120,6 +136,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           'Pre-filled values for association fields (e.g., { platform_link: "...", content_id: "123" })'
         )
     },
+    outputSchema: withSummary(FORM_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -127,6 +144,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
     ): Promise<ToolResult> {
       const dataLayer = context.dataLayer as DataLayer | undefined
       const formSubmitMode = (context.formSubmitMode as FormSubmitMode | undefined) ?? 'direct'
+      const rendersViews = context.rendersViews as boolean | undefined
 
       const { model, mode: openMode, prefill, ...extraArgs } = args
 
@@ -146,16 +164,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
       }
 
       if (!model || !eligible[model as string]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model as string]!
@@ -175,21 +184,15 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
         )
 
         if (hasUnresolvedRequired) {
-          const instructions = buildAssociationInstructions(unresolved)
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  status: 'associations_needed',
-                  model,
-                  associations: instructions,
-                  message:
-                    'Resolve required associations before opening the form. Optional associations can be skipped.'
-                })
-              }
-            ]
-          }
+          // The form is not opened: the model resolves these first, then calls again.
+          return appError(
+            'Resolve required associations before opening the form. Optional associations can be skipped.',
+            {
+              status: 'associations_needed',
+              model,
+              associations: buildAssociationInstructions(unresolved)
+            }
+          )
         }
       }
 
@@ -224,20 +227,25 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
         dataLayer
       )
 
+      const summary = formatFormSummary({
+        toolName: 'new_model_app',
+        model: model as string,
+        mode: 'create',
+        dataTool: 'create_model',
+        submitMode: formSubmitMode,
+        rendersViews
+      })
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              schema,
-              defaults,
-              mode: 'create',
-              submitMode: formSubmitMode,
-              ...(Object.keys(hiddenValues).length > 0 && { hiddenValues }),
-              ...(parentContext && { parentContext })
-            })
-          }
-        ]
+        content: [{ type: 'text', text: summary }],
+        structuredContent: {
+          schema,
+          defaults,
+          mode: 'create',
+          submitMode: formSubmitMode,
+          ...(Object.keys(hiddenValues).length > 0 && { hiddenValues }),
+          ...(parentContext && { parentContext }),
+          summary
+        }
       }
     },
 
@@ -267,6 +275,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       model: z.enum(modelNames).describe('Model to edit'),
       record_id: z.string().describe('ID of the record to edit')
     },
+    outputSchema: withSummary(FORM_OUTPUT_SCHEMA),
 
     async handleToolCall(
       args: Record<string, unknown> = {},
@@ -274,20 +283,12 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
     ): Promise<ToolResult> {
       const dataLayer = context.dataLayer as DataLayer | undefined
       const formSubmitMode = (context.formSubmitMode as FormSubmitMode | undefined) ?? 'direct'
+      const rendersViews = context.rendersViews as boolean | undefined
 
       const { model, record_id, ...prefillArgs } = args
 
       if (!model || !eligible[model as string]) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: `Unknown model: ${model}. Available: ${modelNames.join(', ')}`
-              })
-            }
-          ]
-        }
+        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
       }
 
       const ModelClass = eligible[model as string]!
@@ -299,9 +300,11 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       schema.title = `Edit ${humanize(ModelClass.singularName)}`
 
       let defaults: Record<string, unknown>
+      let record: Record<string, unknown> | undefined
       if (record_id && dataLayer) {
         // A failed read fails the call: a blank form would invite a save over values nobody saw.
-        defaults = await findRecord(dataLayer, model as string, record_id as string)
+        record = await findRecord(dataLayer, model as string, record_id as string)
+        defaults = record
       } else if (PromptClass) {
         defaults = new PromptClass(prefillArgs).getDefaultFormState()
         Object.assign(defaults, filterEmpty(prefillArgs))
@@ -311,27 +314,44 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       }
 
       if (dataLayer) {
+        // Options are read from the whole record: a nested association's parent id
+        // (`genre_id` for a category under a genre) need not be a field of the form.
         await resolveAssociationOptions(schema.fields, dataLayer, defaults)
       }
+      // The form shows, and saves, only the fields it renders.
+      if (record) defaults = pickFields(record, ['id', ...schema.fields.map((field) => field.name)])
 
+      const summary = formatFormSummary({
+        toolName: 'edit_model_app',
+        model: model as string,
+        mode: 'update',
+        ...(record_id ? { recordId: String(record_id) } : {}),
+        dataTool: 'update_model',
+        submitMode: formSubmitMode,
+        rendersViews
+      })
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              schema,
-              defaults,
-              mode: 'update',
-              submitMode: formSubmitMode,
-              ...(record_id ? { recordId: record_id } : {})
-            })
-          }
-        ]
+        content: [{ type: 'text', text: summary }],
+        structuredContent: {
+          schema,
+          defaults,
+          mode: 'update',
+          submitMode: formSubmitMode,
+          ...(record_id ? { recordId: String(record_id) } : {}),
+          summary
+        }
       }
     },
 
     getHtml: getEditAppHtml
   }
+}
+
+/** The values `record` holds for `names`, and none other. */
+function pickFields(record: Record<string, unknown>, names: string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    names.filter((name) => name in record).map((name) => [name, record[name]])
+  )
 }
 
 /**

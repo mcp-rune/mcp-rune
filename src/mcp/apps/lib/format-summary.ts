@@ -1,15 +1,46 @@
 /**
- * Standardized LLM-facing summary block for MCP App tool responses.
+ * Standardized LLM-facing summary for MCP App tool responses.
  *
- * App tools return two content blocks: block 0 carries the UI payload the
- * sandboxed iframe consumes, block 1 is the LLM directive built here, with an
- * explicit id list so the model can reference rows by id. What block 1 tells
- * the model follows whether the host renders views (`rendersViews`, see the
- * apps record): shown, the records are on screen and must not be repeated; not
- * shown, the model presents them from block 0; unknown, they may not have
- * been shown, so the model gives the count and the ids rather than every
- * field, and never claims the user sees them.
+ * An app tool returns the data its view renders in `structuredContent` and,
+ * first in `content`, the summary built here, with an explicit id list so the
+ * model can reference rows by id. For a host known not to render views, the
+ * registry puts the data before it in `content` as JSON (see `registry.ts`).
+ * What the summary tells the model follows whether the host renders views
+ * (`rendersViews`, see the apps record): shown, the records are on screen and
+ * must not be repeated; not shown, the model presents them from the data
+ * above; unknown, they may not have been shown, so the model gives the count
+ * and the ids rather than every field, and never claims the user sees them.
+ *
+ * `formatAppSummary` speaks of records a view shows; `formatFormSummary` of a
+ * form a view opens, in the same three cases.
+ *
+ * The same summary is also the `summary` of the result's `structuredContent`,
+ * declared by `withSummary`, for a host that hands the model the structured
+ * content in place of `content`: either way the model reads the next step.
  */
+
+import type { JsonSchema } from '#src/mcp/tools/tool-result.js'
+
+/**
+ * `schema`, an app's output schema, declaring the `summary` its structured
+ * content carries: the text `content` opens with.
+ */
+export function withSummary(schema: JsonSchema): JsonSchema {
+  const properties = (schema.properties ?? {}) as Record<string, unknown>
+  const required = (schema.required ?? []) as string[]
+  return {
+    ...schema,
+    properties: {
+      ...properties,
+      summary: {
+        type: 'string',
+        description:
+          'What the result tells the model: the text its content opens with, for a host that shows the model this structured content instead.'
+      }
+    },
+    required: [...required, 'summary']
+  }
+}
 
 export interface AppSummaryInput {
   toolName: string
@@ -30,9 +61,9 @@ export interface AppSummaryInput {
 }
 
 /**
- * Build the LLM-facing summary text that becomes block 1 of an app response.
- * Wording is identical across apps so the LLM gets a consistent signal of
- * whether the records are on the user's screen.
+ * Build the LLM-facing summary text that comes first in an app response's
+ * `content`. Wording is identical across apps so the LLM gets a consistent
+ * signal of whether the records are on the user's screen.
  */
 export function formatAppSummary({
   toolName,
@@ -56,7 +87,8 @@ export function formatAppSummary({
     .map((part) => ` ${part}`)
     .join('')
   const records = `${count}${totalSuffix} records`
-  const details = `${ctx} ids: [${idPreview}${idEllipsis}]. `
+  const idsLabel = ids.length > 20 ? `the first 20 of ${ids.length} ids` : 'ids'
+  const details = `${ctx} ${idsLabel}: [${idPreview}${idEllipsis}]. `
 
   if (rendersViews === true) {
     return (
@@ -85,6 +117,54 @@ function viewSentence(viewContext: string | undefined, rendersViews: boolean | u
   return rendersViews === true ? viewContext : `If the view was shown: ${viewContext}`
 }
 
+export interface FormSummaryInput {
+  toolName: string
+  model: string
+  mode: 'create' | 'update'
+  /** The record an edit form opened, in update mode. */
+  recordId?: string
+  /** The data tool that does the form's work where no view is shown. */
+  dataTool: string
+  /** `collect` when the form hands its values to the model rather than saving them. */
+  submitMode?: 'direct' | 'collect'
+  /** Whether the host renders views; absent when it is not known. */
+  rendersViews?: boolean
+}
+
+/**
+ * Build the LLM-facing summary of a form an app opened: what the form is for,
+ * and, by whether the host renders views, that the user fills it in, or that
+ * the model may have to ask for the values and call `dataTool` itself.
+ */
+export function formatFormSummary({
+  toolName,
+  model,
+  mode,
+  recordId,
+  dataTool,
+  submitMode = 'direct',
+  rendersViews
+}: FormSummaryInput): string {
+  const form =
+    mode === 'update'
+      ? `the form editing ${model} ${recordId ?? ''}`.trimEnd()
+      : `the form creating a ${model}`
+  if (rendersViews === true) {
+    const after =
+      submitMode === 'collect'
+        ? 'wait for the user, then read the values they submitted with get_form_data.'
+        : 'wait for the user, then confirm what was saved.'
+    return (
+      `Opened ${form} in the ${toolName} MCP App. The user can see the form and submits it there: ` +
+      `do NOT list its fields or ask for their values; ${after}`
+    )
+  }
+  return (
+    `Opened ${form}. The ${toolName} MCP App view may not have been shown, since this host did not say whether it renders views: ` +
+    `if the user did not see it, ask for the values and call ${dataTool} yourself.`
+  )
+}
+
 /** Extract ids from a heterogeneous records array. Falls back to '?' for missing ids. */
 export function extractIds(
   records: ReadonlyArray<Record<string, unknown>>
@@ -97,13 +177,14 @@ export function extractIds(
 }
 
 /**
- * The response-level `_meta` to spread into an app result, tagging its bulky
- * UI payload as transient for a host that renders views only. Harnesses that
- * honour `_meta.context.lifecycle` compress the payload out of the LLM's
- * working context once block 1 has been read; where the view was not shown,
- * or may not have been, the payload is the only copy of the records, so
- * nothing is tagged. The `summary` mirrors block 1, so the trimmed context
- * still names the ids.
+ * The response-level `_meta` to spread into an app result, tagging the result
+ * as transient for a host that renders views only. Harnesses that honour
+ * `_meta.context.lifecycle` compress it out of the LLM's working context once
+ * the summary has been read, which matters in a host that shows the model
+ * `structuredContent`; where the view was not shown, or may not have been,
+ * the data is the only copy of the records, so nothing is tagged. The
+ * `summary` mirrors the summary in `content`, so the trimmed context still
+ * names the ids.
  */
 export function appResponseMeta(
   summary: string,

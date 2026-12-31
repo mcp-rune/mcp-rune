@@ -146,6 +146,29 @@ describe('find_model_app', () => {
     expect(hint.text).toMatch(/ids: \[/)
   })
 
+  it('a host known not to render views gets whole records unless columns are asked for', async () => {
+    const record = { id: '1', title: 'Dune', author: 'Frank Herbert', notes: 'Spice' }
+    const dataLayer = fakeDataLayer([record])
+    const whole = await findTool.handleToolCall(
+      { model: 'book' },
+      { dataLayer, rendersViews: false }
+    )
+    expect(whole.structuredContent.records).toEqual([record])
+
+    const asked = await findTool.handleToolCall(
+      { model: 'book', columns: ['title'] },
+      { dataLayer, rendersViews: false }
+    )
+    expect(asked.structuredContent.records).toEqual([{ id: '1', title: 'Dune' }])
+
+    for (const rendersViews of [true, undefined]) {
+      const shown = await findTool.handleToolCall({ model: 'book' }, { dataLayer, rendersViews })
+      expect(shown.structuredContent.records).toEqual([
+        { id: '1', title: 'Dune', author: 'Frank Herbert' }
+      ])
+    }
+  })
+
   it('tags the payload transient via _meta for a host that renders views', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall(
@@ -160,7 +183,7 @@ describe('find_model_app', () => {
       { model: 'unknown' },
       { dataLayer: fakeDataLayer() }
     )
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.error).toMatch(/Unknown model/)
   })
 
@@ -185,7 +208,7 @@ describe('find_model_app', () => {
   it('strips filter definitions with dependsOn from the client payload', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall({ model: 'activity' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(Object.keys(payload.filterDefinitions)).toEqual(
       expect.arrayContaining(['domain', 'status'])
     )
@@ -195,7 +218,7 @@ describe('find_model_app', () => {
   it('forwards enumValues on relation filter definitions to the client', async () => {
     const dataLayer = fakeDataLayer()
     const result = await findTool.handleToolCall({ model: 'activity' }, { dataLayer })
-    const payload = JSON.parse(result.content[0].text)
+    const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
     expect(payload.filterDefinitions.domain.type).toBe('relation')
     expect(payload.filterDefinitions.domain.enumValues).toEqual([
       'Distributed Systems',
@@ -232,7 +255,9 @@ describe('find_model_app', () => {
       { dataLayer: fakeDataLayer([stored]), modelLayer: createModelLayerFactory(derivedModels) }
     )
 
-    expect(JSON.parse(result.content[0].text).records[0].author_name).toBe('Frank Herbert')
+    expect(
+      (result.structuredContent ?? JSON.parse(result.content[0].text)).records[0].author_name
+    ).toBe('Frank Herbert')
     expect(stored).toEqual({ id: '1', title: 'Dune', author: { name: 'Frank Herbert' } })
   })
 })

@@ -87,3 +87,24 @@ export function generateListSchema(ModelClass: AppModelClass): ListSchema {
     searchFields
   }
 }
+
+/**
+ * The records a list result carries: each narrowed to its id and the values
+ * of the columns `schema` shows, for a host whose view shows only those; for
+ * a host known not to render views, the whole record unless `columns` were
+ * asked for, since the model reads the records itself there.
+ */
+export function recordsForList(
+  records: Record<string, unknown>[],
+  schema: ListSchema,
+  { rendersViews, columns }: { rendersViews?: boolean; columns?: unknown }
+): Record<string, unknown>[] {
+  if (rendersViews === false && columns === undefined) return records
+  return records.map((record) => {
+    const picked: Record<string, unknown> = { id: record.id }
+    for (const { name } of schema.columns) {
+      if (name in record) picked[name] = record[name]
+    }
+    return picked
+  })
+}

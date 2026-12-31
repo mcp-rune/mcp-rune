@@ -4,7 +4,7 @@
  * a select is chosen by typing, and Enter on Done creates the record.
  */
 
-import { expect, test } from './harness/index.js'
+import { expect, expectRenderedFromStructuredContent, test } from './harness/index.js'
 
 test.use({ apps: { fixtures: { book: {} } } })
 
@@ -51,4 +51,5 @@ test('a person creates a record in the new view with the keyboard alone', async 
   await expect(done).toBeDisabled()
   const { records } = (await server.store.list('book')) as { records: unknown[] }
   expect(records).toEqual([expect.objectContaining({ title: 'Neuromancer', status: 'completed' })])
+  await expectRenderedFromStructuredContent(view, 'new_model_app')
 })

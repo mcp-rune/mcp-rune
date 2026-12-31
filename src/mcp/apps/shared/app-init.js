@@ -91,24 +91,37 @@ export function showLoadError(statusBar, message, { title, container }) {
 }
 
 /**
- * Read the JSON payload of a tool result. Returns `{ data }`, or `{ error }`
- * with the message to show when the call failed (`isError`), carried no text,
- * did not parse into an object, or answered with an `error` field. A failed
- * call whose payload names a `code` beside its `error` also returns that
- * `code`, for a view that answers one failure differently from the others. A
+ * Read the data of a tool result: its `structuredContent`, where an app tool
+ * puts what its view renders, or, when it carries none, the JSON of its first
+ * text block, as a host's cached view of an older server, or a tool that
+ * answers JSON text, sends it. Returns `{ data }`, or `{ error }` with the
+ * message to show when the call failed (`isError`), carried no data, did not
+ * parse into an object, or answered with an `error` field. A failed call
+ * whose payload names a `code` beside its `error` also returns that `code`,
+ * for a view that answers one failure differently from the others, and
+ * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
  * one.
  */
 export function readToolResult(result, statusBar) {
-  const { data, error, code } = parseToolResult(result)
+  const { data, error, code, failed } = parseToolResult(result)
   if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
-  return code ? { data, error, code } : { data, error }
+  return { data, error, ...(code && { code }), ...(failed && { failed }) }
 }
 
 function parseToolResult(result) {
   const text = result?.content?.find((c) => c.type === 'text')?.text
   if (result?.isError) {
-    return { error: errorMessageOf(text) || 'The tool call failed', code: errorCodeOf(text) }
+    return {
+      error: errorMessageOf(text) || 'The tool call failed',
+      code: errorCodeOf(text),
+      failed: true
+    }
+  }
+  const structured = result?.structuredContent
+  if (typeof structured === 'object' && structured !== null && !Array.isArray(structured)) {
+    if (structured.error) return { error: errorMessageOf(JSON.stringify(structured)) }
+    return { data: structured }
   }
   if (!text) return { error: 'The tool returned no data' }
   let data

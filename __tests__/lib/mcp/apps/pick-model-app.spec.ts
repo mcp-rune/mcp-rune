@@ -81,7 +81,7 @@ describe('pick_model_app', () => {
         { model: 'fake', query: 'al', limit: 5 },
         { dataLayer }
       )
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
 
       expect(payload.model).toBe('fake')
       expect(payload.results).toHaveLength(2)
@@ -97,7 +97,7 @@ describe('pick_model_app', () => {
     it('returns empty results when no query is supplied', async () => {
       const dataLayer = fakeDataLayer([{ id: '1', name: 'Alpha' }])
       const result = await pickTool.handleToolCall({ model: 'fake' }, { dataLayer })
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(payload.results).toEqual([])
       expect(dataLayer.lookupCalls).toHaveLength(0)
     })
@@ -105,7 +105,7 @@ describe('pick_model_app', () => {
     it('errors with available models when model is unknown', async () => {
       const dataLayer = fakeDataLayer()
       const result = await pickTool.handleToolCall({ model: 'unknown', query: 'x' }, { dataLayer })
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(payload.error).toMatch(/Unknown model/)
     })
   })
@@ -135,7 +135,7 @@ describe('pick_model_app', () => {
         { group: 'catalogue', query: 'd', limit: 8 },
         { dataLayer }
       )
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
 
       expect(payload.group).toBe('catalogue')
       expect(payload.results).toHaveLength(2)
@@ -158,21 +158,21 @@ describe('pick_model_app', () => {
         { model: 'title', group: 'catalogue', query: 'd' },
         { dataLayer }
       )
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(payload.error).toMatch(/either model or group/)
     })
 
     it('errors when neither model nor group is supplied', async () => {
       const dataLayer = fakeDataLayer()
       const result = await pickTool.handleToolCall({ query: 'x' }, { dataLayer })
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(payload.error).toMatch(/Provide either model/)
     })
 
     it('errors when the group is unknown', async () => {
       const dataLayer = fakeDataLayer()
       const result = await pickTool.handleToolCall({ group: 'unknown', query: 'x' }, { dataLayer })
-      const payload = JSON.parse(result.content[0].text)
+      const payload = result.structuredContent ?? JSON.parse(result.content[0].text)
       expect(payload.error).toMatch(/Unknown group/)
     })
   })

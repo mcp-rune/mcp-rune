@@ -576,20 +576,27 @@ export function createCustomApp() {
     toolInputSchema: {
       title: z.string().describe('Pre-fill the review title').optional()
     },
+    // The shape of the data the view reads, in structuredContent
+    outputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string' },
+        defaults: { type: 'object' },
+        statusOptions: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['model', 'defaults']
+    },
 
     async handleToolCall(args = {}) {
-      // Return whatever JSON your client-side app expects
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              model: 'review',
-              defaults: { title: args.title || '' },
-              statusOptions: ['draft', 'published']
-            })
-          }
-        ]
+        // For the model: what was opened, never the data again
+        content: [{ type: 'text', text: 'Opened the review composer. Wait for the user.' }],
+        // For the view: whatever JSON your client-side app expects
+        structuredContent: {
+          model: 'review',
+          defaults: { title: args.title || '' },
+          statusOptions: ['draft', 'published']
+        }
       }
     },
 
@@ -628,20 +635,27 @@ export function createCustomApp(): AppDefinition {
     toolInputSchema: {
       title: z.string().describe('Pre-fill the review title').optional()
     },
+    // The shape of the data the view reads, in structuredContent
+    outputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string' },
+        defaults: { type: 'object' },
+        statusOptions: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['model', 'defaults']
+    },
 
     async handleToolCall(args = {}) {
-      // Return whatever JSON your client-side app expects
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              model: 'review',
-              defaults: { title: args.title || '' },
-              statusOptions: ['draft', 'published']
-            })
-          }
-        ]
+        // For the model: what was opened, never the data again
+        content: [{ type: 'text', text: 'Opened the review composer. Wait for the user.' }],
+        // For the view: whatever JSON your client-side app expects
+        structuredContent: {
+          model: 'review',
+          defaults: { title: args.title || '' },
+          statusOptions: ['draft', 'published']
+        }
       }
     },
 
@@ -665,11 +679,12 @@ import {
 
 const app = new App({ name: 'Review Composer', version: '1.0.0' })
 
-// Receive tool result (initial data from handleToolCall)
+// Receive tool result (initial data from handleToolCall): structuredContent,
+// or the JSON in content from a server that sends no structuredContent
 app.ontoolresult = (result) => {
   const text = result?.content?.find((c) => c.type === 'text')?.text
-  if (!text) return
-  const data = JSON.parse(text)
+  const data = result?.structuredContent ?? (text ? JSON.parse(text) : undefined)
+  if (!data) return
   prefillForm(data.defaults)
 }
 
@@ -745,11 +760,12 @@ import {
 
 const app = new App({ name: 'Review Composer', version: '1.0.0' })
 
-// Receive tool result (initial data from handleToolCall)
+// Receive tool result (initial data from handleToolCall): structuredContent,
+// or the JSON in content from a server that sends no structuredContent
 app.ontoolresult = (result) => {
   const text = result?.content?.find((c) => c.type === 'text')?.text
-  if (!text) return
-  const data = JSON.parse(text)
+  const data = result?.structuredContent ?? (text ? JSON.parse(text) : undefined)
+  if (!data) return
   prefillForm(data.defaults)
 }
 
@@ -1079,6 +1095,7 @@ An app you write follows the same rule through three things on its definition an
 
 - **`listedWithoutViews: false`** marks an app that exists only to collect input in a view, so a host without views is not listed it; give that host a data tool that reaches the same outcome.
 - **`toolDescriptionWithoutViews`** is the description a host without views is listed, for an app whose `toolDescription` describes its view, so the model is not told of a table or a card it will never show; the bundled find, show and selection apps and `get_selection` set it, and `get_form_data` sets `listedWithoutViews: false`, since no form exists there.
+- **`outputSchema`** declares the shape of the data the view reads; the result then carries that data in `structuredContent` and a summary for the model in `content`, which a host shows the model while `structuredContent` goes to the view. The registry lists the tool with the schema to a host that renders views or may, and without it to a host known not to, which gets the data as JSON text first in `content` and the summary after it, since it has no view to hand `structuredContent` to. Every error path returns `isError: true`, since the SDK refuses a complete result without the structured content the schema declares. `readToolResult` in the bundled views reads `structuredContent` and falls back to the JSON in `content`; a view of your own does the same, as the example above does. The bundled apps also repeat the summary as `structuredContent.summary`, for a host that shows the model the structured content in place of `content`. An app that spreads a bundled definition and replaces its `handleToolCall` inherits its `outputSchema`: return the structured content it declares, or set `outputSchema: undefined`. Code that calls a bundled handler reads `structuredContent`, since `content[0]` is the summary text.
 - **`context.rendersViews`** reaches every `handleToolCall`, so its result can say what the user saw. `formatAppSummary`, exported from `@mcp-rune/mcp-rune/apps` with `appResponseMeta` and `extractIds`, words the three cases for a list of records, and says what a view's controls offer (its `viewContext`) only where the view may be on screen; `appResponseMeta(summary, rendersViews)` marks the payload transient only where it is.
 - **`ui`** declares what the view loads and how the host frames it, served on its `resources/read` content item: `csp` (`connectDomains` for `fetch` and WebSocket, `resourceDomains` for scripts, stylesheets, images, fonts and media, `frameDomains`, `baseUriDomains`), `permissions` (`camera`, `microphone`, `geolocation`, `clipboardWrite`), `prefersBorder`, and `domain`. A host blocks every origin the policy does not name, so declare every one the view loads from. `domain` is passed through as given: its format is each host's, so read that host's documentation before setting it. The bundled views load nothing from the network and declare `{ prefersBorder: true }`. Apps sharing a `resourceUri` share one view and one policy: declare `ui` on one of them, or the same `ui` on each. `createServer` refuses at start-up apps on the same view that declare different `ui`, with a `SchemaValidationError` naming both apps and the view (`validate: 'warn'` logs it instead); `AppRegistry.getViewPolicyConflicts()` lists such pairs.
 

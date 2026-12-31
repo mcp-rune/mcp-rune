@@ -250,6 +250,8 @@ async function fetchPage(page, overrides = {}) {
 
   try {
     const args = { model: modelName, page }
+    // The columns the view was opened with, which may not be the model's defaults.
+    if (listSchema?.columns?.length) args.columns = listSchema.columns.map((col) => col.name)
     if (currentPagination?.per_page) args.per_page = currentPagination.per_page
     if (nextQuery) args.query = nextQuery
     if (Object.keys(nextFilters).length > 0) args.filters = nextFilters

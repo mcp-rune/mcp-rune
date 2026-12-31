@@ -33,6 +33,14 @@
  * `listedWithoutViews: false`; every handler's context carries
  * `rendersViews`, so an app words its result for what the user saw.
  *
+ * An app whose result a view renders declares the shape of that data as its
+ * `outputSchema` and returns it in `structuredContent`, with a summary for
+ * the model first in `content`. The registry declares the schema to a host
+ * that renders views or may, and to a host known not to it lists the tool
+ * without one and turns each result into text: the JSON of the structured
+ * content first, then the summary, since that host shows no view and the
+ * model presents the records itself.
+ *
  * Given the scopes a caller's token grants (`grantedScopes`, which
  * `createServer` passes when `HttpServer` filters lists by scope), only the
  * apps whose `requiredScopes` they satisfy have their tool registered, and
@@ -60,7 +68,11 @@ import {
   registerAppResource,
   registerAppTool
 } from '#src/mcp/protocol/index.js'
-import type { AppResourcePolicy, McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
+import type {
+  AppResourcePolicy,
+  JsonSchema,
+  McpServerHandle
+} from '#src/mcp/protocol/protocol-definitions.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import { grantsAll } from '#src/oauth2/scopes.js'
 import * as logger from '#src/runtime/logger.js'
@@ -109,6 +121,17 @@ export interface AppDefinition {
    */
   toolDescriptionWithoutViews?: string
   toolInputSchema?: Record<string, unknown>
+  /**
+   * The data the app's view renders, as a JSON Schema whose root is an
+   * object. Declared, every complete result carries that data in
+   * `structuredContent`, validating against this schema, and a summary for
+   * the model first in `content`; an error result sets `isError`, since the
+   * SDK refuses a complete result without valid structured content. A host
+   * known not to render views is listed the tool without the schema and gets
+   * each result as text: the structured content's JSON, then the summary.
+   * Default: none, and the result is passed on as the app returns it.
+   */
+  outputSchema?: JsonSchema
   /**
    * Tool annotations forwarded to registerAppTool. Read-only apps should
    * advertise `readOnlyHint: true` so hosts can offer them in lower-risk
@@ -428,6 +451,7 @@ export class AppRegistry {
               ? (app.toolDescriptionWithoutViews ?? app.toolDescription)
               : app.toolDescription,
           inputSchema: app.toolInputSchema,
+          ...(app.outputSchema && rendersViews !== false && { outputSchema: app.outputSchema }),
           ...(app.annotations ? { annotations: app.annotations } : {}),
           ui: app.resourceUri ? { resourceUri: app.resourceUri, visibility } : { visibility }
         },
@@ -451,7 +475,8 @@ export class AppRegistry {
               context.analysisLayer = createAnalysisLayerFactory(this._models, dataLayer)
             }
 
-            return await app.handleToolCall!(args, context)
+            const result = await app.handleToolCall!(args, context)
+            return app.outputSchema && rendersViews === false ? asText(result) : result
           } catch (err) {
             // A call the client cancelled, or dropped, is not an error of the app.
             if (extra?.signal?.aborted) {
@@ -598,6 +623,24 @@ function canonicalJson(value: unknown): string {
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
   }
   return JSON.stringify(value) ?? 'null'
+}
+
+/**
+ * A result for a host that renders no views: the structured content a view
+ * would have rendered, as JSON text first, then the result's own text. The
+ * `summary` the structured content repeats from that text is left out.
+ */
+function asText(result: ToolResult): ToolResult {
+  const { structuredContent, ...rest } = result
+  if (result.isError || structuredContent === undefined) return result
+  // The summary the structured content repeats is in `content` already.
+  const first = result.content[0]
+  const { summary, ...data } = structuredContent as Record<string, unknown>
+  const payload = first?.type === 'text' && summary === first.text ? data : structuredContent
+  return {
+    ...rest,
+    content: [{ type: 'text', text: JSON.stringify(payload) }, ...result.content]
+  }
 }
 
 function granted(app: AppDefinition, grantedScopes: readonly string[] | undefined): boolean {
