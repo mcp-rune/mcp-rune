@@ -105,7 +105,7 @@ import { refuseToolRegistryOptions } from './tool-registry-options.js'
  * How many distinct sets of request facets an app registry keeps the tool
  * registrations, and apart from them the view registrations, of: a facet set
  * is whether the host renders views, the scopes the caller is granted and,
- * for views, the cache scope and lifetime they are served with. Callers
+ * for views, the lifetime they are served with. Callers
  * share a handful of scope sets in practice; past the bound, the set used
  * least recently is derived again when next needed.
  */
@@ -129,19 +129,21 @@ interface ResourcePlanEntry {
 interface PlanFacets {
   rendersViews?: boolean | undefined
   grantedScopes?: readonly string[] | undefined
-  cacheScope?: string
   ttlMs?: number
 }
 
 /**
  * The key a plan is kept by: every facet it depends on, the granted scopes
  * as a sorted set, so callers granted the same scopes share it and no others.
+ * A view's cache scope is not a facet of its own: it is `private` exactly
+ * when scopes are granted, which the key holds as a list where it holds
+ * `null` otherwise, so two requests served under different cache scopes
+ * never share a key. A cache scope set any other way would join the key.
  */
-function planKey({ rendersViews, grantedScopes, cacheScope, ttlMs }: PlanFacets): string {
+function planKey({ rendersViews, grantedScopes, ttlMs }: PlanFacets): string {
   return JSON.stringify([
     rendersViews ?? null,
     grantedScopes ? [...new Set(grantedScopes)].sort() : null,
-    cacheScope ?? null,
     ttlMs ?? null
   ])
 }
@@ -623,7 +625,8 @@ export class AppRegistry {
    * the views are filtered by `grantedScopes`.
    *
    * Which views are registered, and under which cache scope, is derived once
-   * per distinct granted scopes, cache scope and lifetime; a view's HTML,
+   * per distinct granted scopes and lifetime, the cache scope following from
+   * whether scopes are granted; a view's HTML,
    * with the deployment's theme and kind renderers injected, is derived on
    * its first read and served as it is from then on.
    */
@@ -633,7 +636,7 @@ export class AppRegistry {
   ): void {
     assertServerHandle(mcpServer, 'AppRegistry.registerResources')
     const cacheScope = grantedScopes ? 'private' : 'public'
-    const plan = this._resourcePlans.get(planKey({ grantedScopes, cacheScope, ttlMs }), () =>
+    const plan = this._resourcePlans.get(planKey({ grantedScopes, ttlMs }), () =>
       this.resourcePlan(grantedScopes, { ttlMs, scope: cacheScope })
     )
     for (const { app, resourceUri, registration, read } of plan) {
