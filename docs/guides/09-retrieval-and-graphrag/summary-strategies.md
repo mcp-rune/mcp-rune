@@ -1,20 +1,10 @@
-# Summary Strategies
+# Summary strategies
 
-mcp-rune's `analysis_ingest` and `analysis_summarize` tools persist a **page summary** for every batch of records they process. The summary is embedded and recallable via `analysis_query mode: semantic` — it's the LLM's "starter pack" before any qualitative findings have been written.
+`analysis_ingest` and `analysis_summarize` persist a page summary for every batch of records they process. The summary is embedded and recallable through `analysis_query` in `semantic` mode, so it is the model's starter pack before any findings have been written.
 
-A **summary strategy** decides _what_ that page summary contains. Different agents want different lenses: a data-quality audit wants coverage and anomalies; a relationship-mapping task wants entity crosswalks; a temporal investigation wants cadence and gaps. Rather than hard-code one shape, mcp-rune ships a small interface, nine built-ins, and an extension point so hosts can register their own.
+A summary strategy decides what the page summary contains. A data-quality audit wants coverage and anomalies, a relationship-mapping task wants entity crosswalks, and a temporal investigation wants cadence and gaps. mcp-rune ships a small interface, nine built-ins, and an extension point for your own.
 
-This guide covers:
-
-- [The contract](#the-contract) — what a strategy is and how the framework calls it.
-- [Built-ins](#built-ins) — the nine strategies the framework ships with.
-- [Choosing a strategy at call time](#choosing-a-strategy-at-call-time) — how the LLM picks.
-- [Authoring a custom strategy](#authoring-a-custom-strategy) — full TypeScript walkthrough.
-- [Category scheme and semantic recall](#category-scheme-and-semantic-recall) — how the stored memories are organized.
-
-For the broader analysis-tool family, see [Analysis Memories Guide](./analysis-memories.md). For how to register your strategy through an `ApiExtension`, see [API Extensions](../10-extensions/api-extensions.md).
-
-The nine built-ins split into two families based on what extra data the dispatcher loads for them:
+For the tool family, see [Analysis Memories](./analysis-memories.md). To register a strategy through an `ApiExtension`, see [API Extensions](../10-extensions/api-extensions.md).
 
 <!-- illustration: summary-strategies#families -->
 
@@ -43,11 +33,11 @@ The nine built-ins split into two families based on what extra data the dispatch
                                       auxiliary data
 ```
 
-A field-level strategy works on any page with records. A GraphRAG-aware strategy needs the auxiliary side-channel populated by `analysis_ingest` — `edges` from multi-hop ingest, `embeddings` from `embed_records: true`, or `domainRegistry` passed at server boot. Each strategy declares its needs via `requires`; the dispatcher loads them lazily and silently skips strategies whose requirements aren't met. See the per-strategy guides below for input/algorithm/output diagrams.
+A field-level strategy works on any page with records. A GraphRAG-aware strategy needs auxiliary data that `analysis_ingest` populates: `edges` extracted at ingest (`hop_depth`, `hop_follow`), `embeddings` from `embed_records: true`, or a `domainRegistry` passed at boot. Each strategy declares its needs in `requires`; the dispatcher loads them lazily and silently skips strategies whose requirements are not met.
 
 ## The contract
 
-A strategy is a deterministic pure function over a page of records.
+A strategy is a deterministic pure function over a page of records. `SummaryInput`, `SummaryOutput`, and `SummaryStrategy` are exported from `@mcp-rune/mcp-rune/api-extensions`.
 
 ```ts file=src/summary-input.ts
 export interface SummaryEdge {
@@ -170,131 +160,103 @@ export interface SummaryStrategy {
  */
 ```
 
-**Guarantees the framework gives you:**
+A strategy's guarantees:
 
-- Strategies are deterministic — same input, same output. No LLM calls inside `generate()`, no network, no clock-dependent behavior. (If you need probabilistic output, take a seed via `options`.)
-- `records` is the already-flattened, field-picked array — what the LLM would see if it queried `analysis_query mode: sample` over the same page.
-- `appliesTo(input)` returning `false` silently skips the strategy: no memory is stored, no error is raised. Use it to gate on data-shape preconditions (e.g. "I need at least one ISO-date field"). Omitting `appliesTo` means the strategy always applies.
-- Names are globally unique across built-ins and all extensions. Collisions throw at boot with both owner keys in the error message.
+- It is deterministic: the same input gives the same output, with no LLM call, network, or clock inside `generate()`. Take a seed through `options` if you need randomness.
+- `records` is the flattened, field-picked page, what the model would see sampling the same page.
+- `appliesTo(input)` returning `false` skips the strategy silently, with no memory stored and no error. Use it for data-shape preconditions, such as "at least one ISO-date field". Omitting it means the strategy always applies.
+- Names match `^[a-z][a-z0-9-]*$` and are unique across the built-ins and all extensions. A collision throws at boot with both owner keys in the message.
 
-**What strategies must not do:**
-
-- Call an LLM, fetch over the network, read from disk, or talk to a database. The strategy runs inside the `analysis_ingest` page loop and inside `analysis_summarize` — both contexts expect fast, deterministic work.
-- Mutate the input records. `records` is typed `ReadonlyArray`; treat it that way.
-- Throw to signal "doesn't apply". Use `appliesTo` for that. Throwing aborts the page's ingest and surfaces to the LLM as a tool error.
+A strategy must not call an LLM, the network, the disk, or a database, because it runs inside the `analysis_ingest` page loop. It must not mutate `records`. It must not throw to say it does not apply, because a throw aborts the page's ingest and surfaces to the model as a tool error; use `appliesTo`.
 
 ## Built-ins
 
-Nine strategies ship with the framework. `distribution` is the default; the rest are picked by the LLM via `summary_strategy` / `summary_strategies`, or run after the fact via `analysis_summarize`. The four GraphRAG-aware strategies (`relationship-coverage`, `concept-touch`, `rule-violation`, `semantic-cluster`) require auxiliary data the dispatcher loads lazily based on each strategy's `requires` declaration.
+`distribution` is the default. The model picks others with `summary_strategy` or `summary_strategies`, or runs them afterwards with `analysis_summarize`.
 
 ### Field-level strategies
 
-| Name | Always applies? | Requires | Guide |
-| --- | --- | --- | --- |
-| [`distribution`](./summary-strategies/distribution.md) | Yes | — | Per-field value distributions, numeric stats, date ranges. |
-| [`coverage`](./summary-strategies/coverage.md) | Yes | — | Null/empty rate per field; flags fields above 50% missing. |
-| [`anomaly`](./summary-strategies/anomaly.md) | ≥ 4 records | — | Numeric z-score outliers and rare enum values. |
-| [`temporal`](./summary-strategies/temporal.md) | ≥ 1 ISO-date field | — | Time-bucketed counts, gap detection, recency. |
-| [`entity-extraction`](./summary-strategies/entity-extraction.md) | ≥ 1 `*_id` field | — | Top-N references per `*_id` field. |
+| Name | Applies when | Output |
+| --- | --- | --- |
+| [`distribution`](./summary-strategies/distribution.md) | always | Per-field value distributions, numeric stats, date ranges |
+| [`coverage`](./summary-strategies/coverage.md) | always | Null or empty rate per field, flagging fields above 50% missing |
+| [`anomaly`](./summary-strategies/anomaly.md) | always; fewer than 4 records stores an insufficient-data note | Numeric z-score outliers and rare enum values |
+| [`temporal`](./summary-strategies/temporal.md) | at least 1 ISO-date field | Time-bucketed counts, gap detection, recency |
+| [`entity-extraction`](./summary-strategies/entity-extraction.md) | at least 1 `*_id` field | Top-N references per `*_id` field |
 
 ### GraphRAG-aware strategies
 
-These read from the relationship graph and embeddings that `analysis_ingest` populates when run with `hop_depth ≥ 1` and `embed_records: true`.
+They read the edges, embeddings, and domain registry that `analysis_ingest` makes available. The two that read the registry take it as `domainRegistry.knowledge` and `domainRegistry.rules`; see their pages.
 
-| Name | Requires | Guide |
+| Name | Requires | Output |
 | --- | --- | --- |
-| [`relationship-coverage`](./summary-strategies/relationship-coverage.md) | `['edges']` | Per-edge-type coverage %, degree stats, gap-records list. |
-| [`concept-touch`](./summary-strategies/concept-touch.md) | `['edges', 'domainRegistry']` | Per-concept participation %, per-target-model breakdown. |
-| [`rule-violation`](./summary-strategies/rule-violation.md) | `['domainRegistry']` | Per-`BusinessRule` pass/fail counts + failing IDs. |
-| [`semantic-cluster`](./summary-strategies/semantic-cluster.md) | `['embeddings']` | Anchor-nearest clustering, sizes + representatives. |
+| [`relationship-coverage`](./summary-strategies/relationship-coverage.md) | `edges` | Per-edge-type coverage, degree stats, gap records |
+| [`concept-touch`](./summary-strategies/concept-touch.md) | `edges`, `domainRegistry` | Per-concept participation and per-target-model breakdown |
+| [`rule-violation`](./summary-strategies/rule-violation.md) | `domainRegistry` | Per-`BusinessRule` pass and fail counts with failing IDs |
+| [`semantic-cluster`](./summary-strategies/semantic-cluster.md) | `embeddings` | Anchor-nearest clusters with sizes and representatives |
 
-Each strategy's `description` is what the LLM sees when picking — they're tuned for one-shot disambiguation. The per-strategy guides above include real bookshelf output and edge-case notes; the [Analysis Quickstart](./analysis-quickstart.md) walks all nine end to end against a runnable example.
-
-If you find the LLM consistently picking the wrong strategy for your domain, ship a custom one with a sharper `description`.
+A strategy's `description` is what the model reads when picking, so keep it sharp. The [Analysis Quickstart](./analysis-quickstart.md) walks all nine against a runnable example.
 
 ## Choosing a strategy at call time
 
-Two LLM-facing surfaces let the model pick. For a worked Inspector recipe per built-in strategy against a 5,000-record dataset, see the [Analysis Quickstart](./analysis-quickstart.md).
+At ingest, one strategy or several per page. The two parameters are mutually exclusive, and passing both fails validation:
 
-### At ingest time
-
-```jsonc
-analysis_ingest({
-  model: "scheduling",
-  analysis_id: "q1-audit",
-  ingest_all: true,
-  summary_strategy: "anomaly"      // or omit for the "distribution" default
-})
+```json
+{
+  "tool": "analysis_ingest",
+  "args": {
+    "model": "book",
+    "analysis_id": "q1-audit",
+    "ingest_all": true,
+    "summary_strategies": ["distribution", "anomaly", "temporal"]
+  }
+}
 ```
 
-Or run several lenses per page in one call:
+After the fact, without re-fetching:
 
-```jsonc
-analysis_ingest({
-  model: "scheduling",
-  analysis_id: "q1-audit",
-  ingest_all: true,
-  summary_strategies: ["distribution", "anomaly", "temporal"]
-})
+```json
+{
+  "tool": "analysis_summarize",
+  "args": {
+    "analysis_id": "q1-audit",
+    "strategies": ["anomaly", "entity-extraction"],
+    "where": { "status": "invalid" },
+    "max_records": 500
+  }
+}
 ```
-
-Each strategy that passes its `appliesTo` check writes one memory per page. If you pass both `summary_strategy` and `summary_strategies` you get a validation error — they're mutually exclusive.
-
-### After the fact (no refetch)
-
-```jsonc
-analysis_summarize({
-  analysis_id: "q1-audit",
-  strategies: ["anomaly", "entity-extraction"],
-  where: { status: "invalid" },     // optional — scope to a subset
-  max_records: 500
-})
-```
-
-Use this when you ingested with the default `distribution`, looked at the results, and now want a different lens over data already in storage. No API round-trip, just a fresh strategy pass over the existing rows.
 
 ## Authoring a custom strategy
 
-```ts file=src/count-by.ts
+```ts file=src/book-narrative-strategy.ts
 import type {
   SummaryStrategy,
   SummaryInput,
   SummaryOutput
 } from '@mcp-rune/mcp-rune/api-extensions'
 
-export const dealNarrativeStrategy: SummaryStrategy = {
-  name: 'deal-narrative',
+export const bookNarrativeStrategy: SummaryStrategy = {
+  name: 'book-narrative',
   description:
-    'One-paragraph prose summary of a deal page: pipeline mix, total dollar value, ' +
-    'top owners. Pick this when preparing a status report.',
+    'One-paragraph prose summary of a book page: status mix and top authors. ' +
+    'Pick this when preparing a reading report.',
 
-  // Only run when the page looks like deals.
+  // Only run when the page holds books.
   appliesTo(input: SummaryInput): boolean {
-    return input.model === 'deal' && input.records.length > 0
+    return input.model === 'book' && input.records.length > 0
   },
 
   generate(input: SummaryInput): SummaryOutput {
-    const total = input.records.length
-    const totalValue = input.records.reduce(
-      (acc, r) => acc + (typeof r.amount === 'number' ? r.amount : 0),
-      0
-    )
-    const byStage = countBy(input.records, 'stage')
-    const topStage = topEntry(byStage)
-    const ownerCounts = countBy(input.records, 'owner_id')
-    const topOwner = topEntry(ownerCounts)
-
+    const byStatus = countBy(input.records, 'status')
+    const byAuthor = countBy(input.records, 'author_id')
+    const topStatus = topEntry(byStatus)
+    const topAuthor = topEntry(byAuthor)
     return {
       finding:
-        `Page ${input.page}: ${total} deals worth $${totalValue.toLocaleString()}. ` +
-        `Stage mix favors ${topStage.key} (${topStage.count}/${total}). ` +
-        `Top owner ${topOwner.key} carries ${topOwner.count} deals.`,
-      metadata: {
-        page: input.page,
-        total_value: totalValue,
-        by_stage: byStage,
-        owner_counts: ownerCounts
-      }
+        `Page ${input.page}: ${input.records.length} books. ` +
+        `Status mix favors ${topStatus.key} (${topStatus.count}). ` +
+        `Top author ${topAuthor.key} has ${topAuthor.count} books.`,
+      metadata: { page: input.page, by_status: byStatus, by_author: byAuthor }
     }
   }
 }
@@ -304,89 +266,80 @@ function countBy(records: ReadonlyArray<Record<string, unknown>>, field: string)
   for (const r of records) {
     const v = r[field]
     if (v === null || v === undefined) continue
-    const key = String(v)
-    out[key] = (out[key] ?? 0) + 1
+    out[String(v)] = (out[String(v)] ?? 0) + 1
   }
   return out
 }
 
 function topEntry(counts: Record<string, number>) {
-  const [key, count] = Object.entries(counts).sort(([, a], [, b]) => b - a)[0] ?? ['—', 0]
+  const [key, count] = Object.entries(counts).sort(([, a], [, b]) => b - a)[0] ?? ['none', 0]
   return { key, count }
 }
 ```
 
-```js file=src/count-by.js
-export const dealNarrativeStrategy = {
-  name: 'deal-narrative',
+```js file=src/book-narrative-strategy.js
+export const bookNarrativeStrategy = {
+  name: 'book-narrative',
   description:
-    'One-paragraph prose summary of a deal page: pipeline mix, total dollar value, ' +
-    'top owners. Pick this when preparing a status report.',
-  // Only run when the page looks like deals.
+    'One-paragraph prose summary of a book page: status mix and top authors. ' +
+    'Pick this when preparing a reading report.',
+
+  // Only run when the page holds books.
   appliesTo(input) {
-    return input.model === 'deal' && input.records.length > 0
+    return input.model === 'book' && input.records.length > 0
   },
+
   generate(input) {
-    const total = input.records.length
-    const totalValue = input.records.reduce(
-      (acc, r) => acc + (typeof r.amount === 'number' ? r.amount : 0),
-      0
-    )
-    const byStage = countBy(input.records, 'stage')
-    const topStage = topEntry(byStage)
-    const ownerCounts = countBy(input.records, 'owner_id')
-    const topOwner = topEntry(ownerCounts)
+    const byStatus = countBy(input.records, 'status')
+    const byAuthor = countBy(input.records, 'author_id')
+    const topStatus = topEntry(byStatus)
+    const topAuthor = topEntry(byAuthor)
     return {
       finding:
-        `Page ${input.page}: ${total} deals worth $${totalValue.toLocaleString()}. ` +
-        `Stage mix favors ${topStage.key} (${topStage.count}/${total}). ` +
-        `Top owner ${topOwner.key} carries ${topOwner.count} deals.`,
-      metadata: {
-        page: input.page,
-        total_value: totalValue,
-        by_stage: byStage,
-        owner_counts: ownerCounts
-      }
+        `Page ${input.page}: ${input.records.length} books. ` +
+        `Status mix favors ${topStatus.key} (${topStatus.count}). ` +
+        `Top author ${topAuthor.key} has ${topAuthor.count} books.`,
+      metadata: { page: input.page, by_status: byStatus, by_author: byAuthor }
     }
   }
 }
+
 function countBy(records, field) {
   const out = {}
   for (const r of records) {
     const v = r[field]
     if (v === null || v === undefined) continue
-    const key = String(v)
-    out[key] = (out[key] ?? 0) + 1
+    out[String(v)] = (out[String(v)] ?? 0) + 1
   }
   return out
 }
+
 function topEntry(counts) {
-  const [key, count] = Object.entries(counts).sort(([, a], [, b]) => b - a)[0] ?? ['—', 0]
+  const [key, count] = Object.entries(counts).sort(([, a], [, b]) => b - a)[0] ?? ['none', 0]
   return { key, count }
 }
 ```
 
-Register it on `ToolRegistry` via an `ApiExtension`:
+Register it from an `ApiExtension`, one strategy per `registerSummaryStrategy()` call:
 
 ```ts file=examples/summary-strategies-03.ts
+import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
-import { dealNarrativeStrategy } from './deal-narrative-strategy.js'
+import { bookNarrativeStrategy } from './book-narrative-strategy.js'
 
-const salesExtension: ApiExtension = {
+const readingExtension: ApiExtension = {
   register(ctx) {
-    ctx.registerSummaryStrategy(dealNarrativeStrategy)
+    ctx.registerSummaryStrategy(bookNarrativeStrategy)
   }
 }
 
 new ToolRegistry({
-  // Strategies run inside analysis_ingest / analysis_summarize, so the
-  // analysis tool classes must be registered alongside the data tools…
+  // Strategies run inside the analysis tools, so register them and open the storage gate.
   toolClasses: { ...DATA_TOOL_CLASSES, ...ANALYSIS_TOOL_CLASSES },
   models: MODEL_CLASSES,
-  apiExtensions: { sales: salesExtension },
-  // …and the vector-storage gate must pass (initVectorStorage ran with an adapter).
+  apiExtensions: { reading: readingExtension },
   analysisStorageEnabled: vectorStorage.isVectorStorageEnabled()
 })
 ```
@@ -395,62 +348,40 @@ new ToolRegistry({
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
-import { dealNarrativeStrategy } from './deal-narrative-strategy.js'
+import { bookNarrativeStrategy } from './book-narrative-strategy.js'
 
-const salesExtension = {
+const readingExtension = {
   register(ctx) {
-    ctx.registerSummaryStrategy(dealNarrativeStrategy)
+    ctx.registerSummaryStrategy(bookNarrativeStrategy)
   }
 }
+
 new ToolRegistry({
-  // Strategies run inside analysis_ingest / analysis_summarize, so the
-  // analysis tool classes must be registered alongside the data tools…
+  // Strategies run inside the analysis tools, so register them and open the storage gate.
   toolClasses: { ...DATA_TOOL_CLASSES, ...ANALYSIS_TOOL_CLASSES },
   models: MODEL_CLASSES,
-  apiExtensions: { sales: salesExtension },
-  // …and the vector-storage gate must pass (initVectorStorage ran with an adapter).
+  apiExtensions: { reading: readingExtension },
   analysisStorageEnabled: vectorStorage.isVectorStorageEnabled()
 })
 ```
 
-Once registered, `deal-narrative` automatically:
+Once registered, `book-narrative` appears in the `summary_strategy` and `summary_strategies` enums of `analysis_ingest` and the `strategy` and `strategies` enums of `analysis_summarize`, with its `description` in the parameter text, and it is recallable with `category: "page_summary:book-narrative"`.
 
-- Appears in the `summary_strategy` / `summary_strategies` enums on `analysis_ingest` and on `strategy` / `strategies` for `analysis_summarize`.
-- Shows up in the LLM-facing parameter description (one line per strategy, sourced from each strategy's `description`).
-- Becomes recallable via `analysis_query mode: semantic, category: 'page_summary:deal-narrative'` once it has produced a memory.
+## Category scheme and recall
 
-There is no "register many" form on purpose: one strategy per `registerSummaryStrategy()` call. Real extensions usually own one or two strategies; bundling more than that is a signal to split the extension.
+Every memory a strategy produces is written with:
 
-## Category scheme and semantic recall
+- `category`: `page_summary:<strategy.name>`. A strategy may override it by returning `category`, but the default scheme lets `analysis_query` filter cleanly.
+- `metadata.strategy`: the strategy name.
+- `metadata.source`: `"analysis_summarize"`, only on memories written by `analysis_summarize`, which tells post-hoc re-summaries from per-page ingest summaries.
 
-Every memory produced by a strategy is written with:
-
-- **`category`**: `page_summary:<strategy.name>` (e.g. `page_summary:distribution`, `page_summary:deal-narrative`). Strategies may override this by returning `category` on their `SummaryOutput`, but the default is a deliberate, predictable scheme that lets `analysis_query` filter cleanly.
-- **`metadata.strategy`**: the strategy name, redundantly stored on metadata so SQL/JSONB filters can be built against either column.
-- **`metadata.source`** (only when written by `analysis_summarize`): the literal string `"analysis_summarize"`, distinguishing post-hoc re-summarizations from per-page ingest summaries.
-
-Recall examples:
-
-```jsonc
-// Just the anomaly findings:
-analysis_query({
-  analysis_id: "q1-audit",
-  mode: "semantic",
-  category: "page_summary:anomaly"
-})
-
-// Anything related to "missing metadata", across all strategies:
-analysis_query({
-  analysis_id: "q1-audit",
-  mode: "semantic",
-  query: "missing metadata"
-})
+```json
+{
+  "tool": "analysis_query",
+  "args": { "analysis_id": "q1-audit", "mode": "semantic", "category": "page_summary:anomaly" }
+}
 ```
 
-This is the payoff of the per-strategy category: an LLM can query for "anomaly memories about this dataset" without semantic-ranking competing strategies' summaries against each other.
+Without `category`, a semantic query ranks the summaries of all strategies together; with it, the model recalls one strategy's memories without the others competing.
 
-## See also
-
-- [Analysis Memories Guide](./analysis-memories.md) — the broader `analysis_*` tool family.
-- [API Extensions](../10-extensions/api-extensions.md) — the `ApiExtensionContext` collectors, including `registerSummaryStrategy`.
-- [Authoring Extensions Guide](../10-extensions/authoring-extensions.md) — step-by-step walkthrough for shipping an extension.
+See also [Authoring extensions](../10-extensions/authoring-extensions.md) for shipping an extension step by step.

@@ -1,18 +1,16 @@
 # Analysis Quickstart
 
-The hands-on entry to chapter IX. Part 2 of the [Quickstart](../01-getting-started/quickstart.md) — once the bookshelf is running with its 5,000-book dataset, this guide brings up postgres+pgvector, points the analysis tools at it, and walks **all nine built-in summary strategies** end to end — five field-level strategies on the `large` dataset, then four GraphRAG-aware strategies on the `graph` dataset (500 books with author + genre + intentional gaps).
+The hands-on entry to chapter 9, and Part 2 of the [Quickstart](../01-getting-started/quickstart.md). With the bookshelf running on its 5,000-book dataset, this guide brings up Postgres with pgvector, points the analysis tools at it, and walks all nine built-in summary strategies: five field-level strategies on the `large` dataset, then four GraphRAG-aware strategies on the `graph` dataset (500 books with authors, genres, and deliberate gaps).
 
-If you prefer the architecture first, read [Retrieval & GraphRAG overview](./retrieval-graphrag.md) (next in the chapter) and come back here when you're ready to run something.
-
-You'll spend about twenty minutes: ~3 on infrastructure, ~7 on the field-level tour, ~7 on the GraphRAG tour, ~3 on graph-aware sampling and teardown.
+The commands on this page are run by hand against a database. They are not verified by the executable-docs suite, so a step can drift from the bookshelf template without a test failing. For the architecture first, read [Retrieval & GraphRAG](./retrieval-graphrag.md).
 
 ## Prerequisites
 
-- Part 1 of the [Quickstart](../01-getting-started/quickstart.md) running locally — specifically the bookshelf template scaffolded as `bookshelf-demo` (`rune new bookshelf-demo --template bookshelf`), which ships the 5,000-book dataset this guide leans on.
-- Docker (for one container) and a free port on `5432`.
-- The Postgres driver in the project, which mcp-rune does not install: `npm install pg`.
+- Part 1 of the [Quickstart](../01-getting-started/quickstart.md) running locally, specifically the bookshelf template scaffolded as `bookshelf-demo` (`rune new bookshelf-demo --template bookshelf`), which ships the datasets this guide uses.
+- Docker and a free port on `5432`.
+- The Postgres driver, which mcp-rune does not install: `npm install pg`.
 
-The analysis tools (`analysis_ingest`, `analysis_summarize`, `analysis_query`, `analysis_act`, `analysis_clear`, `analysis_store`) are gated by `requiresVectorStorage`. Without pgvector, they don't show up in `tools/list` — that's by design (see [Analysis Memories](./analysis-memories.md#troubleshooting)).
+The six analysis tools (`analysis_ingest`, `analysis_summarize`, `analysis_query`, `analysis_act`, `analysis_clear`, `analysis_store`) are gated by `requiresVectorStorage` and stay out of `tools/list` without pgvector (see [Analysis Memories → Troubleshooting](./analysis-memories.md#troubleshooting)).
 
 ## 1. Start pgvector
 
@@ -30,22 +28,9 @@ services:
       - '5432:5432'
 ```
 
-Then apply mcp-rune's migrations against the new database. The framework ships migrations as data. (`ANALYSIS_ENABLED` below is only an input to this snippet's own filter expression — the framework itself never reads it.)
+Then apply mcp-rune's migrations against the new database with the runner in [Database setup → The manual path](../11-reference/database-setup.md#the-manual-path), including the `analysis` feature ([Feature gating](../11-reference/database-setup.md#feature-gating)).
 
-```bash
-DATABASE_URL=postgres://bookshelf:bookshelf@localhost:5432/bookshelf \
-ANALYSIS_ENABLED=true \
-npx tsx -e "
-import { Pool } from 'pg';
-import { migrations } from '@mcp-rune/mcp-rune/db/migrations';
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const needed = migrations.filter(m => m.feature === 'core' || process.env.ANALYSIS_ENABLED === 'true');
-for (const m of needed) { await pool.query(m.up); console.log('applied', m.name); }
-await pool.end();
-"
-```
-
-That creates the three tables the feature relies on: `analysis_memories` (vectors + JSONB), `ingested_records` (raw rows + optional per-record embeddings), and `ingested_edges` (the relationship graph).
+The analysis migrations create the three tables the feature relies on: `analysis_memories` (vectors + JSONB), `ingested_records` (raw rows + optional per-record embeddings), and `ingested_edges` (the relationship graph).
 
 ## 2. Wire vector storage into the bookshelf
 
@@ -118,9 +103,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-When the adapter is missing — say you forget `DATABASE_URL` and skip init — `initVectorStorage` returns `false`, `isVectorStorageEnabled()` stays `false`, and the six analysis tools simply stay out of `tools/list`. No crash, no noisy error path.
-
-> **Behind on migrations?** If `DATABASE_URL` is set but the analysis migrations haven't been applied (e.g. after upgrading mcp-rune), the analysis tools register but fail at call time with `column "embedding" does not exist`. Guard against it by calling `assertMigrationsCurrent(pool, { features: ['core', 'analysis'] })` before `initVectorStorage` — it fails fast at startup with the pending list and `Run: npm run db:migrate`. See [Database setup → Detecting drift at startup](../11-reference/database-setup.md#detecting-drift-at-startup).
+Without an adapter, `initVectorStorage` returns `false` and the six analysis tools stay out of `tools/list`. If the analysis migrations are behind, the tools register but fail at call time; [Database setup → Detecting drift at startup](../11-reference/database-setup.md#detecting-drift-at-startup) shows how to fail fast instead.
 
 ## 3. Boot the bookshelf with the big dataset
 
@@ -130,11 +113,11 @@ BOOKSHELF_DATASET=large \
 npx @modelcontextprotocol/inspector -- npx tsx src/server.ts
 ```
 
-Inside the Inspector, confirm the analysis tools are now visible — `analysis_ingest`, `analysis_summarize`, `analysis_query`, `analysis_act`, `analysis_clear`, `analysis_store` should all appear alongside the CRUD tools. If they don't, double-check `initVectorStorage` was called with a live adapter and that the registry got both halves from step 2: the `ANALYSIS_TOOL_CLASSES` spread and `analysisStorageEnabled`.
+In the Inspector, confirm the six analysis tools appear beside the CRUD tools. If they do not, check that `initVectorStorage` got a live adapter and that the registry got both halves from step 2, the `ANALYSIS_TOOL_CLASSES` spread and `analysisStorageEnabled`.
 
 ## 4. One strategy at a time
 
-`analysis_ingest` downloads records once and writes a per-page summary through whichever strategy you pick. After the first ingest, every later call goes through `analysis_summarize`, which re-runs strategies against the already-stored rows without hitting the API again — the whole point of the two-tool split.
+`analysis_ingest` downloads records once and writes a per-page summary through the strategy you pick. After that, `analysis_summarize` re-runs strategies against the stored rows without hitting the API again.
 
 ### `distribution` (the default)
 
@@ -218,15 +201,15 @@ analysis_ingest({
 })
 // → Stored 5000 records across 100 pages.
 // → ~500 memories written: one per page per strategy that passed its
-//   `appliesTo` check (anomaly needs ≥4 records per page; temporal
-//   needs ≥1 ISO-date field; entity-extraction needs ≥1 *_id field).
+//   `appliesTo` check (temporal needs ≥1 ISO-date field;
+//   entity-extraction needs ≥1 *_id field).
 ```
 
 `summary_strategy` (singular) and `summary_strategies` (plural) are mutually exclusive — passing both fails fast at validation time.
 
-## 5.5 Switch to the graph dataset for the GraphRAG strategies
+## 6. Switch to the graph dataset for the GraphRAG strategies
 
-The remaining four strategies — `relationship-coverage`, `concept-touch`, `rule-violation`, `semantic-cluster` — read from edges, embeddings, and the domain registry. None of those exist on the flat `large` dataset. Restart the bookshelf with the **graph** dataset, which adds `author` and `genre` models with proper foreign keys, two `DomainConcept`s (`reading-pipeline`, `catalogue`), and two `BusinessRule`s (`completed-books-need-rating`, `books-need-author`). The graph generator deliberately leaves ~5% of books without an `author_id` and ~15% of completed books without a `rating` so every GraphRAG strategy has real signal to surface.
+The remaining four strategies (`relationship-coverage`, `concept-touch`, `rule-violation`, `semantic-cluster`) read edges, embeddings, and the domain registry, which the flat `large` dataset lacks. Restart the bookshelf with the `graph` dataset, which adds `author` and `genre` models with foreign keys, two `DomainConcept`s (`reading-pipeline`, `catalogue`), and two `BusinessRule`s (`completed-books-need-rating`, `books-need-author`). About 5% of its books have no `author_id` and about 15% of its completed books have no `rating`, so every GraphRAG strategy has something to report.
 
 Stop the running Inspector, then:
 
@@ -236,7 +219,7 @@ BOOKSHELF_DATASET=graph \
 npx @modelcontextprotocol/inspector -- npx tsx src/server.ts
 ```
 
-In the Inspector, run a fresh ingest. The new args are `hop_depth: 1` (follow declared `belongsTo` associations) and `embed_records: true` (the default — embeddings are needed for `semantic-cluster`):
+Run a fresh ingest with `hop_depth: 1` (follow declared associations) and `embed_records: true` (the default, needed for `semantic-cluster`):
 
 ```jsonc
 analysis_ingest({
@@ -256,7 +239,7 @@ analysis_ingest({
 // → ~40 memories written (one per page per strategy, modulo appliesTo gates).
 ```
 
-Four strategy lenses, walked one at a time:
+Walk the four lenses one at a time. `concept-touch` and `rule-violation` read the registry as `domainRegistry.knowledge` and `domainRegistry.rules`, and their guides say what happens when the registry the server holds does not expose them.
 
 ### `relationship-coverage`
 
@@ -271,7 +254,7 @@ analysis_query({
 //   and the 1–3 gap IDs per page that lack an author edge.
 ```
 
-The [`relationship-coverage` guide](./summary-strategies/relationship-coverage.md) explains the per-edge-type stats; the takeaway here is that the gap records surface directly in the finding text so the LLM can `analysis_query mode:"filter" where:{id:[...]}` to inspect them.
+The [`relationship-coverage` guide](./summary-strategies/relationship-coverage.md) explains the per-edge-type statistics. The gap record IDs appear in the finding text, so the model can inspect them with `analysis_query` in `filter` mode.
 
 ### `concept-touch`
 
@@ -287,7 +270,7 @@ analysis_query({
 //   bookshelf's missing-author rate.
 ```
 
-`reading-pipeline` (book + genre) lands at 100% because every book has a genre. `catalogue` (book + author + genre) lands lower because of the missing-author records. See the [`concept-touch` guide](./summary-strategies/concept-touch.md).
+`reading-pipeline` (book + genre) lands at 100% because every book has a genre, and `catalogue` (book + author + genre) lands lower because of the missing authors. See the [`concept-touch` guide](./summary-strategies/concept-touch.md).
 
 ### `rule-violation`
 
@@ -321,9 +304,9 @@ analysis_query({
 
 See the [`semantic-cluster` guide](./summary-strategies/semantic-cluster.md).
 
-## 5.6 Graph-aware sampling with composable stratifiers
+## 7. Graph-aware sampling with stratifiers
 
-With edges + embeddings + concepts in play, `analysis_query mode:"sample"` can balance a sample across multiple graph dimensions at once. The `stratifiers` param accepts up to 3 entries that compose with the existing `where` / `proximity` / `stratify_by` partitioning:
+With edges, embeddings, and concepts in the session, `sample` mode can balance a sample across graph dimensions. `stratifiers` takes up to 3 entries that compose with `where`, `proximity`, and `stratify_by`. First list the dimensions the session offers:
 
 ```jsonc
 analysis_query({
@@ -358,9 +341,9 @@ analysis_query({
 
 When `kind: "cluster"` is requested on a session that was ingested with `embed_records: false`, the tool auto-back-fills missing embeddings before sampling. No re-ingest required.
 
-## 5.7 Path chains and semantic record ranking
+## 8. Path chains and semantic record ranking
 
-The hop-expanded session unlocks the two newest query surfaces. `path` mode walks the typed edge graph between two records — ask how two books are connected (swap in any two ids you saw in earlier results):
+The hop-expanded session also supports `path` mode, which walks the typed edge graph between two records. Swap in any two IDs from earlier results:
 
 ```jsonc
 analysis_query({
@@ -396,9 +379,9 @@ analysis_query({
 //   …plus an embedding-coverage footer when not every record is embedded.
 ```
 
-Only the query string pays for an embed. Because the §5.5 ingest ran with `embed_records: true` (the default), every record was embedded at write time; on a session ingested with `embed_records: false`, each records-targeted query back-fills up to 500 missing embeddings before ranking. `min_similarity` is an optional floor — omit it for rank-only results.
+Only the query string pays for an embed. Because the step 6 ingest ran with `embed_records: true` (the default), every record was embedded at write time; on a session ingested with `embed_records: false`, each records-targeted query back-fills up to 500 missing embeddings before ranking. `min_similarity` is an optional floor — omit it for rank-only results.
 
-## 6. Recall by category
+## 9. Recall by category
 
 Every memory is written with `category: "page_summary:<strategy>"`, which lets `analysis_query mode: semantic` filter cleanly:
 
@@ -412,7 +395,7 @@ analysis_query({
 // → only the anomaly memories rank, no distribution noise in the results.
 ```
 
-Drop the `category` to cross-cut all strategies:
+Drop the `category` to search across all strategies:
 
 ```jsonc
 analysis_query({
@@ -424,9 +407,9 @@ analysis_query({
 //   anomaly memories trailing.
 ```
 
-## 7. Teardown
+## 10. Teardown
 
-`analysis_clear` cascade-deletes both tables for the session:
+`analysis_clear` cascade-deletes the session's rows from all three tables:
 
 ```jsonc
 analysis_clear({ analysis_id: "tour" })
@@ -434,11 +417,11 @@ analysis_clear({ analysis_id: "tour-multi" })
 // → "Cleared 5000 ingested record(s) and N finding(s) …"
 ```
 
-`docker compose down -v` drops the container and the volume — by design the analysis loop is opt-in infrastructure, not a permanent dependency.
+`docker compose down -v` drops the container and its volume.
 
 ## Where to go next
 
-- [Summary Strategies](./summary-strategies.md) — full catalog with links to each strategy's deep-dive guide, the `SummaryStrategy` contract, and a walk-through for shipping your own strategy via an `ApiExtension`.
+- [Summary Strategies](./summary-strategies.md) covers the catalog, the contract, and how to ship your own strategy through an `ApiExtension`.
 - Per-strategy guides linked from the [Summary Strategies catalog](./summary-strategies.md) — one file each for the nine built-ins; explains the algorithm, inputs consumed, output shape, and edge cases.
 - [Analysis Memories](./analysis-memories.md) — the full feature reference: ingest modes, the six-mode `analysis_query` API, stratified sampling, `analysis_act`, lifecycle and retention.
 - [Proximity Sampling](./proximity-sampling.md) — date-windowed bucketed sampling for the `analysis_query mode: sample` path.
