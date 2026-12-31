@@ -101,15 +101,19 @@ export function initApp(
 // stands: an error result for its own tool (`showLoadError`), a cancelled
 // call or a failed connect (`endLoading`). A load error disables every
 // control the view shows and is the status bar's alert. Only a successful
-// draw of the view's content ends it (`contentDrawn`), whoever fetched the
+// draw of the view's content ends it (`drawContent`), whoever fetched the
 // data: the host's delivered result, or the view's own fetch of a page, a
 // filter, a search or a refresh. A helper tool's answer (a select, a remove,
-// a workflow's launch) never ends it: its success says nothing over the
-// alert, its failure is a line under it, and clearing the status bar leaves
-// the alert, so a view whose controls a load error disabled always says why.
+// a workflow's launch) never ends it: its failure is a line under the
+// alert, its success or any other status is kept and shown once the content
+// is drawn, and clearing the status bar leaves the alert, so a view whose
+// controls a load error disabled always says why.
 
 /** The message of the load error that stands, or null when the view's content is loaded. */
 let loadError: string | null = null
+
+/** The latest status raised while a load error stands, which the next draw shows once. */
+let deferred: { message: string; type: StatusType } | null = null
 
 /** Whether a load error stands: the view's controls are disabled until its content is drawn. */
 export function loadErrorStands(): boolean {
@@ -117,17 +121,40 @@ export function loadErrorStands(): boolean {
 }
 
 /**
- * Say that the view has drawn its content, from the host's result or from
- * its own fetch: a load error that stood ends, the controls it disabled are
- * enabled again, and its alert leaves the status bar. Call it after the
- * draw, never for a helper tool's answer. Without a load error standing, it
- * changes nothing.
+ * Draw the view's content with `draw`, from the host's result or from the
+ * view's own fetch; never for a helper tool's answer. A load error that
+ * stands ends first: the controls it disabled are enabled and its alert
+ * leaves the status bar, and only then does `draw` run, so every state the
+ * draw sets (a last page's Next disabled, a gate's Done) is the one left.
+ * If `draw` throws, the load error stands again and the error is rethrown.
+ * Once drawn, a status raised while the load error stood is shown.
  */
-export function contentDrawn(statusBar: HTMLElement): void {
-  if (loadError === null) return
+export function drawContent(statusBar: HTMLElement, draw: () => void): void {
+  const stood = loadError
+  if (stood !== null) {
+    loadError = null
+    enableActions(statusBar.ownerDocument)
+    clearStatus(statusBar)
+  }
+  try {
+    draw()
+  } catch (err) {
+    if (stood !== null) standLoadError(statusBar, stood)
+    throw err
+  }
+  if (stood !== null && deferred) {
+    const { message, type } = deferred
+    deferred = null
+    showStatus(statusBar, message, type)
+  }
+}
+
+/** Make `message` the load error that stands: the controls disabled, the message the alert. */
+function standLoadError(statusBar: HTMLElement, message: string): void {
+  disableActions()
   loadError = null
-  enableActions(statusBar.ownerDocument)
-  clearStatus(statusBar)
+  showStatus(statusBar, message, 'error')
+  loadError = message
 }
 
 /**
@@ -193,9 +220,14 @@ export function showStatus(
   type: StatusType = 'info'
 ): void {
   if (loadError !== null) {
-    // The load error stays the alert: other news waits for the content, and
-    // a failure is a line under it.
-    if (type !== 'error') return
+    // The load error stays the alert: other news waits for the content, the
+    // latest of it replacing the one before, and a failure is a line under
+    // the alert, which replaces what waited.
+    if (type !== 'error') {
+      deferred = { message, type }
+      return
+    }
+    deferred = null
     const line = (text: string) => {
       const div = document.createElement('div')
       div.textContent = text
@@ -223,7 +255,7 @@ export function announce(message: string): void {
 
 /**
  * Empty the status bar, which stays a polite live region for the next
- * message. While a load error stands it stays: only `contentDrawn` ends it.
+ * message. While a load error stands it stays: only `drawContent` ends it.
  */
 export function clearStatus(statusBar: HTMLElement): void {
   if (loadError !== null) return
@@ -246,10 +278,7 @@ export function showLoadError(
 ): void {
   if (title) title.textContent = document.title
   container.replaceChildren()
-  disableActions()
-  loadError = null
-  showStatus(statusBar, message, 'error')
-  loadError = message
+  standLoadError(statusBar, message)
 }
 
 /** Marks a control `disableActions` disabled, which `enableActions` gives back. */
@@ -274,7 +303,7 @@ function disableActions(): void {
 /**
  * Keep `control` disabled while a load error stands, as if the error had
  * disabled it: for a control a call in flight disabled when the error came,
- * which `contentDrawn` then enables with the rest.
+ * which `drawContent` then enables with the rest.
  */
 export function keepDisabledUntilLoaded(control: HTMLButtonElement): void {
   control.disabled = true
@@ -313,7 +342,7 @@ export type ToolRead<T> =
  * for a view that answers one failure differently from the others, and
  * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
- * one, but not a load error's alert, which only `contentDrawn` ends.
+ * one, but not a load error's alert, which only `drawContent` ends.
  *
  * `T` is the payload the view expects of the tool it renders, from
  * `app-payloads.ts`. It is the view's claim, not a check: a result may come

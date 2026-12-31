@@ -50,7 +50,7 @@ The views read `locale` and `timeZone` from the host context, falling back to th
 
 ### A list draws only the answer to the request it made last.
 
-The find view's pages, the selection view's refreshes and the pick view's searches start their requests through one sequence (`shared/request-sequence.ts`), and an answer is drawn only while its request is still the latest; emptying a search drops the one in flight. While a request is in flight its list is marked busy, never a line in the status bar, which would change the view's height twice; a failed one leaves the list as it was and says why. A result that fails after one that rendered disables every control the view still shows.
+The find view's pages, the selection view's refreshes and the pick view's searches start their requests through one sequence (`shared/request-sequence.ts`), and an answer is drawn only while its request is still the latest; emptying a search drops the one in flight. While a request is in flight its list is marked busy, never a line in the status bar, which would change the view's height twice; a failed one leaves the list as it was and says why. A result that fails after one that rendered disables every control the view still shows, until a view draws its content again through `drawContent` (`shared/app-init.ts`), which releases the controls before the draw sets its own, so a view that recovered is the view that never failed; a status raised meanwhile waits for that draw and is shown once.
 
 ### Each bundle stays within 275 kB.
 
