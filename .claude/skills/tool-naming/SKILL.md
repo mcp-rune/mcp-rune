@@ -11,18 +11,18 @@ mcp-rune draws a sharp line between **app tools** (interactive UI surfaces) and 
 
 1. **Uniform `_app` suffix.** Every interactive MCP app tool ends in `_app`. No `_form`, no `_widget`, no other variants.
 
-2. **Verb describes UI intent, not the underlying mutation.** The form for inputting a new record is `new_model_app` — it eventually triggers `create_model`, but its _purpose_ is "let the user fill in a new record." The form for editing is `edit_model_app` (triggers `update_model`). Read-only display is `show_model_app`. Browse / paginated table is `list_model_app`. Search is `search_model_app`. Pickers are `pick_model_app` / `multi_pick_model_app`. **Reserve `create_*` / `update_*` / `delete_*` for data tools that actually perform the mutation.**
+2. **Verb describes UI intent, not the underlying mutation.** The form for inputting a new record is `new_model_app` — it eventually triggers `create_model`, but its _purpose_ is "let the user fill in a new record." The form for editing is `edit_model_app` (triggers `update_model`). Read-only display is `show_model_app`. Finding records in a table, by text search or filters, is `find_model_app`. Pickers are `pick_model_app` / `multi_pick_model_app`. **Reserve `create_*` / `update_*` / `delete_*` for data tools that actually perform the mutation.**
 
-3. **Object noun is `model` (singular), never `records` (plural).** `_model_` qualifies the app's _scope_ — "this app operates on instances of one model class" — not the cardinality of what it renders. `list_model_app` and `show_model_app` may still surface many records.
+3. **Object noun is `model` (singular), never `records` (plural).** `_model_` qualifies the app's _scope_ — "this app operates on instances of one model class" — not the cardinality of what it renders. `find_model_app` may still surface many records.
 
 ### Worked examples
 
 | Wrong | Right | Why |
 | --- | --- | --- |
 | `create_model_form` | `new_model_app` | UI verb + `_app` suffix; `create_*` is the data tool |
-| `record_browser_app` | `list_model_app` | Singular `_model_` noun |
+| `record_browser_app` | `find_model_app` | Singular `_model_` noun |
 | `update_model_app` | `edit_model_app` | UI verb describes intent, not the mutation it eventually fires |
-| `find_records_app` | `find_model_app` | `_model_` for scope, not cardinality |
+| `show_records_app` | `show_model_app` | `_model_` for scope, not cardinality |
 
 ## Data tools — action verbs directly
 
@@ -33,10 +33,6 @@ Data tools take the opposite shape: imperative verbs with no `_app` or `_form` s
 - `find_records`, `list_models` — read tools
 
 The `find_records` / `list_models` plurality is intentional: data tools name the _result shape_ (many records, many models), while app tools name the _scope_ (one model class's UI).
-
-## Cross-repo context
-
-Profile filtering in `~/Code/engineer-mcp` ensures no profile exposes both an app and its data twin for the same operation (`chat` profile excludes the data tools; `agent` profile excludes apps). That's what lets the two name spaces overlap conceptually without colliding in practice — names can be chosen for clarity, not collision-avoidance.
 
 ## Quick checklist before merging a new tool
 
