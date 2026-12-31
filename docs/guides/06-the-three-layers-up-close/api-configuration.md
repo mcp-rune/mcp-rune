@@ -160,12 +160,12 @@ api = { endpoint: 'books', convention: flatRestConvention }
 When `true`, `ModelService` refuses create, update and delete on this model with a `ModelReadOnlyError`. Custom actions are not blocked by `readOnly`: the `custom-actions` mixin only checks that the model exists, so a read-only model can still expose a GET action.
 
 ```ts file=examples/api-config-guide-04.ts
-static api = { endpoint: 'reports', readOnly: true }
+static api = { endpoint: 'genres', readOnly: true }
 // create/update/delete → throws ModelReadOnlyError
 ```
 
 ```js file=examples/api-config-guide-04.js
-api = { endpoint: 'reports', readOnly: true }
+api = { endpoint: 'genres', readOnly: true }
 // create/update/delete → throws ModelReadOnlyError
 ```
 
@@ -178,31 +178,31 @@ Configure nested resource relationships.
 - `parent` — names the parent model(s) this resource is nested under
 - `standalone: false` — this model has no standalone endpoint; a `parentPath` is required for collection operations
 
-```ts file=src/asset.ts
-class Asset extends BaseModel {
+```ts file=src/chapter.ts
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
 
-// List: requires parentPath → GET /titles/42/assets
-// Find: uses compound ID → GET /titles/42/assets/7
-// Create: requires parentPath → POST /titles/42/assets
+// List: requires parentPath → GET /books/42/chapters
+// Find: uses compound ID → GET /books/42/chapters/7
+// Create: requires parentPath → POST /books/42/chapters
 ```
 
-```js file=src/asset.js
-class Asset extends BaseModel {
+```js file=src/chapter.js
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
-// List: requires parentPath → GET /titles/42/assets
-// Find: uses compound ID → GET /titles/42/assets/7
-// Create: requires parentPath → POST /titles/42/assets
+// List: requires parentPath → GET /books/42/chapters
+// Find: uses compound ID → GET /books/42/chapters/7
+// Create: requires parentPath → POST /books/42/chapters
 ```
 
 When `standalone` is `false` and no `parentPath` is provided, `EndpointResolver` throws `MissingParentError`.
@@ -211,16 +211,16 @@ Multiple parents are supported:
 
 ```ts file=examples/api-config-guide-06.ts
 static api = {
-  endpoint: 'schedulings',
-  parent: ['title', 'title_group'],
+  endpoint: 'notes',
+  parent: ['book', 'author'],
   standalone: false
 }
 ```
 
 ```js file=examples/api-config-guide-06.js
 api = {
-  endpoint: 'schedulings',
-  parent: ['title', 'title_group'],
+  endpoint: 'notes',
+  parent: ['book', 'author'],
   standalone: false
 }
 ```
@@ -410,8 +410,8 @@ await modelService.update('book', '123', { title: 'Updated' })
 await modelService.delete('book', '123')
 
 // Nested resources:
-await modelService.create('asset', { name: 'HD' }, { parentPath: 'titles/42/assets' })
-await modelService.find('asset', 'titles/42/assets/7') // compound ID
+await modelService.create('chapter', { title: 'Beginnings' }, { parentPath: 'books/42/chapters' })
+await modelService.find('chapter', 'books/42/chapters/7') // compound ID
 ```
 
 ```js file=examples/api-config-guide-18.js
@@ -421,8 +421,8 @@ await modelService.list('book', { status: 'active' }, { page: 2, perPage: 10 })
 await modelService.update('book', '123', { title: 'Updated' })
 await modelService.delete('book', '123')
 // Nested resources:
-await modelService.create('asset', { name: 'HD' }, { parentPath: 'titles/42/assets' })
-await modelService.find('asset', 'titles/42/assets/7') // compound ID
+await modelService.create('chapter', { title: 'Beginnings' }, { parentPath: 'books/42/chapters' })
+await modelService.find('chapter', 'books/42/chapters/7') // compound ID
 ```
 
 ### Domain errors
@@ -527,21 +527,21 @@ The format is built for an LLM reader: `isError: true` already signals the failu
 
 Nested resources are handled through compound IDs and `parentPath`.
 
-```ts file=src/asset.ts
-class Asset extends BaseModel {
+```ts file=src/chapter.ts
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
 ```
 
-```js file=src/asset.js
-class Asset extends BaseModel {
+```js file=src/chapter.js
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
@@ -550,27 +550,27 @@ class Asset extends BaseModel {
 Collection operations take a `parentPath`:
 
 ```ts file=examples/api-config-guide-22.ts
-await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
-await modelService.create('asset', attrs, { parentPath: 'titles/42/assets' })
+await modelService.list('chapter', {}, {}, { parentPath: 'books/42/chapters' })
+await modelService.create('chapter', attrs, { parentPath: 'books/42/chapters' })
 ```
 
 ```js file=examples/api-config-guide-22.js
-await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
-await modelService.create('asset', attrs, { parentPath: 'titles/42/assets' })
+await modelService.list('chapter', {}, {}, { parentPath: 'books/42/chapters' })
+await modelService.create('chapter', attrs, { parentPath: 'books/42/chapters' })
 ```
 
 Record operations take a compound ID:
 
 ```ts file=examples/api-config-guide-23.ts
-await modelService.find('asset', 'titles/42/assets/7')
-await modelService.update('asset', 'titles/42/assets/7', attrs)
-await modelService.delete('asset', 'titles/42/assets/7')
+await modelService.find('chapter', 'books/42/chapters/7')
+await modelService.update('chapter', 'books/42/chapters/7', attrs)
+await modelService.delete('chapter', 'books/42/chapters/7')
 ```
 
 ```js file=examples/api-config-guide-23.js
-await modelService.find('asset', 'titles/42/assets/7')
-await modelService.update('asset', 'titles/42/assets/7', attrs)
-await modelService.delete('asset', 'titles/42/assets/7')
+await modelService.find('chapter', 'books/42/chapters/7')
+await modelService.update('chapter', 'books/42/chapters/7', attrs)
+await modelService.delete('chapter', 'books/42/chapters/7')
 ```
 
 The compound-ID helpers are exported from `@mcp-rune/mcp-rune/model-service`:
@@ -578,16 +578,16 @@ The compound-ID helpers are exported from `@mcp-rune/mcp-rune/model-service`:
 ```ts file=examples/api-config-guide-25.ts
 import { buildCompoundId, buildCollectionPath, parseId } from '@mcp-rune/mcp-rune/model-service'
 
-buildCompoundId('titles', '42', 'assets', '7') // → 'titles/42/assets/7'
-buildCollectionPath('titles', '42', 'assets') // → 'titles/42/assets'
-parseId('titles/42/assets/7', 'assets') // → { isCompound: true, leafId: '7', ... }
+buildCompoundId('books', '42', 'chapters', '7') // → 'books/42/chapters/7'
+buildCollectionPath('books', '42', 'chapters') // → 'books/42/chapters'
+parseId('books/42/chapters/7', 'chapters') // → { isCompound: true, leafId: '7', ... }
 ```
 
 ```js file=examples/api-config-guide-25.js
 import { buildCompoundId, buildCollectionPath, parseId } from '@mcp-rune/mcp-rune/model-service'
-buildCompoundId('titles', '42', 'assets', '7') // → 'titles/42/assets/7'
-buildCollectionPath('titles', '42', 'assets') // → 'titles/42/assets'
-parseId('titles/42/assets/7', 'assets') // → { isCompound: true, leafId: '7', ... }
+buildCompoundId('books', '42', 'chapters', '7') // → 'books/42/chapters/7'
+buildCollectionPath('books', '42', 'chapters') // → 'books/42/chapters'
+parseId('books/42/chapters/7', 'chapters') // → { isCompound: true, leafId: '7', ... }
 ```
 
 ---
@@ -620,55 +620,55 @@ class Book extends BaseModel {
 
 ### Nested-only model
 
-```ts file=src/asset.ts
-class Asset extends BaseModel {
+```ts file=src/chapter.ts
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
 
 // List and create need a parentPath:
-await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
-// → GET titles/42/assets
+await modelService.list('chapter', {}, {}, { parentPath: 'books/42/chapters' })
+// → GET books/42/chapters
 
 // Find, update and delete take the compound ID:
-await modelService.find('asset', 'titles/42/assets/7')
-// → GET titles/42/assets/7
+await modelService.find('chapter', 'books/42/chapters/7')
+// → GET books/42/chapters/7
 ```
 
-```js file=src/asset.js
-class Asset extends BaseModel {
+```js file=src/chapter.js
+class Chapter extends BaseModel {
   static api = {
-    endpoint: 'assets',
-    parent: 'title',
+    endpoint: 'chapters',
+    parent: 'book',
     standalone: false
   }
 }
 // List and create need a parentPath:
-await modelService.list('asset', {}, {}, { parentPath: 'titles/42/assets' })
-// → GET titles/42/assets
+await modelService.list('chapter', {}, {}, { parentPath: 'books/42/chapters' })
+// → GET books/42/chapters
 // Find, update and delete take the compound ID:
-await modelService.find('asset', 'titles/42/assets/7')
-// → GET titles/42/assets/7
+await modelService.find('chapter', 'books/42/chapters/7')
+// → GET books/42/chapters/7
 ```
 
 ### Read-only model
 
-```ts file=src/report.ts
-class Report extends BaseModel {
-  static api = { endpoint: 'reports', readOnly: true }
+```ts file=src/genre.ts
+class Genre extends BaseModel {
+  static api = { endpoint: 'genres', readOnly: true }
 }
 
-await modelService.find('report', '42') // → GET /reports/42
-await modelService.create('report', {}) // → throws ModelReadOnlyError
+await modelService.find('genre', '42') // → GET /genres/42
+await modelService.create('genre', {}) // → throws ModelReadOnlyError
 ```
 
-```js file=src/report.js
-class Report extends BaseModel {
-  static api = { endpoint: 'reports', readOnly: true }
+```js file=src/genre.js
+class Genre extends BaseModel {
+  static api = { endpoint: 'genres', readOnly: true }
 }
-await modelService.find('report', '42') // → GET /reports/42
-await modelService.create('report', {}) // → throws ModelReadOnlyError
+await modelService.find('genre', '42') // → GET /genres/42
+await modelService.create('genre', {}) // → throws ModelReadOnlyError
 ```

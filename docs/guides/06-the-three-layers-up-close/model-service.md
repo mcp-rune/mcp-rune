@@ -50,7 +50,7 @@ When any of those isn't true, you have two options: extend `ModelService` via th
 
 1. **Per-action endpoint override** declared on the model's `static api.endpoints` (`create`, `update`, `delete`).
 2. **Collection or record override** (`api.endpoints.collection`, `api.endpoints.record` with `:id`).
-3. **Parent path** (collections) or **compound ID** (records): the `parentPath` given at the call site, or a `recordId` that contains `/`, for nested resources (`titles/42/assets`, `titles/42/assets/7`).
+3. **Parent path** (collections) or **compound ID** (records): the `parentPath` given at the call site, or a `recordId` that contains `/`, for nested resources (`books/42/chapters`, `books/42/chapters/7`).
 4. **Namespace + `pathForType`**: the registry `namespace` plus the model's `api.endpoint` (`books` → `/books`, `/books/:id`).
 
 A model declared `standalone: false` with no parent path is refused with a `MissingParentError`. Custom-action URLs are resolved by [the custom-actions extension](../10-extensions/api-extensions.md#the-custom-actions-extension), which composes `pathForType()` and `applyNamespace()`.

@@ -150,7 +150,7 @@ This is the load-bearing contract that lets alternative adapters slot in. Three 
 
 Why the rule pays off:
 
-- **Adapter interchangeability.** The same projection-layer code runs against `ModelService` (HTTP), `InMemoryDataLayer` (tests), and any future library-backed adapter (Zodios, fetch-only, GraphQL).
+- **Adapter interchangeability.** The same projection-layer code runs against `ModelService` (HTTP), `InMemoryDataLayer` (tests), and any `DataLayer` you write.
 - **One auditable surface.** "What can a tool ask the data layer to do?" is answered by reading one TypeScript file.
 - **Honest extensions.** The pattern for extending the seam is documented and copy-paste-able — the `search` ApiExtension is the worked example.
 

@@ -1,4 +1,4 @@
-> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry`, which also serves the apps. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer('book')` does inside your own tools, prompts, and apps.
+> **Customization:** none — this chapter is informational. The deployer-facing seam for I/O is [`DataLayerFactory`](./data-layer.md) on `ToolRegistry`, which also serves the apps. `ModelLayer` is constructed internally from `models:` on the Registry; you cannot replace it. Read this chapter to understand what `this.modelLayer?.('book')` does inside your own tools, prompts, and apps.
 
 # Model layer
 
@@ -7,13 +7,13 @@
 Inside any tool, app, prompt, or `ApiExtension`, the call is the same:
 
 ```ts file=src/layer.ts
-const layer = this.modelLayer('book')
-layer.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
+const layer = this.modelLayer?.('book')
+layer?.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
 
 ```js file=src/layer.js
-const layer = this.modelLayer('book')
-layer.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
+const layer = this.modelLayer?.('book')
+layer?.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
 
 Its surface is deliberately small. Kind descriptors — the parse/validate/describe/input machinery per attribute type — are **not** behind this layer: kinds are shared vocabulary ([the models record](../../adr/models.md)), read directly from `src/mcp/models/kinds/`. See [Attributes & kinds](../02-the-model/attributes-and-kinds.md) for that surface.
@@ -27,9 +27,9 @@ When a model declares `derived: { from, field }` on an attribute (e.g. `author_n
 ```ts file=src/tools/show-book-tool.ts
 override async execute({ record_id }: { record_id: string }) {
   const data = this.requireDataLayer()
-  const layer = this.modelLayer('book')
+  const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
-  layer.resolveDerivedFields([record])
+  layer?.resolveDerivedFields([record])
   return record
 }
 ```
@@ -37,9 +37,9 @@ override async execute({ record_id }: { record_id: string }) {
 ```js file=src/tools/show-book-tool.js
 async execute({ record_id }) {
   const data = this.requireDataLayer()
-  const layer = this.modelLayer('book')
+  const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
-  layer.resolveDerivedFields([record])
+  layer?.resolveDerivedFields([record])
   return record
 }
 ```
@@ -148,30 +148,28 @@ export interface ModelLayer {
 ```
 
 ```js file=src/layers/model-layer.js
-/**
- * Types are a TypeScript-only artifact — no JS runtime equivalent.
- * The contract below is duck-typed at runtime.
- *
- * export interface ModelLayer {
- *   /** The Model class this layer is bound to. */
- *   readonly model: ModelClassLike
- *
- *   /** Flatten `derived: { from, field }` declarations on a list of records (in place). */
- *   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
- *
- *   /** The JSON Schema of one record of the bound model. */
- *   readonly recordSchema: JsonSchema
- *
- *   /** The first attribute of `record` not of its kind's wire shape. */
- *   kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
- *
- *   /** The form for filling in `fields`, with the fields a flat form cannot express. */
- *   formFor(fields: readonly string[]): ModelForm
- *
- *   /** The first attribute a write must not carry, with a message naming it. */
- *   writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
- * }
- */
+// Types are a TypeScript-only artifact — no JS runtime equivalent.
+// The contract below is duck-typed at runtime.
+//
+// export interface ModelLayer {
+//   // The Model class this layer is bound to.
+//   readonly model: ModelClassLike
+//
+//   // Flatten `derived: { from, field }` declarations on a list of records (in place).
+//   resolveDerivedFields(records: Record<string, unknown>[]): Record<string, unknown>[]
+//
+//   // The JSON Schema of one record of the bound model.
+//   readonly recordSchema: JsonSchema
+//
+//   // The first attribute of `record` not of its kind's wire shape.
+//   kindContradiction(record: Record<string, unknown>): KindContradiction | undefined
+//
+//   // The form for filling in `fields`, with the fields a flat form cannot express.
+//   formFor(fields: readonly string[]): ModelForm
+//
+//   // The first attribute a write must not carry, with a message naming it.
+//   writeRefusal(attributes: Record<string, unknown>): WriteRefusal | undefined
+// }
 ```
 
 Every method operates on the model bound at construction. There's no `(modelName, …)` first argument — that binding happens once, via the factory.
@@ -192,12 +190,10 @@ type ModelLayerFactory = (modelName: string) => ModelLayer
 ```
 
 ```js file=src/model-layer-factory.js
-/**
- * Types are a TypeScript-only artifact — no JS runtime equivalent.
- * The contract below is duck-typed at runtime.
- *
- * type ModelLayerFactory = (modelName: string) => ModelLayer
- */
+// Types are a TypeScript-only artifact — no JS runtime equivalent.
+// The contract below is duck-typed at runtime.
+//
+// type ModelLayerFactory = (modelName: string) => ModelLayer
 ```
 
 You don't construct or override this factory. The framework calls `createModelLayerFactory(models)` internally from `ToolRegistry` / `AppRegistry`, then threads `this.modelLayer` into every tool, app, prompt, and `ApiExtension` it dispatches. The customization path for "I want a different backend" is `DataLayerFactory`; the customization path for "I want to declare a new attribute kind" is `AppRegistry({ kinds })` (see [Attributes & kinds](../02-the-model/attributes-and-kinds.md)).
