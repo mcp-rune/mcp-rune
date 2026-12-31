@@ -37,6 +37,9 @@ type FieldValues = Record<string, unknown>
 /** What a host answers a message or a context update with: `isError` when it refused it. */
 type HostAnswer = { isError?: boolean | undefined; [key: string]: unknown }
 
+/** What the status bar adds to a save when nothing reached the model. */
+const NOT_TOLD = 'but the host did not take the message, so the assistant was not told'
+
 /** A control a field's value is read from and written to. */
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
 
@@ -1033,8 +1036,9 @@ export async function initModelFormApp(): Promise<void> {
    * Tell the model what a direct save did. A host that takes messages
    * (`message` in its capabilities) adds it to the conversation; one that
    * takes only context updates holds it for the model's next turn; one that
-   * takes neither is sent a log, which reaches no model. A host that refuses
-   * the message, or the context update, is told the next way down.
+   * takes neither is sent a log, which reaches no model, and the status bar
+   * says so. A host that refuses the message, or the context update, is told
+   * the next way down.
    */
   async function tellModel(text: string, summary: string): Promise<void> {
     const host = app.getHostCapabilities()
@@ -1045,7 +1049,9 @@ export async function initModelFormApp(): Promise<void> {
     if (host?.updateModelContext && (await delivered(() => app.updateModelContext({ content })))) {
       return
     }
-    // The record is saved and the status bar says so; the log is all that is left.
+    // The record is saved; the person is told that the assistant was not, as
+    // the workflow panel says a refused message, and the log is all that is left.
+    showStatus(statusBar, `${summary}, ${NOT_TOLD}`, 'error')
     app.sendLog({ level: 'info', data: { type: 'completed', summary } })
   }
 
