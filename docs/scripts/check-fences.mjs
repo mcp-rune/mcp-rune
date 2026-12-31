@@ -80,24 +80,30 @@ const SCAFFOLD_COMPILER_OPTIONS = {
 // page that imports it tells the reader to install it; a package a reader
 // reaches only because a dependency of the framework is hoisted does not.
 //   pg                        — in the advanced scaffold's dependencies
-//   dotenv                    — in a scaffold's dependencies; its server entry points load .env with it
 //   vitest                    — in a scaffold's devDependencies
 //   @modelcontextprotocol/client — in the devDependencies of a scaffold with apps
 //   zod                       — each page that imports it says `npm install zod`
 //   @modelcontextprotocol/ext-apps — each page that imports it says to install it for the view's build
 const READER_PACKAGES = new Set([
   'pg',
-  'dotenv',
   'vitest',
   '@modelcontextprotocol/client',
   'zod',
   '@modelcontextprotocol/ext-apps'
 ])
 
+// The packages a scaffold installs that this repository does not, each
+// declared under scaffold/packages/ for exactly what the templates use. A
+// fence marked check=scaffold imports them, resolved to that declaration; any
+// other fence that imports one fails, told to mark itself check=scaffold.
+//   dotenv — in a scaffold's dependencies; its server entry points load .env with it
+const SCAFFOLD_PACKAGES = new Set(['dotenv'])
+
 // The scaffolded project, for a fence that says `check=scaffold`: one
 // declaration file per template file that exports something, at the path the
 // template has. A file's imports and module-level locals follow LOCALS_MARKER.
 const SCAFFOLD_DIR = join(HERE, 'scaffold')
+const SCAFFOLD_PACKAGES_DIR = join(SCAFFOLD_DIR, 'packages')
 const LOCALS_MARKER = /^\/\/ ── Module-level imports and locals.*$/m
 // Where each page's project holds its copy of the scaffold model; every
 // scaffold path of the project re-exports from it.
@@ -132,9 +138,16 @@ function packagePaths() {
   return paths
 }
 
-function compilerOptions() {
+// The compiler options, with SCAFFOLD_PACKAGES resolving to their
+// declarations when `scaffold` is set.
+function compilerOptions({ scaffold = false } = {}) {
+  const paths = packagePaths()
+  if (scaffold) {
+    for (const name of SCAFFOLD_PACKAGES)
+      paths[name] = [join(SCAFFOLD_PACKAGES_DIR, `${name}.d.ts`)]
+  }
   const { options, errors } = ts.convertCompilerOptionsFromJson(
-    { ...SCAFFOLD_COMPILER_OPTIONS, paths: packagePaths() },
+    { ...SCAFFOLD_COMPILER_OPTIONS, paths },
     REPO_ROOT
   )
   if (errors.length > 0) throw new Error(errors.map(flatMessage).join('\n'))
@@ -329,8 +342,9 @@ function importedSpecifiers(sourceFile) {
 
 // Why a reader's project could not import the specifier, or null when it
 // could: a relative path inside the page's project, Node's built-ins, the
-// package itself and READER_PACKAGES resolve; a relative path that leaves the
-// project, `#src/` and every other package do not.
+// package itself and READER_PACKAGES resolve, and SCAFFOLD_PACKAGES for a
+// fence marked check=scaffold; a relative path that leaves the project,
+// `#src/` and every other package do not.
 function importRefusal(specifier, packageName, fence) {
   if (specifier.startsWith('.')) {
     const target = resolve(dirname(fence.projectPath), specifier)
@@ -344,6 +358,10 @@ function importRefusal(specifier, packageName, fence) {
   const parts = specifier.split('/')
   const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
   if (name === packageName || READER_PACKAGES.has(name)) return null
+  if (SCAFFOLD_PACKAGES.has(name)) {
+    if (fence.meta.check === 'scaffold') return null
+    return `imports '${name}', a package the scaffold installs: mark the fence check=scaffold, so it is compiled beside the scaffold`
+  }
   return `imports '${name}', which is not a package a reader's project has: add it to READER_PACKAGES in docs/scripts/check-fences.mjs only if a page tells the reader to install it`
 }
 
@@ -416,8 +434,9 @@ function readScaffoldModel() {
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (entry.name.endsWith('.d.ts')) files.push(full)
+      if (entry.isDirectory()) {
+        if (full !== SCAFFOLD_PACKAGES_DIR) walk(full)
+      } else if (entry.name.endsWith('.d.ts')) files.push(full)
     }
   }
   walk(SCAFFOLD_DIR)
@@ -627,7 +646,7 @@ export function checkGuideFences({ guidesRoot = DEFAULT_GUIDES_ROOT, guide, chap
     const scaffoldProgram =
       scaffoldPages.size > 0
         ? buildProgram(
-            options,
+            compilerOptions({ scaffold: true }),
             compiledFences.filter((fence) => scaffoldPages.has(fence.page)),
             { scaffold: true }
           )
