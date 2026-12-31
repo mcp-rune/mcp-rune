@@ -36,8 +36,10 @@ export interface FormatHelpers {
   ): string
   /**
    * A date-only value, in the host's locale unless `locale` names another,
-   * formatted in UTC: a date is stored as its UTC midnight, so the day shown
-   * is the day stored in every time zone.
+   * formatted in UTC. `date` is the UTC midnight of the day shown:
+   * `renderCellValue` reads a `date` kind's value with `calendarDay`, which
+   * answers the day it names as that midnight whatever shape it was stored
+   * in, so the day shown is the day stored in every time zone.
    */
   intlDate(date: Date, opts?: { locale?: string; dateStyle?: string }): string
 }
