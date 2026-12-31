@@ -29,6 +29,7 @@ import {
 import { createApp } from '../apps-client.js'
 import { byId, humanize, required } from '../helpers.js'
 import { getKindRenderer } from '../kind-renderers.js'
+import { isPlainIdentifier } from '../plain-identifier.js'
 import { type Combobox, comboboxInputId, createCombobox } from './combobox.js'
 
 /** The value of each field, by field name. */
@@ -1025,8 +1026,11 @@ export async function initModelFormApp(): Promise<void> {
       const summary = isUpdate ? `${label} updated` : `${label} created`
       showStatus(statusBar, summary, 'success')
       const id = isUpdate ? recordId : readToolResult<{ id?: unknown }>(result, statusBar).data?.id
+      // What is sent as the user names the record's id only when it is a plain
+      // identifier: an id is backend text, which must not speak for the person.
+      const named = isPlainIdentifier(id) ? ` (id ${String(id)})` : ''
       // The save is done: Done does not wait on the host to take the message.
-      void tellModel(`${summary} in the form${id ? ` (id ${String(id)})` : ''}.`, summary)
+      void tellModel(`${summary} in the form${named}.`, summary)
     } catch (err) {
       showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     }
