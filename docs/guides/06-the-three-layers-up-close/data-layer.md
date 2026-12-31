@@ -138,21 +138,15 @@ import {
 
 Translation happens exactly once, at the adapter boundary: the default `ModelService` funnels every request through one internal `_call` helper that passes rejections to `translateApiError`, which maps a 404 on a record-scoped call to `RecordNotFoundError` and everything else to `ApiRequestError` — always preserving the original rejection on `cause`. Rejections without a `response` (network failures, timeouts, programming errors) pass through untouched. Above the seam, tools and apps never parse error bodies.
 
-## The Projection-Layer Rule
+## How the projection layer reaches the DataLayer
 
-> **Apps, tools, prompts, and domain workflows consume only the `DataLayer` interface.** They must never import `SearchService`, `ApiClient`, or `ModelService` directly. When the projection layer needs a capability the interface doesn't expose, the right move is to extend `DataLayer` with a method and implement it in adapters (or in a decorator like [`SearchEnabledDataLayer`](#adding-search-to-the-default-adapter)) — not to reach around the seam.
+Apps, tools, prompts and domain workflows reach the backend only through this interface; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) states and enforces the rule, and extending `DataLayer` with a method, implemented in the adapters or in a decorator like [`SearchEnabledDataLayer`](#adding-search-to-the-default-adapter), is the way to give them a new capability. What is specific to the data layer:
 
-This is the load-bearing contract that lets alternative adapters slot in. Three things hold the rule up:
+- **`ToolRegistry`** wraps the configured DataLayer factory output in `SearchEnabledDataLayer`, and `createServer` hands the apps that same data layer (`AppRegistry` refuses `dataLayer`, `searchGroups` and `defaultShaper`); app handlers see only `context.dataLayer`, tools only the bound seam. There is no `context.searchClient`.
+- **`BaseTool.requireDataLayer()`** is the way for a tool to read the seam. It throws if the tool ran without authentication, and it never hands back an `ApiClient`.
+- **`InMemoryDataLayer`** has no HTTP transport and no search engine, so code that reaches past the interface fails when run against the stub, at test time rather than in production.
 
-- **`ToolRegistry`** wraps the configured DataLayer factory output in `SearchEnabledDataLayer`, and `createServer` hands the apps that same data layer (`AppRegistry` refuses `dataLayer`, `searchGroups` and `defaultShaper`); app handlers see only `context.dataLayer`, tools only the bound seam. There is no `context.searchClient`. Apps cannot violate the rule because the seam doesn't expose it.
-- **`BaseTool.requireDataLayer()`** is the only sanctioned way for tools to read the seam. It throws if the tool ran without authentication; it never hands back an `ApiClient`.
-- **`InMemoryDataLayer`** has no HTTP transport and no search engine. Code paths that reach past the interface (e.g., importing `ModelService` to coerce a method) fail loudly when run against the stub, surfacing the leak at test time rather than in production.
-
-Why the rule pays off:
-
-- **Adapter interchangeability.** The same projection-layer code runs against `ModelService` (HTTP), `InMemoryDataLayer` (tests), and any `DataLayer` you write.
-- **One auditable surface.** "What can a tool ask the data layer to do?" is answered by reading one TypeScript file.
-- **Honest extensions.** The pattern for extending the seam is documented and copy-paste-able — the `search` ApiExtension is the worked example.
+The same projection-layer code therefore runs against `ModelService` (HTTP), `InMemoryDataLayer` (tests) and any `DataLayer` you write, and "what can a tool ask the data layer to do?" is answered by reading one TypeScript file.
 
 ## The Default Adapter
 

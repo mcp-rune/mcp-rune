@@ -347,17 +347,30 @@ The inferred columns leave out `id`, an attribute with `prompt_visible: false` u
 
 ### The app definition
 
-An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`, where each property is documented); only `name` and `description` are required. What a deployer decides:
+An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`, where each property is documented); only `name` and `description` are required. Every field, with what a deployer decides by it:
 
-- **`toolName`, `toolDescription`, `toolInputSchema`, `outputSchema`.** The tool a model calls, what it reads, its arguments as a Zod raw shape (an argument the tool does not declare is refused with an error result), and the payload's JSON Schema with an object root. A tool without a `toolName` registers no tool.
-- **`resourceUri`, `getHtml`, `ui`.** The view's `ui://` URI, which the registry refuses unless it starts with `ui://` (omit it for a data-only tool), the view's single-file HTML, and the [policy](#the-view-policy) it declares to the host.
-- **`needsAuth`.** Gives the handler a `dataLayer` and an `analysisLayer`.
-- **`requiredScopes`.** The OAuth scopes a token needs, enforced by `HttpServer` when its `scopes` option names the registry.
-- **`visibility`.** `['model', 'app']` by default; `['app']` hides the tool from the model.
-- **`listedWithoutViews`, `toolDescriptionWithoutViews`.** How the tool is listed to a host without views ([above](#hosts-with-and-without-views)).
-- **`annotations`, `title`.** The tool hints and the title in `tools/list` ([above](#tool-hints)).
-- **`searchGroups`.** The search groups the tool searches through `dataLayer.groupSearchNormalized`.
-- **`handleToolCall(args, context)`.** The handler. An app that spreads a bundled definition and replaces the handler inherits its `outputSchema`, so the new handler returns that structured content or sets `outputSchema` to `undefined`; code that calls a bundled handler reads its `structuredContent`, since `content[0]` is the summary.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | `string` | Required. The app's name, used when its resource is registered |
+| `description` | `string` | Required. The app's description in the resource listing |
+| `title` | `string` | The tool's title in `tools/list`; default `name` ([tool hints](#tool-hints)) |
+| `toolName` | `string` | The tool a model calls; an app without one registers no tool |
+| `toolDescription` | `string` | What the tool does, read by the model |
+| `toolDescriptionWithoutViews` | `string` | The description listed to a host without views; default `toolDescription` ([above](#hosts-with-and-without-views)) |
+| `toolInputSchema` | `Record<string, unknown>` | The arguments, as a Zod raw shape; an argument the tool does not declare is refused with an error result |
+| `outputSchema` | `JsonSchema` | The payload's JSON Schema, with an object root ([what a result carries](#what-a-result-carries)) |
+| `annotations` | `{ readOnlyHint?, destructiveHint?, idempotentHint?, openWorldHint? }` | The tool hints ([above](#tool-hints)) |
+| `resourceUri` | `string` | The view's `ui://` URI, which the registry refuses unless it starts with `ui://`; omit it for a data-only tool |
+| `getHtml` | `() => string` | The view's single-file HTML |
+| `ui` | `AppResourcePolicy` | The [policy](#the-view-policy) the view declares to the host |
+| `needsAuth` | `boolean` | Gives the handler a `dataLayer` and an `analysisLayer` |
+| `requiredScopes` | `readonly string[]` | The OAuth scopes a token needs, enforced by `HttpServer` when its `scopes` option names the registry |
+| `visibility` | `AppVisibility[]` | `['model', 'app']` by default; `['app']` hides the tool from the model |
+| `listedWithoutViews` | `boolean` | `false` leaves the tool out of the list a host without views gets ([above](#hosts-with-and-without-views)) |
+| `searchGroups` | `readonly string[]` | The search groups the tool searches through `dataLayer.groupSearchNormalized` |
+| `handleToolCall` | `(args, context) => Promise<ToolResult>` | The handler |
+
+An app that spreads a bundled definition and replaces `handleToolCall` inherits its `outputSchema`, so the new handler returns that structured content or sets `outputSchema` to `undefined`; code that calls a bundled handler reads its `structuredContent`, since `content[0]` is the summary.
 
 `context` is an `AppToolContext`: `modelLayer`, `formSubmitMode`, `selectionStore`, `principal`, `rendersViews`, any `extraContext` a tool-flow extension adds (such as `formDataStore`), and, for `needsAuth` apps, `dataLayer` and `analysisLayer`. It never carries a raw API client.
 
