@@ -171,9 +171,10 @@ interface HttpServerConfig {
   /**
    * Opt-in HTTP-layer extensions. Keys are user-chosen identifiers (the same
    * key is logged on registration and surfaced in error messages). Extensions
-   * mount after built-in OAuth/status routers and before the MCP transport,
-   * so they cannot intercept `/mcp` or override `/.well-known/*` routes.
-   * See `docs/guides/extensions.md`.
+   * mount after the built-in OAuth and status routers and the MCP transport
+   * route, and before the error handlers, so they cannot override
+   * `/.well-known/*` routes, and an extension route or middleware on an MCP
+   * path is never reached. See `docs/guides/10-extensions/extensions-http.md`.
    */
   extensions?: HttpExtensionMap
   /**
@@ -549,11 +550,6 @@ export class HttpServer {
       })
     )
 
-    // Opt-in HTTP extensions. Mounted between the built-in OAuth/status
-    // routers and the MCP transport so they can neither mask `/.well-known/*`
-    // and `/oauth/*` nor intercept `/mcp`. See docs/guides/extensions.md.
-    this._applyExtensions()
-
     // MCP transport endpoint — auth runs as a route-scoped middleware so it
     // does not affect oauth-router / health / cache-stats.
     const mcpAuth = createMcpAuthMiddleware({
@@ -570,6 +566,15 @@ export class HttpServer {
       mcpAuth,
       this._asyncHandler((req, res) => this._handleMcpRequest(req, res))
     )
+
+    // Opt-in HTTP extensions. Mounted after the built-in OAuth and status
+    // routers, so they cannot mask a route those serve, and after the MCP
+    // transport route, which answers every request on an MCP path that the
+    // global middleware lets through, or passes an error on, so no extension
+    // route or middleware answers or observes one. Before the error
+    // handlers, so an error an extension route throws reaches them unless the
+    // extension's own error middleware answers it first. See docs/guides/10-extensions/extensions-http.md.
+    this._applyExtensions()
 
     this.app.use(authorizationServerUnavailableHandler)
 
@@ -616,8 +621,9 @@ export class HttpServer {
 
   /**
    * Register opt-in HTTP extensions. Validates `requires` capabilities and
-   * mounts each extension's router at `pathPrefix`. Object insertion order
-   * is the mount order; key uniqueness is guaranteed by object semantics.
+   * mounts each extension's router at `pathPrefix`, after the MCP transport
+   * route and before the error handlers. Object insertion order is the
+   * mount order; key uniqueness is guaranteed by object semantics.
    *
    * Errors are thrown synchronously so misconfiguration surfaces at boot
    * rather than as a silent missing-route at runtime.
