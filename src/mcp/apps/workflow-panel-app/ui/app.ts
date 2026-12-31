@@ -21,6 +21,7 @@ import {
 } from '../../shared/app-init.js'
 import { createApp } from '../../shared/apps-client.js'
 import { byId, escapeHtml } from '../../shared/helpers.js'
+import { isPlainIdentifier } from '../../shared/plain-identifier.js'
 
 // ─── Category configuration ─────────────────────────────────────────────────
 // Workflows are bucketed by the first matching category. Ordering here is the
@@ -145,18 +146,22 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
 
     for (const workflow of group.workflows) {
       // The card is a region a click anywhere in launches; its control is the
-      // button of its top line, named by what that line shows.
+      // button of its top line, named by what that line shows. A workflow
+      // whose name is not a plain identifier is listed, with no control: its
+      // launch would name it in what the panel sends as the user.
+      const launchable = isPlainIdentifier(workflow.name)
       const card = document.createElement('div')
       card.className = 'mr-wf-card'
-      card.addEventListener('click', () => launchWorkflow(workflow.name, workflow.title))
-
-      const top = document.createElement('button')
-      top.type = 'button'
+      const top = document.createElement(launchable ? 'button' : 'div')
       top.className = 'mr-wf-top'
-      top.addEventListener('click', (e) => {
-        e.stopPropagation()
-        void launchWorkflow(workflow.name, workflow.title)
-      })
+      if (launchable) {
+        ;(top as HTMLButtonElement).type = 'button'
+        card.addEventListener('click', () => launchWorkflow(workflow.name, workflow.title))
+        top.addEventListener('click', (e) => {
+          e.stopPropagation()
+          void launchWorkflow(workflow.name, workflow.title)
+        })
+      }
 
       const name = document.createElement('span')
       name.className = 'mr-wf-name'
@@ -171,10 +176,12 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
         top.appendChild(badge)
       }
 
-      const launch = document.createElement('span')
-      launch.className = 'mr-wf-launch'
-      launch.textContent = 'run workflow →'
-      top.appendChild(launch)
+      if (launchable) {
+        const launch = document.createElement('span')
+        launch.className = 'mr-wf-launch'
+        launch.textContent = 'run workflow →'
+        top.appendChild(launch)
+      }
 
       card.appendChild(top)
 
@@ -206,7 +213,15 @@ function renderWorkflows(workflows: WorkflowCardPayload[]): void {
 
 // ─── Launch ─────────────────────────────────────────────────────────────────
 
+/**
+ * Launch a workflow: what the panel sends as the user names the workflow by
+ * its identifier, as JSON, and only when it is a plain identifier; its title
+ * is shown to the person, in the status bar and on its control, and never
+ * sent.
+ */
 async function launchWorkflow(name: string, title: string): Promise<void> {
+  if (!isPlainIdentifier(name)) return
+  const id = JSON.stringify(name)
   clearStatus(statusBar)
   showStatus(statusBar, 'Launching ' + title + '…', 'info')
 
@@ -228,7 +243,7 @@ async function launchWorkflow(name: string, title: string): Promise<void> {
 
       const result = await app.sendMessage({
         role: 'user',
-        content: [{ type: 'text', text: `Execute the "${title}" workflow` }]
+        content: [{ type: 'text', text: `Execute the workflow ${id}` }]
       })
 
       if (result.isError) {
@@ -242,7 +257,7 @@ async function launchWorkflow(name: string, title: string): Promise<void> {
         content: [
           {
             type: 'text',
-            text: `Launch the "${title}" workflow using the suggest_workflow tool with workflow: "${name}"`
+            text: `Launch the workflow ${id} using the suggest_workflow tool with workflow: ${id}`
           }
         ]
       })

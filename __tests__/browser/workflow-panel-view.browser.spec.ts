@@ -30,7 +30,7 @@ test('a person launches a workflow from the panel with the keyboard alone', asyn
   })
   await expect
     .poll(async () => (await view.record()).messages)
-    .toEqual(['Execute the "Reading review" workflow'])
+    .toEqual(['Execute the workflow "reading_review"'])
   const { modelContext } = await view.record()
   expect(modelContext.join('\n')).toMatch(/List the books finished this month/)
   await expect(frame.getByRole('status')).toHaveText('Launched: Reading review')
