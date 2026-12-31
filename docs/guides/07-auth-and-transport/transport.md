@@ -156,21 +156,43 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 - A body that is not valid JSON is answered `400` with a JSON-RPC parse error (`-32700`), JSON that is not a request object or a batch `400` with an invalid request (`-32600`), one over 100 kB `413`, and any other body the parser refuses its own status, each a JSON-RPC error with `id: null`.
 - `GET` and `DELETE` on the endpoint are answered `405`, and an `Mcp-Session-Id` header is ignored. The SSE endpoint, `/sse`, is not served.
 
-`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. In `src/config.ts`, change the `mcpConfig` declaration so that it passes the object on to `createServer`, which the file imports as `createServerFactory`:
+`mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. The `mcpConfig` declaration of `src/config.ts` passes the object on, spreading `request` into `createServer`, which the file imports as `createServerFactory`:
 
 ```ts file=src/config.ts check=scaffold
 export const mcpConfig = {
-  name: 'bookshelf',
-  createServer: (request: McpServerRequest) =>
-    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request: McpServerRequest) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
+      ...request,
+      toolRegistry,
+      promptRegistry,
+      appRegistry
+    })
+  }
 }
 ```
 
 ```js file=src/config.js
 export const mcpConfig = {
-  name: 'bookshelf',
-  createServer: (request) =>
-    createServerFactory({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
+      ...request,
+      toolRegistry,
+      promptRegistry,
+      appRegistry
+    })
+  }
 }
 ```
 
@@ -182,33 +204,45 @@ A tool's log message reaches a 2026-07-28 client only when its request names a l
 
 ### Cache hints
 
-A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists, in the `mcpConfig` declaration of `src/config.ts`:
+A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists, by adding the `cache` line to the `createServerFactory` call in the `mcpConfig` declaration of `src/config.ts`:
 
 ```ts file=src/config.ts check=scaffold
 export const mcpConfig = {
-  name: 'bookshelf',
-  createServer: (request: McpServerRequest) =>
-    createServerFactory({
-      name: 'bookshelf',
-      version: '1.0.0',
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request: McpServerRequest) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
       ...request,
       toolRegistry,
+      promptRegistry,
+      appRegistry,
       cache: { ttlMs: 60_000, scope: 'public' }
     })
+  }
 }
 ```
 
 ```js file=src/config.js
 export const mcpConfig = {
-  name: 'bookshelf',
-  createServer: (request) =>
-    createServerFactory({
-      name: 'bookshelf',
-      version: '1.0.0',
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
       ...request,
       toolRegistry,
+      promptRegistry,
+      appRegistry,
       cache: { ttlMs: 60_000, scope: 'public' }
     })
+  }
 }
 ```
 

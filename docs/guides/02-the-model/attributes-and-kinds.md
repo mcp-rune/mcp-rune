@@ -301,48 +301,58 @@ Suppose your books have an `isbn` attribute and you want:
 - The LLM-facing prompt docs to say "ISBN" instead of "string."
 - A clear label in the form.
 
-In `src/config.ts`, change the `appRegistry` declaration to register the kind:
+In `src/config.ts`, add the `kinds` option to the `createDefaultAppRegistry` call of the `appRegistry` declaration, which builds the registry when the profile enables apps:
 
 ```ts file=src/config.ts check=scaffold
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    'string:isbn': {
-      label: 'ISBN',
-      htmlInputType: 'text',
-      promptType: 'string',
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        const s = String(v)
-        if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
-        return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
-      },
-      render: { template: 'ISBN: {value}' }
-    }
-  }
-})
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: {
+            'string:isbn': {
+              label: 'ISBN',
+              htmlInputType: 'text',
+              promptType: 'string',
+              validate: (v) => {
+                if (v === null || v === undefined || v === '') return null
+                const s = String(v)
+                if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
+                return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
+              },
+              render: { template: 'ISBN: {value}' }
+            }
+          }
+        })
+      )
+    : undefined
 ```
 
 ```js file=src/config.js
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'bookshelf',
-  kinds: {
-    'string:isbn': {
-      label: 'ISBN',
-      htmlInputType: 'text',
-      promptType: 'string',
-      validate: (v) => {
-        if (v === null || v === undefined || v === '') return null
-        const s = String(v)
-        if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
-        return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
-      },
-      render: { template: 'ISBN: {value}' }
-    }
-  }
-})
+const appRegistry =
+  profile.apps === 'enabled'
+    ? startup.phase('apps', 'Apps', () =>
+        createDefaultAppRegistry({
+          modelClasses: MODEL_CLASSES,
+          namespace: serverContext.namespace,
+          kinds: {
+            'string:isbn': {
+              label: 'ISBN',
+              htmlInputType: 'text',
+              promptType: 'string',
+              validate: (v) => {
+                if (v === null || v === undefined || v === '') return null
+                const s = String(v)
+                if (s.length < 10 || s.length > 17) return 'ISBN must be 10–17 characters'
+                return /^(?:97[89][- ]?)?(?:\d[- ]?){9}[\dX]$/.test(s) ? null : 'invalid ISBN'
+              },
+              render: { template: 'ISBN: {value}' }
+            }
+          }
+        })
+      )
+    : undefined
 ```
 
 Declare the kind on the model attribute:

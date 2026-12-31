@@ -300,7 +300,7 @@ The extension owns its `Router` but cannot mutate global middleware, error handl
 
 ## Stage a write for human review before submitting to the API
 
-For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it. In `src/config.ts`, build it beside the registries and change the `mcpConfig` declaration to pass it:
+For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it. In `src/config.ts`, build it beside the registries and add the `toolFlowExtensions` line to the `createServerFactory` call in the `mcpConfig` declaration:
 
 ```ts file=src/config.ts check=scaffold
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
@@ -309,16 +309,21 @@ import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-o
 const centerOfControl = centerOfControlExtension()
 
 export const mcpConfig = {
-  name: 'my-mcp',
-  createServer: (request: McpServerRequest) =>
-    createServerFactory({
-      name: 'my-mcp',
-      version: '1.0.0',
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request: McpServerRequest) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
       ...request,
       toolRegistry,
+      promptRegistry,
       appRegistry,
       toolFlowExtensions: { centerOfControl }
     })
+  }
 }
 ```
 
@@ -329,16 +334,21 @@ import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-o
 const centerOfControl = centerOfControlExtension()
 
 export const mcpConfig = {
-  name: 'my-mcp',
-  createServer: (request) =>
-    createServerFactory({
-      name: 'my-mcp',
-      version: '1.0.0',
+  name: SERVER_NAME,
+  promptRegistry,
+  closeDatabase,
+
+  createServer(request) {
+    return createServerFactory({
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
       ...request,
       toolRegistry,
+      promptRegistry,
       appRegistry,
       toolFlowExtensions: { centerOfControl }
     })
+  }
 }
 ```
 
