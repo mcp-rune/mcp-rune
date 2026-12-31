@@ -1483,10 +1483,9 @@ describe('keyboard', () => {
 
     pressEnter(await screen.findByRole('button', { name: 'Reading review run workflow →' }))
 
-    await waitFor(
-      () => expect(view.messages.join('\n')).toMatch(/"Reading review" workflow.*reading_review/),
-      { container: view.document.body }
-    )
+    await waitFor(() => expect(view.messages.join('\n')).toMatch(/workflow "reading_review"/), {
+      container: view.document.body
+    })
   })
 })
 

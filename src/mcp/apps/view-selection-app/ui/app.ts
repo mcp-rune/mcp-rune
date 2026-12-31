@@ -26,6 +26,7 @@ import {
   announce,
   clearStatus,
   connectApp,
+  contentDrawn,
   initApp,
   readToolResult,
   showLoadError,
@@ -58,6 +59,7 @@ app.addEventListener('toolresult', (result) => {
     return
   }
   render(data)
+  contentDrawn(statusBar)
 })
 
 initApp(app)
@@ -303,6 +305,7 @@ async function refresh(args: { selectionId?: string | null }): Promise<boolean> 
   container.removeAttribute('aria-busy')
   if (!data) return false
   render(data)
+  contentDrawn(statusBar)
   announce(shownNow(data))
   return true
 }

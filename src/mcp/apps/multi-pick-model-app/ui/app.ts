@@ -9,6 +9,7 @@ import type { MultiPickPayload, PickResultPayload } from '#src/mcp/apps/app-payl
 import {
   announce,
   connectApp,
+  contentDrawn,
   initApp,
   readToolResult,
   showLoadError
@@ -47,6 +48,7 @@ app.addEventListener('toolresult', (result) => {
 
   renderHeader(data.model)
   renderResults()
+  contentDrawn(statusBar)
 })
 
 initApp(app)

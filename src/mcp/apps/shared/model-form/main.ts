@@ -19,6 +19,7 @@ import type {
 import {
   clearStatus,
   connectApp,
+  contentDrawn,
   handResultToModel,
   initApp,
   parseToolError,
@@ -114,6 +115,7 @@ export async function initModelFormApp(): Promise<void> {
       drawnFor = call
       edited.clear()
       renderForm(data.schema)
+      contentDrawn(statusBar)
     }
     if (data.schema) {
       if (formMode === 'update') {
