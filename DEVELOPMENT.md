@@ -93,4 +93,4 @@ Add the scaffolded server to your `claude_desktop_config.json`:
 - **Database:** PostgreSQL
 - **Apps:** Vite (build only)
 - **Testing:** Vitest
-- **CI:** GitHub Actions: on pushes to `master` and on tags, the same gates as `npm run verify:release`, coverage thresholds and the conformance suite included
+- **CI:** GitHub Actions: weekly, on demand and on a `v*` tag before a publish, never on a push to `master`; the same gates as `npm run verify:release`, coverage thresholds and the conformance suite included
