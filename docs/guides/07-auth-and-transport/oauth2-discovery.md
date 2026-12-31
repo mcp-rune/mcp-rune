@@ -243,6 +243,8 @@ When a tool or app calls your backend API, it never sends the token the MCP clie
 By default it is obtained by RFC 8693 token exchange at the authorization server the server discovered. Name the backend in `OAuthService`'s `backend` option, by its `resource` (an absolute URI, RFC 8707), its `audience` (a name the authorization server knows it by), or both, and optionally the `scope` to request:
 
 ```ts file=examples/oauth2-discovery-03.ts
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
+
 const oauth = new OAuthService({
   authServerUrl: 'https://identity.example.com',
   clientId: process.env.MCP_CLIENT_ID!,
@@ -253,6 +255,7 @@ const oauth = new OAuthService({
 ```
 
 ```js file=examples/oauth2-discovery-03.js
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
 const oauth = new OAuthService({
   authServerUrl: 'https://identity.example.com',
   clientId: process.env.MCP_CLIENT_ID,
@@ -275,7 +278,9 @@ The backend must accept an active token whose audience names the backend, and no
 
 An authorization server that offers no token exchange is served through `HttpServer`'s `backendToken` option instead of `backend`: a function given the client's token and its principal, returning the backend token by whatever grant the authorization server offers, such as an on-behalf-of `jwt-bearer` grant or a client-credentials token for a service identity. It caches as it sees fit.
 
-```ts file=examples/oauth2-discovery-04.ts
+```ts file=examples/oauth2-discovery-04.ts check=skip reason=scaffold
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
+
 new HttpServer({
   port: 3000,
   oauth,
@@ -285,6 +290,7 @@ new HttpServer({
 ```
 
 ```js file=examples/oauth2-discovery-04.js
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
 new HttpServer({
   port: 3000,
   oauth,
@@ -324,7 +330,7 @@ A tool, prompt or app declares the OAuth scopes a token must hold to use it, nex
 
 Nothing is enforced until `HttpServer`, in OAuth mode, is handed the registries that hold those definitions through its `scopes` option, with the implications the authorization server's scopes follow:
 
-```ts file=examples/oauth2-discovery-01.ts
+```ts file=examples/oauth2-discovery-01.ts check=skip reason=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
 new HttpServer({

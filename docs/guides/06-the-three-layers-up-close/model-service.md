@@ -71,6 +71,7 @@ The **default convention lives on `DataLayer`**. You set it with `ToolRegistry`'
 
 ```ts file=src/task.ts
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 
 // File: tasks/models/task.ts
 export class Task extends BaseModel {
@@ -81,6 +82,7 @@ export class Task extends BaseModel {
 
 ```js file=src/task.js
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 // File: tasks/models/task.ts
 export class Task extends BaseModel {
   static api = { endpoint: 'tasks', convention: jsonApiConvention }

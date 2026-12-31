@@ -40,7 +40,7 @@ The projection layer never imports `ApiClient`, `SearchService`, or a `Conventio
 
 ## The Interface
 
-```ts file=src/layers/data-layer.ts
+```ts file=src/layers/data-layer.ts check=skip reason=shape
 import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
 
 interface DataLayer {
@@ -162,7 +162,8 @@ If you don't configure anything, `ToolRegistry` instantiates `ModelService` auto
 
 Plain `ModelService` has no notion of search endpoints — it delegates `searchNormalized` and `lookupNormalized` to `listNormalized` and throws on `groupSearchNormalized`. The `search` ApiExtension ships a decorator that wraps any `DataLayer` and routes the three search-related methods through `SearchService`:
 
-```ts file=src/registry.ts
+```ts file=src/registry.ts check=skip reason=scaffold
+import { ModelService } from '@mcp-rune/mcp-rune/model-service'
 import { withSearchEnabledDataLayer } from '@mcp-rune/mcp-rune/api-extensions/search'
 
 const base = new ModelService({ apiClient, models, namespace })
@@ -170,6 +171,7 @@ const dataLayer = withSearchEnabledDataLayer(base, { searchGroups, defaultShaper
 ```
 
 ```js file=src/registry.js
+import { ModelService } from '@mcp-rune/mcp-rune/model-service'
 import { withSearchEnabledDataLayer } from '@mcp-rune/mcp-rune/api-extensions/search'
 
 const base = new ModelService({ apiClient, models, namespace })
@@ -184,8 +186,9 @@ The decorator is a thin proxy: every CRUD method forwards to the base adapter; t
 
 `ToolRegistry` accepts a `dataLayer` factory option. `createServer` hands the apps the `DataLayer` it builds, so one factory serves tools and apps; `AppRegistry` takes none:
 
-```ts file=src/registry.ts
+```ts file=src/registry.ts check=skip reason=scaffold
 import { createInMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 const registry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, custom_tool: MyTool },
@@ -203,6 +206,7 @@ const registry = new ToolRegistry({
 
 ```js file=src/registry.js
 import { createInMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
+import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 const registry = new ToolRegistry({
   toolClasses: { ...DATA_TOOL_CLASSES, custom_tool: MyTool },
@@ -220,7 +224,7 @@ const registry = new ToolRegistry({
 
 The factory signature is:
 
-```ts file=src/data-layer-factory.ts
+```ts file=src/data-layer-factory.ts check=skip reason=shape
 type DataLayerFactory = (ctx: {
   apiClient?: ApiClient
   models: ModelsRegistry
@@ -263,9 +267,11 @@ export class ArchiveProjectTool extends BaseTool {
     return 'archive_project'
   }
 
-  override async execute({ project_id }: { project_id: string }) {
+  override async execute(args: Record<string, unknown>) {
+    const { project_id } = args as { project_id: string }
     const dataLayer = this.requireDataLayer()
-    return dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
+    const archived = await dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
+    return this.formatResponse(archived)
   }
 }
 ```
@@ -280,16 +286,18 @@ export class ArchiveProjectTool extends BaseTool {
     return 'archive_project'
   }
 
-  async execute({ project_id }) {
+  async execute(args) {
+    const { project_id } = args
     const dataLayer = this.requireDataLayer()
-    return dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
+    const archived = await dataLayer.dispatch('POST', `/projects/${project_id}/archive`)
+    return this.formatResponse(archived)
   }
 }
 ```
 
 `requireDataLayer()` returns the bound `DataLayer` and throws `Error('Not authenticated. Please authenticate first.')` if the tool ran without authentication. For typed CRUD, prefer the named methods over `dispatch`:
 
-```ts file=src/book.ts
+```ts file=src/book.ts check=skip reason=member
 const book = await this.requireDataLayer().find('book', '42')
 const books = await this.requireDataLayer().list(
   'book',
@@ -313,6 +321,7 @@ const books = await this.requireDataLayer().list(
 
 ```ts file=src/__tests__/find-tool.test.ts
 import { InMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
+import { FindRecordsTool } from '@mcp-rune/mcp-rune/tools'
 
 const dataLayer = new InMemoryDataLayer({
   models: { book: { api: { endpoint: 'books' } } },
@@ -325,6 +334,7 @@ const result = await tool.execute({ model: 'book', record_id: '1' })
 
 ```js file=src/__tests__/find-tool.test.js
 import { InMemoryDataLayer } from '@mcp-rune/mcp-rune/data-layer'
+import { FindRecordsTool } from '@mcp-rune/mcp-rune/tools'
 
 const dataLayer = new InMemoryDataLayer({
   models: { book: { api: { endpoint: 'books' } } },
@@ -343,9 +353,13 @@ It also honors the seam's [error contract](#error-contract): `find`, `update`, a
 
 An adapter is any class or object that satisfies the `DataLayer` interface. Minimal example wrapping a fetch-based REST client:
 
-```ts file=src/adapters/fetch-data-layer.ts
+```ts file=src/adapters/fetch-data-layer.ts check=skip reason=elision
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/data-layer'
-import type { DataLayer, NormalizedListResponse } from '@mcp-rune/mcp-rune/data-layer'
+import type {
+  DataLayer,
+  NormalizedListResponse,
+  PaginationParams
+} from '@mcp-rune/mcp-rune/data-layer'
 import type { ModelsRegistry } from '@mcp-rune/mcp-rune/tools'
 import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
 
@@ -361,7 +375,7 @@ export class FetchDataLayer implements DataLayer {
     this.models = models
   }
 
-  async create(model, attributes) {
+  async create(model: string, attributes: Record<string, unknown>) {
     const endpoint = this.models[model]!.api.endpoint
     const res = await fetch(`${this.baseUrl}/${endpoint}`, {
       method: 'POST',
@@ -374,22 +388,35 @@ export class FetchDataLayer implements DataLayer {
   // ... find / list / update / delete / dispatch / buildPayload,
   // plus validateFilters / normalizeFilters / validateNestedResource
 
-  async listNormalized(model, filters, pagination): Promise<NormalizedListResponse> {
+  async listNormalized(
+    model: string,
+    filters?: Record<string, unknown>,
+    pagination?: PaginationParams
+  ): Promise<NormalizedListResponse> {
     const raw = await this.list(model, filters, pagination)
     return { records: raw.data ?? [], pagination: raw.meta ?? { page: 1, per_page: 20, total: 0 } }
   }
 
   // No text-search backend on this adapter — wrap with `withSearchEnabledDataLayer`
   // if you want `dataLayer.searchNormalized` to honor a query.
-  async searchNormalized(model, _query, filters, pagination) {
+  async searchNormalized(
+    model: string,
+    _query?: string,
+    filters?: Record<string, unknown>,
+    pagination?: PaginationParams
+  ) {
     return this.listNormalized(model, filters, pagination)
   }
 
-  async lookupNormalized(model, _query, options) {
+  async lookupNormalized(model: string, _query: string, options?: { perPage?: number }) {
     return this.listNormalized(model, undefined, { page: 1, perPage: options?.perPage ?? 10 })
   }
 
-  async groupSearchNormalized(_group, _query, _options): Promise<NormalizedListResponse> {
+  async groupSearchNormalized(
+    _group: string,
+    _query: string,
+    _options?: { perPage?: number; models?: string[] }
+  ): Promise<NormalizedListResponse> {
     throw new Error('Group search requires the search ApiExtension')
   }
 }

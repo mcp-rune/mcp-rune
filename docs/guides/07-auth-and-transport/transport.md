@@ -6,26 +6,31 @@ mcp-rune supports both MCP transports from the same server factory — your tool
 
 Use `StdioServer` for local development (the host process spawns mcp-rune as a child — Claude Desktop, Cursor, VS Code):
 
-```ts file=examples/transport-01.ts
+```ts file=examples/transport-01.ts check=skip reason=scaffold
 import { StdioServer } from '@mcp-rune/mcp-rune/server'
 
+const accessToken = process.env.ACCESS_TOKEN
+if (!accessToken) throw new Error('ACCESS_TOKEN is not set')
+
 await new StdioServer({
-  accessToken: process.env.ACCESS_TOKEN,
+  accessToken,
   mcp: mcpConfig
 }).start()
 ```
 
 ```js file=examples/transport-01.js
 import { StdioServer } from '@mcp-rune/mcp-rune/server'
+const accessToken = process.env.ACCESS_TOKEN
+if (!accessToken) throw new Error('ACCESS_TOKEN is not set')
 await new StdioServer({
-  accessToken: process.env.ACCESS_TOKEN,
+  accessToken,
   mcp: mcpConfig
 }).start()
 ```
 
 Use `HttpServer` for remote, multi-user deployments protected by OAuth:
 
-```ts file=examples/transport-02.ts
+```ts file=examples/transport-02.ts check=skip reason=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 
 await new HttpServer({
@@ -60,12 +65,12 @@ See the [OAuth 2.0 Discovery guide](./oauth2-discovery.md) for the auth story at
 
 `mcp.createServer` is called once per request, with `{ transport, era, client, principal, getAccessToken }`: the revision the request is served under (`modern` or `legacy`), the client it names, the caller its token names, and a callback resolving the token that request's tools reach the backend with: in OAuth mode one issued for the backend for that caller, never the client's own (see [Backend tokens](./oauth2-discovery.md#backend-tokens)), and the configured token otherwise. `StdioServer` calls it once per connection, whose opening message fixes the revision. Pass the object on to `createServer`:
 
-```ts file=examples/transport-05.ts
-import { createServer } from '@mcp-rune/mcp-rune/server'
+```ts file=examples/transport-05.ts check=skip reason=scaffold
+import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
 
 const mcpConfig = {
   name: 'bookshelf',
-  createServer: (request) =>
+  createServer: (request: McpServerRequest) =>
     createServer({ name: 'bookshelf', version: '1.0.0', ...request, toolRegistry })
 }
 ```
@@ -89,12 +94,12 @@ A tool's log message reaches a 2026-07-28 client only when its request names a l
 
 A 2026-07-28 client may reuse `server/discover`, `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` for as long as the result's `ttlMs` says, and share it with other callers only when its `cacheScope` is `public`. `createServer` takes them from its `cache` option, `{ ttlMs, scope }`, and defaults to five minutes and `private`: the framework cannot tell whether a deployer builds different registries for different callers, and a `private` result is never shared across authorization contexts. Declare `scope: 'public'` only when every caller gets the same lists:
 
-```ts file=examples/transport-06.ts
-import { createServer } from '@mcp-rune/mcp-rune/server'
+```ts file=examples/transport-06.ts check=skip reason=scaffold
+import { createServer, type McpServerRequest } from '@mcp-rune/mcp-rune/server'
 
 const mcpConfig = {
   name: 'bookshelf',
-  createServer: (request) =>
+  createServer: (request: McpServerRequest) =>
     createServer({
       name: 'bookshelf',
       version: '1.0.0',
@@ -128,24 +133,29 @@ A tool that [asks the user for input](../04-tools/tool-creation.md#asking-the-us
 
 Every process that may receive a retry must hold the same key. A deployment running several processes behind a load balancer sets it on each, from a secret store: at least 32 random bytes, never a passphrase, since whoever guesses the key can forge any state:
 
-```ts file=examples/transport-07.ts
+```ts file=examples/transport-07.ts check=skip reason=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+
+const key = process.env.REQUEST_STATE_KEY
+if (!key) throw new Error('REQUEST_STATE_KEY is not set')
 
 await new HttpServer({
   port: 3000,
   oauth,
   mcp: mcpConfig,
-  requestState: { key: process.env.REQUEST_STATE_KEY }
+  requestState: { key }
 }).start()
 ```
 
 ```js file=examples/transport-07.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+const key = process.env.REQUEST_STATE_KEY
+if (!key) throw new Error('REQUEST_STATE_KEY is not set')
 await new HttpServer({
   port: 3000,
   oauth,
   mcp: mcpConfig,
-  requestState: { key: process.env.REQUEST_STATE_KEY }
+  requestState: { key }
 }).start()
 ```
 
@@ -175,7 +185,7 @@ Five built-in capabilities cover the production basics:
 
 Neither package is installed with mcp-rune, and neither is loaded until its `init` call receives keys: without keys, each `init` resolves `false` and the facade does nothing. With keys and without the package, the `init` call rejects with an error naming the packages to install.
 
-```ts file=examples/transport-03.ts
+```ts file=examples/transport-03.ts check=skip reason=scaffold
 import { logger, tracing, errorTracking } from '@mcp-rune/mcp-rune/runtime'
 
 logger.info('request received', { requestId, model: 'book' })
@@ -200,7 +210,7 @@ See [`database-reference.md`](../11-reference/database-reference.md) for the ful
 
 The logger honors the standard logging env vars at bootstrap (so logging works before any config is loaded, and `LOG_LEVEL=debug` behaves as expected). To fold those vars into your validated config instead, spread `frameworkConfigSchema` and hand the result to `configureLogging()` — the injected values then supersede the bootstrap, and there is no silent env fallback for anything you declared:
 
-```ts file=examples/transport-04.ts
+```ts file=examples/transport-04.ts check=skip reason=scaffold
 import { loadConfig, frameworkConfigSchema } from '@mcp-rune/mcp-rune/core'
 import { logger } from '@mcp-rune/mcp-rune/runtime'
 

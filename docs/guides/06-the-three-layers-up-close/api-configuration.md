@@ -80,7 +80,7 @@ This configuration is consumed by:
 
 ## ApiConfig reference
 
-```ts file=src/config/api-config.ts
+```ts file=src/config/api-config.ts check=skip reason=shape
 interface ApiConfig {
   /** Base API path for this model (e.g., 'books'). */
   endpoint: string
@@ -120,7 +120,7 @@ interface ApiConfig {
 
 The base API path for this model, used by `EndpointResolver.pathForType()` as the default path segment. Nothing pluralizes it: the value is used verbatim.
 
-```ts file=examples/api-config-guide-02.ts
+```ts file=examples/api-config-guide-02.ts check=skip reason=member
 static api = { endpoint: 'books' }
 // → GET /books, POST /books, PATCH /books/:id, DELETE /books/:id
 ```
@@ -136,7 +136,7 @@ api = { endpoint: 'books' }
 
 Fallback chain: model `api.convention`, then the registry's `defaultConvention`, then `jsonApiConvention`. The convention controls how request payloads are built (`buildRequestPayload`), how association values are transformed (`resolveAssociationValues`), and how list responses are extracted and paginated (`normalizeListResponse`).
 
-```ts file=examples/api-config-guide-03.ts
+```ts file=examples/api-config-guide-03.ts check=skip reason=member
 static api = { endpoint: 'books', convention: jsonApiConvention }
 // create payload: { "book": { "title": "Test" } }
 
@@ -159,7 +159,7 @@ api = { endpoint: 'books', convention: flatRestConvention }
 
 When `true`, `ModelService` refuses create, update and delete on this model with a `ModelReadOnlyError`. Custom actions are not blocked by `readOnly`: the `custom-actions` mixin only checks that the model exists, so a read-only model can still expose a GET action.
 
-```ts file=examples/api-config-guide-04.ts
+```ts file=examples/api-config-guide-04.ts check=skip reason=member
 static api = { endpoint: 'genres', readOnly: true }
 // create/update/delete → throws ModelReadOnlyError
 ```
@@ -179,6 +179,8 @@ Configure nested resource relationships. The examples domain has no nested-only 
 - `standalone: false` — this model has no standalone endpoint; a `parentPath` is required for collection operations
 
 ```ts file=src/chapter.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -193,6 +195,8 @@ class Chapter extends BaseModel {
 ```
 
 ```js file=src/chapter.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -209,7 +213,7 @@ When `standalone` is `false` and no `parentPath` is provided, `EndpointResolver`
 
 Multiple parents are supported:
 
-```ts file=examples/api-config-guide-06.ts
+```ts file=examples/api-config-guide-06.ts check=skip reason=member
 static api = {
   endpoint: 'notes',
   parent: ['book', 'author'],
@@ -231,7 +235,7 @@ api = {
 
 Per-model API namespace prefix. Overrides the server-wide namespace configured on `EndpointResolver`.
 
-```ts file=examples/api-config-guide-07.ts
+```ts file=examples/api-config-guide-07.ts check=skip reason=member
 // Server-wide namespace: 'api/v1'
 static api = { endpoint: 'books', namespace: 'api/v2' }
 // → api/v2/books (model-level overrides server-wide)
@@ -283,7 +287,7 @@ Resolution priority (highest first):
 | update | `endpoints.update` → `endpoints.record` → default     |
 | delete | `endpoints.delete` → `endpoints.record` → default     |
 
-```ts file=examples/api-config-guide-09.ts
+```ts file=examples/api-config-guide-09.ts check=skip reason=member
 static api = {
   endpoint: 'books',
   endpoints: {
@@ -350,7 +354,7 @@ A collection or record that hits a per-action or collection/record override is u
 
 The effective namespace is the model's `api.namespace`, else the one the resolver was constructed with, else none.
 
-```ts file=src/resolver.ts
+```ts file=src/resolver.ts check=skip reason=scaffold
 import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
 
 const resolver = new EndpointResolver({ namespace: 'api/v1' })
@@ -379,6 +383,8 @@ Extensions that resolve their own URLs compose the same logic through the resolv
 Override it in a subclass for APIs with different naming conventions:
 
 ```ts file=src/dasherized-resolver.ts
+import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
+
 class DasherizedResolver extends EndpointResolver {
   override pathForType(model: string): string {
     return model.replace(/_/g, '-') + 's'
@@ -387,6 +393,8 @@ class DasherizedResolver extends EndpointResolver {
 ```
 
 ```js file=src/dasherized-resolver.js
+import { EndpointResolver } from '@mcp-rune/mcp-rune/model-service'
+
 class DasherizedResolver extends EndpointResolver {
   pathForType(model) {
     return model.replace(/_/g, '-') + 's'
@@ -402,7 +410,7 @@ class DasherizedResolver extends EndpointResolver {
 
 ### CRUD operations
 
-```ts file=examples/api-config-guide-18.ts
+```ts file=examples/api-config-guide-18.ts check=skip reason=scaffold
 await modelService.create('book', { title: 'Test', author: 'Author' })
 await modelService.find('book', '123')
 await modelService.list('book', { status: 'active' }, { page: 2, perPage: 10 })
@@ -445,7 +453,7 @@ The typed seam-error taxonomy (`DataLayerError`, `RecordNotFoundError`, `ApiRequ
 
 The server-wide namespace and the default convention are set on `ToolRegistry`, which forwards them into the data layer's factory context; a model's own `api.namespace` and `api.convention` win over both.
 
-```ts file=src/registry.ts
+```ts file=src/registry.ts check=skip reason=scaffold
 import { jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
@@ -483,7 +491,7 @@ Each convention knows its API's error response shape, and parsing happens once, 
 
 The convention method receives an `ErrorResponse` object (`{ status?, data? }`) and returns a flat `string[]` of messages. The base implementation passes strings through, stringifies other primitives and JSON-dumps objects:
 
-```ts file=src/data.ts
+```ts file=src/data.ts check=skip reason=member
 import type { ErrorResponse } from '@mcp-rune/mcp-rune/api-conventions'
 
 parseErrorResponse(response: ErrorResponse): string[] {
@@ -528,6 +536,8 @@ The format is built for an LLM reader: `isError: true` already signals the failu
 Nested resources are handled through compound IDs and `parentPath`.
 
 ```ts file=src/chapter.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -538,6 +548,8 @@ class Chapter extends BaseModel {
 ```
 
 ```js file=src/chapter.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -549,7 +561,7 @@ class Chapter extends BaseModel {
 
 Collection operations take a `parentPath`:
 
-```ts file=examples/api-config-guide-22.ts
+```ts file=examples/api-config-guide-22.ts check=skip reason=scaffold
 await modelService.list('chapter', {}, {}, { parentPath: 'books/42/chapters' })
 await modelService.create('chapter', attrs, { parentPath: 'books/42/chapters' })
 ```
@@ -561,7 +573,7 @@ await modelService.create('chapter', attrs, { parentPath: 'books/42/chapters' })
 
 Record operations take a compound ID:
 
-```ts file=examples/api-config-guide-23.ts
+```ts file=examples/api-config-guide-23.ts check=skip reason=scaffold
 await modelService.find('chapter', 'books/42/chapters/7')
 await modelService.update('chapter', 'books/42/chapters/7', attrs)
 await modelService.delete('chapter', 'books/42/chapters/7')
@@ -597,6 +609,8 @@ parseId('books/42/chapters/7', 'chapters') // → { isCompound: true, leafId: '7
 ### Standard REST model
 
 ```ts file=src/book.ts
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static api = { endpoint: 'books' }
 }
@@ -608,6 +622,8 @@ class Book extends BaseModel {
 ```
 
 ```js file=src/book.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Book extends BaseModel {
   static api = { endpoint: 'books' }
 }
@@ -620,7 +636,9 @@ class Book extends BaseModel {
 
 ### Nested-only model
 
-```ts file=src/chapter.ts
+```ts file=src/chapter.ts check=skip reason=scaffold
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -639,6 +657,8 @@ await modelService.find('chapter', 'books/42/chapters/7')
 ```
 
 ```js file=src/chapter.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Chapter extends BaseModel {
   static api = {
     endpoint: 'chapters',
@@ -656,7 +676,9 @@ await modelService.find('chapter', 'books/42/chapters/7')
 
 ### Read-only model
 
-```ts file=src/genre.ts
+```ts file=src/genre.ts check=skip reason=scaffold
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Genre extends BaseModel {
   static api = { endpoint: 'genres', readOnly: true }
 }
@@ -666,6 +688,8 @@ await modelService.create('genre', {}) // → throws ModelReadOnlyError
 ```
 
 ```js file=src/genre.js
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class Genre extends BaseModel {
   static api = { endpoint: 'genres', readOnly: true }
 }

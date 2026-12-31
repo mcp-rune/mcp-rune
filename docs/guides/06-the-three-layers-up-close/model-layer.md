@@ -6,7 +6,7 @@
 
 Inside any tool, app, prompt, or `ApiExtension`, the call is the same:
 
-```ts file=src/layer.ts
+```ts file=src/layer.ts check=skip reason=member
 const layer = this.modelLayer?.('book')
 layer?.resolveDerivedFields([r]) // Flattens derived: { from, field } in place
 ```
@@ -24,8 +24,9 @@ Its surface is deliberately small. Kind descriptors — the parse/validate/descr
 
 When a model declares `derived: { from, field }` on an attribute (e.g. `author_name` derived from `author.name`), the API payload arrives nested. `resolveDerivedFields` walks each record and promotes the nested value to the top level — in place, for performance. Call it after fetching and before handing records to the LLM.
 
-```ts file=src/tools/show-book-tool.ts
-override async execute({ record_id }: { record_id: string }) {
+```ts file=src/tools/show-book-tool.ts check=skip reason=member
+override async execute(args: Record<string, unknown>) {
+  const { record_id } = args as { record_id: string }
   const data = this.requireDataLayer()
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
@@ -35,7 +36,8 @@ override async execute({ record_id }: { record_id: string }) {
 ```
 
 ```js file=src/tools/show-book-tool.js
-async execute({ record_id }) {
+async execute(args) {
+  const { record_id } = args
   const data = this.requireDataLayer()
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
@@ -66,15 +68,12 @@ export class DescribeAttributeTool extends BaseTool {
     return 'describe_attribute'
   }
 
-  override async execute({
-    model,
-    record_id,
-    attribute
-  }: {
-    model: string
-    record_id: string
-    attribute: string
-  }) {
+  override async execute(args: Record<string, unknown>) {
+    const { model, record_id, attribute } = args as {
+      model: string
+      record_id: string
+      attribute: string
+    }
     const data = this.requireDataLayer()
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
@@ -97,7 +96,8 @@ export class DescribeAttributeTool extends BaseTool {
     return 'describe_attribute'
   }
 
-  async execute({ model, record_id, attribute }) {
+  async execute(args) {
+    const { model, record_id, attribute } = args
     const data = this.requireDataLayer()
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
@@ -125,7 +125,7 @@ Rejecting unknown `filters:` keys at the seam is `DataLayer`'s job — call `dat
 
 File: `src/mcp/model-layer/model-layer.ts`
 
-```ts file=src/layers/model-layer.ts
+```ts file=src/layers/model-layer.ts check=skip reason=shape
 export interface ModelLayer {
   /** The Model class this layer is bound to. */
   readonly model: ModelClassLike
@@ -185,7 +185,7 @@ Every method operates on the model bound at construction. There's no `(modelName
 
 `ModelLayer` instances are produced by a factory bound to your `models:` registry. The factory is constructed once at server boot and reused for every request — every `ModelLayer` it returns is cached per model class, because nothing it does depends on who's calling or what session is active.
 
-```ts file=src/model-layer-factory.ts
+```ts file=src/model-layer-factory.ts check=skip reason=shape
 type ModelLayerFactory = (modelName: string) => ModelLayer
 ```
 
