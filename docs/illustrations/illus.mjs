@@ -31,6 +31,7 @@ export const colors = {
   accent: '#7c5cff',
   accentSoft: '#a78bfa',
   accentDeep: '#4f3da6',
+  accentPale: '#c9b8ff',
   teal: '#7ee2c1',
   tealDeep: '#2f6e57',
   amber: '#f0c674',
