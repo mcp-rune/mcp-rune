@@ -10,6 +10,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
+import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import { BaseModel } from '#src/mcp/models/base-model.js'
 
 import { DARK_HOST, LIGHT_HOST } from '../__fixtures__/bookshelf-apps.js'
@@ -165,6 +166,50 @@ test.describe('a form with a decimal field', () => {
       attributes: { title: 'Neuromancer', price: 9.99 }
     })
     await expect(frame.getByRole('status')).toHaveText('Book created')
+  })
+})
+
+test.describe('a backend that refuses the first save with a message naming no field', () => {
+  test.use({
+    apps: {
+      fixtures: { book: {} },
+      wrapDataLayer: (inner: DataLayer) => {
+        let refused = false
+        return Object.assign(Object.create(inner) as DataLayer, {
+          create: async (...args: Parameters<DataLayer['create']>) => {
+            if (refused) return inner.create(...args)
+            refused = true
+            throw new Error('The shelf is full')
+          }
+        })
+      }
+    }
+  })
+
+  test('after a save or a refusal that names no field, the focus stays on Done', async ({
+    openApp,
+    page
+  }) => {
+    const view = await openApp('new_model_app', { model: 'book', mode: 'form' })
+    const { frame } = view
+    const done = frame.getByRole('button', { name: /Done/ })
+    await view.tabTo(frame.getByRole('textbox', { name: 'Title' }))
+    await page.keyboard.type('Neuromancer')
+    await view.tabTo(done)
+
+    await page.keyboard.press('Enter')
+    await expect(frame.getByRole('alert')).toContainText('The shelf is full')
+    await expect(done).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(frame.getByRole('status')).toHaveText('Book created')
+    await expect(done).toBeFocused()
+    await expect(done).toBeDisabled()
+    // Enter again on the Done that kept the focus sends nothing more.
+    await page.keyboard.press('Enter')
+    expect(
+      (await view.record()).toolCalls.filter((call) => call.name === 'create_model')
+    ).toHaveLength(2)
   })
 })
 

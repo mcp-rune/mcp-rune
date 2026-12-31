@@ -353,14 +353,15 @@ describe('submitting a form once', () => {
     const { view, screen } = await openNewBook(server)
     const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
 
+    // Disabled as `aria-disabled`, which keeps the focus a person left on Done.
     fireEvent.click(done)
     await created(view, screen)
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
 
     fireEvent.input(screen.getByRole('textbox', { name: /Title/ }), {
       target: { value: 'Count Zero' }
     })
-    expect(done.disabled).toBe(true)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(done)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(view.toolCalls.filter((call) => call.name === 'create_model')).toHaveLength(1)

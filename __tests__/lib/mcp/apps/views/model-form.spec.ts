@@ -340,6 +340,72 @@ describe('field errors', () => {
   })
 })
 
+describe('the focus around a submit', () => {
+  it('Done keeps the focus while a submit is in flight and after a call that throws', async () => {
+    let fail: (error: Error) => void = () => {}
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([field('title', 'text', { required: true })]),
+      () =>
+        new Promise<CallToolResult>((_, reject) => {
+          fail = reject
+        })
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+    done.focus()
+
+    fireEvent.click(done)
+    await view.waitForToolCall('create_model')
+
+    // Off for the person and their screen reader, yet still able to hold the focus.
+    expect(done.getAttribute('aria-disabled')).toBe('true')
+    expect(done.disabled).toBe(false)
+    expect(view.document.activeElement).toBe(done)
+    fireEvent.click(done)
+    expect(view.toolCalls).toHaveLength(1)
+
+    fail(new Error('The connection closed'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/^Error: /), {
+      container: view.document.body
+    })
+    expect(view.document.activeElement).toBe(done)
+    expect(done.hasAttribute('aria-disabled')).toBe(false)
+    expect(done.disabled).toBe(false)
+  })
+
+  it('after a save or a refusal that names no field, Done keeps the focus', async () => {
+    const answers: CallToolResult[] = [
+      { isError: true, content: [{ type: 'text', text: 'The backend is read-only today' }] },
+      jsonResult({ status: 'created', model: 'task', id: '9' })
+    ]
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([field('title', 'text', { required: true })]),
+      async () => answers.shift()!
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: /Title/ }), {
+      target: { value: 'Book the venue' }
+    })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+    done.focus()
+
+    fireEvent.click(done)
+    expect((await screen.findByRole('alert')).textContent).toBe('The backend is read-only today')
+    expect(view.document.activeElement).toBe(done)
+
+    fireEvent.click(done)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Task created'), {
+      container: view.document.body
+    })
+    expect(view.document.activeElement).toBe(done)
+    expect(done.getAttribute('aria-disabled')).toBe('true')
+    expect(done.disabled).toBe(false)
+  })
+})
+
 describe('the names of grouped fields', () => {
   it('a multiselect and a checkbox group are named by their label', async () => {
     const { screen } = await render(

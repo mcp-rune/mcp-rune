@@ -570,15 +570,20 @@ export async function initModelFormApp(): Promise<void> {
    * required fields currently hold a non-empty value. Cheap to call from any
    * change handler — there's no full form serialization in the hot path.
    * Done is also off while a submit is in flight, and for good once a create
-   * has succeeded, so a second click never sends the record again.
+   * has succeeded, so a second click never sends the record again. Then it is
+   * off as `aria-disabled`, with its click ignored, rather than `disabled`: a
+   * disabled button drops the focus to the page, where a person who pressed
+   * Done would be left after the save or the refusal.
    */
   function updateSubmitGate(): void {
     const btn = document.getElementById('btn-done') as HTMLButtonElement | null
     if (!btn) return
     if (submitting || created) {
-      btn.disabled = true
+      btn.setAttribute('aria-disabled', 'true')
+      btn.disabled = false
       return
     }
+    btn.removeAttribute('aria-disabled')
     if (!formSchema) {
       btn.disabled = false
       return

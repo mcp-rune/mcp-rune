@@ -313,7 +313,8 @@
   content: '→' / '';
   font-family: var(--font-mono);
 }
-.mr-actions button[disabled] {
+.mr-actions button[disabled],
+.mr-actions button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }
