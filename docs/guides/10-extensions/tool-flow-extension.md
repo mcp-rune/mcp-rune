@@ -101,17 +101,16 @@ The user-facing config is a map keyed by an extension name, passed as `toolFlowE
 
 ```ts file=src/server.ts check=skip reason=elision
 import { createServer } from '@mcp-rune/mcp-rune/server'
-import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
-import { slackApprovalExtension } from './extensions/slack-approval-extension.js'
+import { approvalExtension } from './extensions/approval-extension.js'
+import { ApprovalStore } from './extensions/approval-store.js'
 
-// Built once, at the composition root; every server build shares them.
+// Built once, at the composition root; every server build shares them. The
+// reviewer's side holds the same store and decides on what it staged.
+export const approvalStore = new ApprovalStore()
+
 const toolFlowExtensions = {
-  centerOfControl: centerOfControlExtension(),
-  slackApproval: slackApprovalExtension({
-    channel: '#approvals',
-    slackToken: process.env.SLACK_BOT_TOKEN!
-  })
+  approval: approvalExtension({ store: approvalStore })
 }
 
 createServer({
@@ -122,17 +121,13 @@ createServer({
 
 ```js file=src/server.js
 import { createServer } from '@mcp-rune/mcp-rune/server'
-import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
-
-import { slackApprovalExtension } from './extensions/slack-approval-extension.js'
-
-// Built once, at the composition root; every server build shares them.
+import { approvalExtension } from './extensions/approval-extension.js'
+import { ApprovalStore } from './extensions/approval-store.js'
+// Built once, at the composition root; every server build shares them. The
+// reviewer's side holds the same store and decides on what it staged.
+export const approvalStore = new ApprovalStore()
 const toolFlowExtensions = {
-  centerOfControl: centerOfControlExtension(),
-  slackApproval: slackApprovalExtension({
-    channel: '#approvals',
-    slackToken: process.env.SLACK_BOT_TOKEN
-  })
+  approval: approvalExtension({ store: approvalStore })
 }
 createServer({
   // …
@@ -155,14 +150,18 @@ Register a new app tool. `registerTool` calls `AppRegistry.registerApp`, so the 
 ```ts file=examples/tool-flow-extension-guide-02.ts check=skip reason=scaffold
 ctx.registerTool({
   name: 'review_pending_form',
-  description: 'Show the user the staged form payload and let them confirm or edit.',
+  description: 'Show the user the form again, to confirm or edit.',
   toolName: 'review_pending_form',
   toolDescription: 'Returns the form HTML for review.',
-  toolInputSchema: {},
+  toolInputSchema: formApp.toolInputSchema,
+  needsAuth: formApp.needsAuth,
+  requiredScopes: formApp.requiredScopes,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
-    // context includes whatever provideContext() injected
+    // The view draws a form from the payload `new_model_app` answers, so this
+    // handler answers the same one. context includes whatever provideContext() injected.
+    return formApp.handleToolCall!(input, context)
   }
 })
 ```
@@ -170,17 +169,23 @@ ctx.registerTool({
 ```js file=examples/tool-flow-extension-guide-02.js
 ctx.registerTool({
   name: 'review_pending_form',
-  description: 'Show the user the staged form payload and let them confirm or edit.',
+  description: 'Show the user the form again, to confirm or edit.',
   toolName: 'review_pending_form',
   toolDescription: 'Returns the form HTML for review.',
-  toolInputSchema: {},
+  toolInputSchema: formApp.toolInputSchema,
+  needsAuth: formApp.needsAuth,
+  requiredScopes: formApp.requiredScopes,
   resourceUri: formApp.resourceUri,
   getHtml: formApp.getHtml,
   async handleToolCall(input, context) {
-    // context includes whatever provideContext() injected
+    // The view draws a form from the payload `new_model_app` answers, so this
+    // handler answers the same one. context includes whatever provideContext() injected.
+    return formApp.handleToolCall(input, context)
   }
 })
 ```
+
+A view draws a form only from a result that carries the form's schema, as `new_model_app` answers it. A result of plain text is read as an error, and the view shows it in place of the form, so a handler that reuses a form view answers a payload of that shape. A tool that reuses an app's handler keeps that app's `requiredScopes`, as the example copies them, so a caller needs the same scopes for both.
 
 ### `getApp(toolName)`
 
@@ -208,37 +213,52 @@ Sets the submit mode advertised in every `new_model_app` and `edit_model_app` re
 
 Inject a typed value into the context passed to **every app tool handler** on this server. The `key` is a `ContextKey<T>` from `defineContextKey<T>(name)`, and the value's type must match. Use it to thread extension-owned state (stores, clients, queues) into handlers without coupling them to the extension:
 
-```ts file=src/store.ts check=skip reason=member
-import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
+```ts file=src/extensions/context-example.ts
+import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+import type { ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
 
-// Define and export the key at the producer site so consumers can import it.
-export const APPROVAL_STORE_KEY = defineContextKey<MyApprovalStore>('approvalStore')
+// The key is defined and exported at the producer site, with the store, as the
+// worked example below shows, so consumers can import it.
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
 
-// Inside the extension's register(ctx):
-const store = new MyApprovalStore()
-ctx.provideContext(APPROVAL_STORE_KEY, store)
+// The store is built at the composition root and handed in; `register` only provides it.
+export function producer(store: ApprovalStore): ToolFlowExtension {
+  return {
+    register(ctx) {
+      ctx.provideContext(APPROVAL_STORE_KEY, store)
+    }
+  }
+}
 
-// Later, inside any app tool's handleToolCall:
-async handleToolCall(input, context) {
-  const store = context[APPROVAL_STORE_KEY.name] as MyApprovalStore
-  await store.enqueue(input)
+// Any app tool on the server reads it from the context its handler receives.
+export const consumer: Pick<AppDefinition, 'handleToolCall'> = {
+  async handleToolCall(input, context) {
+    const store = context[APPROVAL_STORE_KEY.name] as ApprovalStore
+    const id = store.stage(context.principal, String(input.model), {})
+    return { content: [{ type: 'text', text: `Staged: ${id}` }] }
+  }
 }
 ```
 
-```js file=src/store.js
-import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
-
-// Define and export the key at the producer site so consumers can import it.
-export const APPROVAL_STORE_KEY = defineContextKey('approvalStore')
-
-// Inside the extension's register(ctx):
-const store = new MyApprovalStore()
-ctx.provideContext(APPROVAL_STORE_KEY, store)
-
-// Later, inside any app tool's handleToolCall:
-async handleToolCall(input, context) {
-  const store = context[APPROVAL_STORE_KEY.name]
-  await store.enqueue(input)
+```js file=src/extensions/context-example.js
+// The key is defined and exported at the producer site, with the store, as the
+// worked example below shows, so consumers can import it.
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
+// The store is built at the composition root and handed in; `register` only provides it.
+export function producer(store) {
+  return {
+    register(ctx) {
+      ctx.provideContext(APPROVAL_STORE_KEY, store)
+    }
+  }
+}
+// Any app tool on the server reads it from the context its handler receives.
+export const consumer = {
+  async handleToolCall(input, context) {
+    const store = context[APPROVAL_STORE_KEY.name]
+    const id = store.stage(context.principal, String(input.model), {})
+    return { content: [{ type: 'text', text: `Staged: ${id}` }] }
+  }
 }
 ```
 
@@ -264,7 +284,7 @@ A shared logger. Use `ctx.logger.info(...)` with structured metadata so log line
 
 It takes `{ formDataStore }`, an `AppFormDataStore` that defaults to an `InMemoryAppFormDataStore`; pass one over shared storage when several nodes serve the same clients. The flow: the user fills the form and clicks Done, the iframe calls `collect_form_data`, the store stages the payload, the LLM calls `get_form_data` to show a summary, and then calls `create_model` or `update_model` on confirmation. Two new tools (`collect_form_data`, `get_form_data`), one mode flip, no projection-layer changes.
 
-## Worked example 2: Slack approval
+## Worked example 2: Approval queue
 
 The code below imports `zod`, which a scaffolded project does not install. Add it to your own dependencies, at the range mcp-rune uses:
 
@@ -272,57 +292,131 @@ The code below imports `zod`, which a scaffolded project does not install. Add i
 npm install "zod@^4.4.2"
 ```
 
-A custom extension that posts every create or update to a Slack channel and waits for an emoji reaction before allowing submission:
+The `provideContext` example above is the short form of this extension's `register`: it provides the same store under the same key, so a server registers one of the two. A custom extension that stages what a form collects when the user clicks Done and holds it until a reviewer decides. It builds on nothing but the package. The store keeps what was staged, each entry under the principal that staged it, and mints the id the model polls with:
 
-```ts file=src/extensions/slack-approval-extension.ts check=skip reason=scaffold
-// your-server/extensions/slack-approval.ts
-import { z } from 'zod'
-import { defineContextKey, type ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
-import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
-import { SlackClient } from './slack-client.js'
-import { ApprovalStore } from './approval-store.js'
+```ts file=src/extensions/approval-store.ts
+import { randomUUID } from 'node:crypto'
 
-interface SlackApprovalConfig {
-  channel: string
-  slackToken: string
-  approveEmoji?: string
+import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
+
+export interface StagedWrite {
+  principal: string | undefined
+  model: string
+  mode: string
+  fields: Record<string, unknown>
+  status: ApprovalStatus
+}
+
+export class ApprovalStore {
+  private readonly staged = new Map<string, StagedWrite>()
+
+  stage(
+    principal: string | undefined,
+    model: string,
+    fields: Record<string, unknown>,
+    mode = 'create'
+  ): string {
+    const id = randomUUID()
+    this.staged.set(id, { principal, model, mode, fields, status: 'pending' })
+    return id
+  }
+
+  // Answers only for a write the caller staged.
+  find(principal: string | undefined, id: string): StagedWrite | undefined {
+    const write = this.staged.get(id)
+    return write?.principal === principal ? write : undefined
+  }
+
+  // The reviewer's side calls this, with an id the reviewer was shown.
+  decide(id: string, status: 'approved' | 'rejected'): boolean {
+    const write = this.staged.get(id)
+    if (!write) return false
+    write.status = status
+    return true
+  }
 }
 
 export const APPROVAL_STORE_KEY = defineContextKey<ApprovalStore>('approvalStore')
+```
 
-export function slackApprovalExtension(config: SlackApprovalConfig): ToolFlowExtension {
+```js file=src/extensions/approval-store.js
+import { randomUUID } from 'node:crypto'
+import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
+export class ApprovalStore {
+  staged = new Map()
+  stage(principal, model, fields, mode = 'create') {
+    const id = randomUUID()
+    this.staged.set(id, { principal, model, mode, fields, status: 'pending' })
+    return id
+  }
+  // Answers only for a write the caller staged.
+  find(principal, id) {
+    const write = this.staged.get(id)
+    return write?.principal === principal ? write : undefined
+  }
+  // The reviewer's side calls this, with an id the reviewer was shown.
+  decide(id, status) {
+    const write = this.staged.get(id)
+    if (!write) return false
+    write.status = status
+    return true
+  }
+}
+export const APPROVAL_STORE_KEY = defineContextKey('approvalStore')
+```
+
+The extension flips the forms to `'collect'`, so on Done the form calls `collect_form_data` with `{ model, fields, mode }`, and nothing else: an edit form sends no record id. The extension registers that tool itself, app-only, to stage the write, and a `check_approval` tool the model polls. The form reads the answer of `collect_form_data` as JSON and shows plain text as an error, then hands the text to the model, so the answer is a JSON object that carries the approval id and what to do next. Both tools reach the store through the context key:
+
+```ts file=src/extensions/approval-extension.ts
+import { z } from 'zod'
+import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
+import type { ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
+
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
+
+interface ApprovalConfig {
+  store?: ApprovalStore
+}
+
+export function approvalExtension(config: ApprovalConfig = {}): ToolFlowExtension {
+  const store = config.store ?? new ApprovalStore()
+
   return {
     requires: ['apps'],
     register(ctx) {
-      const formApp = ctx.getApp('new_model_app')
-      if (!formApp) throw new Error('slackApproval: new_model_app app required')
+      if (!ctx.getApp('new_model_app')) throw new Error('approval: new_model_app app required')
 
       ctx.setFormSubmitMode('collect')
-
-      const slack = new SlackClient(config.slackToken)
-      const store = new ApprovalStore({
-        slack,
-        channel: config.channel,
-        approveEmoji: config.approveEmoji ?? '✅'
-      })
       ctx.provideContext(APPROVAL_STORE_KEY, store)
 
-      const submitTool: AppDefinition = {
-        name: 'request_approval',
-        description: 'Stage a model write and post it to Slack for approval.',
-        toolName: 'request_approval',
-        toolDescription: 'Posts the form payload to Slack and returns an approval ID.',
+      const collectTool: AppDefinition = {
+        name: 'collect_form_data',
+        description: 'Stage the form payload for approval.',
+        toolName: 'collect_form_data',
+        toolDescription: 'Stages the fields of a form and returns an approval ID.',
         toolInputSchema: {
           model: z.string(),
-          parent_path: z.string().optional(),
-          attributes: z.record(z.string(), z.unknown())
+          fields: z.record(z.string(), z.unknown()),
+          mode: z.string().optional()
         },
+        visibility: ['app'],
         async handleToolCall(input, context) {
-          const approval = context.approvalStore as ApprovalStore
-          const id = await approval.post(
-            input as { model: string; attributes: Record<string, unknown> }
+          const approvals = context[APPROVAL_STORE_KEY.name] as ApprovalStore
+          const id = approvals.stage(
+            context.principal,
+            String(input.model),
+            input.fields as Record<string, unknown>,
+            String(input.mode ?? 'create')
           )
-          return { content: [{ type: 'text', text: `Approval requested: ${id}` }] }
+          // The form reads this as JSON and hands the text to the model.
+          const answer = {
+            ok: true,
+            approvalId: id,
+            message: `Staged for approval as ${id}. Call check_approval with it until it answers approved, then write the fields it returns.`
+          }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
 
@@ -330,88 +424,106 @@ export function slackApprovalExtension(config: SlackApprovalConfig): ToolFlowExt
         name: 'check_approval',
         description: 'Poll for the approval status of a staged write.',
         toolName: 'check_approval',
-        toolDescription: 'Returns "pending" | "approved" | "rejected".',
+        toolDescription:
+          'Returns the status, "pending", "approved" or "rejected", and once approved the model, mode and fields to write.',
         toolInputSchema: { id: z.string() },
+        annotations: { readOnlyHint: true },
         async handleToolCall(input, context) {
-          const approval = context.approvalStore as ApprovalStore
-          const status = approval.status((input as { id: string }).id)
-          return { content: [{ type: 'text', text: status }] }
+          const approvals = context[APPROVAL_STORE_KEY.name] as ApprovalStore
+          const write = approvals.find(context.principal, String(input.id))
+          if (!write) {
+            const error = `No staged write ${input.id}`
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] }
+          }
+          const answer =
+            write.status === 'approved'
+              ? { status: write.status, model: write.model, mode: write.mode, fields: write.fields }
+              : { status: write.status }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
 
-      ctx.registerTool(submitTool)
+      ctx.registerTool(collectTool)
       ctx.registerTool(checkTool)
 
-      ctx.logger.info(`[${ctx.name}] active`, {
-        service: ctx.mcpName,
-        channel: config.channel
-      })
+      ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName })
     }
   }
 }
 ```
 
-```js file=src/extensions/slack-approval-extension.js
-// your-server/extensions/slack-approval.ts
+```js file=src/extensions/approval-extension.js
 import { z } from 'zod'
-import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
-import { SlackClient } from './slack-client.js'
-import { ApprovalStore } from './approval-store.js'
-export const APPROVAL_STORE_KEY = defineContextKey('approvalStore')
-export function slackApprovalExtension(config) {
+import { APPROVAL_STORE_KEY, ApprovalStore } from './approval-store.js'
+export function approvalExtension(config = {}) {
+  const store = config.store ?? new ApprovalStore()
   return {
     requires: ['apps'],
     register(ctx) {
-      const formApp = ctx.getApp('new_model_app')
-      if (!formApp) throw new Error('slackApproval: new_model_app app required')
+      if (!ctx.getApp('new_model_app')) throw new Error('approval: new_model_app app required')
       ctx.setFormSubmitMode('collect')
-      const slack = new SlackClient(config.slackToken)
-      const store = new ApprovalStore({
-        slack,
-        channel: config.channel,
-        approveEmoji: config.approveEmoji ?? '✅'
-      })
       ctx.provideContext(APPROVAL_STORE_KEY, store)
-      const submitTool = {
-        name: 'request_approval',
-        description: 'Stage a model write and post it to Slack for approval.',
-        toolName: 'request_approval',
-        toolDescription: 'Posts the form payload to Slack and returns an approval ID.',
+      const collectTool = {
+        name: 'collect_form_data',
+        description: 'Stage the form payload for approval.',
+        toolName: 'collect_form_data',
+        toolDescription: 'Stages the fields of a form and returns an approval ID.',
         toolInputSchema: {
           model: z.string(),
-          parent_path: z.string().optional(),
-          attributes: z.record(z.string(), z.unknown())
+          fields: z.record(z.string(), z.unknown()),
+          mode: z.string().optional()
         },
+        visibility: ['app'],
         async handleToolCall(input, context) {
-          const approval = context.approvalStore
-          const id = await approval.post(input)
-          return { content: [{ type: 'text', text: `Approval requested: ${id}` }] }
+          const approvals = context[APPROVAL_STORE_KEY.name]
+          const id = approvals.stage(
+            context.principal,
+            String(input.model),
+            input.fields,
+            String(input.mode ?? 'create')
+          )
+          // The form reads this as JSON and hands the text to the model.
+          const answer = {
+            ok: true,
+            approvalId: id,
+            message: `Staged for approval as ${id}. Call check_approval with it until it answers approved, then write the fields it returns.`
+          }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
       const checkTool = {
         name: 'check_approval',
         description: 'Poll for the approval status of a staged write.',
         toolName: 'check_approval',
-        toolDescription: 'Returns "pending" | "approved" | "rejected".',
+        toolDescription:
+          'Returns the status, "pending", "approved" or "rejected", and once approved the model, mode and fields to write.',
         toolInputSchema: { id: z.string() },
+        annotations: { readOnlyHint: true },
         async handleToolCall(input, context) {
-          const approval = context.approvalStore
-          const status = approval.status(input.id)
-          return { content: [{ type: 'text', text: status }] }
+          const approvals = context[APPROVAL_STORE_KEY.name]
+          const write = approvals.find(context.principal, String(input.id))
+          if (!write) {
+            const error = `No staged write ${input.id}`
+            return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] }
+          }
+          const answer =
+            write.status === 'approved'
+              ? { status: write.status, model: write.model, mode: write.mode, fields: write.fields }
+              : { status: write.status }
+          return { content: [{ type: 'text', text: JSON.stringify(answer) }] }
         }
       }
-      ctx.registerTool(submitTool)
+      ctx.registerTool(collectTool)
       ctx.registerTool(checkTool)
-      ctx.logger.info(`[${ctx.name}] active`, {
-        service: ctx.mcpName,
-        channel: config.channel
-      })
+      ctx.logger.info(`[${ctx.name}] active`, { service: ctx.mcpName })
     }
   }
 }
 ```
 
-The LLM workflow: form Done, then `request_approval`, which tells the user "posted to #approvals, ID abc123", then polling `check_approval` until approved, then `create_model`. The same shape serves GitHub PR approvals, signed write requests and asynchronous email confirmations: intercept the submit, stage it in extension state, expose tools the LLM uses to drive the human step, and let the LLM call the real write tool on confirmation.
+The reviewer's side is the deployer's: whatever shows a staged write to a person calls `store.decide(id, 'approved')` on the store the composition root built, a route of an [`HttpExtension`](./extensions-http.md) for one. Nothing here approves a write.
+
+The LLM workflow: the form's Done stages the write, and the model is handed the approval id. It polls `check_approval` with that id until the answer is `approved`, which carries the model, the mode and the fields to write, and then calls `create_model` with them. For an edit, the staged mode is `update` and the record's id is not among the fields: the model passes the id of the record it opened the form for to `update_model`. The same shape serves a pull request review, a signed write request and an asynchronous email confirmation: intercept the submit, stage it in extension state, expose tools the LLM uses to drive the human step, and let the LLM call the real write tool on confirmation.
 
 ## Ordering and composition
 
@@ -421,20 +533,23 @@ Tool-flow extensions run before app tools register on the underlying `McpServer`
 
 Extensions are functions. Test them by constructing a stub context and asserting the side effects:
 
-```ts file=tests/slack-approval-extension.test.ts check=skip reason=scaffold
+```ts file=tests/approval-extension.test.ts
 import { describe, expect, it, vi } from 'vitest'
-import { slackApprovalExtension } from '../src/extensions/slack-approval-extension.js'
+import type { AppDefinition } from '@mcp-rune/mcp-rune/apps'
 
-describe('slackApprovalExtension', () => {
-  it('registers two tools and flips submit mode', () => {
-    const tools: unknown[] = []
+import { approvalExtension } from '../src/extensions/approval-extension.js'
+import { ApprovalStore } from '../src/extensions/approval-store.js'
+
+describe('approvalExtension', () => {
+  it('registers two tools, flips submit mode and answers only the principal that staged', async () => {
+    const tools: AppDefinition[] = []
     const context: Record<string, unknown> = {}
     const ctx = {
-      name: 'slackApproval',
+      name: 'approval',
       mcpName: 'test',
-      registerTool: (t: unknown) => tools.push(t),
+      registerTool: (t: AppDefinition) => tools.push(t),
       getApp: () => ({
-        resourceUri: 'ui://bookshelf/x',
+        resourceUri: 'ui://tasks/x',
         getHtml: () => '<html></html>',
         toolInputSchema: {}
       }),
@@ -445,29 +560,51 @@ describe('slackApprovalExtension', () => {
       logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() }
     }
 
-    const ext = slackApprovalExtension({ channel: '#x', slackToken: 'xoxb-test' })
-    ext.register(ctx as never)
+    const store = new ApprovalStore()
+    approvalExtension({ store }).register(ctx as never)
 
     expect(ctx.setFormSubmitMode).toHaveBeenCalledWith('collect')
-    expect(tools).toHaveLength(2)
-    expect(context.approvalStore).toBeDefined()
+    expect(tools.map((t) => t.toolName)).toEqual(['collect_form_data', 'check_approval'])
+    expect(context.approvalStore).toBe(store)
+
+    const [collect, check] = tools.map((t) => t.handleToolCall!)
+    const ana = { ...context, principal: 'ana' }
+
+    const collected = await collect({ model: 'task', fields: { title: 'Shelve the returns' } }, ana)
+    const { approvalId } = JSON.parse((collected.content[0] as { text: string }).text)
+    const answer = async (id: string, as = ana) =>
+      JSON.parse(((await check({ id }, as)).content[0] as { text: string }).text)
+
+    expect(await answer(approvalId)).toEqual({ status: 'pending' })
+
+    store.decide(approvalId, 'approved')
+    expect(await answer(approvalId)).toEqual({
+      status: 'approved',
+      model: 'task',
+      mode: 'create',
+      fields: { title: 'Shelve the returns' }
+    })
+
+    const theirs = await check({ id: approvalId }, { ...context, principal: 'bo' })
+    expect(theirs.isError).toBe(true)
   })
 })
 ```
 
-```js file=tests/slack-approval-extension.test.js
+```js file=tests/approval-extension.test.js
 import { describe, expect, it, vi } from 'vitest'
-import { slackApprovalExtension } from '../src/extensions/slack-approval-extension.js'
-describe('slackApprovalExtension', () => {
-  it('registers two tools and flips submit mode', () => {
+import { approvalExtension } from '../src/extensions/approval-extension.js'
+import { ApprovalStore } from '../src/extensions/approval-store.js'
+describe('approvalExtension', () => {
+  it('registers two tools, flips submit mode and answers only the principal that staged', async () => {
     const tools = []
     const context = {}
     const ctx = {
-      name: 'slackApproval',
+      name: 'approval',
       mcpName: 'test',
       registerTool: (t) => tools.push(t),
       getApp: () => ({
-        resourceUri: 'ui://bookshelf/x',
+        resourceUri: 'ui://tasks/x',
         getHtml: () => '<html></html>',
         toolInputSchema: {}
       }),
@@ -477,11 +614,26 @@ describe('slackApprovalExtension', () => {
       },
       logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() }
     }
-    const ext = slackApprovalExtension({ channel: '#x', slackToken: 'xoxb-test' })
-    ext.register(ctx)
+    const store = new ApprovalStore()
+    approvalExtension({ store }).register(ctx)
     expect(ctx.setFormSubmitMode).toHaveBeenCalledWith('collect')
-    expect(tools).toHaveLength(2)
-    expect(context.approvalStore).toBeDefined()
+    expect(tools.map((t) => t.toolName)).toEqual(['collect_form_data', 'check_approval'])
+    expect(context.approvalStore).toBe(store)
+    const [collect, check] = tools.map((t) => t.handleToolCall)
+    const ana = { ...context, principal: 'ana' }
+    const collected = await collect({ model: 'task', fields: { title: 'Shelve the returns' } }, ana)
+    const { approvalId } = JSON.parse(collected.content[0].text)
+    const answer = async (id, as = ana) => JSON.parse((await check({ id }, as)).content[0].text)
+    expect(await answer(approvalId)).toEqual({ status: 'pending' })
+    store.decide(approvalId, 'approved')
+    expect(await answer(approvalId)).toEqual({
+      status: 'approved',
+      model: 'task',
+      mode: 'create',
+      fields: { title: 'Shelve the returns' }
+    })
+    const theirs = await check({ id: approvalId }, { ...context, principal: 'bo' })
+    expect(theirs.isError).toBe(true)
   })
 })
 ```
