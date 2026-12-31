@@ -30,7 +30,7 @@ override async execute({ record_id }: { record_id: string }) {
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
   layer?.resolveDerivedFields([record])
-  return record
+  return this.structuredResponse({ model: 'book', record })
 }
 ```
 
@@ -40,7 +40,7 @@ async execute({ record_id }) {
   const layer = this.modelLayer?.('book')
   const record = await data.find('book', record_id)
   layer?.resolveDerivedFields([record])
-  return record
+  return this.structuredResponse({ model: 'book', record })
 }
 ```
 
@@ -79,11 +79,11 @@ export class DescribeAttributeTool extends BaseTool {
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
     const kind = getKind(attr?.type, attr?.format)
-    return {
+    return this.structuredResponse({
       attribute,
       kind: kind.label,
       value: kind.describe(record[attribute], attr && kindOptsFrom(attr))
-    }
+    })
   }
 }
 ```
@@ -102,11 +102,11 @@ export class DescribeAttributeTool extends BaseTool {
     const record = await data.find(model, record_id)
     const attr = this.getModelConfig(model)?.attributes?.[attribute]
     const kind = getKind(attr?.type, attr?.format)
-    return {
+    return this.structuredResponse({
       attribute,
       kind: kind.label,
       value: kind.describe(record[attribute], attr && kindOptsFrom(attr))
-    }
+    })
   }
 }
 ```

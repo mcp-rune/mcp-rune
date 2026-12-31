@@ -128,10 +128,10 @@ class Book extends BaseModel {
           enumValues: ['unread', 'reading', 'completed'],
           description: 'Reading status'
         },
-        published_on: {
+        created_at: {
           type: 'date_range',
-          label: 'Publication date',
-          description: 'Filter by publication date range'
+          label: 'Date added',
+          description: 'Filter by the date a book was added'
         },
         pages: {
           type: 'integer_range',
@@ -165,10 +165,10 @@ class Book extends BaseModel {
           enumValues: ['unread', 'reading', 'completed'],
           description: 'Reading status'
         },
-        published_on: {
+        created_at: {
           type: 'date_range',
-          label: 'Publication date',
-          description: 'Filter by publication date range'
+          label: 'Date added',
+          description: 'Filter by the date a book was added'
         },
         pages: {
           type: 'integer_range',
@@ -209,10 +209,10 @@ Once a model declares `extensions['search']` via `searchConfig({...})` and `sear
 **Visual search (a single page).**
 
 ```
-User: "Show me books by Ursula Le Guin published after 2000"
+User: "Show me books by Ursula Le Guin added since 2024"
   ↓
 LLM: get_filters_guide("book")  → learns the filter spec
-LLM: search_records({ model: "book", filters: { author_id: 7, published_on: { from: "2000-01-01" } } })
+LLM: search_records({ model: "book", filters: { author_id: 7, created_at: { from: "2024-01-01" } } })
 LLM: find_model_app(same args)  → renders a paginated table in the MCP App
 ```
 
@@ -222,7 +222,7 @@ LLM: find_model_app(same args)  → renders a paginated table in the MCP App
 User: "Analyze my reading patterns for Q1"
   ↓
 LLM: get_filters_guide("book")
-LLM: search_records({ filters: { published_on: { from: "2024-01-01", to: "2024-03-31" } }, page: 1 })
+LLM: search_records({ filters: { created_at: { from: "2024-01-01", to: "2024-03-31" } }, page: 1 })
 LLM: analysis_store({ analysis_id: "q1-review", findings: [...] })
 LLM: search_records({ ..., page: 2 })  → analysis_store, and so on through the pages
 LLM: analysis_query({ analysis_id: "q1-review", mode: "semantic", query: "reading patterns" })

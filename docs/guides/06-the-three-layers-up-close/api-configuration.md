@@ -173,7 +173,7 @@ api = { endpoint: 'genres', readOnly: true }
 
 **Type:** `parent: string | string[]`, `standalone: boolean` — **Optional**
 
-Configure nested resource relationships.
+Configure nested resource relationships. The examples domain has no nested-only model, so the `Chapter` and `Note` models on this page are invented.
 
 - `parent` — names the parent model(s) this resource is nested under
 - `standalone: false` — this model has no standalone endpoint; a `parentPath` is required for collection operations
@@ -431,7 +431,7 @@ await modelService.find('chapter', 'books/42/chapters/7') // compound ID
 | --- | --- | --- |
 | `UnknownModelError` | Model name not in registry | `availableModels: string[]` |
 | `ModelReadOnlyError` | Write CRUD on a read-only model | none |
-| `MissingParentError` | Nested-only model without `parentPath` | `EndpointResolver` throws the class with `model`, `childEndpoint` and `parentModels: string[]`; `ModelService` rethrows it as a plain `Error` named `MissingParentError` with the parent endpoints in its message, so match on `name`, not `instanceof` |
+| `MissingParentError` | Nested-only model without `parentPath` | `EndpointResolver` throws the class with `model`, `childEndpoint` and `parentModels: string[]`; `ModelService` rethrows the same instance when none of the parent models has an endpoint registered, and otherwise a plain `Error` named `MissingParentError` with the parent endpoints in its message and none of those properties, so match on `name`, not `instanceof` |
 | `DataLayerError` | Base class for every backend-failure error the seam throws | `model?: string` |
 | `RecordNotFoundError` | Record-scoped call the backend answered with 404 | `recordId?: string` (extends `DataLayerError`) |
 | `ApiRequestError` | Any other backend failure with an HTTP response | `status?: number`, `messages: string[]` (extends `DataLayerError`) |

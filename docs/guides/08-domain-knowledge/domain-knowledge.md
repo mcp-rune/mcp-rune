@@ -742,7 +742,7 @@ export const bookModule: DomainModule = {
       description: 'A book moves from to-read to reading to completed.',
       models: ['book'],
       tags: ['status'],
-      details: { process: 'to_read → reading → completed' }
+      details: { process: 'unread → reading → completed' }
     })
   ],
   rules: [
@@ -801,7 +801,7 @@ export const bookModule = {
       description: 'A book moves from to-read to reading to completed.',
       models: ['book'],
       tags: ['status'],
-      details: { process: 'to_read → reading → completed' }
+      details: { process: 'unread → reading → completed' }
     })
   ],
   rules: [

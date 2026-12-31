@@ -510,50 +510,72 @@ The fallback chain per call is: model `api.convention` → registry `defaultConv
 Conventions are pure classes with no framework dependencies; unit-test the methods directly, for example `resolveAssociationValues({ title: 'A', author_id: 7 }, { author: { target_model: 'author', endpoint: 'authors' } }, 'https://api.example.com')` against the `author_link` you expect. To exercise a convention through the data layer, construct a `ModelService` over a stub `ApiClient`, an object with the five verbs that records what it is asked:
 
 ```ts file=__tests__/flat-rest-convention.spec.ts
+import { describe, expect, it } from 'vitest'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import type { ApiClient } from '@mcp-rune/mcp-rune/core'
 import { ModelService } from '@mcp-rune/mcp-rune/model-service'
 import { flatRestConvention } from '../src/conventions/flat-rest-convention'
 
-const calls: unknown[][] = []
-const record = async (...args: unknown[]) => {
-  calls.push(args)
-  return { id: '1' }
+class Book extends BaseModel {
+  static override api = { endpoint: 'books' }
 }
-const apiClient = {
-  get: record,
-  post: record,
-  put: record,
-  patch: record,
-  delete: record
-} as ApiClient
 
-const service = new ModelService({
-  apiClient,
-  models: { book: Book },
-  defaultConvention: flatRestConvention
+describe('flatRestConvention', () => {
+  it('sends the attributes at the top level', async () => {
+    const calls: unknown[][] = []
+    const record = async (...args: unknown[]) => {
+      calls.push(args)
+      return { id: '1' }
+    }
+    const apiClient = {
+      get: record,
+      post: record,
+      put: record,
+      patch: record,
+      delete: record
+    } as unknown as ApiClient
+
+    const service = new ModelService({
+      apiClient,
+      models: { book: Book },
+      defaultConvention: flatRestConvention
+    })
+    await service.create('book', { title: 'Dune' })
+
+    expect(calls[0]).toEqual(['books', { title: 'Dune' }])
+  })
 })
-await service.create('book', { title: 'Dune' })
-// calls[0] holds the verb's arguments: 'books' and the flat body { title: 'Dune' }
 ```
 
 ```js file=__tests__/flat-rest-convention.spec.js
+import { describe, expect, it } from 'vitest'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 import { ModelService } from '@mcp-rune/mcp-rune/model-service'
 import { flatRestConvention } from '../src/conventions/flat-rest-convention'
 
-const calls = []
-const record = async (...args) => {
-  calls.push(args)
-  return { id: '1' }
+class Book extends BaseModel {
+  static api = { endpoint: 'books' }
 }
-const apiClient = { get: record, post: record, put: record, patch: record, delete: record }
 
-const service = new ModelService({
-  apiClient,
-  models: { book: Book },
-  defaultConvention: flatRestConvention
+describe('flatRestConvention', () => {
+  it('sends the attributes at the top level', async () => {
+    const calls = []
+    const record = async (...args) => {
+      calls.push(args)
+      return { id: '1' }
+    }
+    const apiClient = { get: record, post: record, put: record, patch: record, delete: record }
+
+    const service = new ModelService({
+      apiClient,
+      models: { book: Book },
+      defaultConvention: flatRestConvention
+    })
+    await service.create('book', { title: 'Dune' })
+
+    expect(calls[0]).toEqual(['books', { title: 'Dune' }])
+  })
 })
-await service.create('book', { title: 'Dune' })
-// calls[0] holds the verb's arguments: 'books' and the flat body { title: 'Dune' }
 ```
 
 Conventions sit inside `ModelService`, not inside `ApiClient`: the client knows nothing about the wire format, it only does HTTP. You can swap the [`ApiClient`](./api-client.md) without touching your convention, and write a new convention without touching your client. See also [API configuration](./api-configuration.md) for how `Model.api` is shaped.
