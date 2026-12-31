@@ -56,7 +56,7 @@ The tool declares its view in `_meta.ui.resourceUri`. When the model calls it, t
 | `callServerTool({ name, arguments })` | Call a tool the host lets a view call   |
 | `sendMessage`, `updateModelContext`   | Tell the conversation what the user did |
 
-A view's calls are restricted by the tool's visibility and by nothing else. A tool's `visibility` is `'model'`, `'app'` or both, and the specification lets a view call any tool whose visibility includes `app`, whichever resource that tool names. The edit form therefore calls `update_model`, a data tool, and `collect_form_data`, an app-only tool with no view of its own, and both are correct. A tool visible to `'model'` alone cannot be called from a view.
+A view's calls are restricted by the tool's visibility and by nothing else. A tool's `visibility` is `'model'`, `'app'` or both, and the specification lets a view call any tool whose visibility includes `app`, whichever resource that tool names. The edit form therefore calls `update_model`, a data tool, and `collect_form_data`, an app-only tool bound to the new form's view, and both are correct. A tool visible to `'model'` alone cannot be called from a view.
 
 ## The default apps
 
@@ -70,7 +70,7 @@ A view's calls are restricted by the tool's visibility and by nothing else. A to
 | Multi-pick | `multi_pick_model_app` | `…/multi-pick-model-app` | Browse and select from a model's records; every model that declares lookup fields and can be listed without a parent |
 | View selection | `view_selection_app` | `…/view-selection-app` | Inspect and prune the caller's stored selections; every model |
 
-`createDefaultAppRegistry` builds these seven, and `namespace` is the host part of every `ui://` URI. The eighth app, `workflow_panel_app`, is not a default: `createWorkflowPanelApp({ workflows, namespace })` returns the panel, which shows a deployer's workflows as cards that launch `suggest_workflow`, and its app-only data tool `workflow_panel_app_data`, which serves a copy of the panel a host cached before the panel's result carried its workflows.
+`createDefaultAppRegistry` builds these seven, and `namespace` is the host part of every `ui://` URI. The eighth app, `workflow_panel_app`, is not a default: `createWorkflowPanelApp({ workflows, namespace })` returns the panel, which shows a deployer's workflows as cards that launch `suggest_workflow`, and its app-only data tool `workflow_panel_app_data`, which answers a panel view that reads its workflows from the tool.
 
 Each app offers only the models it can serve, and a model it cannot serve is absent from the tool's `model` argument rather than failing at call time:
 
@@ -94,11 +94,11 @@ The tool's description names the models that take a `query`, so the model sends 
 
 ### What the apps do
 
-**Create** (`new_model_app({ model, mode: 'form' })`). Without `mode: 'form'` the tool refuses and points the model at `get_prompt_guide`, which offers the user an interactive form, a guided conversation or a quick one. An association pre-check comes next: when a required association is unresolved the tool answers an error and opens no form, so the model resolves it first. The form is then built from `bindAppForm(Form, Model)` and `generateAppFormSchema`, its defaults come from the prompt's `getDefaultFormState()` or the attributes' `default`s plus the model's `prefill`, and the association options are read through the `DataLayer`. A model nested under a parent shows a parent banner.
+**Create** (`new_model_app({ model, mode: 'form' })`). Without `mode: 'form'` the tool refuses and points the model at `get_prompt_guide`, which offers the user its creation mode options, a guided conversation or a quick one. An association pre-check comes next: when a required association is unresolved the tool answers an error and opens no form, so the model resolves it first. The form is then built from `bindAppForm(Form, Model)` and `generateAppFormSchema`, its defaults come from the prompt's `getDefaultFormState()` when a prompt class is given and otherwise from the attributes' `default`s, with the call's `prefill` laid over them, and the association options are read through the `DataLayer`. A model nested under a parent shows a parent banner.
 
 **Edit** (`edit_model_app({ model, record_id })`). The record is read through `dataLayer.find` and its fields become the defaults; a failed read fails the call, since a blank form would invite a save over values nobody saw. The same view renders in update mode.
 
-**Submit.** A form saves directly with `create_model` or `update_model`, and a refusal from the backend (HTTP 422) comes back through that call and renders next to the offending fields. When a tool-flow extension sets the registry's `formSubmitMode` to `'collect'` (the bundled `centerOfControlExtension` does), the form stages its data with `collect_form_data`, which answers a `formDataId`; the model passes it to `get_form_data`, which finds it only for the principal that collected it.
+**Submit.** A form saves directly with `create_model` or `update_model`, and a refusal from the backend (HTTP 422) comes back through that call and renders next to the offending fields. When a tool-flow extension sets the registry's `formSubmitMode` to `'collect'` (the bundled `centerOfControlExtension` does), the form stages its data with `collect_form_data`, which answers a `formDataId`; the model passes it to `get_form_data`, which finds it only for the principal that collected it; called without a `formDataId`, it lists the caller's collected forms.
 
 **Find** (`find_model_app({ model, query?, filters?, columns?, page? })`). The page of records, the model's filter definitions for the popover, and the active filters. Selecting rows and sending them stores a selection ([below](#selections)). Opening a row asks the conversation to show it with `show_model_app`, on a host that takes a message from the view.
 
@@ -156,7 +156,7 @@ export function buildAppRegistry(): AppRegistry {
 | --- | --- |
 | `modelClasses`, `namespace` | Required: the models every app serves, and the `ui://` host |
 | `formClasses` | Per-model `BaseAppForm` subclasses ([model form customization](./model-form.md)); a model without one gets a synthesized form |
-| `promptClasses` | Per-model prompt classes; a form reads one thing from a prompt, `getDefaultFormState()` |
+| `promptClasses` | Per-model prompt classes; the new form reads `getDefaultFormState()` from one, and the show view orders its fields by the prompt's `fieldGroups` |
 | `exclude` | App names to leave out, such as `'multi-pick-model-app'` |
 | `requiredScopes` | The OAuth scopes a token needs for each app, keyed by app name; a helper tool shared by several apps takes the union ([authorization](../07-auth-and-transport/oauth2-discovery.md)) |
 | `searchGroups` | The presentation half of each search group the picker offers (`label`, `description`, `typeField`, `models`); the searches themselves route through the `ToolRegistry`'s `searchGroups`, and the same object goes to both |
@@ -188,7 +188,7 @@ The model is the source of truth for structure, and the backend supplies only da
 | --- | --- |
 | Field kinds, labels, enum options, validations | `Model.attributes` |
 | Which fields render, and their grouping | `AppForm.fields`, `AppForm.fieldsets` |
-| Defaults | `Prompt.getDefaultFormState()`, then attribute `default`s |
+| Defaults | `Prompt.getDefaultFormState()` when a prompt class is given, otherwise attribute `default`s; then the call's `prefill` |
 | Associations | `Model.associations` |
 | Filters, text search, lookup | `extensions['search']` |
 
@@ -212,7 +212,7 @@ Association options are read when a form opens, through the caller's `DataLayer`
 | a `belongsTo` field | `select` | options read at open time |
 | a `hasMany` field | `multiselect` | a checkbox list, options read at open time |
 
-An association binding overrides the kind, `enumValues` widens any kind to a select, and both rules live in `resolveInputType`.
+An association binding overrides the kind, in `generateAppFormSchema`, and `enumValues` widens any kind to a select, in `resolveInputType`.
 
 ## What a result carries
 
@@ -240,7 +240,7 @@ return {
 ```
 
 - `withSummary` adds the `summary` property to an output schema.
-- A result carries only what its view shows: a find or selection record holds its `id` and the table's columns, an edit form's defaults hold the fields it renders, an ids-mode selection holds its count and not its ids, and a form reads at most 1,000 association options (200 for one field). A find result repeats its schema and filter definitions on every page.
+- A result carries only what its view shows: a find or selection record holds its `id` and the table's columns, an edit form's defaults hold the fields it renders, an ids-mode selection holds its count and not its ids, and a form reads at most 1,000 association options (200 for one field). A find result repeats its schema and filter definitions on every page, and the find view resends its query, filters, columns and page size with every page it asks for.
 - Every error path is an `isError` result, since the SDK answers a complete result that lacks the declared structured content with its own validation error. An unresolved required association in `new_model_app` is one.
 - A view reads `structuredContent` and falls back to the JSON in the first text block, through `readToolResult` in `shared/app-init.ts`; a view of your own does the same.
 - The reverse does not hold: a host's cached copy of an earlier view cannot read a changed payload, and shows "The tool returned a result this view cannot read" until the host fetches the view again. The views are served cacheable for five minutes.
@@ -256,7 +256,7 @@ The summary tells the model what the user is looking at:
 | `new_model_app`, `edit_model_app` | that the form is open and the user submits it there |
 | `workflow_panel_app` | the workflow count |
 
-State a count and what was shown, mention what the view lets the user do, and keep to one to three sentences. `formatAppSummary`, exported from `@mcp-rune/mcp-rune/apps` with `appResponseMeta` and `extractIds`, words it for the host.
+State a count and what was shown, mention what the view lets the user do, and keep to one to three sentences. `formatAppSummary`, exported from `@mcp-rune/mcp-rune/apps` with `appResponseMeta` and `extractIds`, words it for the host. Its `viewContext`, what the user can do in the view, is said as given when the host renders views, as a condition ("If the view was shown") when that is unknown, and not at all when the host renders none.
 
 ## Hosts with and without views
 
@@ -264,11 +264,13 @@ Not every host renders views. A host that does declares the Apps extension (`io.
 
 | `client.rendersViews` | Tools listed | What a result tells the model |
 | --- | --- | --- |
-| `true` | every app tool | the user can see the records, so do not repeat them; the payload is marked `transient` |
-| `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel) | present the records it carries; nothing is `transient` |
+| `true` | every app tool | the user can see the records, so do not repeat them; the payload of a record view is marked `transient` |
+| `false` | no tool whose visibility lacks `model`, and no app with `listedWithoutViews: false` (the pickers, the forms, the workflow panel, and `get_form_data`) | present the records it carries; nothing is `transient` |
 | absent | every app tool | the records may not have been shown: give the count and the ids |
 
 A host known not to render views is listed an app tool without its `outputSchema` and gets the payload as JSON text first in `content`, then the summary, since it has no view to hand `structuredContent` to and may not show it to the model. Its list results carry whole records unless `columns` were asked for.
+
+`transient` marks the record views only; the two forms answer without it.
 
 Only the list differs. A call to a tool a host was not listed is served whatever the request declares, since a host that renders views may leave the extension off a call it makes for a view; the scopes a caller holds still decide which tools exist for it.
 
@@ -281,7 +283,7 @@ An app of your own follows the same rule through its definition and its context:
 
 ### Tool hints
 
-Every app tool is listed with a `title` (default: its `name`) and the four hints of the specification. An app that changes nothing says `readOnlyHint: true`, so a host may offer it in a lower-risk permission tier, and a tool that stores, selects or collects says `readOnlyHint: false`. A hint left out is listed with the specification's default, `readOnlyHint: false` and `destructiveHint: true`, so a host never approves an unhinted app as a read.
+Every app tool is listed with a `title` (default: its `name`) and the hints of the specification. An app that changes nothing says `readOnlyHint: true`, so a host may offer it in a lower-risk permission tier, and a tool that stores, selects or collects says `readOnlyHint: false`. The registry always writes out `readOnlyHint` and, when the tool is not read-only, `destructiveHint`, each with the specification's default (`false` and `true`) where the app leaves it out, so a host never approves an unhinted app as a read. `idempotentHint` and `openWorldHint` are listed only when the app declares them.
 
 | Tools | Hints |
 | --- | --- |
@@ -290,14 +292,14 @@ Every app tool is listed with a `title` (default: its `name`) and the four hints
 | `add_to_selection` | writes, not destructive, not idempotent |
 | `remove_from_selection`, `clear_selection` | writes, destructive, idempotent |
 | `materialize_selection` | writes, destructive, idempotent, open-world |
-| `get_selection`, `get_form_data` | read-only, idempotent |
+| `get_selection`, `get_form_data`, `workflow_panel_app_data` | read-only, idempotent, closed-world |
 | `collect_form_data` | writes, not destructive, not idempotent |
 
 ## Selections
 
 A list view lets the user check records and send them to the server, and the model reads them back for a follow-up such as a bulk action. The selection lives on the server, behind a `selectionId` handle.
 
-- **The store.** One `SelectionStore` per process, held by the `AppRegistry` and partitioned by the caller's principal: in OAuth mode the principal the request authenticated as, and one partition in token mode and over stdio. A handle that another principal presents is not found. A selection expires 30 minutes after its last write, a principal holds at most 100, and one selection holds at most 10,000 ids; a larger set is selected as a filter. A selection's filters name at most 64 fields and take at most 16 KiB, a store keeps at most 10,000 principals, and a write past a bound is answered as an error result with `code: 'store_bound'` and nothing stored ([the apps record](../../adr/apps.md)). `SELECTION_TTL_MS`, `SELECTIONS_PER_PRINCIPAL`, `IDS_PER_SELECTION`, `FILTERS_PER_SELECTION`, `FILTER_BYTES_PER_SELECTION` and `PRINCIPALS_PER_STORE` are exported from `@mcp-rune/mcp-rune/apps`. To serve one client from several nodes, implement `SelectionStore` over shared storage with the same rules and pass it as `selectionStore`.
+- **The store.** One `SelectionStore` per process, held by the `AppRegistry` and partitioned by the caller's principal: in OAuth mode the principal the request authenticated as, and one partition in token mode and over stdio. A handle that another principal presents is not found. A selection expires 30 minutes after its last write. Two bounds evict: a principal holds at most 100 selections, and storing one more drops the oldest; a store keeps at most 10,000 principals, and a write for one more drops the partition of the principal written to least recently, whose callers then find their handles expired. Two bounds refuse: one selection holds at most 10,000 ids, so a larger set is selected as a filter, and a write past it is answered as an error result with no `code`; a selection's filters name at most 64 fields and take at most 16 KiB, and a write past either is answered as an error result with `code: 'store_bound'`, naming the bound, and nothing stored ([the apps record](../../adr/apps.md)). `SELECTION_TTL_MS`, `SELECTIONS_PER_PRINCIPAL`, `IDS_PER_SELECTION`, `FILTERS_PER_SELECTION`, `FILTER_BYTES_PER_SELECTION` and `PRINCIPALS_PER_STORE` are exported from `@mcp-rune/mcp-rune/apps`. To serve one client from several nodes, implement `SelectionStore` over shared storage with the same rules and pass it as `selectionStore`.
 - **The handle** is 128 random bits, base64url, minted by the server. The select tool answers the stored selection with its `selectionId`, and the view puts that result into the model's context when the host accepts it. A model with no handle calls `get_selection` without arguments to list the caller's live selections.
 - **Modes.** `ids` is what the user checks, and `filter` is what "Select all N results" stores: the filters, not the records. `materialize_selection` reads a filter-mode selection's records page by page and rewrites it, under the same handle, as ids-mode.
 - **Strategy.** A select tool takes an optional `selectionId` and `strategy: 'replace' | 'add'`. `replace` (default) overwrites the named selection; `add` unions with an ids-mode selection and is refused with `SelectionMergeError` when either side is filter-mode, so the find view hides Send (Add) once a selection is a filter.
@@ -308,11 +310,11 @@ Each view that selects has its own app-only tool: `select_find_records`, `select
 | --- | --- | --- |
 | `get_selection` | model | Reads the selection `selectionId` names, or lists the caller's live selections |
 | `add_to_selection` | model | Unions ids into an ids-mode selection, or starts one when `selectionId` is omitted |
-| `remove_from_selection` | model, app | Drops ids; removing the last id deletes the selection |
+| `remove_from_selection` | model, app | Drops ids; removing the last id deletes the selection, and a filter-mode selection is left as it was |
 | `clear_selection` | model, app | Deletes the named selection, or all of the caller's |
 | `materialize_selection` | model, app | Turns a filter-mode selection into ids-mode |
 
-A `selectionId` the caller does not hold, because it expired, was cleared or belongs to another principal, is answered as an error result saying it was not found. `show_model_app` and `view_selection_app` take a `selectionId` too.
+A `selectionId` the caller does not hold, because it expired, was cleared or belongs to another principal, is answered as an error result saying it was not found. `show_model_app` and `view_selection_app` take a `selectionId` too: `view_selection_app` answers a normal result whose view is `empty` and says the selection was not found, and `show_model_app` answers an error that also covers a filter-mode selection, since it shows records by id.
 
 ## Columns
 
@@ -355,7 +357,7 @@ An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.
 - **`listedWithoutViews`, `toolDescriptionWithoutViews`.** How the tool is listed to a host without views ([above](#hosts-with-and-without-views)).
 - **`annotations`, `title`.** The tool hints and the title in `tools/list` ([above](#tool-hints)).
 - **`searchGroups`.** The search groups the tool searches through `dataLayer.groupSearchNormalized`.
-- **`handleToolCall(args, context)`.** The handler.
+- **`handleToolCall(args, context)`.** The handler. An app that spreads a bundled definition and replaces the handler inherits its `outputSchema`, so the new handler returns that structured content or sets `outputSchema` to `undefined`; code that calls a bundled handler reads its `structuredContent`, since `content[0]` is the summary.
 
 `context` is an `AppToolContext`: `modelLayer`, `formSubmitMode`, `selectionStore`, `principal`, `rendersViews`, any `extraContext` a tool-flow extension adds (such as `formDataStore`), and, for `needsAuth` apps, `dataLayer` and `analysisLayer`. It never carries a raw API client.
 
@@ -374,6 +376,7 @@ A view's first paint is a skeleton, grey bars in a `role="status"` container, un
 ### Behaviors a deployer meets
 
 - **A list draws the answer to the request it made last.** The find view's pages, the selection view's refreshes and the pick view's searches share one request sequence; a slow earlier answer never replaces a later one, and a failed one leaves the list as it was and says why.
+- **Done is off while a required field is empty.** The form skips a field its `visibleWhen` hides, and checks again before it sends, since a field shown again without input can slip through.
 - **A form is used by keyboard and says where it was refused.** A refused field, before sending or by the server, is `aria-invalid`, described by its message, and takes the focus. Before anything is sent a form refuses only what the model declared of a number field: a value below `min` or above `max`, or text that is not a number. Done keeps the focus through a save.
 - **A direct save tells the model.** The form sends "Book created in the form (id 9)." through `sendMessage` when the host's capabilities include `message`, through a model-context update when they include only `updateModelContext`, and through a log otherwise.
 - **A form keeps what the user typed** when the host delivers the same call's result again; only the fields the user left alone take the new values.
@@ -383,7 +386,7 @@ A view's first paint is a skeleton, grey bars in a `role="status"` container, un
 
 ### The view policy
 
-A host enforces the content security policy a view's resource declares and blocks every origin it does not name; with no policy it allows no network request and no font. The bundled views load nothing and declare `ui: { prefersBorder: true }`, and a test fails a bundle whose markup or sources name an origin the policy does not cover. Apps that share a `resourceUri` share one view and one policy. `domain` is passed through as given, since each host sets its format. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
+A host enforces the content security policy a view's resource declares and blocks every origin it does not name; with no policy it allows no network request and no font. The policy has four fields: `csp`, with `connectDomains`, `resourceDomains`, `frameDomains` and `baseUriDomains`, each a list of origins that is empty when omitted; `permissions`, the browser permissions the view asks for (`camera`, `microphone`, `geolocation`, `clipboardWrite`); `prefersBorder`; and `domain`. The bundled views load nothing and declare `ui: { prefersBorder: true }`, and a test fails a bundle whose markup or sources name an origin the policy does not cover. Apps that share a `resourceUri` share one view and one policy: one of them may declare `ui` for the rest, and the view takes the policy of the first app that does. `AppRegistry.getViewPolicyConflicts()` lists each pair of apps on one view that declare different policies, which is what `createServer` refuses at start-up. `domain` is passed through as given, since each host sets its format. Fonts are inherited: `--font-sans` and `--font-mono` fall back to the platform's system stacks, and a host that passes its own wins.
 
 ### Theming
 
