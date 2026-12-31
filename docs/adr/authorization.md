@@ -58,7 +58,7 @@ On `/mcp` authentication introspects and attaches the principal, the limiter run
 
 ### An HTTP extension neither answers nor observes a request on an MCP path.
 
-`HttpServer` registers the MCP transport route, authentication and handler, before the extension routers, and it answers every request on an MCP path (`/mcp`, or under a path prefix `${prefix}/mcp` and the prefix itself) or passes an error on, so no extension route or middleware is reached by one; Express tries routes in registration order, and an extension registered first would answer in place of the `401` challenge and the refusal of an `access_token` query parameter. The extension routers sit after the built-in OAuth and status routers, which they cannot mask, and before the error handlers, which an error an extension route throws reaches. The order is stated in [HTTP extensions](../guides/10-extensions/extensions-http.md#mount-ordering-and-isolation-guarantees).
+`HttpServer` registers the MCP transport route, authentication and handler, before the extension routers, and it answers every request on an MCP path (`/mcp`, or under a path prefix `${prefix}/mcp` and the prefix itself) that the global middleware lets through, or passes an error on, so no extension route or middleware is reached by one; Express tries routes in registration order, and an extension registered first would answer in place of the `401` challenge and the refusal of an `access_token` query parameter. The order is stated in [HTTP extensions](../guides/10-extensions/extensions-http.md#mount-ordering-and-isolation-guarantees).
 
 ### Every request is authenticated, limited and judged on its own.
 

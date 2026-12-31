@@ -171,9 +171,10 @@ interface HttpServerConfig {
   /**
    * Opt-in HTTP-layer extensions. Keys are user-chosen identifiers (the same
    * key is logged on registration and surfaced in error messages). Extensions
-   * mount after built-in OAuth/status routers and before the MCP transport,
-   * so they cannot intercept `/mcp` or override `/.well-known/*` routes.
-   * See `docs/guides/extensions.md`.
+   * mount after the built-in OAuth and status routers and the MCP transport
+   * route, and before the error handlers, so they cannot override
+   * `/.well-known/*` routes, and an extension route or middleware on an MCP
+   * path is never reached. See `docs/guides/10-extensions/extensions-http.md`.
    */
   extensions?: HttpExtensionMap
   /**
@@ -568,10 +569,11 @@ export class HttpServer {
 
     // Opt-in HTTP extensions. Mounted after the built-in OAuth and status
     // routers, so they cannot mask a route those serve, and after the MCP
-    // transport route, which answers every request on an MCP path or passes
-    // an error on, so no extension route or middleware answers or observes
-    // one. Before the error handlers, so an error an extension route throws
-    // reaches them. See docs/guides/10-extensions/extensions-http.md.
+    // transport route, which answers every request on an MCP path that the
+    // global middleware lets through, or passes an error on, so no extension
+    // route or middleware answers or observes one. Before the error
+    // handlers, so an error an extension route throws reaches them unless the
+    // extension's own error middleware answers it first. See docs/guides/10-extensions/extensions-http.md.
     this._applyExtensions()
 
     this.app.use(authorizationServerUnavailableHandler)

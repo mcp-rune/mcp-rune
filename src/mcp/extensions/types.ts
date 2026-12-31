@@ -1,8 +1,8 @@
 /**
  * HttpExtension — opt-in HTTP-layer feature for mcp-rune.
  *
- * Extensions add routes and route-scoped middleware on top of the framework's
- * built-in OAuth, status, and MCP transport endpoints. They are intentionally
+ * Extensions add routes and route-scoped middleware beside the framework's
+ * built-in OAuth, status, and MCP transport endpoints, never in front of them. They are intentionally
  * scoped: they receive a fresh Express Router (mounted at the host's
  * `pathPrefix`) and a narrowed context object — not the raw Express `app`.
  * This prevents extensions from clobbering global error handlers, body
@@ -12,10 +12,11 @@
  * routers and the MCP transport route, and **before** the error handlers.
  * They cannot mask the framework's `/.well-known/*`, `/oauth/*` or status
  * routes. The transport route answers every request on an MCP path (`/mcp`,
- * or under a path prefix `${prefix}/mcp` and the prefix itself) or passes an
- * error on, so an extension route or middleware on such a path is never
- * reached. An error an extension route throws reaches the server's error
- * handler.
+ * or under a path prefix `${prefix}/mcp` and the prefix itself) that the
+ * global middleware lets through, or passes an error on, so an extension
+ * route or middleware on such a path is never reached. An error an extension
+ * route throws reaches the server's error handlers, unless the extension's
+ * own four-argument error middleware on its router answers it first.
  *
  * See `docs/guides/10-extensions/extensions-http.md` for the authoring guide.
  */
