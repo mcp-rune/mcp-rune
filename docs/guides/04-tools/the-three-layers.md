@@ -2,7 +2,7 @@
 
 Chapter 3 ended with a Prompt that knows how to read a Model. This chapter — the foundation for everything in Tools and Apps — answers the next question: _what does the code that actually runs see at runtime?_ The answer is **three peer interfaces**, injected per request, that every Tool and App receives and that the lint guard holds Prompts and `ApiExtension`s to as well.
 
-You will never write a tool that imports `resolveDerivedFields` or `extractEdgesFromRecord`: the eslint config forbids it. Importing `ApiClient` is kept out by review, as [the lint guard](#the-lint-guard) says. What you write instead is `this.dataLayer.find(...)`, `this.modelLayer('book').resolveDerivedFields(...)`, `this.analysisLayer('book').extractEdges(...)`. The three layers are how your tool reaches the rest of the framework.
+Inside the framework, the projection folders may not import `resolveDerivedFields` or `extractEdgesFromRecord`: its eslint config forbids it, and keeps `ApiClient` out by review, as [the lint guard](#the-lint-guard) says. That config is not published, and `@mcp-rune/mcp-rune/models` exports `resolveDerivedFields`, so in your own tool the layers are the way in by convention. What you write instead is `this.dataLayer.find(...)`, `this.modelLayer('book').resolveDerivedFields(...)`, `this.analysisLayer('book').extractEdges(...)`. The three layers are how your tool reaches the rest of the framework.
 
 ## The shape
 

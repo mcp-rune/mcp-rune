@@ -74,7 +74,7 @@ Inside `src/mcp/prompts/`:
 - **Declaration side**: `base-prompt.ts`, `prompt-definitions.ts`. A prompt class is purely descriptive — it declares `fieldGroups`, `sections`, a `promptContent` getter.
 - **Consumption side**: `prompt-content-builder.ts`, `association-transformers.ts`, `generators/`, `prompt-registry.ts`, `prompt-cache.ts`, `prompt-validator.ts`, `form-strategies/`. These are the runtime pieces that _consume_ a prompt class to validate input, cache derived schemas, and route through the right form strategy.
 
-When you author a `BookPrompt`, you write it in your server's `prompts/` folder (which is to your project what `src/mcp/prompts/` is to the framework). The framework's registry, cache, and form strategies read it. You never reach back into the consumption files from inside your prompt class — the dependency only flows one way, and `import-direction.spec.ts` fails a cycle between modules.
+When you author a `BookPrompt`, you write it in your server's `prompts/` folder (which is to your project what `src/mcp/prompts/` is to the framework). The framework's registry, cache, and form strategies read it. Your prompt class imports `BasePrompt` and calls `PromptContentBuilder`, both from `@mcp-rune/mcp-rune/prompts`, and reaches no other consumption file; the framework's own `import-direction.spec.ts` holds that no module of `src` imports upward or in a cycle.
 
 ## What the next chapter assumes
 

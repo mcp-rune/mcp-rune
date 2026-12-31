@@ -20,7 +20,7 @@ The Rails analogy: one declaration, one fan-out.
    │                  │             │   get_form_summary       │
    │                  │             │                          │
    │                  │             │ Prompt + form validation │
-   │                  │             │ Auto-generated docs      │
+   │                  │             │ The prompt guide         │
    └──────────────────┘             └──────────────────────────┘
 ```
 

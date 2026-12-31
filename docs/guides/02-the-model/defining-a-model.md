@@ -68,7 +68,7 @@ A `BaseModel` subclass communicates with the framework through four static field
 
 ### `description` (required in practice)
 
-A one-line human description. The framework surfaces it in `list_models`, in the prompt's section intro, in app headers, and in the auto-generated docs. Write it as if a human reading the tool list would see it — because that's exactly what an LLM sees.
+A one-line human description. The framework surfaces it in `list_models`, in the read-only refusals of `bulk_action_models` and the default `ModelService` adapter, and in the model context the domain tools read. Write it as if a human reading the tool list would see it — because that's exactly what an LLM sees.
 
 ### `api` (required)
 
@@ -288,7 +288,7 @@ The one-screen `Tag` declaration above gives the framework everything it needs t
 - **Six polymorphic CRUD tools** that include `Tag` automatically: `list_models`, `find_records`, `create_model`, `update_model`, `delete_model`, `bulk_action_models`.
 - **Three form-strategy tools** wired to `Tag` validation: `get_prompt_guide`, `validate_form`, `get_form_summary`.
 - **Two optional search tools** (`search_records`, `get_filters_guide`) when the `search` ApiExtension is registered.
-- **Default MCP apps** that serve `Tag`: `find_model_app`, `show_model_app`, `new_model_app`, `edit_model_app` and `view_selection_app`. The two pickers, `pick_model_app` and `multi_pick_model_app`, offer a model only once it declares a `lookup` in its search configuration, which `Tag` does not.
+- **Default MCP apps** that serve `Tag`: `find_model_app`, `show_model_app`, `new_model_app`, `edit_model_app` and `view_selection_app`. The two pickers, `pick_model_app` and `multi_pick_model_app`, offer only the models [their conditions](../05-apps/mcp-apps-arch.md#the-default-apps) admit, which `Tag` does not meet.
 - A **prompt guide** rendered by `get_prompt_guide({ guide_name: 'tag' })` with the required/optional fields, enum values, and examples baked in.
 - **Validation** that rejects an unknown `color` value or a missing `name` before any backend call.
 

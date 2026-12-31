@@ -99,7 +99,7 @@ Call `validate_form` with `{ "model": "book", "fields": { "name": "Dune" } }`. T
 }
 ```
 
-**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The association supplies the field a picker would fill; `pick_model_app({ model: 'author' })` offers `author` once `Author` declares a `lookup`, which this tutorial's models do not. See [MCP apps](../05-apps/mcp-apps-arch.md).
+**Observe:** you didn't declare `author_id` as an attribute, and you didn't write a validator for it. One `belongsTo` line synthesised the FK and the required-field check at validate-form time — listed in the [derivation overview](./derivation-overview.md) under "Foreign-key columns". The association supplies the field a picker would fill; `pick_model_app({ model: 'author' })` is offered only for a model the picker offers, which this tutorial's models are not; [the default apps](../05-apps/mcp-apps-arch.md#the-default-apps) states the condition.
 
 ## The two shapes
 
@@ -174,11 +174,11 @@ export class Book extends BaseModel {
 A single `belongsTo` declaration causes the framework to:
 
 1. **Synthesize the FK attribute** — `project_id` shows up in `find_records({ model: 'task', filters: { project_id: 7 } })` and in the form payload. You don't list it under `attributes:`.
-2. **Supply the field a picker fills** — `project_id` in `new_model_app` / `edit_model_app` is the field `pick_model_app({ model: 'project' })` fills, once `Project` declares a `lookup` in its search configuration; the picker offers only models that have one.
+2. **Supply the field a picker fills** — `project_id` in `new_model_app` / `edit_model_app` is the field `pick_model_app({ model: 'project' })` fills, for a model [the picker offers](../05-apps/mcp-apps-arch.md#the-default-apps).
 3. **Validate the requirement** — `validate_form` treats the synthesized `project_id` as a first-class field: required when the association says so, checked for a well-formed value. Whether the ID points at a real `Project` is the backend's concern at write time.
-4. **Drive prompt content** — `get_prompt_guide({ guide_name: 'task' })` lists `project_id` among the fields; a prompt that declares `transformers` adds the instructions for the picker that fills it.
+4. **Drive prompt content** — `get_prompt_guide({ guide_name: 'task' })` lists `project_id` among the fields; a prompt that declares the static `associationTransformers` adds the instructions for the picker that fills it, in the section that holds the field.
 
-`hasMany` is symmetric: `tag_ids` is an array attribute, `multi_pick_model_app({ model: 'tag' })` fills it once `Tag` declares lookup fields, and `validate_form` applies the same required and shape checks to the array.
+`hasMany` is symmetric: `tag_ids` is an array attribute, `multi_pick_model_app({ model: 'tag' })` fills it for a model [the multi-picker offers](../05-apps/mcp-apps-arch.md#the-default-apps), and `validate_form` applies the same required and shape checks to the array.
 
 ## When to declare it on each side
 

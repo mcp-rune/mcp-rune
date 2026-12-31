@@ -162,7 +162,7 @@ There is no `required: false`; absence of the field is the default.
 
 Supplied at form-fill time when the field is missing. Two important properties:
 
-- The default is applied when a form is filled: `validate_form` substitutes it and reports it under `computed`, and a form opens with it. `create_model` and `update_model` apply no defaults, so a payload sent to them without the field reaches the backend without it.
+- The default is applied when a form is filled: `validate_form` substitutes it and reports it under `computed` when the model's prompt declares `static formStrategy = 'hybrid'` or `'stateful'`, and a form opens with it. `create_model` and `update_model` apply no defaults, so a payload sent to them without the field reaches the backend without it.
 - The value is read from the static `AttributeDefinition`; it's not a function call, so dynamic defaults (like "today's date") are not supported here. Override `getDefaultFormState()` on your Prompt class if you need a runtime value.
 
 ```ts file=examples/validation-and-defaults-03.ts
@@ -306,15 +306,15 @@ caller payload
                      │  (fail → structured error, no backend call)
                      ▼
 ┌────────────────────────────────────────────┐
-│ 2. create_model → DataLayer — backend      │  Required fields, then the backend's own (referential
-└────────────────────────────────────────────┘  integrity, DB constraints, etc.)
+│ 2. create_model / update_model — the write │  Write refusal, read-only model, required
+└────────────────────────────────────────────┘  fields (create); then the backend's own checks
 ```
 
-`validate_form` runs only pass 1 — it's the cheap, no-side-effect call the LLM uses to check work-in-progress. `create_model` checks only that the required fields are present, through the default `ModelService` adapter; `update_model` checks nothing before the backend, so the kind and `validation:` checks fire only when the LLM calls `validate_form` first. Note that the FK fields synthesized from associations are validated as ordinary fields (present, well-formed); whether an ID resolves to a real record is the backend's check in pass 2.
+`validate_form` runs only pass 1 — it's the cheap, no-side-effect call the LLM uses to check work-in-progress, and it runs the kind and `validation:` checks and substitutes defaults only when the model's prompt declares `static formStrategy = 'hybrid'` or `'stateful'`. Under the default, `'stateless'`, it answers an error saying the strategy does not support `validateFields`, and for a model with no prompt it answers `Unknown model`. `create_model` and `update_model` check, in this order, that no supplied attribute is one a write must not carry (a `url` attribute whose scheme is not http, https or mailto), then the default `ModelService` adapter refuses a write to a read-only model and, on create, a payload that lacks a required field. The kind and `validation:` checks and the defaults run only in `validate_form`. Note that the FK fields synthesized from associations are validated as ordinary fields (present, well-formed); whether an ID resolves to a real record is the backend's check in pass 2.
 
 ## Defaults vs prompt defaults — don't confuse them
 
-The `default:` on a model attribute is a **payload default** — the value `validate_form` substitutes when the field is missing from the payload. It's a static value, declared on the model.
+The `default:` on a model attribute is a **payload default** — the value `validate_form` substitutes, under the strategies above, when the field is missing from the payload. It's a static value, declared on the model.
 
 A prompt can also declare **prompt-time defaults** that pre-fill form fields before the user (or LLM) sees them. Those live on the `Prompt` class, not the `Model`, and they can be dynamic functions of the current request. See [Prompt Creation](../03-the-prompt/prompt-creation.md) for that mechanism.
 
