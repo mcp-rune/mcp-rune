@@ -512,3 +512,37 @@ test('a rating is read as the stars it shows', async () => {
   })
   expect(await screen.findByRole('img', { name: '4 of 5' })).toBeTruthy()
 })
+
+test("a selection sent while a load error arrives leaves the view's controls disabled", async () => {
+  const host = heldHost()
+  const { view, screen } = await render('find-model-app', FIND, host.callTool)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+  fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+  await waitFor(() => expect(host.calls).toHaveLength(1))
+
+  // The list fails while the selection is in flight, and then the selection is stored.
+  await view.sendToolResult(failure('The list could not be read'))
+  await screen.findByRole('alert')
+  host.calls[0]!.answer(
+    jsonResult({ selection: { selectionId: 'sel-1', model: 'book', mode: 'ids', total: 1 } })
+  )
+  await settle()
+
+  const controls = [
+    'btn-filters',
+    'btn-send-replace',
+    'btn-send-add',
+    'btn-add-filter',
+    'btn-clear-filters',
+    'btn-apply-filters'
+  ].map((id) => [id, (view.document.getElementById(id) as HTMLButtonElement).disabled])
+  expect(Object.fromEntries(controls)).toEqual({
+    'btn-filters': true,
+    'btn-send-replace': true,
+    'btn-send-add': true,
+    'btn-add-filter': true,
+    'btn-clear-filters': true,
+    'btn-apply-filters': true
+  })
+  expect(screen.getByRole('alert').textContent).toBe('The list could not be read')
+})

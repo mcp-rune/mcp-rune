@@ -93,6 +93,24 @@ export function initApp(
   // A live region is announced only when it is in the page before its text
   // changes: the status bar is one from the start, empty and taking no room.
   document.getElementById('status-bar')?.setAttribute('role', 'status')
+  markServerAnswers(app)
+}
+
+/** The results the view's own calls to server tools answered, as opposed to the results the host delivers. */
+const serverAnswers = new WeakSet<object>()
+
+/**
+ * Remember each result a call to a server tool answers, so `readToolResult`
+ * tells it from the view's own tool result: only the latter brings back
+ * what a load error disabled.
+ */
+function markServerAnswers(app: App): void {
+  const call = app.callServerTool.bind(app)
+  app.callServerTool = (async (...args: Parameters<App['callServerTool']>) => {
+    const result = await call(...args)
+    if (typeof result === 'object' && result !== null) serverAnswers.add(result)
+    return result
+  }) as App['callServerTool']
 }
 
 /**
@@ -213,7 +231,26 @@ function disableActions(): void {
   }
 }
 
-/** Enable again what `disableActions` disabled: a readable result has come to act on. */
+/**
+ * Whether a load error stands: the controls it disabled are still disabled,
+ * waiting for the view's own readable result. A send that ends meanwhile
+ * leaves them so, and does not replace the error with its own news.
+ */
+export function loadErrorStands(doc: Document = document): boolean {
+  return doc.querySelector(`[${DISABLED_BY_LOAD}]`) !== null
+}
+
+/**
+ * Keep `control` disabled while a load error stands, as if the error had
+ * disabled it: for a control a call in flight disabled when the error came,
+ * which the view's own next readable result then enables with the rest.
+ */
+export function keepDisabledUntilLoaded(control: HTMLButtonElement): void {
+  control.disabled = true
+  control.setAttribute(DISABLED_BY_LOAD, '')
+}
+
+/** Enable again what `disableActions` disabled: the view's own readable result has come to act on. */
 function enableActions(doc: Document): void {
   for (const element of doc.querySelectorAll<HTMLElement>(`[${DISABLED_BY_LOAD}]`)) {
     element.removeAttribute(DISABLED_BY_LOAD)
@@ -245,7 +282,10 @@ export type ToolRead<T> =
  * for a view that answers one failure differently from the others, and
  * `failed: true`, which a result that only carries nothing readable lacks. A
  * readable result clears an error the status bar still shows from an earlier
- * one, and enables again the controls that error disabled.
+ * one. The view's own tool result, the one the host delivers, also enables
+ * again the controls a load error disabled; a server tool's answer (one a
+ * call through `app.callServerTool` returned, as `initApp` marks them)
+ * neither enables them nor clears the load error's alert.
  *
  * `T` is the payload the view expects of the tool it renders, from
  * `app-payloads.ts`. It is the view's claim, not a check: a result may come
@@ -257,8 +297,11 @@ export function readToolResult<T extends object = Record<string, unknown>>(
   statusBar: HTMLElement
 ): ToolRead<T> {
   const { data, error, code, failed } = parseToolResult(result)
-  if (!error && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
-  if (!error) enableActions(statusBar.ownerDocument)
+  const doc = statusBar.ownerDocument
+  const own = !(result && serverAnswers.has(result))
+  const clears = own || !loadErrorStands(doc)
+  if (!error && clears && statusBar.getAttribute('role') === 'alert') clearStatus(statusBar)
+  if (!error && own) enableActions(doc)
   return { data, error, ...(code && { code }), ...(failed && { failed }) } as ToolRead<T>
 }
 
