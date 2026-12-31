@@ -27,4 +27,4 @@ TypeScript 6 (strict) · Node.js ≥ 24 (ESM) · [MCP TypeScript SDK 2.x](https:
 
 - **Discussions** — [github.com/mcp-rune/mcp-rune/discussions](https://github.com/mcp-rune/mcp-rune/discussions)
 - **Issues** — [github.com/mcp-rune/mcp-rune/issues](https://github.com/mcp-rune/mcp-rune/issues)
-- **Contributing** — see [CONTRIBUTING.md](../../../CONTRIBUTING.md) and [DEVELOPMENT.md](../../../DEVELOPMENT.md)
+- **Contributing** — see [CONTRIBUTING.md](../../../CONTRIBUTING.md)
