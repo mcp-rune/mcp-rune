@@ -586,3 +586,265 @@ test('a record whose id is not a plain identifier is never sent as the user', as
     `Show the Book with id ${id}: call show_model_app with model "book" and ids [${id}].`
   expect(view.messages).toEqual(accepted.map((id) => message(JSON.stringify(String(id)))))
 })
+
+// ─── Loaded, or a load error stands ─────────────────────────────────────────
+
+const LOAD_ERROR = 'The list could not be read'
+/** What the status bar shows as an alert, or null when it shows none. */
+const alertText = (view: MountedView) =>
+  view.document.querySelector('[role="alert"]')?.textContent || null
+/** The controls a load error disabled that are disabled still. */
+const loadDisabled = (view: MountedView) =>
+  view.document.querySelectorAll('[data-mr-load-disabled]').length
+const PICK = {
+  model: 'book',
+  searchFields: ['title'],
+  results: [{ id: 1, display: 'Dune' }],
+  limit: 5
+}
+const SUMMARY = {
+  view: 'summary',
+  selections: [{ selectionId: 's1', model: 'book', mode: 'ids', total: 1, createdAt: 0 }]
+}
+const SELECTION_IDS = {
+  view: 'ids',
+  selectionId: 's1',
+  model: 'book',
+  schema: SCHEMA,
+  records: books('Dune'),
+  total: 1
+}
+const WORKFLOWS = {
+  workflows: [
+    {
+      name: 'reading_review',
+      title: 'Reading review',
+      description: 'Review the books read this month',
+      tags: ['analysis']
+    }
+  ]
+}
+const SELECTED = jsonResult({
+  selection: { selectionId: 'sel-1', model: 'book', mode: 'ids', total: 1 }
+})
+
+describe('a page fetched while a load error arrives leaves the view working: its controls live and no alert', () => {
+  test('in the find view', async () => {
+    const host = heldHost()
+    const { view, screen } = await render('find-model-app', FIND, host.callTool)
+    await screen.findByRole('cell', { name: 'Dune' })
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    await waitFor(() => expect(host.calls).toHaveLength(1))
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await screen.findByRole('alert')
+
+    host.calls[0]!.answer(
+      jsonResult({
+        ...FIND,
+        records: books('Solaris'),
+        pagination: { ...FIND.pagination, page: 2 }
+      })
+    )
+    await screen.findByRole('cell', { name: 'Solaris' })
+    await settle()
+    expect(alertText(view)).toBeNull()
+    expect(loadDisabled(view)).toBe(0)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Books')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Solaris' }))
+    const live = [/Filters/, /Next/, /Replace/, /^Add$/].map(
+      (name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
+    )
+    expect(live).toEqual([false, false, false, false])
+  })
+
+  test("in the pick view's search", async () => {
+    const host = heldHost()
+    const { view, screen } = await render('pick-model-app', PICK, host.callTool)
+    await screen.findByRole('checkbox', { name: 'Select Dune' })
+    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'hyp' } })
+    await waitFor(() => expect(host.calls).toHaveLength(1))
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await screen.findByRole('alert')
+
+    host.calls[0]!.answer(jsonResult({ results: [{ id: 2, display: 'Hyperion' }] }))
+    await screen.findByRole('checkbox', { name: 'Select Hyperion' })
+    await settle()
+    expect(alertText(view)).toBeNull()
+    expect(loadDisabled(view)).toBe(0)
+    expect((screen.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
+  })
+
+  test("in the selection view's refresh", async () => {
+    const host = heldHost()
+    const { view, screen } = await render('view-selection-app', SUMMARY, host.callTool)
+    fireEvent.click(await screen.findByRole('button', { name: /Open/ }))
+    await waitFor(() => expect(host.calls).toHaveLength(1))
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await screen.findByRole('alert')
+
+    host.calls[0]!.answer(jsonResult(SELECTION_IDS))
+    await screen.findByRole('button', { name: 'Remove Dune' })
+    await settle()
+    expect(alertText(view)).toBeNull()
+    expect(loadDisabled(view)).toBe(0)
+    expect(
+      (screen.getByRole('button', { name: 'Clear selection' }) as HTMLButtonElement).disabled
+    ).toBe(false)
+  })
+
+  test("in the workflow panel's refresh", async () => {
+    // A result without the workflows, from an older server: the panel reads them from its data tool.
+    const host = heldHost()
+    const { view, screen } = await render('workflow-panel-app', {}, host.callTool)
+    await waitFor(() => expect(host.calls).toHaveLength(1))
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await screen.findByRole('alert')
+
+    host.calls[0]!.answer(jsonResult(WORKFLOWS))
+    const card = await screen.findByRole('button', { name: /Reading review/ })
+    await settle()
+    expect(alertText(view)).toBeNull()
+    expect(loadDisabled(view)).toBe(0)
+    expect((card as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+test('a helper that fails while a load error stands leaves the load error shown', async () => {
+  const host = heldHost()
+  const { view, screen } = await render('find-model-app', FIND, host.callTool)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+  fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+  await waitFor(() => expect(host.calls).toHaveLength(1))
+  await view.sendToolResult(failure(LOAD_ERROR))
+  await screen.findByRole('alert')
+
+  host.calls[0]!.answer(failure('The selection could not be stored'))
+  await settle()
+  // The load error stays the alert's first line; the helper's failure is the line under it.
+  const lines = [...view.document.querySelectorAll('[role="alert"] > *')].map((l) => l.textContent)
+  expect(lines).toEqual([LOAD_ERROR, 'The selection could not be stored'])
+  expect((screen.getByRole('button', { name: /Filters/ }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+/**
+ * What each list and picker view does to start a fetch of its own tool, and
+ * a send to a helper tool, with what each answers when it succeeds. A view
+ * with neither has only the orderings of the host's results.
+ */
+const VIEWS: Array<{
+  app: string
+  payload: object
+  hostCapabilities?: MountOptions['hostCapabilities']
+  fetch?: (view: MountedView) => Promise<CallToolResult>
+  send?: (view: MountedView) => Promise<CallToolResult>
+}> = [
+  {
+    app: 'find-model-app',
+    payload: FIND,
+    fetch: async (view) => {
+      fireEvent.click(await within(view.document.body).findByRole('button', { name: /Next/ }))
+      return jsonResult({ ...FIND, pagination: { ...FIND.pagination, page: 2 } })
+    },
+    send: async (view) => {
+      const screen = within(view.document.body)
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+      fireEvent.click(screen.getByRole('button', { name: /Replace/ }))
+      return SELECTED
+    }
+  },
+  {
+    app: 'show-model-app',
+    payload: {
+      schema: { model: 'book', title: 'Book', fields: [{ name: 'title', label: 'Title' }] },
+      records: [{ id: '1', data: { id: '1', title: 'Dune' } }]
+    }
+  },
+  {
+    app: 'pick-model-app',
+    payload: PICK,
+    fetch: async (view) => {
+      const screen = within(view.document.body)
+      await screen.findByRole('checkbox', { name: 'Select Dune' })
+      fireEvent.input(screen.getByRole('textbox'), { target: { value: 'hyp' } })
+      return jsonResult({ results: [{ id: 2, display: 'Hyperion' }] })
+    },
+    send: async (view) => {
+      const screen = within(view.document.body)
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+      fireEvent.click(screen.getByRole('button', { name: /Send selection/ }))
+      return SELECTED
+    }
+  },
+  {
+    app: 'multi-pick-model-app',
+    payload: { model: 'book', records: [{ id: '1', display: 'Dune' }], total: 1 },
+    send: async (view) => {
+      const screen = within(view.document.body)
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Dune' }))
+      fireEvent.click(screen.getByRole('button', { name: /Send selection/ }))
+      return SELECTED
+    }
+  },
+  {
+    app: 'view-selection-app',
+    payload: SUMMARY,
+    fetch: async (view) => {
+      fireEvent.click(await within(view.document.body).findByRole('button', { name: /Open/ }))
+      return jsonResult(SELECTION_IDS)
+    }
+  },
+  {
+    app: 'workflow-panel-app',
+    payload: WORKFLOWS,
+    hostCapabilities: { serverTools: {}, updateModelContext: { text: {} }, message: { text: {} } },
+    send: async (view) => {
+      fireEvent.click(
+        await within(view.document.body).findByRole('button', { name: /Reading review/ })
+      )
+      return jsonResult({ instructions: 'Review the books read this month' })
+    }
+  }
+]
+
+type Ordering = 'error, then a host result' | 'fetch' | 'send answered' | 'send refused'
+const ORDERINGS: Ordering[] = [
+  'error, then a host result',
+  'fetch',
+  'send answered',
+  'send refused'
+]
+const CASES = VIEWS.flatMap((driver) =>
+  ORDERINGS.filter(
+    (ordering) =>
+      ordering === 'error, then a host result' ||
+      (ordering === 'fetch' ? driver.fetch : driver.send) !== undefined
+  ).map((ordering) => [driver.app, ordering, driver] as const)
+)
+
+test.each(CASES)(
+  '%s, %s: an alert is shown or every load-disabled control is live',
+  async (_app, ordering, driver) => {
+    const host = heldHost()
+    const options = driver.hostCapabilities ? { hostCapabilities: driver.hostCapabilities } : {}
+    const { view } = await render(driver.app, driver.payload, host.callTool, options)
+    await settle()
+
+    if (ordering === 'error, then a host result') {
+      await view.sendToolResult(failure(LOAD_ERROR))
+      await view.sendToolResult(jsonResult(driver.payload))
+    } else {
+      const start = ordering === 'fetch' ? driver.fetch! : driver.send!
+      const answer = await start(view)
+      await waitFor(() => expect(host.calls).toHaveLength(1))
+      await view.sendToolResult(failure(LOAD_ERROR))
+      await settle()
+      host.calls[0]!.answer(ordering === 'send refused' ? failure('Refused') : answer)
+    }
+    await settle()
+
+    expect({ alert: alertText(view) !== null, loadDisabled: loadDisabled(view) }).toSatisfy(
+      ({ alert, loadDisabled }: { alert: boolean; loadDisabled: number }) =>
+        alert || loadDisabled === 0
+    )
+  }
+)

@@ -125,9 +125,6 @@ async function sendSelection(
   // it, or a second send would store a second selection.
   handResultToModel(app, stored.result)
 
-  // The selection is stored, but the list it was made from is gone: the load error's alert stays.
-  if (loadErrorStands()) return stored.data.selection ?? null
-
   const total = args.total
   const modelLabel = args.model ? humanize(args.model) : 'record'
   const pluralLabel = total !== 1 ? pluralize(modelLabel) : modelLabel

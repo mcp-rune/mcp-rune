@@ -13,6 +13,7 @@ import type { WorkflowCardPayload, WorkflowPanelPayload } from '#src/mcp/apps/ap
 import {
   clearStatus,
   connectApp,
+  contentDrawn,
   initApp,
   readToolResult,
   showLoadError,
@@ -42,7 +43,10 @@ const countEl = byId('wf-count')
 app.addEventListener('toolinput', () => {})
 app.addEventListener('toolresult', (result) => {
   const { data, error, failed } = readToolResult<WorkflowPanelPayload>(result, statusBar)
-  if (Array.isArray(data?.workflows)) renderWorkflows(data.workflows)
+  if (Array.isArray(data?.workflows)) {
+    renderWorkflows(data.workflows)
+    contentDrawn(statusBar)
+  }
   // A failed call is shown; only a result from a server too old to carry the workflows asks for them.
   else if (failed) showLoadError(statusBar, error, { container: panel })
   else void loadFromDataTool()
@@ -65,6 +69,7 @@ async function loadFromDataTool(): Promise<void> {
       showLoadError(statusBar, error || 'The panel received no workflows', { container: panel })
     } else {
       renderWorkflows(data.workflows)
+      contentDrawn(statusBar)
     }
   } catch (err) {
     showLoadError(statusBar, 'Failed to load workflows: ' + (err as Error).message, {

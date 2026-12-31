@@ -11,6 +11,7 @@ import {
   announce,
   clearStatus,
   connectApp,
+  contentDrawn,
   initApp,
   readToolResult,
   showLoadError,
@@ -75,6 +76,7 @@ app.addEventListener('toolresult', (result) => {
     renderHeader(`Search ${groupLabel || humanize(groupName)}`, 'Search across all entity types')
     fillSearchInput(data.query)
     renderResults(currentResults)
+    contentDrawn(statusBar)
     return
   }
 
@@ -94,6 +96,7 @@ app.addEventListener('toolresult', (result) => {
     )
     fillSearchInput(data.query)
     renderResults(currentResults)
+    contentDrawn(statusBar)
     return
   }
 
@@ -233,6 +236,7 @@ async function doSearch(query: string): Promise<void> {
 
     currentResults = data.results || []
     renderResults(currentResults)
+    contentDrawn(statusBar)
     announce(`${currentResults.length} ${currentResults.length === 1 ? 'result' : 'results'} found`)
   } catch (err) {
     if (isLatest()) showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')

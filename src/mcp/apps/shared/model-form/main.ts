@@ -19,6 +19,7 @@ import type {
 import {
   clearStatus,
   connectApp,
+  contentDrawn,
   handResultToModel,
   initApp,
   parseToolError,
@@ -85,6 +86,7 @@ export async function initModelFormApp(): Promise<void> {
       hiddenValues = data.hiddenValues || {}
       parentContext = data.parentContext || null
       renderForm(data.schema)
+      contentDrawn(statusBar)
       if (formMode === 'update') {
         const unset = Object.fromEntries(data.schema.fields.map((f) => [f.name, null]))
         prefillForm({ ...unset, ...data.defaults })
