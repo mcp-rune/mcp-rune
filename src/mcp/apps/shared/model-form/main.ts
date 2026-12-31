@@ -27,7 +27,8 @@ import {
   parseToolError,
   readToolResult,
   showLoadError,
-  showStatus
+  showStatus,
+  type StatusType
 } from '../app-init.js'
 import { createApp } from '../apps-client.js'
 import { byId, humanize, required } from '../helpers.js'
@@ -45,6 +46,26 @@ type HostAnswer = { isError?: boolean | undefined; [key: string]: unknown }
 
 /** What the status bar adds to a save when nothing reached the model. */
 const NOT_TOLD = 'but the host did not take the message, so the assistant was not told'
+
+/**
+ * The host's id of the tool call a form is drawn for (`toolInfo.id`), or
+ * null for every call of a host that gives none, which is taken to draw one.
+ */
+type CallKey = string | null
+
+/**
+ * What a call's form has saved, kept for the view's life and applied by
+ * every draw of that call's form, whatever came in between: a load error,
+ * the same result again, or another call's form.
+ */
+interface SavedByForm {
+  /** A create succeeded: the record exists, and Done stays off. */
+  created: boolean
+  /** The values the form sent, shown over the result's and an edit's baseline. */
+  values: FieldValues
+  /** What the last save said, said again when the form is drawn. */
+  said?: { message: string; type: StatusType }
+}
 
 /** A control a field's value is read from and written to. */
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -66,17 +87,10 @@ export async function initModelFormApp(): Promise<void> {
   let parentContext: ParentContextPayload | null = null // when nested
   let baseline: FieldValues | null = null // the stored record an edit diffs against, as field values
   let submitting = false // a submit call is in flight
-  let created = false // a create succeeded: the record exists, Done stays off
-  // The host's id of the tool call the form was drawn for (`toolInfo.id`),
-  // null when the host gives none; undefined until the form is drawn.
-  let drawnFor: string | null | undefined
-  // The call of the form drawn last, kept through a load error: a form drawn
-  // for another call is another record's, and what this one said is not its.
-  let formCall: string | null | undefined
-  // A save's "the assistant was not told", raised while a load error stood:
-  // an error, which the status bar does not keep for the draw, so the form
-  // says it again when it draws the same call's form.
-  let untold: string | null = null
+  // The call the form is drawn for; undefined until the form is drawn, and
+  // again once a load error takes it away.
+  let drawnFor: CallKey | undefined
+  const saved = new Map<CallKey, SavedByForm>() // what each call's form saved
   const edited = new Set<string>() // the fields the user changed since the form was drawn
   const searchables = new Map<string, Combobox>() // the searchable selects, by field
   let visibilityRules: Array<() => void> = [] // re-evaluates each field's visibleWhen
@@ -126,17 +140,15 @@ export async function initModelFormApp(): Promise<void> {
       parentContext = data.parentContext || null
       drawnFor = call
       edited.clear()
-      const another = formCall !== undefined && call !== formCall
-      formCall = call
-      if (another) created = false
       const { schema } = data
       drawContent(statusBar, () => renderForm(schema))
-      // A save answered while a load error stood is said again once its form
-      // is drawn: a success by the status bar, "not told" here. Neither is
-      // true of another call's form.
-      if (another) clearStatus(statusBar)
-      else if (untold) showStatus(statusBar, untold, 'error')
-      untold = null
+      // The status bar says what this call's form last saved, or nothing:
+      // never what another call's form said, whenever it was said.
+      // The status bar may already say it, kept by `drawContent`: once is enough.
+      const said = saved.get(call)?.said
+      if (!said) clearStatus(statusBar)
+      else if (statusBar.textContent !== said.message)
+        showStatus(statusBar, said.message, said.type)
     }
     if (data.schema) {
       if (formMode === 'update') {
@@ -148,12 +160,19 @@ export async function initModelFormApp(): Promise<void> {
     } else {
       prefillForm(data.defaults || data)
     }
+    // What the form saved for its call is shown over what the result carries.
+    if (drawnFor !== undefined) prefillForm(saved.get(drawnFor)?.values)
     updateSubmitGate()
     // An edit diffs against the stored record: a field the user changed keeps
     // the stored value it was changed from.
     const kept = Object.fromEntries([...edited].map((name) => [name, before?.[name] ?? null]))
     baseline = formMode === 'update' ? { ...readFields(), ...kept } : null
   })
+
+  /** Whether the form drawn is for a call whose record its form created. */
+  function createdHere(): boolean {
+    return drawnFor !== undefined && saved.get(drawnFor)?.created === true
+  }
 
   /** The host's id of the tool call this view renders, or null when it gives none. */
   function toolCallId(): string | null {
@@ -619,7 +638,7 @@ export async function initModelFormApp(): Promise<void> {
       keepDisabledUntilLoaded(btn)
       return
     }
-    if (submitting || created) {
+    if (submitting || createdHere()) {
       btn.setAttribute('aria-disabled', 'true')
       btn.disabled = false
       return
@@ -984,7 +1003,7 @@ export async function initModelFormApp(): Promise<void> {
   // ─── Button Handlers ─────────────────────────────────────────────────────
 
   byId('btn-done').addEventListener('click', async () => {
-    if (submitting || created || loadErrorStands()) return
+    if (submitting || createdHere() || loadErrorStands()) return
     submitting = true
     updateSubmitGate()
     try {
@@ -1059,6 +1078,11 @@ export async function initModelFormApp(): Promise<void> {
     }
 
     // Standard flow: form submission calls create_model / update_model directly.
+    // What it saves is written for the call the form is drawn for now, even
+    // if a load error takes the form away before the answer.
+    const key: CallKey = drawnFor ?? null
+    const record = saved.get(key) ?? { created: false, values: {} }
+    delete record.said // a save that is refused says nothing on a later draw
     const isUpdate = formMode === 'update'
     const toolName = isUpdate ? 'update_model' : 'create_model'
     const verbing = isUpdate ? 'Updating' : 'Creating'
@@ -1084,17 +1108,25 @@ export async function initModelFormApp(): Promise<void> {
         return
       }
 
-      // update_model's result carries no record, only its id.
-      if (isUpdate) baseline = { ...baseline, ...fields }
-      else created = true
+      // What was sent is saved: the form shows it and an edit diffs against it
+      // (update_model's result carries no record, only its id), and no field
+      // is edited any more. A form drawn again reads all of it from `saved`.
       const summary = isUpdate ? `${label} updated` : `${label} created`
+      record.values = { ...record.values, ...fields }
+      record.created ||= !isUpdate
+      record.said = { message: summary, type: 'success' }
+      saved.set(key, record)
+      if (drawnFor === key) {
+        if (isUpdate) baseline = { ...baseline, ...fields }
+        edited.clear()
+      }
       showStatus(statusBar, summary, 'success')
       const id = isUpdate ? recordId : readToolResult<{ id?: unknown }>(result, statusBar).data?.id
       // What is sent as the user names the record's id only when it is a plain
       // identifier: an id is backend text, which must not speak for the person.
       const named = isPlainIdentifier(id) ? ` (id ${String(id)})` : ''
       // The save is done: Done does not wait on the host to take the message.
-      void tellModel(`${summary} in the form${named}.`, summary)
+      void tellModel(`${summary} in the form${named}.`, summary, record)
     } catch (err) {
       showStatus(statusBar, 'Error: ' + (err as Error).message, 'error')
     }
@@ -1106,9 +1138,10 @@ export async function initModelFormApp(): Promise<void> {
    * takes only context updates holds it for the model's next turn; one that
    * takes neither is sent a log, which reaches no model, and the status bar
    * says so. A host that refuses the message, or the context update, is told
-   * the next way down.
+   * the next way down. What the status bar said is kept in the call's
+   * `record` for a later draw.
    */
-  async function tellModel(text: string, summary: string): Promise<void> {
+  async function tellModel(text: string, summary: string, record: SavedByForm): Promise<void> {
     const host = app.getHostCapabilities()
     const content = [{ type: 'text' as const, text }]
     if (host?.message && (await delivered(() => app.sendMessage({ role: 'user', content })))) {
@@ -1120,8 +1153,8 @@ export async function initModelFormApp(): Promise<void> {
     // The record is saved; the person is told that the assistant was not, as
     // the workflow panel says a refused message, and the log is all that is left.
     const message = `${summary}, ${NOT_TOLD}`
+    record.said = { message, type: 'error' }
     showStatus(statusBar, message, 'error')
-    if (loadErrorStands()) untold = message
     app.sendLog({ level: 'info', data: { type: 'completed', summary } })
   }
 

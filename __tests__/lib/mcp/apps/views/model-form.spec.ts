@@ -958,6 +958,131 @@ describe('a load error', () => {
     expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
   })
 
+  /** Each control of the form and the value it shows, in reading order. */
+  const fieldValues = (view: MountedView) =>
+    [
+      ...view.document.querySelectorAll<HTMLInputElement>(
+        '#model-form input, #model-form select, #model-form textarea'
+      )
+    ].map((control) => `${control.id || control.name}=${control.value}`)
+  const titleOf = (view: MountedView) =>
+    within(view.document.body).getByRole('textbox', { name: /Title/ }) as HTMLInputElement
+  const toolsNamed = (view: MountedView, name: string) =>
+    view.toolCalls.filter((call) => call.name === name)
+
+  it('an update saved while a load error stands shows the saved values when the form is drawn again', async () => {
+    const form = taskForm([field('title', 'text', { required: true }), field('notes', 'text')], {
+      mode: 'update',
+      recordId: '5',
+      defaults: { title: 'Write the guide', notes: 'Draft' }
+    })
+    const calls: Array<(result: CallToolResult) => void> = []
+    const { view, screen } = await render(
+      'edit-model-app',
+      form,
+      () => new Promise((answer) => calls.push(answer)),
+      { hostContext: { toolInfo: { id: 41, tool } } }
+    )
+    await screen.findByRole('textbox', { name: /Title/ })
+    fireEvent.input(titleOf(view), { target: { value: 'Write the tutorial' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(calls).toHaveLength(1), { container: view.document.body })
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await settle()
+    calls[0]!(jsonResult({ status: 'updated', model: 'task', id: '5' }))
+    await waitFor(() => expect(alertLines(view)).toEqual([LOAD_ERROR, 'Task updated']), {
+      container: view.document.body
+    })
+
+    // The same call's result again: the form shows what was saved, not what it was drawn from.
+    await view.sendToolResult(jsonResult(form))
+    await waitFor(() => expect(titleOf(view).value).toBe('Write the tutorial'), {
+      container: view.document.body
+    })
+    expect(viewState(view).status).toBe('status: Task updated')
+
+    // What was saved is the baseline: the next save sends only the field changed since.
+    fireEvent.input(screen.getByRole('textbox', { name: 'Notes' }), {
+      target: { value: 'Final' }
+    })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(calls).toHaveLength(2), { container: view.document.body })
+    expect(view.toolCalls[1]).toEqual({
+      name: 'update_model',
+      arguments: { model: 'task', attributes: { notes: 'Final' }, record_id: '5' }
+    })
+  })
+
+  it('a create saved before a load error is still said when the form is drawn again', async () => {
+    const form = taskForm([field('notes', 'text')])
+    const { view, screen } = await render(
+      'new-model-app',
+      form,
+      async () => jsonResult({ status: 'created', model: 'task', id: '9' }),
+      { hostContext: { toolInfo: { id: 41, tool } } }
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: 'Notes' }), {
+      target: { value: 'Bring the keys' }
+    })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(viewState(view).status).toBe('status: Task created'), {
+      container: view.document.body
+    })
+
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await settle()
+    await view.sendToolResult(jsonResult(form))
+    await waitFor(() => expect(viewState(view).status).toBe('status: Task created'), {
+      container: view.document.body
+    })
+    expect(alertText(view)).toBeNull()
+    expect(doneOf(view).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveProperty('value', 'Bring the keys')
+  })
+
+  it('a form that created its record never creates it again, whatever is drawn in between', async () => {
+    const form = taskForm([field('notes', 'text')])
+    const { view, screen } = await render(
+      'new-model-app',
+      form,
+      async () => jsonResult({ status: 'created', model: 'task', id: '9' }),
+      { hostContext: { toolInfo: { id: 41, tool } } }
+    )
+    const notes = () => screen.getByRole('textbox', { name: 'Notes' })
+    await screen.findByRole('textbox', { name: 'Notes' })
+    fireEvent.input(notes(), { target: { value: 'Bring the keys' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(viewState(view).status).toBe('status: Task created'), {
+      container: view.document.body
+    })
+
+    // Call 42's form is drawn, then call 41's again: its record exists.
+    view.setHostContext({ toolInfo: { id: 42, tool } })
+    await view.sendToolResult(jsonResult(form))
+    await settle()
+    view.setHostContext({ toolInfo: { id: 41, tool } })
+    await view.sendToolResult(jsonResult(form))
+    await settle()
+    expect(doneOf(view).getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(doneOf(view))
+    await settle()
+    expect(toolsNamed(view, 'create_model')).toHaveLength(1)
+
+    // Call 42's own form creates its record, once.
+    view.setHostContext({ toolInfo: { id: 42, tool } })
+    await view.sendToolResult(jsonResult(form))
+    await settle()
+    expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
+    fireEvent.input(notes(), { target: { value: 'Book the hall' } })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(toolsNamed(view, 'create_model')).toHaveLength(2), {
+      container: view.document.body
+    })
+    fireEvent.click(doneOf(view))
+    await settle()
+    expect(toolsNamed(view, 'create_model')).toHaveLength(2)
+  })
+
   type Ordering =
     | 'error, then a host result'
     | 'submit in flight, error, submit answered'
@@ -1001,27 +1126,32 @@ describe('a load error', () => {
       }
       await view.sendToolResult(jsonResult(form))
       await settle()
-      const recovered = viewState(view)
+      const recovered = { ...viewState(view), values: fieldValues(view) }
       await view.close()
       views.splice(0)
 
-      const fresh = await render(app, form)
-      await fresh.screen.findByRole('textbox', { name: 'Notes' })
+      const [saved, status] = SAVED[app]!
+      const answered = ordering === 'submit in flight, error, submit answered'
+      // A save answered is compared with a view that made the same save with
+      // no load error and was given the same result again; the rest with a
+      // view given the result, since a refusal is said once and not kept.
+      const fresh = await render(app, form, async () => saved)
+      const notes = await fresh.screen.findByRole('textbox', { name: 'Notes' })
+      if (answered) {
+        fireEvent.input(notes, { target: { value: 'Bring the keys' } })
+        fireEvent.click(doneOf(fresh.view))
+        await waitFor(() => expect(viewState(fresh.view).status).toBe(`status: ${status}`), {
+          container: fresh.view.document.body
+        })
+        await fresh.view.sendToolResult(jsonResult(form))
+      }
       await settle()
-      const never = viewState(fresh.view)
-      if (ordering === 'submit in flight, error, submit answered') {
-        // The save raised while the load error stood is said once the form is
-        // drawn; a record created holds Done off for good, which it explains.
-        const [, status] = SAVED[app]!
+      const never = { ...viewState(fresh.view), values: fieldValues(fresh.view) }
+      if (answered) {
+        // What the save said, the values it saved, and a created record's Done.
         expect(recovered.status).toBe(`status: ${status}`)
-        const created = (control: string) =>
-          control.startsWith('button btn-done:')
-            ? 'button btn-done: enabled aria-disabled=true'
-            : control
-        expect(recovered.controls).toEqual(
-          app === 'new-model-app' ? never.controls.map(created) : never.controls
-        )
-        expect({ ...recovered, status: never.status, controls: never.controls }).toEqual(never)
+        expect(recovered.values).toContain('notes=Bring the keys')
+        expect(recovered).toEqual(never)
       } else {
         expect(recovered).toEqual(never)
       }
