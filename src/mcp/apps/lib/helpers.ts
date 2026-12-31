@@ -24,23 +24,6 @@ export function unknownModel(model: unknown, modelNames: readonly string[]): Too
   return appError(`Unknown model: ${String(model)}. Available: ${modelNames.join(', ')}`)
 }
 
-/**
- * A schema derived once per key and handed to each caller as its own copy:
- * `derive` runs on the first call for a key, and every call answers a deep
- * copy of what it derived, so a handler that fills the schema in for its
- * request (a title, a form field's options, the model it lists) changes
- * nothing another request reads. A schema derives from model, form and
- * prompt classes only, fixed for the life of the process, and is plain data;
- * the keys are the models an app serves, so the memo holds one per model.
- */
-export function derivedOnce<V>(derive: (key: string) => V): (key: string) => V {
-  const derived = new Map<string, V>()
-  return (key) => {
-    if (!derived.has(key)) derived.set(key, derive(key))
-    return structuredClone(derived.get(key) as V)
-  }
-}
-
 /** A record as a picker lists it: its id, the model's display value and its lookup fields. */
 export function pickerRow(
   ModelClass: AppModelClass,

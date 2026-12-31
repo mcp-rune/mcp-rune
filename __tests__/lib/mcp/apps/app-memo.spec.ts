@@ -2,14 +2,19 @@
  * What an app registry derives once per process, and what it never shares
  *
  * A server is built per request, and its app tools and views were derived
- * again on every build: each tool's registration, the schemas a call
- * derives from its model, and the view's HTML with the deployment's theme
- * injected on every `resources/read`. They are now derived once and kept, by
- * a key that holds everything the value depends on: whether the host
- * renders views, the scopes the caller is granted, and the cache scope its
- * views are served under. A request that differs in any of them gets its own
- * value, so no caller is handed tools, schemas or views derived for another;
- * an identical request reuses what the first derived.
+ * again on every build: each tool's registration, and the view's HTML with
+ * the deployment's theme injected on every `resources/read`. They are now
+ * derived once and kept, by a key that holds everything the value depends
+ * on: whether the host renders views and the scopes the caller is granted,
+ * which also decide the cache scope its views are served under. A request
+ * that differs in any of them gets its own value, so no caller is handed
+ * tools or views derived for another; an identical request reuses what the
+ * first derived.
+ *
+ * A model's list, detail and form schema is derived on every call, not kept:
+ * a model may change after a first call, an attribute may hold a function,
+ * which no copy of a kept schema carries, and deriving one costs less than
+ * copying it.
  *
  * The protocol seam's registrations are recorded, as registered, through a
  * mock that passes each one on to the real seam.
@@ -18,8 +23,6 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 
 import { createDefaultAppRegistry } from '#src/mcp/apps/lib/create-default-registry.js'
-import type * as ListSchemaModule from '#src/mcp/apps/lib/list-schema.js'
-import { generateListSchema } from '#src/mcp/apps/lib/list-schema.js'
 import type { AppDefinition } from '#src/mcp/apps/lib/registry.js'
 import type * as ProtocolModule from '#src/mcp/protocol/index.js'
 import type { McpServerHandle } from '#src/mcp/protocol/protocol-definitions.js'
@@ -50,11 +53,6 @@ vi.mock('#src/mcp/protocol/index.js', async (importOriginal) => {
       actual.registerAppResource(server, name, uri, registration, read)
     }) satisfies typeof actual.registerAppResource
   }
-})
-
-vi.mock('#src/mcp/apps/lib/list-schema.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof ListSchemaModule>()
-  return { ...actual, generateListSchema: vi.fn(actual.generateListSchema) }
 })
 
 configureLogging({ level: 'error' })
@@ -109,7 +107,6 @@ const FIND_VIEW = 'ui://bookshelf/find-model-app'
 beforeEach(() => {
   seen.tools.length = 0
   seen.resources.length = 0
-  vi.mocked(generateListSchema).mockClear()
 })
 
 it('two requests that differ in view support, granted scopes or cache scope never share a derived schema or view', async () => {
@@ -178,10 +175,67 @@ it('a schema derived for one request is reused by the next identical one', async
   expect(reads[1]).toBe(reads[0])
   expect(reads[0]).toContain('--acc:#0a84ff')
   expect(injected).toHaveBeenCalledTimes(1)
+})
 
-  // A call's list schema is derived from its model once.
-  const find = registry.getApp('find_model_app') as AppDefinition
-  await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
-  await find.handleToolCall!({ model: 'book' }, { rendersViews: true })
-  expect(generateListSchema).toHaveBeenCalledTimes(1)
+describe('a model is read as it is on each call', () => {
+  // A deployer's attribute may hold a function, such as a check its own code runs.
+  function shelfOf(attributes: Record<string, Record<string, unknown>>) {
+    class Novel extends Book {
+      static override attributes = { ...Book.attributes, ...attributes } as typeof Book.attributes
+    }
+    const { store } = bookshelfApps({ models: { book: Novel } })
+    const registry = createDefaultAppRegistry({
+      modelClasses: { book: Novel },
+      namespace: 'bookshelf',
+      // The form names a field the model is given only after the first call.
+      formClasses: { book: { fields: ['title', 'shelf'] } },
+      validate: 'off'
+    })
+    const call = (tool: string, args: Record<string, unknown>) =>
+      (registry.getApp(tool) as AppDefinition).handleToolCall!(args, {
+        dataLayer: store,
+        rendersViews: true
+      })
+    return { Novel, call }
+  }
+
+  it('a model whose attribute holds a function still opens its form and its record', async () => {
+    const { call } = shelfOf({
+      title: {
+        type: 'string',
+        label: 'Title',
+        required: true,
+        validation: { maxLength: 200, check: (value: string) => value.trim() === value }
+      }
+    })
+    const form = await call('new_model_app', { model: 'book', mode: 'form' })
+    expect(form.isError ?? false).toBe(false)
+    const record = await call('show_model_app', { model: 'book', ids: ['1'] })
+    expect(record.isError ?? false).toBe(false)
+  })
+
+  it('an attribute added after a first call is shown', async () => {
+    const { Novel, call } = shelfOf({})
+    const fieldsOf = async () => {
+      const form = await call('new_model_app', { model: 'book', mode: 'form' })
+      return JSON.stringify(form.structuredContent!.schema)
+    }
+    const detailOf = async () => {
+      const record = await call('show_model_app', { model: 'book', ids: ['1'] })
+      return JSON.stringify(record.structuredContent!.schema)
+    }
+    const columnsOf = async () => {
+      const table = await call('find_model_app', { model: 'book' })
+      return JSON.stringify(table.structuredContent!.schema)
+    }
+    for (const read of [fieldsOf, detailOf, columnsOf]) {
+      expect(await read()).not.toContain('Shelf')
+    }
+
+    Novel.attributes = { ...Novel.attributes, shelf: { type: 'string', label: 'Shelf' } }
+
+    expect(await fieldsOf()).toContain('Shelf')
+    expect(await detailOf()).toContain('Shelf')
+    expect(await columnsOf()).toContain('Shelf')
+  })
 })

@@ -17,7 +17,7 @@ import { SHOW_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { generateDetailSchema } from '#src/mcp/apps/lib/detail-schema.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
 import { formatAppSummary, viewResult, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { appError, derivedOnce, errorMeta, unknownModel } from '#src/mcp/apps/lib/helpers.js'
+import { appError, errorMeta, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
@@ -109,13 +109,6 @@ export function createShowModelApp({
   namespace
 }: RecordDetailOptions): unknown {
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
-  const detailSchemaOf = derivedOnce((model) =>
-    generateDetailSchema(
-      modelClasses[model]!,
-      (promptClasses as Record<string, unknown> | undefined)?.[model] as
-        Record<string, unknown> | undefined
-    )
-  )
 
   return {
     ...view.served(namespace),
@@ -178,7 +171,11 @@ export function createShowModelApp({
         )
       }
 
-      const schema = detailSchemaOf(model as string)
+      const schema = generateDetailSchema(
+        modelClasses[model as string]!,
+        (promptClasses as Record<string, unknown> | undefined)?.[model as string] as
+          Record<string, unknown> | undefined
+      )
 
       // Cap at MAX_RECORDS
       let cappedMessage: string | null = null

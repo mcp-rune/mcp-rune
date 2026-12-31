@@ -26,13 +26,7 @@ import {
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
 import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import {
-  appError,
-  derivedOnce,
-  errorMeta,
-  humanize,
-  unknownModel
-} from '#src/mcp/apps/lib/helpers.js'
+import { appError, errorMeta, humanize, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
@@ -43,9 +37,9 @@ import {
   filterEmpty,
   resolveAssociationOptions
 } from './app-form-helpers.js'
-import type { AppFormSchema, AppModelClass } from './app-shared-entities.js'
+import type { AppModelClass } from './app-shared-entities.js'
 import { appView } from './app-view.js'
-import { bindAppForm, type BoundAppForm } from './bind-app-form.js'
+import { bindAppForm } from './bind-app-form.js'
 import type { FormSubmitMode } from './registry.js'
 import type { AppDefinition } from './registry.js'
 
@@ -65,10 +59,6 @@ export interface CreateModelFormAppOptions {
 interface BuildContext {
   modelClasses: Record<string, AppModelClass>
   eligible: Record<string, AppModelClass>
-  /** The form of an eligible model bound to it, derived once; read, never changed. */
-  boundFormOf: (model: string) => BoundAppForm
-  /** The form schema of an eligible model, derived once, each caller's own copy. */
-  formSchemaOf: (model: string) => AppFormSchema
   modelNames: [string, ...string[]]
   formClasses: Record<string, AppFormClass>
   promptClasses: Record<string, PromptClassLike>
@@ -86,21 +76,9 @@ export function createModelFormApp(options: CreateModelFormAppOptions): AppDefin
   )
   const modelNames = Object.keys(eligible) as [string, ...string[]]
 
-  const boundForms = new Map<string, BoundAppForm>()
-  const boundFormOf = (model: string): BoundAppForm => {
-    if (!boundForms.has(model)) {
-      boundForms.set(model, bindAppForm(formClasses[model]!, eligible[model]!))
-    }
-    return boundForms.get(model)!
-  }
-
   const ctx: BuildContext = {
     modelClasses,
     eligible,
-    boundFormOf,
-    formSchemaOf: derivedOnce((model) =>
-      generateAppFormSchema(boundFormOf(model), { allModelClasses: eligible })
-    ),
     modelNames,
     formClasses,
     promptClasses,
@@ -111,16 +89,7 @@ export function createModelFormApp(options: CreateModelFormAppOptions): AppDefin
 }
 
 function buildCreateApp(ctx: BuildContext): AppDefinition {
-  const {
-    modelClasses,
-    eligible,
-    boundFormOf,
-    formSchemaOf,
-    modelNames,
-    formClasses,
-    promptClasses,
-    namespace
-  } = ctx
+  const { modelClasses, eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
     ...newView.served(namespace),
@@ -195,7 +164,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
         ...(prefill as Record<string, unknown>)
       }
 
-      const boundForm = boundFormOf(model as string)
+      const boundForm = bindAppForm(FormClass, ModelClass)
 
       if (boundForm.associations.length > 0) {
         const { unresolved, hasUnresolvedRequired } = resolveFormAssociations(
@@ -216,7 +185,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
         }
       }
 
-      const schema = formSchemaOf(model as string)
+      const schema = generateAppFormSchema(boundForm, { allModelClasses: eligible })
       schema.title = `Create ${humanize(ModelClass.api.endpoint)}`
 
       const defaults: Record<string, unknown> = PromptClass
@@ -272,7 +241,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
 }
 
 function buildUpdateApp(ctx: BuildContext): AppDefinition {
-  const { eligible, formSchemaOf, modelNames, formClasses, promptClasses, namespace } = ctx
+  const { eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
     ...editView.served(namespace),
@@ -315,7 +284,8 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       const FormClass = formClasses[model as string]!
       const PromptClass = promptClasses[model as string]
 
-      const schema = formSchemaOf(model as string)
+      const boundForm = bindAppForm(FormClass, ModelClass)
+      const schema = generateAppFormSchema(boundForm, { allModelClasses: eligible })
       schema.title = `Edit ${humanize(ModelClass.singularName)}`
 
       let defaults: Record<string, unknown>
