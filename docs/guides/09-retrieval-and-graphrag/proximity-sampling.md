@@ -106,7 +106,7 @@ Other shapes:
   "sample_size": 15,
   "where": { "pages": { "$lte": 100 } },
   "proximity": {
-    "field": "published_on",
+    "field": "created_at",
     "origin": "2026-01-15",
     "window": "1 month",
     "bucket": "1 week"

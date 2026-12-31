@@ -70,7 +70,7 @@ export function createShelfApp(): AppDefinition {
     resourceUri: 'ui://bookshelf/shelf',
     toolName: 'show_shelf_app',
     toolDescription: 'Open the shelf of books with a given reading status.',
-    toolInputSchema: { status: z.enum(['to_read', 'reading', 'completed']) },
+    toolInputSchema: { status: z.enum(['unread', 'reading', 'completed']) },
     outputSchema: {
       type: 'object',
       properties: {
@@ -89,7 +89,7 @@ export function createShelfApp(): AppDefinition {
       const { records } = await context.dataLayer!.listNormalized('book', { status })
       const columns = [
         { name: 'title', kind: 'string' },
-        { name: 'published_on', kind: 'date' }
+        { name: 'created_at', kind: 'datetime' }
       ]
       return {
         content: [{ type: 'text', text: `Loaded ${records.length} ${status} books` }],
@@ -112,7 +112,7 @@ export function createShelfApp() {
     resourceUri: 'ui://bookshelf/shelf',
     toolName: 'show_shelf_app',
     toolDescription: 'Open the shelf of books with a given reading status.',
-    toolInputSchema: { status: z.enum(['to_read', 'reading', 'completed']) },
+    toolInputSchema: { status: z.enum(['unread', 'reading', 'completed']) },
     outputSchema: {
       type: 'object',
       properties: {
@@ -130,7 +130,7 @@ export function createShelfApp() {
       const { records } = await context.dataLayer.listNormalized('book', { status })
       const columns = [
         { name: 'title', kind: 'string' },
-        { name: 'published_on', kind: 'date' }
+        { name: 'created_at', kind: 'datetime' }
       ]
       return {
         content: [{ type: 'text', text: `Loaded ${records.length} ${status} books` }],
@@ -241,7 +241,7 @@ await app.connect()
 applyHostContext(app.getHostContext())
 ```
 
-The page's HTML carries a `<table><tbody></tbody></table>` and a `<p id="status"></p>`. The result a handler returns arrives in `toolresult`: the view's data is `structuredContent`, and `content` holds the summary the model reads. `applyHostContext` is the same four calls the bundled views make (`src/mcp/apps/shared/app-init.ts`), from the same package.
+The page's HTML carries a `<table><tbody></tbody></table>` and a `<p id="status"></p>`. The result a handler returns arrives in `toolresult`: the view's data is `structuredContent`, and `content` holds the summary the model reads. `applyHostContext` makes the theme, style-variable and font calls the bundled views make (`applyHostContext` in `src/mcp/apps/shared/app-init.ts`), from the same package. The bundled views also apply the host's safe-area insets as padding on the root element, which this example does not.
 
 One `renderCellValue` call picks up the built-in kinds with their renderers, any override registered through `AppRegistry({ kinds })`, and the CSS variables from `themeOverrides`, which `injectIntoHead` writes into the page. A kind you add to your server later renders in this app with no code change. For form-style inputs, `getKindRenderer(kind, format)` gives `toInput`, `fromInput`, `parse` and `serialize` from the same registry.
 
@@ -365,32 +365,39 @@ describe('shelf app', () => {
 To confirm theming and kind render hints reach your HTML, pass the built page through `injectIntoHead`:
 
 ```ts file=tests/inject.test.ts
-import { expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../src/apps/create-shelf-app'
 import { loadHtml } from '../src/apps/load-html'
-import { createShelfApp } from './apps/create-shelf-app.js'
 
-const registry = new AppRegistry([createShelfApp()], {
-  kinds: { date: { render: { locale: 'en-GB' } } }
+describe('shelf app page', () => {
+  it('carries the kind render hints', () => {
+    const registry = new AppRegistry([createShelfApp()], {
+      kinds: { date: { render: { locale: 'en-GB' } } }
+    })
+    const html = registry.injectIntoHead(loadHtml())
+    expect(html).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
+    expect(html).toContain('en-GB')
+  })
 })
-const html = registry.injectIntoHead(loadHtml())
-expect(html).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
-expect(html).toContain('en-GB')
 ```
 
 ```js file=tests/inject.test.js
-import { expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../src/apps/create-shelf-app'
 import { loadHtml } from '../src/apps/load-html'
-import { createShelfApp } from './apps/create-shelf-app.js'
-const registry = new AppRegistry([createShelfApp()], {
-  kinds: { date: { render: { locale: 'en-GB' } } }
+
+describe('shelf app page', () => {
+  it('carries the kind render hints', () => {
+    const registry = new AppRegistry([createShelfApp()], {
+      kinds: { date: { render: { locale: 'en-GB' } } }
+    })
+    const html = registry.injectIntoHead(loadHtml())
+    expect(html).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
+    expect(html).toContain('en-GB')
+  })
 })
-const html = registry.injectIntoHead(loadHtml())
-expect(html).toContain('window.__MCP_RUNE_KIND_RENDERERS__')
-expect(html).toContain('en-GB')
 ```
 
 ---

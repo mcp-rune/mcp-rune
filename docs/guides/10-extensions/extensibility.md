@@ -115,7 +115,7 @@ Every seam follows the same shape:
 
 1. **Typed interface or base class.** The contract is in the codebase (`DataLayer`, `BaseConvention`, `ToolFlowExtension`, `ApiClient`, `KindDescriptor`).
 2. **Single registration point.** No discovery, auto-loading or plugin scanning: you pass your extension to the relevant registry.
-3. **Opt-in capabilities.** `HttpExtension`s declare what they need (`requires: ['oauth']`) and the host validates it at boot; `ApiExtension` and `ToolFlowExtension` carry the field as a declaration.
+3. **Opt-in capabilities.** An `HttpExtension` declares what it needs (`requires: ['oauth']`) and the host validates it at boot. An `ApiExtension` has no capability to require, so a non-empty `requires` makes the `ToolRegistry` throw at boot. A `ToolFlowExtension` carries the field, and `createServer` does not read it.
 4. **Composable, not subsumed.** Composition adds methods to context bags, prepends to lists or layers decorators, never inheritance chains. The Center-of-Control extension does not subclass `ToolRegistry`; it threads an `AppFormDataStore` into the context.
 
 If a seam's shape feels wrong, open an issue with a concrete code sample: it is probably misnamed, missing a method, or scoped wrongly.

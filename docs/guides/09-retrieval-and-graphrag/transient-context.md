@@ -30,7 +30,7 @@ a client that honors the markers replaces the search_records result with its sum
 
 ## Transient responses
 
-`search_records` and `find_records` attach `_meta.context` when a response holds five or more records:
+`search_records` and `find_records` attach `_meta.context` when a response holds five or more records. `search_records` writes the summary as `15 book records (page 1/9, IDs: 72, 73, 74...)`; `find_records` writes `15 book records (page 1, IDs: 72, 73, 74...)`, with no page total. The example shows the `search_records` form:
 
 ```json
 {

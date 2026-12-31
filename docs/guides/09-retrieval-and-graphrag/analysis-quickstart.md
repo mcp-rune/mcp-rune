@@ -36,7 +36,7 @@ The analysis migrations create the three tables the feature relies on: `analysis
 
 Open `bookshelf-demo/config.ts` and add the storage init at the top of the file, before `buildToolRegistry()` runs:
 
-```ts file=src/pool.ts
+```ts file=bookshelf-demo/config.ts
 import { Pool } from 'pg'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 import { createPgvectorAdapter } from '@mcp-rune/mcp-rune/runtime/integrations/pgvector'
@@ -49,7 +49,7 @@ vectorStorage.initVectorStorage({
 })
 ```
 
-```js file=src/pool.js
+```js file=bookshelf-demo/config.js
 import { Pool } from 'pg'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 import { createPgvectorAdapter } from '@mcp-rune/mcp-rune/runtime/integrations/pgvector'
@@ -63,7 +63,7 @@ vectorStorage.initVectorStorage({
 
 Storage init is only half the gate. The bookshelf template registers just the data and form-strategy tool classes, so the analysis tools also need to be spread into the registry's `toolClasses`, with `analysisStorageEnabled` and `vectorStorageEnabled` telling the registry the storage is live. In the same `config.ts`, extend the `new ToolRegistry({ … })` call in `buildToolRegistry`:
 
-```ts file=src/server-registry.ts
+```ts file=bookshelf-demo/config.ts
 import {
   ToolRegistry,
   DATA_TOOL_CLASSES,
@@ -84,7 +84,7 @@ const toolRegistry = new ToolRegistry({
 })
 ```
 
-```js file=src/server-registry.js
+```js file=bookshelf-demo/config.js
 import {
   ToolRegistry,
   DATA_TOOL_CLASSES,
@@ -132,7 +132,7 @@ analysis_ingest({
 })
 ```
 
-`ingest_all` stops after 50 pages, so at `per_page: 50` it stores the first 2,500 of the 5,000 books and the result ends with "(capped at 50 pages)". The fixture is deterministic, so the same books are stored on every run. Each page writes one memory with category `page_summary:distribution`. Add `fields: [...]` to store only some attributes; the result then also says how many fields per record.
+`ingest_all` stops after 50 pages, so at `per_page: 50` it stores the first 2,500 of the 5,000 books and the first line of the result ends with "(capped at 50 pages)"; the analysis ID and model follow on their own lines. The fixture is deterministic, so the same books are stored on every run. Each page writes one memory with category `page_summary:distribution`. Add `fields: [...]` to store only some attributes; the result then also says how many fields per record.
 
 ### `coverage`
 
