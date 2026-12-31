@@ -23,12 +23,12 @@ import { z } from 'zod'
 import type { Built, ViewSelectionPayload } from '#src/mcp/apps/app-payloads.js'
 import { VIEW_SELECTION_OUTPUT_SCHEMA } from '#src/mcp/apps/app-payloads.js'
 import { findRecord, readEach } from '#src/mcp/apps/lib/find-record.js'
-import { appResponseMeta, formatAppSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { appError } from '#src/mcp/apps/lib/helpers.js'
+import { formatAppSummary, viewResult, withSummary } from '#src/mcp/apps/lib/format-summary.js'
+import { appError, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import {
-  applyColumnSelection,
   generateListSchema,
   getAvailableColumnNames,
+  listSchemaFor,
   recordsForList
 } from '#src/mcp/apps/lib/list-schema.js'
 import { createSelectionTools } from '#src/mcp/apps/lib/selection-tools.js'
@@ -36,7 +36,7 @@ import { getSearchConfig } from '#src/mcp/data-layer/api-extensions/search/index
 import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
-import type { AppModelClass, AppToolContext, ListSchema } from '../lib/app-shared-entities.js'
+import type { AppModelClass, AppToolContext } from '../lib/app-shared-entities.js'
 import { appView } from '../lib/app-view.js'
 
 /** The records of a selection the view reads and shows, at most. */
@@ -46,7 +46,6 @@ const ROWS = 50
 const REASONS = 5
 
 const view = appView('view-selection-app')
-const getHtml = view.getHtml
 
 interface ViewSelectionOptions {
   modelClasses: Record<string, AppModelClass>
@@ -58,20 +57,20 @@ export function createViewSelectionApp({
   namespace
 }: ViewSelectionOptions): unknown[] {
   const modelNames = Object.keys(modelClasses) as [string, ...string[]]
-  const resourceUri = view.resourceUri(namespace)
+  const served = view.served(namespace)
+  const { resourceUri, getHtml } = served
 
   const columnInfo = Object.entries(modelClasses)
     .map(([name, MC]) => `${name}: ${getAvailableColumnNames(MC).join(', ')}`)
     .join('. ')
 
   const viewTool = {
-    resourceUri,
+    ...served,
     toolName: 'view_selection_app',
     needsAuth: true,
     name: 'View Selection',
     description: 'Inspect and manage stored record selections',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Use this when the user wants to see what's currently selected, drop specific records, or convert a filter-based selection into explicit IDs. ` +
@@ -128,44 +127,39 @@ export function createViewSelectionApp({
             .map((s) => `${s.model} (${s.mode}, ${s.total}, selectionId ${s.selectionId})`)
             .join('; ') || 'none'
         }.`
-        return {
-          content: [{ type: 'text', text: summaryText }],
-          structuredContent: {
+        return viewResult(
+          summaryText,
+          {
             view: 'summary',
             selections: summary,
             summary: summaryText
           } satisfies Built<ViewSelectionPayload>,
-          ...appResponseMeta(summaryText, rendersViews)
-        }
+          rendersViews
+        )
       }
 
       const entry = await selectionStore.get(principal, selectionId)
       if (!entry) {
         const text = `Selection ${selectionId} was not found: it expired or was never stored for this caller. Call view_selection_app without a selectionId to list the live selections.`
-        return {
-          content: [{ type: 'text', text }],
-          structuredContent: {
-            view: 'empty',
-            selectionId,
-            summary: text
-          } satisfies Built<ViewSelectionPayload>,
-          ...appResponseMeta(text, rendersViews)
-        }
+        return viewResult(
+          text,
+          { view: 'empty', selectionId, summary: text } satisfies Built<ViewSelectionPayload>,
+          rendersViews
+        )
       }
 
       const model = entry.model
       if (!modelClasses[model]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = modelClasses[model]
-      const fullSchema = generateListSchema(ModelClass)
-      const schema: ListSchema & { model?: string } = applyColumnSelection(
-        fullSchema,
+      const schema = listSchemaFor(
+        generateListSchema(ModelClass),
         args.columns as string[] | undefined,
-        ModelClass
+        ModelClass,
+        model
       )
-      schema.model = model
       const filterDefinitions = getSearchConfig(ModelClass)?.filters ?? {}
 
       if (entry.mode === 'filter') {
@@ -175,9 +169,9 @@ export function createViewSelectionApp({
           ...(filterCount > 0 || !entry.query ? [`${filterCount} filter(s)`] : [])
         ].join(' and ')
         const summary = `Filter-mode selection for ${model}: ${entry.total} record(s) match ${criteria}. Call materialize_selection to turn it into explicit IDs, so individual records can be removed.`
-        return {
-          content: [{ type: 'text', text: summary }],
-          structuredContent: {
+        return viewResult(
+          summary,
+          {
             view: 'filter',
             selectionId,
             model,
@@ -189,8 +183,8 @@ export function createViewSelectionApp({
             createdAt: entry.createdAt,
             summary
           } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
-          ...appResponseMeta(summary, rendersViews)
-        }
+          rendersViews
+        )
       }
 
       const errors: Record<string, string> = {}
@@ -231,9 +225,9 @@ export function createViewSelectionApp({
           'Each row has an × to remove it from the selection; "Clear selection" empties the entry.'
       })
 
-      return {
-        content: [{ type: 'text', text: summary }],
-        structuredContent: {
+      return viewResult(
+        summary,
+        {
           view: 'ids',
           selectionId,
           model,
@@ -245,11 +239,9 @@ export function createViewSelectionApp({
           createdAt: entry.createdAt,
           summary
         } satisfies Built<ViewSelectionPayload, 'filterDefinitions'>,
-        ...appResponseMeta(summary, rendersViews)
-      }
-    },
-
-    getHtml
+        rendersViews
+      )
+    }
   }
 
   // view-selection-app's per-app select tool exists for symmetry; in

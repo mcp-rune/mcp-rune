@@ -218,6 +218,12 @@ export interface AppToolRegistration {
   outputSchema?: JsonSchema
   annotations?: Record<string, unknown>
   ui: { resourceUri?: string; visibility: string[] }
+  /**
+   * `false` keeps the tool out of `tools/list` while a call to it is still
+   * served, for a tool the request's host is not listed but whose view may
+   * call it. Default: listed.
+   */
+  listed?: boolean
 }
 
 /** What an MCP App's tool handler receives besides its arguments. */
@@ -586,6 +592,47 @@ function objectSchema(shape: Record<string, unknown> = {}): z.ZodObject {
   return z.strictObject(shape as Record<string, ZodTypeAny>)
 }
 
+type AppInputSchema = StandardSchemaWithJSON<Record<string, unknown>, Record<string, unknown>>
+
+const appInputSchemas = new WeakMap<object, AppInputSchema>()
+const NO_ARGUMENTS: Record<string, unknown> = {}
+
+/**
+ * An app tool's input shape as `objectSchema` builds it, built once per
+ * shape and kept, with its JSON Schema converted once per target: an app's
+ * shape is the same object on every server built for a request, so neither
+ * the object nor the conversion `tools/list` asks for is redone per request.
+ * It validates as the object schema does.
+ */
+function appInputSchema(shape: Record<string, unknown> = NO_ARGUMENTS): AppInputSchema {
+  const kept = appInputSchemas.get(shape)
+  if (kept) return kept
+  const object = objectSchema(shape)
+  const standard = object['~standard']
+  const converted = new Map<string, Record<string, unknown>>()
+  const convert =
+    (io: 'input' | 'output') =>
+    (options: { target: string }): Record<string, unknown> => {
+      const key = `${io} ${options.target}`
+      let json = converted.get(key)
+      if (!json) {
+        json = standard.jsonSchema[io](options as Parameters<typeof standard.jsonSchema.input>[0])
+        converted.set(key, json)
+      }
+      return json
+    }
+  const schema = {
+    '~standard': {
+      version: 1,
+      vendor: standard.vendor,
+      validate: (value: unknown) => standard.validate(value),
+      jsonSchema: { input: convert('input'), output: convert('output') }
+    }
+  } as unknown as AppInputSchema
+  appInputSchemas.set(shape, schema)
+  return schema
+}
+
 /**
  * What a tool handler receives besides its arguments, read from the SDK's
  * request context. A log message goes through the context's own logger,
@@ -818,11 +865,34 @@ export function readElicitationResponse<S extends ZodTypeAny>(
   return content === undefined ? undefined : { action: 'accept', content: content as z.infer<S> }
 }
 
+const unlistedTools = new WeakMap<McpServer, Set<string>>()
+
+/**
+ * Keep `name` out of `server`'s `tools/list`, leaving a call to it served:
+ * the first tool kept out installs one filter on the list's result.
+ */
+function unlistTool(server: McpServer, name: string): void {
+  let unlisted = unlistedTools.get(server)
+  if (!unlisted) {
+    const names = new Set<string>()
+    unlisted = names
+    unlistedTools.set(server, names)
+    server.server.use('tools/list', async (request, ctx, next) => {
+      const result = (await next(request, ctx)) as { tools?: Array<{ name: string }> }
+      return Array.isArray(result.tools)
+        ? { ...result, tools: result.tools.filter((tool) => !names.has(tool.name)) }
+        : result
+    })
+  }
+  unlisted.add(name)
+}
+
 /**
  * Register an MCP App's tool, with the `_meta.ui` that links it to its view,
  * and its `outputSchema`, which every complete result's structured content
  * validates against. Its handler receives the request's abort signal,
- * aborted when the client cancels the call or disconnects.
+ * aborted when the client cancels the call or disconnects. A registration
+ * with `listed: false` is served on a call and left out of `tools/list`.
  */
 export function registerAppTool(
   server: McpServerHandle,
@@ -830,14 +900,15 @@ export function registerAppTool(
   registration: AppToolRegistration,
   handler: (args: Record<string, unknown>, extra: AppToolCallExtra) => Promise<ToolResult>
 ): void {
-  const { ui, inputSchema, outputSchema, ...rest } = registration
+  const { ui, inputSchema, outputSchema, listed, ...rest } = registration
   declareFixedList(sdkServer(server), 'tools')
+  if (listed === false) unlistTool(sdkServer(server), name)
   registerAppsTool(
     sdkServer(server),
     name,
     {
       ...rest,
-      inputSchema: objectSchema(inputSchema),
+      inputSchema: appInputSchema(inputSchema),
       ...(outputSchema && { outputSchema: compiledSchema(outputSchema) }),
       _meta: { ui: ui as { resourceUri?: string; visibility: Array<'model' | 'app'> } }
     },

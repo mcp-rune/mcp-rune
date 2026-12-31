@@ -26,7 +26,7 @@ import {
 import { generateAppFormSchema } from '#src/mcp/apps/lib/app-form-schema.js'
 import { findRecord } from '#src/mcp/apps/lib/find-record.js'
 import { formatFormSummary, withSummary } from '#src/mcp/apps/lib/format-summary.js'
-import { appError, errorMeta, humanize } from '#src/mcp/apps/lib/helpers.js'
+import { appError, errorMeta, humanize, unknownModel } from '#src/mcp/apps/lib/helpers.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 import * as logger from '#src/runtime/logger.js'
@@ -92,13 +92,15 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
   const { modelClasses, eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: newView.resourceUri(namespace),
+    ...newView.served(namespace),
     toolName: 'new_model_app',
     needsAuth: true,
     name: 'New Record',
     description: 'Interactive form for creating a new record',
+    // It reads: it opens a form, and the write is the create_model, update_model
+    // or collect_form_data call the form makes, each with its own hints.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Open an interactive form for creating a new record. ` +
@@ -151,7 +153,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
       }
 
       if (!model || !eligible[model as string]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = eligible[model as string]!
@@ -234,9 +236,7 @@ function buildCreateApp(ctx: BuildContext): AppDefinition {
           summary
         } satisfies Built<FormPayload>
       }
-    },
-
-    getHtml: newView.getHtml
+    }
   }
 }
 
@@ -244,13 +244,15 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
   const { eligible, modelNames, formClasses, promptClasses, namespace } = ctx
 
   return {
-    resourceUri: editView.resourceUri(namespace),
+    ...editView.served(namespace),
     toolName: 'edit_model_app',
     needsAuth: true,
     name: 'Edit Record',
     description: 'Interactive form for editing an existing record',
+    // It reads: it opens a form, and the write is the create_model, update_model
+    // or collect_form_data call the form makes, each with its own hints.
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     listedWithoutViews: false,
-    ui: { prefersBorder: true },
 
     toolDescription:
       `Show an interactive form for editing an existing record. ` +
@@ -275,7 +277,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
       const { model, record_id, ...prefillArgs } = args
 
       if (!model || !eligible[model as string]) {
-        return appError(`Unknown model: ${model}. Available: ${modelNames.join(', ')}`)
+        return unknownModel(model, modelNames)
       }
 
       const ModelClass = eligible[model as string]!
@@ -328,9 +330,7 @@ function buildUpdateApp(ctx: BuildContext): AppDefinition {
           summary
         } satisfies Built<FormPayload>
       }
-    },
-
-    getHtml: editView.getHtml
+    }
   }
 }
 

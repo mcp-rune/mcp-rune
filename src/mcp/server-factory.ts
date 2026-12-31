@@ -84,9 +84,10 @@ interface CreateServerConfig {
   era?: ProtocolEra
   /**
    * The client the request names, for the log, error-tracking and tracing
-   * context. Its `rendersViews` decides which app tools are registered and
-   * what their results say (the apps record); without it the host's support is
-   * unknown, and every app tool is registered.
+   * context. Its `rendersViews` decides which app tools are listed and
+   * what their results say (the apps record); a call to an unlisted one is
+   * still served. Without it the host's support is unknown, and every app
+   * tool is listed.
    */
   client?: ClientIdentity
   /**
