@@ -562,7 +562,7 @@ describe('an app that declares no hints is listed as writing, and destructive', 
 })
 
 describe('a tool a repeat leaves unchanged says it is idempotent', () => {
-  it('a tool a repeat leaves unchanged says it is idempotent, and one that reads only the server says it reaches nothing outside', async () => {
+  it('a tool a repeat leaves unchanged says it is idempotent, one that starts a selection on each call says it is not, and one that reads only the server says it reaches nothing outside', async () => {
     const server = createServer({
       name: 'bookshelf',
       version: '1.0.0',
@@ -580,13 +580,26 @@ describe('a tool a repeat leaves unchanged says it is idempotent', () => {
     const hints = new Map(
       (await client.listTools()).tools.map((tool) => [tool.name, tool.annotations ?? {}])
     )
+    // Called without a selectionId, add_to_selection starts a selection each time.
+    const added = async () => {
+      const result = (await client.callTool({
+        name: 'add_to_selection',
+        arguments: { model: 'book', ids: ['1'] }
+      })) as ToolResultShape
+      expect(result.isError ?? false).toBe(false)
+      return (JSON.parse(textOf(result)) as { selection: { selectionId: string } }).selection
+        .selectionId
+    }
+    const first = await added()
+    const second = await added()
     await client.close()
+    expect(second).not.toBe(first)
     expect({
       add_to_selection: hints.get('add_to_selection')?.idempotentHint,
       materialize_selection: hints.get('materialize_selection')?.idempotentHint,
       workflow_panel_app_data: hints.get('workflow_panel_app_data')?.openWorldHint
     }).toEqual({
-      add_to_selection: true,
+      add_to_selection: false,
       materialize_selection: true,
       workflow_panel_app_data: false
     })

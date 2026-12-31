@@ -303,13 +303,13 @@ export function createSharedSelectionTools(
     name: 'Add to Selection',
     description: 'Append record IDs to an existing selection',
     title: 'Add to Selection',
-    // It writes, and only adds: the union keeps every ID already stored, so a
-    // repeat into the same selection changes nothing. A repeat without a
-    // selectionId starts another selection.
+    // It writes, and only adds: the union keeps every ID already stored. It is
+    // not idempotent: called without a selectionId, each call starts another
+    // selection, which counts toward SELECTIONS_PER_PRINCIPAL.
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
-      idempotentHint: true,
+      idempotentHint: false,
       openWorldHint: false
     },
 
