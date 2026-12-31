@@ -84,7 +84,7 @@ const SCAFFOLD_COMPILER_OPTIONS = {
 //   vitest                    — in a scaffold's devDependencies
 //   @modelcontextprotocol/client — in the devDependencies of a scaffold with apps
 //   zod                       — each page that imports it says `npm install zod`
-//   @modelcontextprotocol/ext-apps — each page that imports it says `npm install @modelcontextprotocol/ext-apps`
+//   @modelcontextprotocol/ext-apps — each page that imports it says to install it for the view's build
 const READER_PACKAGES = new Set([
   'pg',
   'dotenv',
