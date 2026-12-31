@@ -1,7 +1,8 @@
 /**
  * The form views' rules: the searchable select, the errors a refused submit
- * marks, the names of grouped fields, what a direct save tells the model and
- * what a re-delivered result leaves alone.
+ * marks and what is refused before sending, where the focus goes around a
+ * submit, the names of grouped fields, what a direct save tells the model,
+ * what a re-delivered result leaves alone and the fields an edit shows.
  *
  * Each view is mounted from its source against a scripted host
  * (`view-source-harness.ts`) and sent, as its tool result, a form of the
@@ -339,6 +340,27 @@ describe('field errors', () => {
       }
     })
   })
+
+  it('a required field found empty is marked and takes the focus', async () => {
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([field('notes', 'textarea'), field('title', 'text', { required: true })])
+    )
+    const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+    fireEvent.input(title, { target: { value: 'Book the venue' } })
+    const done = screen.getByRole('button', { name: /Done/ }) as HTMLButtonElement
+    expect(done.disabled).toBe(false)
+    // Emptied with no event, so the gate on Done has not seen it.
+    title.value = ''
+    done.focus()
+
+    fireEvent.click(done)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('1 required field missing')
+    expect(descriptionOf(view, title)).toBe('Title is required')
+    expect(view.document.activeElement).toBe(title)
+    expect(view.toolCalls).toEqual([])
+  })
 })
 
 describe('the focus around a submit', () => {
@@ -641,6 +663,68 @@ describe('a re-delivered tool result', () => {
           'Draft'
         ),
       { container: view.document.body }
+    )
+  })
+
+  it('an edit re-delivered keeps the stored value of the field the user changed', async () => {
+    const payload = taskForm([field('title', 'text', { required: true }), field('notes', 'text')], {
+      mode: 'update',
+      recordId: '5',
+      defaults: { title: 'Write the guide', notes: 'Draft' }
+    })
+    const { view, screen } = await render(
+      'edit-model-app',
+      payload,
+      async () => jsonResult({ status: 'updated', model: 'task', id: '5' }),
+      { hostContext: { toolInfo: { id: 41, tool } } }
+    )
+    const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+    await waitFor(() => expect(title.value).toBe('Write the guide'), {
+      container: view.document.body
+    })
+    fireEvent.input(title, { target: { value: 'Write the tutorial' } })
+
+    // The host delivers the same call's result again, with the notes the model since revised.
+    await view.sendToolResult(
+      jsonResult({ ...payload, defaults: { title: 'Write the guide', notes: 'Revised' } })
+    )
+    const notes = screen.getByRole('textbox', { name: 'Notes' }) as HTMLInputElement
+    await waitFor(() => expect(notes.value).toBe('Revised'), { container: view.document.body })
+    expect(title.value).toBe('Write the tutorial')
+    fireEvent.click(screen.getByRole('button', { name: /Done/ }))
+
+    // The title still differs from the stored record, so it is sent; the notes do not.
+    expect((await view.waitForToolCall('update_model')).arguments).toEqual({
+      model: 'task',
+      record_id: '5',
+      attributes: { title: 'Write the tutorial' }
+    })
+  })
+})
+
+describe('conditional fields', () => {
+  it('a field shown when another has a value is shown when an edit opens with it', async () => {
+    const { view, screen } = await render(
+      'edit-model-app',
+      taskForm(
+        [
+          field('status', 'select', {
+            options: [
+              { value: 'todo', label: 'To do' },
+              { value: 'done', label: 'Done' }
+            ]
+          }),
+          field('outcome', 'text', { visibleWhen: { field: 'status', equals: 'done' } })
+        ],
+        { mode: 'update', recordId: '5', defaults: { status: 'done', outcome: 'Shipped' } }
+      )
+    )
+
+    const status = (await screen.findByRole('combobox', { name: 'Status' })) as HTMLSelectElement
+    await waitFor(() => expect(status.value).toBe('done'), { container: view.document.body })
+    expect(fieldOf(view, 'outcome').style.display).toBe('')
+    expect((screen.getByRole('textbox', { name: 'Outcome' }) as HTMLInputElement).value).toBe(
+      'Shipped'
     )
   })
 })
