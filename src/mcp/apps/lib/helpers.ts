@@ -4,6 +4,8 @@
 
 import type { ToolResult } from '#src/mcp/tools/tool-result.js'
 
+import type { AppModelClass } from './app-shared-entities.js'
+
 /**
  * An app tool's error result: `{ error, ...details }` as JSON text, marked
  * `isError`. Every failure an app answers is one, since the SDK refuses a
@@ -15,6 +17,20 @@ export function appError(message: string, details: Record<string, unknown> = {})
     content: [{ type: 'text', text: JSON.stringify({ error: message, ...details }) }],
     isError: true
   }
+}
+
+/** The error result for a model the app does not serve, naming the ones it does. */
+export function unknownModel(model: unknown, modelNames: readonly string[]): ToolResult {
+  return appError(`Unknown model: ${String(model)}. Available: ${modelNames.join(', ')}`)
+}
+
+/** A record as a picker lists it: its id, the model's display value and its lookup fields. */
+export function pickerRow(
+  ModelClass: AppModelClass,
+  record: Record<string, unknown>
+): { id: unknown; display: string; [key: string]: unknown } {
+  const instance = new ModelClass(record)
+  return { id: record.id, display: instance.displayValue, ...instance.lookupFields }
 }
 
 /** Humanize a snake_case field name, stripping _id/_ids suffixes. */

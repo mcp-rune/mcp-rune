@@ -140,7 +140,11 @@ export interface AppView {
 export type OpenApp = (
   tool: string,
   args: Record<string, unknown>,
-  options?: { hostContext?: McpUiHostContext }
+  options?: {
+    hostContext?: McpUiHostContext
+    /** Forward the view's calls through a client that declares no Apps extension. */
+    proxyWithoutApps?: boolean
+  }
 ) => Promise<AppView>
 
 interface Fixtures {
@@ -350,10 +354,14 @@ export const test = base.extend<Fixtures>({
     })
     await page.goto(site.hostUrl)
 
-    await use(async (tool, args, { hostContext = LIGHT_HOST } = {}) => {
+    await use(async (tool, args, { hostContext = LIGHT_HOST, proxyWithoutApps = false } = {}) => {
       await page.evaluate(
-        ([name, input, context]) => window.mcpHost.open(name, input, { hostContext: context }),
-        [tool, args, hostContext] as const
+        ([name, input, context, withoutApps]) =>
+          window.mcpHost.open(name, input, {
+            hostContext: context,
+            proxyWithoutApps: withoutApps
+          }),
+        [tool, args, hostContext, proxyWithoutApps] as const
       )
       const frame = page.frameLocator('#host iframe')
       const record = () => page.evaluate(() => structuredClone(window.mcpHost.record))

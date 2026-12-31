@@ -6,8 +6,10 @@
  * layer does not know about.
  */
 
+import type { AnalysisLayerFactory } from '#src/mcp/analysis-layer/analysis-layer.js'
 import type { BaseConvention } from '#src/mcp/data-layer/api-conventions/base-convention.js'
 import type { DataLayer } from '#src/mcp/data-layer/data-layer.js'
+import type { ModelLayerFactory } from '#src/mcp/model-layer/model-layer.js'
 import type {
   ApiConfig,
   AssociationConfig,
@@ -65,13 +67,43 @@ export interface AppModelInstance {
   lookupFields: Record<string, unknown>
 }
 
-/** Context passed to handleToolCall by AppRegistry */
+/** Form submission mode advertised in `new_model_app` / `edit_model_app` responses. */
+export type FormSubmitMode = 'direct' | 'collect'
+
+/**
+ * What `AppRegistry` hands an app's `handleToolCall` beside its arguments,
+ * built for each call. Every field may be absent: a handler checks for what
+ * it reads, and a test may pass only what the handler under test reads.
+ *
+ * @example
+ *   async handleToolCall(args, { dataLayer, rendersViews }) {
+ *     if (!dataLayer) {
+ *       return { content: [{ type: 'text', text: 'No data layer' }], isError: true }
+ *     }
+ *     const { records } = await dataLayer.listNormalized('book', {})
+ *     …
+ *   }
+ */
 export interface AppToolContext {
+  /**
+   * The `DataLayer` the server's `ToolRegistry` builds for this call, handed
+   * to an app that declares `needsAuth: true`.
+   */
   dataLayer?: DataLayer
+  /** The analysis projections over `dataLayer`, beside it. */
+  analysisLayer?: AnalysisLayerFactory
+  /** The model-config reads of the registry's `models`. */
+  modelLayer?: ModelLayerFactory
+  /** Where the selection tools keep selections, for the life of the process. */
   selectionStore?: SelectionStore
+  /** Where collected forms are kept, when `centerOfControlExtension` provides it. */
   formDataStore?: AppFormDataStore
+  /** How the forms submit: through the data tools (`direct`) or `collect_form_data`. */
+  formSubmitMode?: FormSubmitMode
   /** The caller the stores partition by; absent in token mode and over stdio. */
   principal?: string
   /** Whether the host renders views; absent when it is not known (the apps record). */
   rendersViews?: boolean
+  /** A value a `ToolFlowExtension` provides, under the key it names. */
+  [key: string]: unknown
 }

@@ -13,8 +13,13 @@
  * `selectionStore` option of `AppRegistry` (or `createDefaultAppRegistry`),
  * keeping the same rules: handles of 128 random bits, one partition per
  * principal, entries dropped `SELECTION_TTL_MS` after their last write and
- * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first, and no selection holding
- * more than `IDS_PER_SELECTION` IDs. A filter-mode selection keeps the text
+ * beyond `SELECTIONS_PER_PRINCIPAL`, oldest first, no more than
+ * `PRINCIPALS_PER_STORE` principals, the one written to least recently
+ * dropped first, no selection holding more than `IDS_PER_SELECTION` IDs, and
+ * none storing filters of more than `FILTERS_PER_SELECTION` fields or more
+ * than `FILTER_BYTES_PER_SELECTION` bytes of filters and query as JSON. A
+ * write past a bound is refused with `SelectionSizeError` or
+ * `StoreBoundError` and stores nothing. A filter-mode selection keeps the text
  * `query` it was stored with beside its filters, since together they name the
  * records the user saw, and its `total`, the count the user selected; a
  * `total` of 0 means the selection was stored without one.
@@ -27,7 +32,7 @@
  *     cannot be merged losslessly.
  */
 
-import { mintHandle, PrincipalEntries } from './principal-entries.js'
+import { jsonBytes, mintHandle, PrincipalEntries, StoreBoundError } from './principal-entries.js'
 
 /** How long a selection lives after its last write. */
 export const SELECTION_TTL_MS = 30 * 60 * 1000
@@ -41,6 +46,21 @@ export const SELECTIONS_PER_PRINCIPAL = 100
  * of records is selected as a filter.
  */
 export const IDS_PER_SELECTION = 10_000
+
+/**
+ * How many fields one selection's filters name. A filter-mode selection
+ * stores the filters of a find view, which offers the filters a model's
+ * search declares, a handful for a model; a write naming more is refused
+ * with `StoreBoundError`.
+ */
+export const FILTERS_PER_SELECTION = 64
+
+/**
+ * How many bytes one selection's filters and text query take as JSON. A real
+ * selection's are well under a kilobyte; a write past this is refused with
+ * `StoreBoundError`.
+ */
+export const FILTER_BYTES_PER_SELECTION = 16 * 1024
 
 export interface SelectionEntry {
   selectionId: string
@@ -94,9 +114,11 @@ export interface SelectionStore {
   /**
    * Stores a selection and answers it with its `selectionId`; `undefined`
    * when `input.selectionId` names no selection of the principal. Rejects
-   * with `SelectionMergeError` when an `'add'` cannot be merged, and with
+   * with `SelectionMergeError` when an `'add'` cannot be merged, with
    * `SelectionSizeError` when the selection would hold more than
-   * `IDS_PER_SELECTION` IDs.
+   * `IDS_PER_SELECTION` IDs, and with `StoreBoundError` when its filters
+   * pass `FILTERS_PER_SELECTION` or, with its query,
+   * `FILTER_BYTES_PER_SELECTION`.
    */
   set(principal: string | undefined, input: SelectionInput): Promise<SelectionEntry | undefined>
   get(principal: string | undefined, selectionId: string): Promise<SelectionEntry | undefined>
@@ -118,6 +140,31 @@ export interface SelectionStore {
   clear(principal: string | undefined): Promise<void>
 }
 
+/** Throws `StoreBoundError` for filters and a query past the selection's bounds. */
+function refuseFiltersPastBounds(
+  filters: Record<string, unknown> | undefined,
+  query: string | undefined
+): void {
+  const fields = Object.keys(filters ?? {}).length
+  if (fields > FILTERS_PER_SELECTION) {
+    throw new StoreBoundError(
+      'FILTERS_PER_SELECTION',
+      FILTERS_PER_SELECTION,
+      fields,
+      'A selection stores filters on a limited number of fields'
+    )
+  }
+  const bytes = jsonBytes({ filters: filters ?? {}, query: query ?? null })
+  if (bytes > FILTER_BYTES_PER_SELECTION) {
+    throw new StoreBoundError(
+      'FILTER_BYTES_PER_SELECTION',
+      FILTER_BYTES_PER_SELECTION,
+      bytes,
+      'A selection stores a limited number of bytes of filters and query'
+    )
+  }
+}
+
 export class InMemorySelectionStore implements SelectionStore {
   private _entries = new PrincipalEntries<SelectionEntry>(
     SELECTION_TTL_MS,
@@ -132,6 +179,7 @@ export class InMemorySelectionStore implements SelectionStore {
     if (selectionId && !existing) return undefined
     const handle = selectionId ?? mintHandle()
     if ((ids?.length ?? 0) > IDS_PER_SELECTION) throw new SelectionSizeError(ids!.length)
+    refuseFiltersPastBounds(filters, query)
 
     if (strategy === 'add') {
       if (mode !== 'ids') {
