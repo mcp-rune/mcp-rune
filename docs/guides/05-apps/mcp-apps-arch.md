@@ -345,25 +345,17 @@ The inferred columns leave out `id`, an attribute with `prompt_visible: false` u
 
 ### The app definition
 
-An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`). Only `name` and `description` are required.
+An app is a plain object satisfying `AppDefinition` (`src/mcp/apps/lib/registry.ts`, where each property is documented); only `name` and `description` are required. What a deployer decides:
 
-| Property | Description |
-| --- | --- |
-| `name`, `description`, `title` | The resource's name and description; the tool's title in `tools/list` (default `name`) |
-| `toolName` | The tool's name; required for the tool to register |
-| `resourceUri` | The view's `ui://` URI, which the registry refuses unless it starts with `ui://`; omit for a data-only tool |
-| `toolDescription`, `toolDescriptionWithoutViews` | What the model reads, and what a host without views reads |
-| `toolInputSchema` | A Zod raw shape; an argument the tool does not declare is refused with an error result |
-| `outputSchema` | The payload's JSON Schema, with an object root |
-| `needsAuth` | Gives the handler `dataLayer` and `analysisLayer` |
-| `requiredScopes` | The OAuth scopes a token needs, enforced by `HttpServer` when its `scopes` option names the registry |
-| `visibility` | `AppVisibility[]`: `['model', 'app']` by default; `['app']` hides the tool from the model |
-| `listedWithoutViews` | `false` for an app that only collects input in a view |
-| `annotations` | The tool hints ([above](#tool-hints)) |
-| `ui` | `AppResourcePolicy`: `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), `permissions`, `prefersBorder`, `domain` ([the policy](#the-view-policy)) |
-| `searchGroups` | The search groups the tool searches through `dataLayer.groupSearchNormalized` |
-| `handleToolCall(args, context)` | The handler |
-| `getHtml()` | The view's single-file HTML |
+- **`toolName`, `toolDescription`, `toolInputSchema`, `outputSchema`.** The tool a model calls, what it reads, its arguments as a Zod raw shape (an argument the tool does not declare is refused with an error result), and the payload's JSON Schema with an object root. A tool without a `toolName` registers no tool.
+- **`resourceUri`, `getHtml`, `ui`.** The view's `ui://` URI, which the registry refuses unless it starts with `ui://` (omit it for a data-only tool), the view's single-file HTML, and the [policy](#the-view-policy) it declares to the host.
+- **`needsAuth`.** Gives the handler a `dataLayer` and an `analysisLayer`.
+- **`requiredScopes`.** The OAuth scopes a token needs, enforced by `HttpServer` when its `scopes` option names the registry.
+- **`visibility`.** `['model', 'app']` by default; `['app']` hides the tool from the model.
+- **`listedWithoutViews`, `toolDescriptionWithoutViews`.** How the tool is listed to a host without views ([above](#hosts-with-and-without-views)).
+- **`annotations`, `title`.** The tool hints and the title in `tools/list` ([above](#tool-hints)).
+- **`searchGroups`.** The search groups the tool searches through `dataLayer.groupSearchNormalized`.
+- **`handleToolCall(args, context)`.** The handler.
 
 `context` is an `AppToolContext`: `modelLayer`, `formSubmitMode`, `selectionStore`, `principal`, `rendersViews`, any `extraContext` a tool-flow extension adds (such as `formDataStore`), and, for `needsAuth` apps, `dataLayer` and `analysisLayer`. It never carries a raw API client.
 
