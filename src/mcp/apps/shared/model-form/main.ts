@@ -22,6 +22,8 @@ import {
   contentDrawn,
   handResultToModel,
   initApp,
+  keepDisabledUntilLoaded,
+  loadErrorStands,
   parseToolError,
   readToolResult,
   showLoadError,
@@ -93,6 +95,9 @@ export async function initModelFormApp(): Promise<void> {
         title: byId('form-title'),
         container: byId('model-form')
       })
+      // The form is gone: the next result that carries its schema draws it
+      // anew, the same call's included, and only that ends the error.
+      drawnFor = undefined
       return
     }
 
@@ -592,6 +597,12 @@ export async function initModelFormApp(): Promise<void> {
   function updateSubmitGate(): void {
     const btn = document.getElementById('btn-done') as HTMLButtonElement | null
     if (!btn) return
+    // A load error took the form away: Done stays off until a result draws
+    // it again (`contentDrawn`), whatever a submit that was in flight answers.
+    if (loadErrorStands()) {
+      keepDisabledUntilLoaded(btn)
+      return
+    }
     if (submitting || created) {
       btn.setAttribute('aria-disabled', 'true')
       btn.disabled = false
@@ -957,7 +968,7 @@ export async function initModelFormApp(): Promise<void> {
   // ─── Button Handlers ─────────────────────────────────────────────────────
 
   byId('btn-done').addEventListener('click', async () => {
-    if (submitting || created) return
+    if (submitting || created || loadErrorStands()) return
     submitting = true
     updateSubmitGate()
     try {

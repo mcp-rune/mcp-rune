@@ -740,3 +740,149 @@ describe('conditional fields', () => {
     )
   })
 })
+
+describe('a load error', () => {
+  const LOAD_ERROR = 'The form could not be read'
+  /** What the status bar shows as an alert, or null when it shows none. */
+  const alertText = (view: MountedView) =>
+    view.document.querySelector('[role="alert"]')?.textContent || null
+  /** The controls a load error disabled that are disabled still. */
+  const loadDisabled = (view: MountedView) =>
+    view.document.querySelectorAll('[data-mr-load-disabled]').length
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const doneOf = (view: MountedView) =>
+    within(view.document.body).getByRole('button', { name: /Done/ }) as HTMLButtonElement
+
+  const FORMS: Array<[string, (fields: AppFormFieldDefinition[]) => FormPayload]> = [
+    ['new-model-app', (fields) => taskForm(fields)],
+    [
+      'edit-model-app',
+      (fields) =>
+        taskForm(fields, {
+          mode: 'update',
+          recordId: '5',
+          defaults: { title: 'Write the guide', notes: 'Draft' }
+        })
+    ]
+  ]
+
+  it.each(FORMS)(
+    '%s: a form whose result arrives after a load error is live again, and Done follows its own gate',
+    async (app, payload) => {
+      const form = payload([field('title', 'text', { required: true }), field('notes', 'text')])
+      const { view, screen } = await render(app, form)
+      await screen.findByRole('textbox', { name: /Title/ })
+
+      await view.sendToolResult(failure(LOAD_ERROR))
+      await waitFor(() => expect(alertText(view)).toContain(LOAD_ERROR), {
+        container: view.document.body
+      })
+      expect(doneOf(view).disabled).toBe(true)
+
+      // A result that only fills in values draws no form: the error stands.
+      await view.sendToolResult(jsonResult({ defaults: { notes: 'Revised' } }))
+      await settle()
+      expect(alertText(view)).toContain(LOAD_ERROR)
+      expect(screen.queryByRole('textbox', { name: /Title/ })).toBeNull()
+      expect(doneOf(view).disabled).toBe(true)
+
+      // The form's own result, even for the same call, draws it again.
+      await view.sendToolResult(jsonResult(form))
+      const title = (await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement
+      expect(alertText(view)).toBeNull()
+      expect(loadDisabled(view)).toBe(0)
+      // Done is as its gate says: off with the required title empty, on once it is filled.
+      expect(doneOf(view).disabled).toBe(title.value === '')
+      fireEvent.input(title, { target: { value: '' } })
+      expect(doneOf(view).disabled).toBe(true)
+      fireEvent.input(title, { target: { value: 'Book the venue' } })
+      expect(doneOf(view).disabled).toBe(false)
+    }
+  )
+
+  it('a save answered after a load error leaves the load error first, and a model left untold a line under it', async () => {
+    const calls: Array<(result: CallToolResult) => void> = []
+    const { view, screen } = await render(
+      'new-model-app',
+      taskForm([field('notes', 'text')]),
+      () => new Promise((answer) => calls.push(answer)),
+      {
+        hostCapabilities: { message: { text: {} } },
+        answerMessage: async () => ({ isError: true })
+      }
+    )
+    fireEvent.input(await screen.findByRole('textbox', { name: 'Notes' }), {
+      target: { value: 'Bring the keys' }
+    })
+    fireEvent.click(doneOf(view))
+    await waitFor(() => expect(calls).toHaveLength(1), { container: view.document.body })
+    await view.sendToolResult(failure(LOAD_ERROR))
+    await settle()
+    calls[0]!(jsonResult({ status: 'created', model: 'task', id: '9' }))
+
+    await waitFor(
+      () =>
+        expect(
+          [...view.document.querySelectorAll('[role="alert"] > div')].map(
+            (line) => line.textContent
+          )
+        ).toEqual([
+          LOAD_ERROR,
+          'Task created, but the host did not take the message, so the assistant was not told'
+        ]),
+      { container: view.document.body }
+    )
+    expect(doneOf(view).disabled).toBe(true)
+  })
+
+  type Ordering =
+    | 'error, then a host result'
+    | 'submit in flight, error, submit answered'
+    | 'submit in flight, error, submit refused'
+  const ORDERINGS: Ordering[] = [
+    'error, then a host result',
+    'submit in flight, error, submit answered',
+    'submit in flight, error, submit refused'
+  ]
+  const CASES = FORMS.flatMap(([app, payload]) =>
+    ORDERINGS.map((ordering) => [app, ordering, payload] as const)
+  )
+
+  it.each(CASES)(
+    '%s, %s: an alert is shown with Done off, or every load-disabled control is live',
+    async (app, ordering, payload) => {
+      const calls: Array<(result: CallToolResult) => void> = []
+      const held: CallTool = () => new Promise((answer) => calls.push(answer))
+      // No required field: Done's own gate never holds it off.
+      const form = payload([field('notes', 'text')])
+      const { view, screen } = await render(app, form, held)
+      const notes = await screen.findByRole('textbox', { name: 'Notes' })
+
+      if (ordering === 'error, then a host result') {
+        await view.sendToolResult(failure(LOAD_ERROR))
+        await view.sendToolResult(jsonResult(form))
+      } else {
+        fireEvent.input(notes, { target: { value: 'Bring the keys' } })
+        fireEvent.click(doneOf(view))
+        await waitFor(() => expect(calls).toHaveLength(1), { container: view.document.body })
+        await view.sendToolResult(failure(LOAD_ERROR))
+        await settle()
+        calls[0]!(
+          ordering === 'submit in flight, error, submit refused'
+            ? failure('Refused')
+            : jsonResult({ status: 'saved', model: 'task', id: '9' })
+        )
+      }
+      await settle()
+
+      const alert = alertText(view)
+      if (alert !== null) {
+        expect(alert).toContain(LOAD_ERROR)
+        expect(doneOf(view).disabled).toBe(true)
+      } else {
+        expect(loadDisabled(view)).toBe(0)
+        expect(doneOf(view).disabled).toBe(false)
+      }
+    }
+  )
+})
