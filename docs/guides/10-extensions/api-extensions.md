@@ -89,7 +89,7 @@ This is deliberate: the answer to "what tools are actually registered in this se
 
 Register API extensions through the `apiExtensions` option on `ToolRegistry`. The shape is `{ [name]: ApiExtension }` — a plain object keyed by an identifier you choose.
 
-```ts file=src/registry.ts
+```ts file=src/registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import { searchExtension } from '@mcp-rune/mcp-rune/api-extensions/search'
@@ -133,7 +133,7 @@ Registration happens in object insertion order, which is the order JavaScript gu
 
 ## The context object
 
-```ts file=src/api-extension-context.ts
+```ts file=src/api-extension-context.ts check=skip reason=shape
 interface ApiExtensionContext {
   name: string // the key you registered the extension under
   models: ModelsRegistry // read-only view of the registry
@@ -175,6 +175,8 @@ This narrowing is deliberate. Extensions can break their own tools, but they can
 Declare host capabilities your extension depends on:
 
 ```ts file=src/extensions/my-extension.ts
+import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
+
 export function myExtension(): ApiExtension {
   return {
     requires: [],
@@ -202,15 +204,14 @@ No capability is defined for an API extension (`ApiExtensionCapability` is `neve
 
 ### Tools
 
-```ts file=examples/api-extensions-03.ts
+```ts file=examples/api-extensions-03.ts check=skip reason=member
 register(ctx) {
   ctx.registerTool('graphql_select', GraphqlSelectTool)
 }
 ```
 
 ```js file=examples/api-extensions-03.js
-register(ctx)
-{
+register(ctx) {
   ctx.registerTool('graphql_select', GraphqlSelectTool)
 }
 ```
@@ -221,28 +222,31 @@ The contributed `ToolClass` follows the same contract as core tools: it extends 
 
 ### `ModelService` mixins
 
-```ts file=src/config.ts
+```ts file=src/config.ts check=skip reason=member
 register(ctx) {
-  ctx.registerModelServiceMixin((service) => ({
-    publish: async (model: string, recordId: string) => {
-      const config = (service as unknown as { models: ModelsRegistry })
-      const url = service.endpointResolver.pathForType(/* ... */)
-      return service.dispatch('POST', url)
+  ctx.registerModelServiceMixin((service) => {
+    const publish = async (model: string, recordId: string) => {
+      const modelConfig = service.models[model]
+      if (!modelConfig) throw new Error(`Unknown model: ${model}`)
+      const base = service.endpointResolver.pathForType(model, modelConfig)
+      return service.dispatch('POST', `${base}/${recordId}/publish`)
     }
-  }))
+    return { publish: publish as unknown as (...args: unknown[]) => unknown }
+  })
 }
 ```
 
 ```js file=src/config.js
-register(ctx)
-{
-  ctx.registerModelServiceMixin((service) => ({
-    publish: async (model, recordId) => {
-      const config = service
-      const url = service.endpointResolver.pathForType(/* ... */)
-      return service.dispatch('POST', url)
+register(ctx) {
+  ctx.registerModelServiceMixin((service) => {
+    const publish = async (model, recordId) => {
+      const modelConfig = service.models[model]
+      if (!modelConfig) throw new Error(`Unknown model: ${model}`)
+      const base = service.endpointResolver.pathForType(model, modelConfig)
+      return service.dispatch('POST', `${base}/${recordId}/publish`)
     }
-  }))
+    return { publish }
+  })
 }
 ```
 
@@ -252,8 +256,14 @@ Mixin method names must be **globally unique** across all registered extensions.
 
 ### Summary strategies
 
-```ts file=examples/api-extensions-05.ts
-import type { SummaryStrategy } from '@mcp-rune/mcp-rune/api-extensions'
+```ts file=src/extensions/reading-progress.ts
+import type { ApiExtension, SummaryStrategy } from '@mcp-rune/mcp-rune/api-extensions'
+
+function summarizeBooks(records: ReadonlyArray<Record<string, unknown>>): string {
+  return records
+    .map((book) => `${String(book.title)} by ${String(book.author)} (${String(book.genre)})`)
+    .join('; ')
+}
 
 const readingProgressStrategy: SummaryStrategy = {
   name: 'reading-progress',
@@ -265,12 +275,20 @@ const readingProgressStrategy: SummaryStrategy = {
   })
 }
 
-register(ctx) {
-  ctx.registerSummaryStrategy(readingProgressStrategy)
+export const readingProgressExtension: ApiExtension = {
+  register(ctx) {
+    ctx.registerSummaryStrategy(readingProgressStrategy)
+  }
 }
 ```
 
-```js file=examples/api-extensions-05.js
+```js file=src/extensions/reading-progress.js
+function summarizeBooks(records) {
+  return records
+    .map((book) => `${String(book.title)} by ${String(book.author)} (${String(book.genre)})`)
+    .join('; ')
+}
+
 const readingProgressStrategy = {
   name: 'reading-progress',
   description: 'Prose summary of a page of books: title, author, genre.',
@@ -280,11 +298,12 @@ const readingProgressStrategy = {
     metadata: { page: input.page, model: input.model }
   })
 }
-register(ctx)
-{
-  ctx.registerSummaryStrategy(readingProgressStrategy)
+
+export const readingProgressExtension = {
+  register(ctx) {
+    ctx.registerSummaryStrategy(readingProgressStrategy)
+  }
 }
-export {}
 ```
 
 A `SummaryStrategy` is a deterministic pure function (sync or async, but no LLM or network I/O) that takes a page of stored records and produces a `{ finding, metadata }` to persist as an `analysis_memories` row. Strategies become callable on `analysis_ingest` (via `summary_strategy` / `summary_strategies`) and on `analysis_summarize` (which re-runs them against already-ingested data without re-fetching).
@@ -302,6 +321,10 @@ Mixins run lazily: the registry's default `DataLayer` factory wraps `ModelServic
 Per-model config for an extension lives on `BaseModel.extensions`, keyed by the extension's registration name:
 
 ```ts file=src/models/book-model.ts
+import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
+import { searchConfig } from '@mcp-rune/mcp-rune/api-extensions/search'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class BookModel extends BaseModel {
   static api = { endpoint: 'books', namespace: 'api/v1' } // pure CRUD
   static extensions = {
@@ -316,6 +339,10 @@ class BookModel extends BaseModel {
 ```
 
 ```js file=src/models/book-model.js
+import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
+import { searchConfig } from '@mcp-rune/mcp-rune/api-extensions/search'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
 class BookModel extends BaseModel {
   static api = { endpoint: 'books', namespace: 'api/v1' } // pure CRUD
   static extensions = {
@@ -351,6 +378,7 @@ Examples: `customActionsExtension()` with `customActionsConfig({...})`, `searchE
 Each extension exports a typed getter that reads its slice from the bag and returns `undefined` when the extension's key is absent, so core code such as `list_models` tolerates the extension being unregistered:
 
 ```ts file=src/config/get-actions-config.ts
+import type { CustomActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 import type { ModelConfig } from '@mcp-rune/mcp-rune/tools'
 
 export function getActionsConfig(model: ModelConfig): CustomActionsConfig | undefined {
@@ -458,7 +486,7 @@ interface ActionDefinition {
 
 `ModelService.action(model, name, options?)` resolves the URL, wraps `attributes` through the model's convention for POST, PUT and PATCH (unless `rawPayload`), and dispatches:
 
-```ts file=examples/api-extensions-actions.ts
+```ts file=examples/api-extensions-actions.ts check=skip reason=scaffold
 await modelService.action('book', 'publish', { recordId: '42' })
 // → POST books/42/publish
 

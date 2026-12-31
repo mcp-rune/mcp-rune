@@ -295,7 +295,7 @@ The framework's `index.html` files load nothing from the network, and fonts come
 
 With `createDefaultAppRegistry`, register extra apps on the registry it returns:
 
-```ts file=src/registries/app-registry.ts
+```ts file=src/registries/app-registry.ts check=skip reason=scaffold
 import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { createShelfApp } from '../apps/create-shelf-app.js'
 
@@ -347,7 +347,7 @@ Test the handler with vitest and a stub `DataLayer` that implements the one meth
 ```ts file=tests/shelf-app.test.ts
 import { describe, expect, it } from 'vitest'
 import type { DataLayer } from '@mcp-rune/mcp-rune/data-layer'
-import { createShelfApp } from '../src/apps/create-shelf-app'
+import { createShelfApp } from '../src/apps/create-shelf-app.js'
 
 describe('shelf app', () => {
   it('returns the records in structuredContent', async () => {
@@ -366,7 +366,7 @@ describe('shelf app', () => {
 
 ```js file=tests/shelf-app.test.js
 import { describe, expect, it } from 'vitest'
-import { createShelfApp } from '../src/apps/create-shelf-app'
+import { createShelfApp } from '../src/apps/create-shelf-app.js'
 describe('shelf app', () => {
   it('returns the records in structuredContent', async () => {
     const app = createShelfApp()
@@ -387,8 +387,8 @@ To confirm theming and kind render hints reach your HTML, pass the built page th
 ```ts file=tests/inject.test.ts
 import { describe, expect, it } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { createShelfApp } from '../src/apps/create-shelf-app'
-import { loadHtml } from '../src/apps/load-html'
+import { createShelfApp } from '../src/apps/create-shelf-app.js'
+import { loadHtml } from '../src/apps/load-html.js'
 
 describe('shelf app page', () => {
   it('carries the kind render hints', () => {
@@ -405,8 +405,8 @@ describe('shelf app page', () => {
 ```js file=tests/inject.test.js
 import { describe, expect, it } from 'vitest'
 import { AppRegistry } from '@mcp-rune/mcp-rune/apps'
-import { createShelfApp } from '../src/apps/create-shelf-app'
-import { loadHtml } from '../src/apps/load-html'
+import { createShelfApp } from '../src/apps/create-shelf-app.js'
+import { loadHtml } from '../src/apps/load-html.js'
 
 describe('shelf app page', () => {
   it('carries the kind render hints', () => {

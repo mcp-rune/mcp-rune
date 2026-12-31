@@ -77,7 +77,7 @@ export class Book extends BaseModel {
 
 Register the extension on `ToolRegistry`:
 
-```ts file=src/registry-custom-actions.ts
+```ts file=src/registry-custom-actions.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { customActionsExtension } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
 
@@ -212,7 +212,7 @@ export function whoamiExtension() {
 
 Wire on `HttpServer`:
 
-```ts file=src/server-http-extension.ts
+```ts file=src/server-http-extension.ts check=skip reason=scaffold
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { whoamiExtension } from './extensions/whoami-extension.js'
 
@@ -248,8 +248,9 @@ The extension owns its `Router` but cannot mutate global middleware, error handl
 
 For human-in-the-loop flows ("collect → review → confirm → submit"), opt into the built-in `centerOfControlExtension`. It flips the form `submitMode` to `'collect'`, registers `collect_form_data` / `get_form_data` tools, and threads its `AppFormDataStore` into the app-tool context. Call `centerOfControlExtension()` once, at the composition root: the store lives as long as the extension, so the form data collected in one request is found by the request that submits it, by the `formDataId` `collect_form_data` answered, and only for the principal that collected it.
 
-```ts file=src/server-center-of-control.ts
+```ts file=src/server-center-of-control.ts check=skip reason=scaffold
 import { createServer } from '@mcp-rune/mcp-rune/server'
+import type { McpServerRequest } from '@mcp-rune/mcp-rune/server'
 import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
 
 // Built once, at the composition root, outside the per-request callback.
@@ -257,7 +258,7 @@ const centerOfControl = centerOfControlExtension()
 
 const mcp = {
   name: 'my-mcp',
-  createServer: (request) =>
+  createServer: (request: McpServerRequest) =>
     createServer({
       name: 'my-mcp',
       version: '1.0.0',

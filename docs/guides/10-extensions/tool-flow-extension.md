@@ -45,9 +45,7 @@ The lifecycle is two phases, once at boot and then per tool call:
 
 ## The interface
 
-```ts file=src/extensions/tool-flow-extension.ts
-import type { ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
-
+```ts file=src/extensions/tool-flow-extension.ts check=skip reason=shape
 interface ToolFlowExtension {
   requires?: 'apps'[]
   register(ctx: ToolFlowExtensionContext): void
@@ -99,7 +97,12 @@ interface ContextKey<T> {
 
 The user-facing config is a map keyed by an extension name, passed as `toolFlowExtensions` to `createServer`. It requires an `appRegistry`, and `createServer` throws without one:
 
-```ts file=src/server.ts
+```ts file=src/server.ts check=skip reason=elision
+import { createServer } from '@mcp-rune/mcp-rune/server'
+import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
+
+import { slackApprovalExtension } from './extensions/slack-approval-extension.js'
+
 // Built once, at the composition root; every server build shares them.
 const toolFlowExtensions = {
   centerOfControl: centerOfControlExtension(),
@@ -116,6 +119,11 @@ createServer({
 ```
 
 ```js file=src/server.js
+import { createServer } from '@mcp-rune/mcp-rune/server'
+import { centerOfControlExtension } from '@mcp-rune/mcp-rune/extensions/center-of-control'
+
+import { slackApprovalExtension } from './extensions/slack-approval-extension.js'
+
 // Built once, at the composition root; every server build shares them.
 const toolFlowExtensions = {
   centerOfControl: centerOfControlExtension(),
@@ -142,7 +150,7 @@ The key is your choice: log lines reference it. Built-in extensions document the
 
 Register a new app tool. `registerTool` calls `AppRegistry.registerApp`, so the shape is a full [`AppDefinition`](./custom-app.md#the-appdefinition) and it needs a `toolName`:
 
-```ts file=examples/tool-flow-extension-guide-02.ts
+```ts file=examples/tool-flow-extension-guide-02.ts check=skip reason=scaffold
 ctx.registerTool({
   name: 'review_pending_form',
   description: 'Show the user the staged form payload and let them confirm or edit.',
@@ -176,7 +184,7 @@ ctx.registerTool({
 
 Look up an already-registered app, for example to reuse the create form's `resourceUri` and `getHtml` the way Center-of-Control does. It returns `undefined` when no app has that tool name:
 
-```ts file=src/apps/form-app.ts
+```ts file=src/apps/form-app.ts check=skip reason=scaffold
 const formApp = ctx.getApp('new_model_app')
 if (!formApp?.resourceUri) {
   throw new Error('myExtension: new_model_app must be registered first')
@@ -198,7 +206,7 @@ Sets the submit mode advertised in every `new_model_app` and `edit_model_app` re
 
 Inject a typed value into the context passed to **every app tool handler** on this server. The `key` is a `ContextKey<T>` from `defineContextKey<T>(name)`, and the value's type must match. Use it to thread extension-owned state (stores, clients, queues) into handlers without coupling them to the extension:
 
-```ts file=src/store.ts
+```ts file=src/store.ts check=skip reason=scaffold
 import { defineContextKey } from '@mcp-rune/mcp-rune/extensions'
 
 // Define and export the key at the producer site so consumers can import it.
@@ -258,7 +266,7 @@ It takes `{ formDataStore }`, an `AppFormDataStore` that defaults to an `InMemor
 
 A custom extension that posts every create or update to a Slack channel and waits for an emoji reaction before allowing submission:
 
-```ts file=src/extensions/slack-approval-extension.ts
+```ts file=src/extensions/slack-approval-extension.ts check=skip reason=scaffold
 // your-server/extensions/slack-approval.ts
 import { z } from 'zod'
 import { defineContextKey, type ToolFlowExtension } from '@mcp-rune/mcp-rune/extensions'
@@ -405,9 +413,9 @@ Tool-flow extensions run before app tools register on the underlying `McpServer`
 
 Extensions are functions. Test them by constructing a stub context and asserting the side effects:
 
-```ts file=src/ctx.ts
+```ts file=tests/slack-approval-extension.test.ts check=skip reason=scaffold
 import { describe, expect, it, vi } from 'vitest'
-import { slackApprovalExtension } from '../src/extensions/slack-approval'
+import { slackApprovalExtension } from '../src/extensions/slack-approval-extension.js'
 
 describe('slackApprovalExtension', () => {
   it('registers two tools and flips submit mode', () => {
@@ -439,9 +447,9 @@ describe('slackApprovalExtension', () => {
 })
 ```
 
-```js file=src/ctx.js
+```js file=tests/slack-approval-extension.test.js
 import { describe, expect, it, vi } from 'vitest'
-import { slackApprovalExtension } from '../src/extensions/slack-approval'
+import { slackApprovalExtension } from '../src/extensions/slack-approval-extension.js'
 describe('slackApprovalExtension', () => {
   it('registers two tools and flips submit mode', () => {
     const tools = []

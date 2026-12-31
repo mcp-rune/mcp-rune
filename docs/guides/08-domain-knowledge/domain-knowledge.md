@@ -62,28 +62,28 @@ A concept with an `evaluate` function is a rule. A rule with ten steps is a work
 
 `DomainModule` groups the concepts, rules, and workflows of one domain area. Group by area, not by component type: each concept, rule, and workflow goes in the module of the area it describes.
 
-```ts file=src/domain/modules/tasks.ts
+```ts file=src/domain/modules/tasks.ts check=skip reason=elision
 import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+import { DomainConcept, BusinessRule } from '@mcp-rune/mcp-rune/domain'
 
 export const taskModule: DomainModule = {
   concepts: [new DomainConcept({ name: 'task_completion_status', ... })],
   rules: [new BusinessRule({ name: 'task_requires_due_date', ... })],
-  workflows: [new WorkflowDefinition({ name: 'create_project_workflow', ... })]
+  workflows: [{ name: 'create_project_workflow', ... }]
 }
 ```
 
 ```js file=src/domain/modules/tasks.js
-import { DomainConcept, BusinessRule, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+import { DomainConcept, BusinessRule } from '@mcp-rune/mcp-rune/domain'
 
 export const taskModule = {
   concepts: [new DomainConcept({ name: 'task_completion_status', ... })],
   rules: [new BusinessRule({ name: 'task_requires_due_date', ... })],
-  workflows: [new WorkflowDefinition({ name: 'create_project_workflow', ... })]
+  workflows: [{ name: 'create_project_workflow', ... }]
 }
 ```
 
-Each of the three arrays is optional, and each entry may be a class instance or its plain config object: the adapter wraps plain objects in the class.
+Each of the three arrays is optional. A concept or a rule entry may be a class instance or its plain config object, and a workflow entry is a plain config object (`WorkflowDefinitionConfig`): the adapter wraps plain objects in the class.
 
 ## DomainConcept
 
@@ -140,6 +140,8 @@ Any other key (`statuses`, `restrictions`, `example`) is stored on the concept a
 A status concept uses the same shape, with the transitions in `process`:
 
 ```ts file=examples/domain-knowledge-guide-03.ts
+import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
+
 new DomainConcept({
   name: 'task_completion_status',
   title: 'Task Status Lifecycle',
@@ -160,6 +162,8 @@ new DomainConcept({
 ```
 
 ```js file=examples/domain-knowledge-guide-03.js
+import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
+
 new DomainConcept({
   name: 'task_completion_status',
   title: 'Task Status Lifecycle',
@@ -184,9 +188,12 @@ Here `statuses` is stored but not printed, so the readable summary lives in `pro
 A concept can also be computed from model metadata when the knowledge is derived rather than written:
 
 ```ts file=src/domain/create-mutability-concept.ts
-export function createMutabilityConcept(modelClasses) {
+import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
+import type { ModelClass } from '@mcp-rune/mcp-rune/domain'
+
+export function createMutabilityConcept(modelClasses: Record<string, ModelClass>) {
   const readOnlyModels = Object.entries(modelClasses)
-    .filter(([, M]) => M.readOnly)
+    .filter(([, M]) => M.api?.readOnly)
     .map(([name]) => name)
 
   return new DomainConcept({
@@ -201,9 +208,11 @@ export function createMutabilityConcept(modelClasses) {
 ```
 
 ```js file=src/domain/create-mutability-concept.js
+import { DomainConcept } from '@mcp-rune/mcp-rune/domain'
+
 export function createMutabilityConcept(modelClasses) {
   const readOnlyModels = Object.entries(modelClasses)
-    .filter(([, M]) => M.readOnly)
+    .filter(([, M]) => M.api?.readOnly)
     .map(([name]) => name)
 
   return new DomainConcept({
@@ -279,16 +288,17 @@ If `evaluate` throws, the rule fails with the message `Rule evaluation error: <m
 
 Rules that read `context` must handle its absence, because the caller decides what it passes:
 
-```ts file=examples/domain-knowledge-guide-09.ts
+```ts file=examples/domain-knowledge-guide-09.ts check=skip reason=member
 evaluate(data, context = {}) {
   if (!data.starts && !data.ends) {
     return { passed: true, message: 'Project has no date constraints' }
   }
-  if (!context.tasks || context.tasks.length === 0) {
+  const tasks = Array.isArray(context.tasks) ? context.tasks : []
+  if (tasks.length === 0) {
     return { passed: true, message: 'No tasks in context to validate against' }
   }
-  const start = data.starts ? new Date(data.starts) : null
-  const early = context.tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
+  const start = typeof data.starts === 'string' ? new Date(data.starts) : null
+  const early = tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
   if (early.length > 0) {
     return {
       passed: false,
@@ -305,11 +315,12 @@ evaluate(data, context = {}) {
   if (!data.starts && !data.ends) {
     return { passed: true, message: 'Project has no date constraints' }
   }
-  if (!context.tasks || context.tasks.length === 0) {
+  const tasks = Array.isArray(context.tasks) ? context.tasks : []
+  if (tasks.length === 0) {
     return { passed: true, message: 'No tasks in context to validate against' }
   }
-  const start = data.starts ? new Date(data.starts) : null
-  const early = context.tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
+  const start = typeof data.starts === 'string' ? new Date(data.starts) : null
+  const early = tasks.filter((t) => start && t.due_date && new Date(t.due_date) < start)
   if (early.length > 0) {
     return {
       passed: false,
@@ -324,13 +335,15 @@ evaluate(data, context = {}) {
 A rule that applies to several models can share one `evaluate`:
 
 ```ts file=examples/domain-knowledge-guide-11.ts
+import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
+
 new BusinessRule({
   name: 'end_date_after_start_date',
   description: 'An end date must not precede its start date',
   scope: ['task', 'project'], // runs for both models
   severity: 'warning',
   evaluate(data) {
-    if (!data.starts || !data.ends) {
+    if (typeof data.starts !== 'string' || typeof data.ends !== 'string') {
       return { passed: true, message: 'No date range to compare' }
     }
     const ordered = new Date(data.ends) >= new Date(data.starts)
@@ -347,13 +360,15 @@ new BusinessRule({
 ```
 
 ```js file=examples/domain-knowledge-guide-11.js
+import { BusinessRule } from '@mcp-rune/mcp-rune/domain'
+
 new BusinessRule({
   name: 'end_date_after_start_date',
   description: 'An end date must not precede its start date',
   scope: ['task', 'project'], // runs for both models
   severity: 'warning',
   evaluate(data) {
-    if (!data.starts || !data.ends) {
+    if (typeof data.starts !== 'string' || typeof data.ends !== 'string') {
       return { passed: true, message: 'No date range to compare' }
     }
     const ordered = new Date(data.ends) >= new Date(data.starts)
@@ -458,6 +473,8 @@ new WorkflowDefinition({
 A demo workflow is mostly narrative steps with no `tool`, tagged `demo` so `suggest_workflow({ tag: 'demo' })` finds it:
 
 ```ts file=examples/domain-knowledge-guide-18.ts
+import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
 new WorkflowDefinition({
   name: 'demo_task_tracking',
   title: 'Demo: Task Tracking',
@@ -491,6 +508,8 @@ new WorkflowDefinition({
 ```
 
 ```js file=examples/domain-knowledge-guide-18.js
+import { WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+
 new WorkflowDefinition({
   name: 'demo_task_tracking',
   title: 'Demo: Task Tracking',
@@ -594,7 +613,7 @@ A workflow is offered only to callers who can follow it: when the server lists t
 
 `DomainRegistry` is a facade over a `DomainAdapter`. It takes the adapter and, optionally, the `models` record so `getContextForModel` can include field metadata:
 
-```ts file=src/domain/registry.ts
+```ts file=src/domain/registry.ts check=skip reason=scaffold
 import { DomainRegistry, InMemoryDomainAdapter } from '@mcp-rune/mcp-rune/domain'
 
 import { taskModule } from './modules/tasks.js'
@@ -624,7 +643,7 @@ export function createMyDomainRegistry() {
 
 Pass the registry to `ToolRegistry` as `domainRegistry`, with `DOMAIN_TOOL_CLASSES` among the tool classes:
 
-```ts file=src/config.ts
+```ts file=src/config.ts check=skip reason=scaffold
 import { DATA_TOOL_CLASSES, DOMAIN_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 const toolRegistry = new ToolRegistry({
@@ -732,7 +751,7 @@ One module file holds the three arrays for an area. Here is the smallest module 
 
 ```ts file=src/domain/modules/books.ts
 import type { DomainModule } from '@mcp-rune/mcp-rune/domain'
-import { BusinessRule, DomainConcept, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+import { BusinessRule, DomainConcept } from '@mcp-rune/mcp-rune/domain'
 
 export const bookModule: DomainModule = {
   concepts: [
@@ -762,7 +781,7 @@ export const bookModule: DomainModule = {
     })
   ],
   workflows: [
-    new WorkflowDefinition({
+    {
       name: 'log_finished_book',
       title: 'Log a finished book',
       description: 'Record a book you finished and rate it.',
@@ -785,13 +804,13 @@ export const bookModule: DomainModule = {
           tips: ['Run check_business_rules first']
         }
       ]
-    })
+    }
   ]
 }
 ```
 
 ```js file=src/domain/modules/books.js
-import { BusinessRule, DomainConcept, WorkflowDefinition } from '@mcp-rune/mcp-rune/domain'
+import { BusinessRule, DomainConcept } from '@mcp-rune/mcp-rune/domain'
 
 export const bookModule = {
   concepts: [
@@ -821,7 +840,7 @@ export const bookModule = {
     })
   ],
   workflows: [
-    new WorkflowDefinition({
+    {
       name: 'log_finished_book',
       title: 'Log a finished book',
       description: 'Record a book you finished and rate it.',
@@ -844,7 +863,7 @@ export const bookModule = {
           tips: ['Run check_business_rules first']
         }
       ]
-    })
+    }
   ]
 }
 ```
@@ -858,7 +877,7 @@ Domain search has two strategies, picked by `domainRegistry.initSearch(strategy)
 
 Concepts and workflows each get their own index, built from the text `{name} {title}: {description} {tags joined by space}`. Call it fire-and-forget at startup:
 
-```ts file=examples/domain-knowledge-guide-33.ts
+```ts file=examples/domain-knowledge-guide-33.ts check=skip reason=scaffold
 domainRegistry
   .initSearch('embedding')
   .then(() => logger.info('Domain semantic search initialized'))
@@ -878,7 +897,7 @@ domainRegistry
 
 `SemanticSearch` (`@mcp-rune/mcp-rune/domain`) is the composable utility behind `EmbeddingSearch`:
 
-```ts file=src/search.ts
+```ts file=src/search.ts check=skip reason=scaffold
 import { SemanticSearch } from '@mcp-rune/mcp-rune/domain'
 
 const search = new SemanticSearch({ threshold: 0.3, topK: 10 })
@@ -904,21 +923,21 @@ const results = await search.search('project hierarchy')
 
 Rules are pure functions, so test them directly from the module:
 
-```ts file=__tests__/domain/rule.spec.ts
+```ts file=__tests__/domain/rule.spec.ts check=skip reason=scaffold
 import { describe, it, expect } from 'vitest'
 import { taskModule } from '../../src/domain/modules/tasks.js'
 
 describe('task_requires_due_date', () => {
-  const rule = taskModule.rules.find((r) => r.name === 'task_requires_due_date')
+  const rule = taskModule.rules?.find((r) => r.name === 'task_requires_due_date')
 
   it('passes when due_date is present', () => {
-    expect(rule.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
+    expect(rule?.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
   })
 
   it('fails with a suggestion when due_date is missing', () => {
-    const result = rule.evaluate({ status: 'in_progress' })
-    expect(result.passed).toBe(false)
-    expect(result.suggestion).toBeDefined()
+    const result = rule?.evaluate({ status: 'in_progress' })
+    expect(result?.passed).toBe(false)
+    expect(result?.suggestion).toBeDefined()
   })
 })
 ```
@@ -928,23 +947,23 @@ import { describe, it, expect } from 'vitest'
 import { taskModule } from '../../src/domain/modules/tasks.js'
 
 describe('task_requires_due_date', () => {
-  const rule = taskModule.rules.find((r) => r.name === 'task_requires_due_date')
+  const rule = taskModule.rules?.find((r) => r.name === 'task_requires_due_date')
 
   it('passes when due_date is present', () => {
-    expect(rule.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
+    expect(rule?.evaluate({ status: 'in_progress', due_date: '2026-03-01' }).passed).toBe(true)
   })
 
   it('fails with a suggestion when due_date is missing', () => {
-    const result = rule.evaluate({ status: 'in_progress' })
-    expect(result.passed).toBe(false)
-    expect(result.suggestion).toBeDefined()
+    const result = rule?.evaluate({ status: 'in_progress' })
+    expect(result?.passed).toBe(false)
+    expect(result?.suggestion).toBeDefined()
   })
 })
 ```
 
 Test the assembled registry through its async API:
 
-```ts file=__tests__/domain/registry.spec.ts
+```ts file=__tests__/domain/registry.spec.ts check=skip reason=scaffold
 import { describe, it, expect } from 'vitest'
 import { createMyDomainRegistry } from '../../src/domain/registry.js'
 

@@ -24,8 +24,9 @@ The built-in `cimdExtension` (see [The built-in CIMD extension](#the-built-in-ci
 
 Register extensions through the `extensions` option on `HttpServer`. The shape is `{ [name]: HttpExtension }` — a plain object keyed by an identifier you choose.
 
-```ts file=src/server.ts
+```ts file=src/server.ts check=skip reason=elision
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
@@ -40,6 +41,7 @@ new HttpServer({
 
 ```js file=src/server.js
 import { HttpServer } from '@mcp-rune/mcp-rune/server'
+import { OAuthService } from '@mcp-rune/mcp-rune/oauth2'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
@@ -62,7 +64,7 @@ Registration happens in object insertion order, which is the order JavaScript gu
 
 ## The context object
 
-```ts file=src/http-extension-context.ts
+```ts file=src/http-extension-context.ts check=skip reason=shape
 interface HttpExtensionContext {
   name: string // the key you registered the extension under
   router: Router // pre-created Express Router, mounted at pathPrefix
@@ -104,6 +106,8 @@ This narrowing is deliberate. It is the framework's contract: extensions can bre
 Declare host capabilities your extension depends on:
 
 ```ts file=src/extensions/my-extension.ts
+import type { HttpExtension } from '@mcp-rune/mcp-rune/extensions'
+
 export function myExtension(): HttpExtension {
   return {
     requires: ['oauth'],
@@ -152,10 +156,12 @@ The [recipes page](./extension-recipes.md#add-an-http-route-inside-the-same-proc
 
 The built-in `cimd` extension serves a Client ID Metadata Document at `GET /oauth/client-metadata.json`, whose `client_id` is that URL. It gives an OAuth client an identity on the MCP server's own origin: an authorization server that supports Client ID Metadata Documents fetches the document, checks the redirect URIs a client presents against `redirectUris`, and admits it without pre-registration or Dynamic Client Registration. Use it for a client you operate and want identified by this server's origin, such as a first-party app whose callback you list in `redirectUris`.
 
-```ts file=examples/extensions-04.ts
+```ts file=examples/extensions-04.ts check=skip reason=scaffold
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 
 new HttpServer({
+  port: 3000,
   oauth,
   mcp,
   extensions: {
@@ -169,8 +175,10 @@ new HttpServer({
 ```
 
 ```js file=examples/extensions-04.js
+import { HttpServer } from '@mcp-rune/mcp-rune/server'
 import { cimdExtension } from '@mcp-rune/mcp-rune/extensions/cimd'
 new HttpServer({
+  port: 3000,
   oauth,
   mcp,
   extensions: {

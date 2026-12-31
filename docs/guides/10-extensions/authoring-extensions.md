@@ -53,14 +53,14 @@ Use the layout above: `src/api-extensions/bulk-actions/` with `types.ts`, `capab
 
 ### 2. Define the config type: `types.ts`
 
-```ts file=src/config/bulk-actions-config.ts
+```ts file=src/api-extensions/bulk-actions/types.ts
 export interface BulkActionsConfig {
   /** Collection endpoint that accepts a PATCH with `{ ids, attributes }`. */
   endpoint: string
 }
 ```
 
-```js file=src/config/bulk-actions-config.js
+```js file=src/api-extensions/bulk-actions/types.js
 /**
  * Per-model configuration for the bulk-actions extension.
  *
@@ -122,7 +122,7 @@ The `xxxConfig()` helper looks pointless because it is `(config) => config`, but
 
 ### 4. The MCP tool and extension factory: `extension.ts`
 
-```ts file=src/tools/bulk-update-records-tool.ts
+```ts file=src/api-extensions/bulk-actions/extension.ts
 import type { ZodTypeAny } from 'zod'
 import { z } from 'zod'
 
@@ -218,7 +218,7 @@ export function bulkActionsExtension(): ApiExtension {
 }
 ```
 
-```js file=src/tools/bulk-update-records-tool.js
+```js file=src/api-extensions/bulk-actions/extension.js
 import { z } from 'zod'
 import { BaseTool } from '@mcp-rune/mcp-rune/tools'
 import { getBulkActionsConfig, getBulkUpdatableModelNames } from './capabilities.js'
@@ -288,15 +288,34 @@ export function bulkActionsExtension() {
 }
 ```
 
-The mixin composes the `ModelService` contract (`service.models`, `service.buildPayload`, `service.dispatch`) and nothing prefixed with `_`, which is not part of it. The package's `index.ts` re-exports the config type, the helper and reader, and the extension factory, so the extension has one import path.
+The mixin composes the `ModelService` contract (`service.models`, `service.buildPayload`, `service.dispatch`) and nothing prefixed with `_`, which is not part of it. The package's `index.ts` re-exports the config type, the helper and reader, and the extension factory, so the extension has one import path:
+
+```ts file=src/api-extensions/bulk-actions/index.ts
+export type { BulkActionsConfig } from './types.js'
+export {
+  bulkActionsConfig,
+  getBulkActionsConfig,
+  getBulkUpdatableModelNames
+} from './capabilities.js'
+export { bulkActionsExtension } from './extension.js'
+```
+
+```js file=src/api-extensions/bulk-actions/index.js
+export {
+  bulkActionsConfig,
+  getBulkActionsConfig,
+  getBulkUpdatableModelNames
+} from './capabilities.js'
+export { bulkActionsExtension } from './extension.js'
+```
 
 ### 5. Register on a model
 
-```ts file=src/book.ts
+```ts file=src/models/book.ts
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
-import { bulkActionsConfig } from './bulk-actions/index.js'
+import { bulkActionsConfig } from '../api-extensions/bulk-actions/index.js'
 
-class Book extends BaseModel {
+export class Book extends BaseModel {
   static api = { endpoint: 'books' }
   static extensions = {
     'bulk-actions': bulkActionsConfig({ endpoint: 'books/bulk-update' })
@@ -304,10 +323,11 @@ class Book extends BaseModel {
 }
 ```
 
-```js file=src/book.js
+```js file=src/models/book.js
 import { BaseModel } from '@mcp-rune/mcp-rune/models'
-import { bulkActionsConfig } from './bulk-actions/index.js'
-class Book extends BaseModel {
+import { bulkActionsConfig } from '../api-extensions/bulk-actions/index.js'
+
+export class Book extends BaseModel {
   static api = { endpoint: 'books' }
   static extensions = {
     'bulk-actions': bulkActionsConfig({ endpoint: 'books/bulk-update' })
@@ -317,9 +337,10 @@ class Book extends BaseModel {
 
 ### 6. Register on `ToolRegistry`
 
-```ts file=examples/authoring-extensions-guide-05.ts
+```ts file=src/registry.ts check=skip reason=scaffold
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import { bulkActionsExtension } from './bulk-actions/index.js'
+import { bulkActionsExtension } from './api-extensions/bulk-actions/index.js'
+import { Book } from './models/book.js'
 
 new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
@@ -331,9 +352,11 @@ new ToolRegistry({
 })
 ```
 
-```js file=examples/authoring-extensions-guide-05.js
+```js file=src/registry.js
 import { ToolRegistry, DATA_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
-import { bulkActionsExtension } from './bulk-actions/index.js'
+import { bulkActionsExtension } from './api-extensions/bulk-actions/index.js'
+import { Book } from './models/book.js'
+
 new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: { book: Book },
@@ -360,9 +383,9 @@ The helper that captures the mixin through the real extension factory is worth c
 
 ```ts file=src/capture-mixin.ts
 import { vi } from 'vitest'
-import type { ModelServiceMixin } from '@mcp-rune/mcp-rune/api-extensions'
+import type { ApiExtension, ModelServiceMixin } from '@mcp-rune/mcp-rune/api-extensions'
 
-function captureMixin(extensionFactory: () => { register: (ctx: any) => void }): ModelServiceMixin {
+function captureMixin(extensionFactory: () => ApiExtension): ModelServiceMixin {
   let captured: ModelServiceMixin | undefined
   extensionFactory().register({
     name: 'test',
@@ -370,6 +393,7 @@ function captureMixin(extensionFactory: () => { register: (ctx: any) => void }):
     serverContext: {},
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
     registerTool: () => {},
+    registerSummaryStrategy: () => {},
     registerModelServiceMixin: (m) => {
       captured = m
     }
@@ -388,6 +412,7 @@ function captureMixin(extensionFactory) {
     serverContext: {},
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     registerTool: () => {},
+    registerSummaryStrategy: () => {},
     registerModelServiceMixin: (m) => {
       captured = m
     }
@@ -410,7 +435,7 @@ A non-trivial integration rarely fits one extension type. A book-import integrat
 
 An audit-log integration ships a tool (`AuditRecentTool`, a `BaseTool` subclass as in the [custom-tool recipe](./extension-recipes.md#add-a-custom-mcp-tool-unrelated-to-a-model)), an HTTP webhook receiver, and a `ToolFlowExtension` that threads a `Map`-backed log into every app handler:
 
-```ts file=src/integrations/audit-integration.ts
+```ts file=src/integrations/audit-integration.ts check=skip reason=scaffold
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
 import {
   defineContextKey,

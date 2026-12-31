@@ -322,7 +322,7 @@ function topEntry(counts) {
 
 Register it from an `ApiExtension`, one strategy per `registerSummaryStrategy()` call:
 
-```ts file=examples/summary-strategies-03.ts
+```ts file=src/reading-extension.ts check=skip reason=scaffold
 import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
@@ -344,7 +344,7 @@ new ToolRegistry({
 })
 ```
 
-```js file=examples/summary-strategies-03.js
+```js file=src/reading-extension.js
 import { ToolRegistry, DATA_TOOL_CLASSES, ANALYSIS_TOOL_CLASSES } from '@mcp-rune/mcp-rune/tools'
 import { vectorStorage } from '@mcp-rune/mcp-rune/runtime'
 
