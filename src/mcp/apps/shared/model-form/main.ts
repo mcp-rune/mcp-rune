@@ -35,7 +35,7 @@ import { type Combobox, comboboxInputId, createCombobox } from './combobox.js'
 type FieldValues = Record<string, unknown>
 
 /** What a host answers a message or a context update with: `isError` when it refused it. */
-type HostAnswer = { isError?: boolean }
+type HostAnswer = { isError?: boolean | undefined; [key: string]: unknown }
 
 /** A control a field's value is read from and written to. */
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
