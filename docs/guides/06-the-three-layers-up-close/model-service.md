@@ -39,7 +39,7 @@ You don't construct `ModelService` directly inside a tool — that would violate
 The default `ModelService` is the right pick when:
 
 - Your backend follows the bundled JSON:API-style convention, or you've written a custom convention against the convention seam.
-- Each model maps to one endpoint, named conventionally (`Book` → `books`).
+- Each model maps to one endpoint, the `api.endpoint` it declares (`books`), used verbatim.
 - Auth is bearer-token on the request and your `ApiClient` knows how to attach it.
 
 When any of those isn't true, you have two options: extend `ModelService` via the seams below, or write your own `DataLayer` implementation entirely. The latter is one class with the methods listed in the [data layer chapter](./data-layer.md); the former is the path covered in the rest of this guide.
@@ -50,22 +50,22 @@ When any of those isn't true, you have two options: extend `ModelService` via th
 
 1. **Per-action endpoint override** declared on the model's `static api.endpoints` (`create`, `update`, `delete`).
 2. **Collection or record override** (`api.endpoints.collection`, `api.endpoints.record` with `:id`).
-3. **Parent path**: the compound-ID context for nested resources (`books/:book_id/chapters/:id`).
+3. **Parent path** (collections) or **compound ID** (records): the `parentPath` given at the call site, or a `recordId` that contains `/`, for nested resources (`titles/42/assets`, `titles/42/assets/7`).
 4. **Namespace + `pathForType`**: the registry `namespace` plus the model's `api.endpoint` (`books` → `/books`, `/books/:id`).
 
 A model declared `standalone: false` with no parent path is refused with a `MissingParentError`. Custom-action URLs are resolved by [the custom-actions extension](../10-extensions/api-extensions.md#the-custom-actions-extension), which composes `pathForType()` and `applyNamespace()`.
 
-You rarely touch `EndpointResolver` directly. You touch it indirectly when you declare a model's `api.endpoint`, when you wire `namespace:` on the registry, or when you declare `endpoints:` for non-CRUD actions. The [API configuration guide](./api-configuration.md) covers the declarative surface.
+You rarely touch `EndpointResolver` directly. You touch it indirectly when you declare a model's `api.endpoint`, when you wire `namespace:` on the registry, or when you declare `endpoints:` for non-standard CRUD paths. The [API configuration guide](./api-configuration.md) covers the declarative surface.
 
 ## `ApiClient` — HTTP verbs
 
 `ApiClient` is the seam between `ModelService` and the actual HTTP library. The contract is small: `get`, `post`, `patch`, `put`, `delete`, each taking a URL and options, each returning a response object. You supply the client; the framework ships none.
 
-`ApiClient` is its own seam because the right HTTP client is opinionated: some teams want fetch, some want an internal axios wrapper with custom retry/auth/telemetry, some want a typed contract layer like ts-rest. Full coverage in [API client](./api-client.md).
+`ApiClient` is its own seam because the right HTTP client is opinionated: some teams want fetch, some want an internal axios wrapper with custom retry or telemetry, some want a typed contract layer like ts-rest. The seam is the same for all of them; [API client](./api-client.md) covers the contract and the per-request lifecycle.
 
 ## Convention — wire shape
 
-A convention answers "what does the payload look like on the wire?" Flat REST puts the model fields at the top level; JSON:API wraps them in `data.attributes`. Your custom convention can do anything in between.
+A convention answers "what does the payload look like on the wire?" Flat REST puts the model fields at the top level; `jsonApiConvention` wraps them under the model key (`{ book: { … } }`). Your custom convention can do anything in between.
 
 The **default convention lives on `DataLayer`**. You set it with `ToolRegistry`'s `defaultConvention:` option, which forwards into the `dataLayer` factory; a per-model override is `static api.convention`.
 
@@ -100,8 +100,8 @@ In both cases you skip `ModelService` and supply a different `DataLayer` directl
 
 ## Adding search
 
-`ModelService` covers CRUD. Search (free-text, filter pass-through, lookup, group search) is a separate concern bolted on by `SearchEnabledDataLayer`, which wraps any base `DataLayer` (in-memory or `ModelService`). Both registries apply the wrap automatically to every per-request DataLayer — configure it with `searchGroups` / `defaultShaper` on the registry config; the wrapper routes `searchNormalized`, `lookupNormalized`, `groupSearchNormalized` through `SearchService`. See [data layer](./data-layer.md) for the wiring.
+`ModelService` covers CRUD. Search (free-text, filter pass-through, lookup, group search) is a separate concern bolted on by `SearchEnabledDataLayer`, which wraps any base `DataLayer` (in-memory or `ModelService`). `ToolRegistry` applies the wrap automatically to every per-request DataLayer, and the apps use that data layer — configure it with `searchGroups` / `defaultShaper` on the `ToolRegistry` config; the wrapper routes `searchNormalized`, `lookupNormalized`, `groupSearchNormalized` through `SearchService`. See [data layer](./data-layer.md) for the wiring.
 
 ## What's next
 
-The next chapter, [API client](./api-client.md), goes one level deeper into the HTTP seam — when to write a custom client, what the contract looks like, and how to wire bearer tokens, retries, and telemetry without leaking those concerns above the seam.
+The next chapter, [API client](./api-client.md), goes one level deeper into the HTTP seam — when to write a custom client, what the contract looks like, and how to wire bearer tokens without leaking that concern above the seam.

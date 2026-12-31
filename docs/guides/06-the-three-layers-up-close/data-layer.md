@@ -144,7 +144,7 @@ Translation happens exactly once, at the adapter boundary: the default `ModelSer
 
 This is the load-bearing contract that lets alternative adapters slot in. Three things hold the rule up:
 
-- **Both registries** wrap the configured DataLayer factory output in `SearchEnabledDataLayer`; app handlers see only `context.dataLayer`, tools only the bound seam. There is no `context.searchClient`. Apps cannot violate the rule because the seam doesn't expose it.
+- **`ToolRegistry`** wraps the configured DataLayer factory output in `SearchEnabledDataLayer`, and `createServer` hands the apps that same data layer (`AppRegistry` refuses `dataLayer`, `searchGroups` and `defaultShaper`); app handlers see only `context.dataLayer`, tools only the bound seam. There is no `context.searchClient`. Apps cannot violate the rule because the seam doesn't expose it.
 - **`BaseTool.requireDataLayer()`** is the only sanctioned way for tools to read the seam. It throws if the tool ran without authentication; it never hands back an `ApiClient`.
 - **`InMemoryDataLayer`** has no HTTP transport and no search engine. Code paths that reach past the interface (e.g., importing `ModelService` to coerce a method) fail loudly when run against the stub, surfacing the leak at test time rather than in production.
 

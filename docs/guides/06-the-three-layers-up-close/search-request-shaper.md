@@ -6,7 +6,7 @@ A **search request shaper** translates the MCP-generic search format (`{ query, 
 
 You write a custom shaper when your API expects filters in a specific envelope and you want LLMs and forms to keep using the simple `filters: { author_id: 7, status: 'published' }` shape on the front end.
 
-The shaper is purely about request shaping. Response normalization is the [convention's](./api-convention.md) job; URL composition is the `EndpointResolver`'s job.
+The shaper is purely about request shaping. Response normalization is the [convention's](./api-convention.md) job when the model declares one, and URL composition is the `EndpointResolver`'s job. A `query.method: 'GET'` search skips the shaper.
 
 ## The Class
 
@@ -157,9 +157,9 @@ export class RansackShaper extends SearchRequestShaper {
 export const ransackShaper = new RansackShaper()
 ```
 
-The LLM still calls `search` with `filters: { author_id: 7, status: 'published' }` — the shaper rewrites that into `q: { author_id_eq: 7, status_eq: 'published' }` on the wire. The full-text field comes from `query.shaperConfig` — the typed knob bag for shaper-specific settings — so a model declares `shaperConfig: { fullTextField: 'title' }` in its search config.
+The LLM still calls `search_records` with `filters: { author_id: 7, status: 'published' }` — the shaper rewrites that into `q: { author_id_eq: 7, status_eq: 'published' }` on the wire. The full-text field comes from `query.shaperConfig` — the typed knob bag for shaper-specific settings — so a model declares `shaperConfig: { fullTextField: 'title' }` in its search config.
 
-An Elasticsearch DSL shaper is the same shape of class: `buildBody` returns `{ from: (page - 1) * perPage, size: perPage, query: { bool: { must } } }`, pushing a `multi_match` clause for the text query (fields read from `query.shaperConfig`) and a `term` or `terms` clause per filter. The response normalization (`hits.hits[]._source` to records) belongs in your [convention](./api-convention.md), not in the shaper.
+An Elasticsearch DSL shaper is the same shape of class: `buildBody` returns `{ from: (page - 1) * perPage, size: perPage, query: { bool: { must } } }`, pushing a `multi_match` clause for the text query (fields read from `query.shaperConfig`) and a `term` or `terms` clause per filter. The response normalization (`hits.hits[]._source` to records) belongs in your [convention](./api-convention.md), not in the shaper, for a model whose search endpoint declares `api.convention`; a group search normalizes without a convention, so a group endpoint has to answer in a shape the default reader finds (`records`, `data`, `_embedded`, or a model-keyed array).
 
 ## Per-Model Registration
 
@@ -251,10 +251,10 @@ Per-model `query.shaper` overrides the default — use the global as a baseline.
 
 ## `SearchGroup`: Multi-Model Routing
 
-Some APIs have a single search endpoint that takes a `model` (or `type`) parameter:
+Some APIs have a single search endpoint that takes a `model` (or `type`) parameter, which a group search always sends as an array:
 
 ```
-POST /search { type: 'book', q: 'clean code', page: 1 }
+POST /search { type: ['book'], q: 'clean code', page: 1 }
 ```
 
 `SearchGroup` lets you route multiple models to one endpoint:

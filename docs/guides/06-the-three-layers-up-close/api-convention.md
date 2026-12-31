@@ -347,7 +347,103 @@ export const hypermediaConvention = new HypermediaConvention()
 
 ## Worked Example: Flat REST Convention
 
-For a flat REST API (`{ items: [...], page, total }` lists, unwrapped POST bodies) the same shape applies with less code: reuse `jsonApiConvention.resolveAssociationFields.bind(jsonApiConvention)` for the association fields, return the attributes untouched from `resolveAssociationValues` and `buildRequestPayload`, and read `response.items` in `normalizeListResponse`. Conventions are plain classes with no framework registration, so reusing another convention's methods is fine.
+For a flat REST API (`{ items: [...], page, total }` lists, unwrapped POST bodies) the same shape applies with less code. Conventions are plain classes with no framework registration, so it reuses `jsonApiConvention.resolveAssociationFields` for the association fields:
+
+```ts file=src/conventions/flat-rest-convention.ts
+import {
+  BaseConvention,
+  jsonApiConvention,
+  type FieldDefinition,
+  type NormalizedListResponse
+} from '@mcp-rune/mcp-rune/api-conventions'
+import type { BelongsToAssociation, HasManyAssociation } from '@mcp-rune/mcp-rune/models'
+
+class FlatRestConvention extends BaseConvention {
+  get name() {
+    return 'flat-rest'
+  }
+
+  resolveAssociationFields(
+    relName: string,
+    relConfig: BelongsToAssociation | HasManyAssociation,
+    overrides: Record<string, Partial<FieldDefinition>> = {}
+  ): Record<string, FieldDefinition> {
+    return jsonApiConvention.resolveAssociationFields(relName, relConfig, overrides)
+  }
+
+  resolveAssociationValues(attrs: Record<string, unknown>): Record<string, unknown> {
+    return attrs
+  }
+
+  buildRequestPayload(_model: string, attrs: Record<string, unknown>): Record<string, unknown> {
+    return attrs
+  }
+
+  normalizeListResponse(
+    response: Record<string, unknown> | unknown[],
+    { page, perPage }: { page: number; perPage: number }
+  ): NormalizedListResponse {
+    const records = (Array.isArray(response) ? response : (response.items ?? [])) as Record<
+      string,
+      unknown
+    >[]
+    const total = Array.isArray(response)
+      ? records.length
+      : Number(response.total ?? records.length)
+    return {
+      records,
+      pagination: {
+        page,
+        per_page: perPage,
+        total,
+        total_pages: Math.max(1, Math.ceil(total / perPage))
+      }
+    }
+  }
+}
+
+export const flatRestConvention = new FlatRestConvention()
+```
+
+```js file=src/conventions/flat-rest-convention.js
+import { BaseConvention, jsonApiConvention } from '@mcp-rune/mcp-rune/api-conventions'
+
+class FlatRestConvention extends BaseConvention {
+  get name() {
+    return 'flat-rest'
+  }
+
+  resolveAssociationFields(relName, relConfig, overrides = {}) {
+    return jsonApiConvention.resolveAssociationFields(relName, relConfig, overrides)
+  }
+
+  resolveAssociationValues(attrs) {
+    return attrs
+  }
+
+  buildRequestPayload(_model, attrs) {
+    return attrs
+  }
+
+  normalizeListResponse(response, { page, perPage }) {
+    const records = Array.isArray(response) ? response : (response.items ?? [])
+    const total = Array.isArray(response)
+      ? records.length
+      : Number(response.total ?? records.length)
+    return {
+      records,
+      pagination: {
+        page,
+        per_page: perPage,
+        total,
+        total_pages: Math.max(1, Math.ceil(total / perPage))
+      }
+    }
+  }
+}
+
+export const flatRestConvention = new FlatRestConvention()
+```
 
 ## Wiring
 
@@ -411,6 +507,53 @@ The fallback chain per call is: model `api.convention` → registry `defaultConv
 
 ## Testing a Convention
 
-Conventions are pure classes with no framework dependencies; unit-test the methods directly, for example `resolveAssociationValues({ title: 'A', author_id: 7 }, { author: { target_model: 'author', endpoint: 'authors' } }, 'https://api.example.com')` against the `author_link` you expect. To exercise a convention through the data layer, construct a `ModelService` over a stub `ApiClient` (see [API client](./api-client.md)).
+Conventions are pure classes with no framework dependencies; unit-test the methods directly, for example `resolveAssociationValues({ title: 'A', author_id: 7 }, { author: { target_model: 'author', endpoint: 'authors' } }, 'https://api.example.com')` against the `author_link` you expect. To exercise a convention through the data layer, construct a `ModelService` over a stub `ApiClient`, an object with the five verbs that records what it is asked:
+
+```ts file=__tests__/flat-rest-convention.spec.ts
+import type { ApiClient } from '@mcp-rune/mcp-rune/core'
+import { ModelService } from '@mcp-rune/mcp-rune/model-service'
+import { flatRestConvention } from '../src/conventions/flat-rest-convention'
+
+const calls: unknown[][] = []
+const record = async (...args: unknown[]) => {
+  calls.push(args)
+  return { id: '1' }
+}
+const apiClient = {
+  get: record,
+  post: record,
+  put: record,
+  patch: record,
+  delete: record
+} as ApiClient
+
+const service = new ModelService({
+  apiClient,
+  models: { book: Book },
+  defaultConvention: flatRestConvention
+})
+await service.create('book', { title: 'Dune' })
+// calls[0] holds the verb's arguments: 'books' and the flat body { title: 'Dune' }
+```
+
+```js file=__tests__/flat-rest-convention.spec.js
+import { ModelService } from '@mcp-rune/mcp-rune/model-service'
+import { flatRestConvention } from '../src/conventions/flat-rest-convention'
+
+const calls = []
+const record = async (...args) => {
+  calls.push(args)
+  return { id: '1' }
+}
+const apiClient = { get: record, post: record, put: record, patch: record, delete: record }
+
+const service = new ModelService({
+  apiClient,
+  models: { book: Book },
+  defaultConvention: flatRestConvention
+})
+await service.create('book', { title: 'Dune' })
+// calls[0] holds the verb's arguments: 'books' and the flat body { title: 'Dune' }
+```
 
 Conventions sit inside `ModelService`, not inside `ApiClient`: the client knows nothing about the wire format, it only does HTTP. You can swap the [`ApiClient`](./api-client.md) without touching your convention, and write a new convention without touching your client. See also [API configuration](./api-configuration.md) for how `Model.api` is shaped.

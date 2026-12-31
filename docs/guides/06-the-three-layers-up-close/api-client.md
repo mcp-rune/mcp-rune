@@ -34,12 +34,12 @@ The lifecycle is per-request — never reuse a client across users:
                              │  (lifetime = ONE request)
                              ▼
               ┌──────────────────────────────┐
-              │  Tool / App handler          │
+              │  ModelService (DataLayer)    │
               │  apiClient.get / post / ...  │
               └──────────────────────────────┘
 ```
 
-The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)`, for its tools and for the apps `createServer` registers beside them. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent callers.
+The factory is the only contract the framework cares about: `ToolRegistry` calls it as `createApiClient(token)` and hands the client to the default `DataLayer` (`ModelService`); tools and apps reach it only through that `DataLayer`. The framework calls this factory **once per request**, so the token stays bound to a single user's call and never bleeds between concurrent callers.
 
 ## The Interface
 
@@ -313,7 +313,7 @@ const httpServer = new HttpServer({
 
 ## `SearchApiClient`: The Read-Only Subset
 
-The `SearchService` and other read-only consumers depend on a narrower interface:
+`SearchApiClient` is a narrower type for a client that serves only reads:
 
 ```ts file=src/clients/search-api-client.ts
 import type { SearchApiClient } from '@mcp-rune/mcp-rune/core'
@@ -324,18 +324,16 @@ type SearchApiClient = Pick<ApiClient, 'get' | 'post'>
 ```js file=src/clients/search-api-client.js
 /**
  * Read-only subset of ApiClient: only `get` and `post` are required.
- * SearchService accepts this narrower contract so a search-only adapter
- * doesn't have to implement `put` / `patch` / `delete`.
  *
  * @typedef {Pick<ApiClient, 'get' | 'post'>} SearchApiClient
  */
 ```
 
-If you're writing a client that only ever serves search (e.g. an Elasticsearch bridge that exposes nothing else), implement `SearchApiClient` and use a separate full `ApiClient` for CRUD. The narrow type makes the seam auditable.
+`@mcp-rune/mcp-rune/core` exports the type for a search-only client of your own, such as an Elasticsearch bridge; the framework itself takes no `SearchApiClient`: `SearchService` is built over a `DataLayer`, and `createApiClient` returns a full `ApiClient`.
 
 ## Don't Reach Past the Interface
 
-Tools and apps receive an `ApiClient`. They should not import a concrete client class, sniff for axios, or call `baseUrl` to construct URLs themselves — the `EndpointResolver` owns URL composition. The whole point of the `ApiClient` seam is that every consumer is interchangeable.
+Tools and apps receive a `DataLayer`, not an `ApiClient`: handlers use `this.dataLayer` and `context.dataLayer`. Code that is handed an `ApiClient`, such as a `ModelService` mixin, should not import a concrete client class, sniff for axios, or call `baseUrl` to construct URLs itself — the `EndpointResolver` owns URL composition.
 
 If you find yourself needing behavior the interface doesn't expose, the answer is almost always one of:
 

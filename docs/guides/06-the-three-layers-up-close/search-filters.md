@@ -11,17 +11,17 @@ LLM (natural language)
   ↓
 search_records({ model, filters, page, per_page })
   ↓ SearchService + the model's shaper build the request body
-  ↓ POST to the model's search endpoint
+  ↓ POST to the model's search endpoint (a GET skips the shaper)
   ↓
 your backend applies the filters, paginates
-  ↓ the model's convention normalizes the response
+  ↓ the model's convention (when it declares one) normalizes the response
   ↓
 { records: [...], pagination: { page, per_page, total } }
   ↓
 find_model_app (MCP App), or an analysis workflow (map-reduce)
 ```
 
-The model's `extensions['search']` slice is the shared contract. The framework derives the `filters` map into a prompt (via `get_filters_guide`), and your backend implements the same filter keys.
+A model that declares `filters` but no `query.endpoint` or `query.group` is listed with a plain GET through the base adapter, with no shaper. The model's `extensions['search']` slice is the shared contract. The framework derives the `filters` map into a prompt (via `get_filters_guide`), and your backend implements the same filter keys.
 
 The `search_records` and `get_filters_guide` tools are contributed by the opt-in `searchExtension`. Without registering it on `ToolRegistry`, those tools are absent from your server even if every model declares filters. The [authoring extensions guide](../10-extensions/authoring-extensions.md) has the full pattern; the short version is:
 
@@ -94,6 +94,8 @@ Five filter types cover the common cases. The declaration is what the LLM sees i
                                       "to":   120 }                :duration_minutes,
                                     }                              :from / :to)
 ```
+
+The right-hand column shows what a Rails backend receives with `RailsSearchRequestShaper({ filtersParam: 'filters' })`, which nests the filters under that key. The default shaper spreads the same keys flat into the body (`params[:title]`).
 
 | Type | MCP sends | Description |
 | --- | --- | --- |
@@ -185,7 +187,7 @@ Name each filter key after the backend parameter it maps to, so your endpoint ca
 
 ## What your backend implements
 
-The framework sends the request body its shaper builds and reads the response through the model's [convention](./api-convention.md). Your endpoint has to:
+The framework sends the request body its shaper builds. For `query.method: 'GET'` it sends the filters, `page` and `per_page` as query parameters and uses no shaper. It reads the response through the model's [convention](./api-convention.md) when the model declares `api.convention`, and otherwise guesses the envelope (a top-level array, `records`, `data`, `_embedded`, or the first array under a model key). A group search always guesses. Your endpoint has to:
 
 - accept the filter keys the model declares, with range values as `{ from, to }` objects (or the keys your shaper maps them to, such as the Rails shaper's `rangeMappings`);
 - treat a blank value as "no filter";

@@ -38,7 +38,7 @@ This guide is the reference for the `static api` block on a `BaseModel`: `endpoi
    └────────────────────────────┘
 ```
 
-Later steps only fire when the prior one declined to provide a path. Record operations (find, update, delete) swap the parent-path step for a compound-ID check: a `recordId` containing `/` is used as the full path.
+Later steps only fire when the prior one declined to provide a path. Record operations (find, update, delete) swap the parent-path step for a compound-ID check: a `recordId` containing `/` is used as the path, with only the namespace applied.
 
 Every model declares a `static api` configuration that describes how it maps to a REST API:
 
@@ -151,7 +151,7 @@ api = { endpoint: 'books', convention: flatRestConvention }
 // create payload: { "title": "Test" }
 ```
 
-`flatRestConvention` is a custom convention: the framework only ships `jsonApiConvention`. See the [flat REST worked example](./api-convention.md#worked-example-flat-rest-convention) for its full implementation.
+`flatRestConvention` is a custom convention: the framework only ships `jsonApiConvention`. The [flat REST worked example](./api-convention.md#worked-example-flat-rest-convention) has its full implementation.
 
 ### readOnly
 
@@ -431,7 +431,7 @@ await modelService.find('asset', 'titles/42/assets/7') // compound ID
 | --- | --- | --- |
 | `UnknownModelError` | Model name not in registry | `availableModels: string[]` |
 | `ModelReadOnlyError` | Write CRUD on a read-only model | none |
-| `MissingParentError` | Nested-only model without `parentPath` | `model`, `childEndpoint`, `parentModels: string[]` |
+| `MissingParentError` | Nested-only model without `parentPath` | `EndpointResolver` throws the class with `model`, `childEndpoint` and `parentModels: string[]`; `ModelService` rethrows it as a plain `Error` named `MissingParentError` with the parent endpoints in its message, so match on `name`, not `instanceof` |
 | `DataLayerError` | Base class for every backend-failure error the seam throws | `model?: string` |
 | `RecordNotFoundError` | Record-scoped call the backend answered with 404 | `recordId?: string` (extends `DataLayerError`) |
 | `ApiRequestError` | Any other backend failure with an HTTP response | `status?: number`, `messages: string[]` (extends `DataLayerError`) |

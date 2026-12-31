@@ -10,7 +10,7 @@ If Part I is "the contract every projection consumes," Part II is "the contract 
 
 1. [Data layer](./data-layer.md) — the central seam. Built-in implementations (in-memory stub, `ModelService`, `SearchEnabledDataLayer`). When to swap.
 2. [Model service](./model-service.md) — the default `DataLayer` adapter. How `ModelService` composes `EndpointResolver` + `ApiClient` + convention to route every CRUD call.
-3. [API configuration](./api-configuration.md) — the `static api` block on a `BaseModel`: endpoint, convention, namespace, readOnly, per-action overrides, custom actions, compound IDs. The declaration the three sibling guides above and below read from.
+3. [API configuration](./api-configuration.md) — the `static api` block on a `BaseModel`: endpoint, convention, namespace, readOnly, per-action overrides, compound IDs. The declaration the three sibling guides above and below read from.
 4. [API client](./api-client.md) — the universal CRUD HTTP contract `ModelService` calls into. Write the `ApiClient` over fetch, axios or your internal client.
 5. [API convention](./api-convention.md) — the wire-format shape: payload wrapping, association ID translation, response unwrapping. Per-model `api.convention:`, server-wide `defaultConvention:`.
 6. [Search request shaper](./search-request-shaper.md) — translate `{ query, filters, page, perPage }` into the request shape your search backend expects (Ransack, Elasticsearch DSL, JSON:API filter syntax).
