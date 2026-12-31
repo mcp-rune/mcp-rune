@@ -10,7 +10,7 @@ import { colors, text, rect, svg } from '../illus.mjs'
 // Build the per-request API client lifecycle pipeline. Two top boxes
 // (incoming request + the token it authenticated with) fold into one
 // request, then drop through getAccessToken → createApiClient →
-// the tool/app handler that uses the per-request ApiClient.
+// the default data layer (ModelService) that uses the per-request ApiClient.
 function buildLifecycleFigure() {
   const width = 560
   const height = 500
@@ -20,8 +20,8 @@ function buildLifecycleFigure() {
     'and the token it authenticated with combine into one request, whose ' +
     'getAccessToken yields a token for the backend, obtained for that ' +
     "request's caller and never the client's own; createApiClient builds " +
-    'an ApiClient that lives for one request; the tool or app handler ' +
-    'then calls apiClient.get/post.'
+    'an ApiClient that lives for one request; the default data layer ' +
+    '(ModelService) then calls apiClient.get/post.'
 
   let body = ''
 
@@ -107,7 +107,7 @@ function buildLifecycleFigure() {
     fill: colors.panel,
     stroke: colors.panelStroke
   })
-  body += text(142, 438, 'Tool / App handler', { size: 12.5, fill: colors.ink })
+  body += text(142, 438, 'ModelService (DataLayer)', { size: 12.5, fill: colors.ink })
   body += text(142, 460, 'apiClient.get / post / …', {
     size: 12,
     fill: colors.accentSoft

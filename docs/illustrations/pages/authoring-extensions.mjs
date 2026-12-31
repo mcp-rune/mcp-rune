@@ -1,8 +1,8 @@
 // pages/authoring-extensions.mjs
 //
 // Authoring source for the authoring-extensions guide's illustrations.
-// Ported from the pilot's authoring-extensions.html. Two tree figures:
-// the five-piece file shape, and the bulk-actions walkthrough.
+// Ported from the pilot's authoring-extensions.html. One tree figure:
+// the five-piece file shape.
 
 import { colorizeTree } from '../illus.mjs'
 
@@ -25,21 +25,4 @@ function buildShapeFigure() {
   return { svg: colorizeTree(ascii), alt: altText }
 }
 
-// Build the "bulk-actions" walkthrough tree.
-// Same shape minus the optional factory.
-function buildBulkFigure() {
-  const ascii = `src/api-extensions/bulk-actions/
-├── types.ts
-├── capabilities.ts
-├── extension.ts
-└── index.ts`
-
-  const altText =
-    'Directory tree of src/api-extensions/bulk-actions/ containing ' +
-    'four files: types.ts, capabilities.ts, extension.ts, and index.ts.'
-
-  return { svg: colorizeTree(ascii), alt: altText }
-}
-
 export const shape = buildShapeFigure()
-export const bulk = buildBulkFigure()

@@ -8,7 +8,7 @@ This is the how-to for running mcp-rune's database migrations end-to-end. For th
 
 If you used `rune new` to scaffold the project, the CLI has already wired up a runner script for you. If you didn't, the same pattern is two dozen lines of `pg.Pool` code — see the manual path below.
 
-> Database features are **opt-in.** When `DATABASE_URL` is not set, mcp-rune runs without OAuth session storage, operation memory, or analysis tools. No migrations are needed in that mode.
+> Database features are **opt-in.** When `DATABASE_URL` is not set, mcp-rune runs without operation memory or analysis tools. No migrations are needed in that mode.
 
 mcp-rune does not install the Postgres driver. Your code constructs the `pg.Pool` and hands it to the framework, so add `pg` to your own dependencies (a scaffolded project with a database already lists it):
 
@@ -153,10 +153,10 @@ const needed = migrations.filter(
 
 | Feature group | When required | Tables |
 | --- | --- | --- |
-| `core` | `DATABASE_URL` is set | `oauth_sessions`, `tool_memories` |
+| `core` | `DATABASE_URL` is set | `tool_memories` (and `oauth_sessions`, which migration `001` creates and nothing uses) |
 | `analysis` | `ANALYSIS_ENABLED=true` | `analysis_memories`, `ingested_records`, `ingested_edges` |
 
-A server running stdio without OAuth and without analysis tools needs no migrations at all.
+A server with no database needs no migrations at all.
 
 ## Upgrading mcp-rune
 
@@ -205,7 +205,7 @@ Servers scaffolded with `rune new` (advanced preset) wire this into the database
 
 **`ECONNREFUSED` against the docker URL** — the Postgres container takes a few seconds to accept connections after `docker compose up`. The CLI's `rune new` flow waits for it; if you run `npm run db:migrate` manually right after `docker compose up`, give it ~5 seconds.
 
-**Migrations apply but server still errors on OAuth tables** — check that `DATABASE_URL` in your process environment matches the one you ran migrations against. The two paths can diverge if you have `.env` and shell variables overlapping.
+**Migrations apply but the server still errors on missing tables** — check that `DATABASE_URL` in your process environment matches the one you ran migrations against. The two paths can diverge if you have `.env` and shell variables overlapping.
 
 **`column "embedding" does not exist`, or another missing column/table, from an analysis tool** — the database is behind on migrations, typically after upgrading mcp-rune without re-running the runner. Run `npm run db:migrate`. To turn this into a clear boot-time failure instead of a mid-request error, call `assertMigrationsCurrent` at startup — see [Detecting drift at startup](#detecting-drift-at-startup).
 

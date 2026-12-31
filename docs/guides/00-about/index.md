@@ -14,7 +14,7 @@ The guides that follow are arranged as a four-part book that mirrors the order y
 - **Part I · Foundations** — [Getting Started](../01-getting-started/), [The Model](../02-the-model/), [The Prompt](../03-the-prompt/), [Tools](../04-tools/), [Apps](../05-apps/). What you write.
 - **Part II · The Three Layers Up Close** — [Data, model, and analysis layers](../06-the-three-layers-up-close/), [Auth & Transport](../07-auth-and-transport/). What's behind the interfaces your tools and apps call into.
 - **Part III · Intelligence** — [Domain Knowledge](../08-domain-knowledge/), [Retrieval & GraphRAG](../09-retrieval-and-graphrag/). What turns a CRUD server into something an LLM can reason against.
-- **Part IV · Extending** — [Extensions](../10-extensions/), [Reference](../11-reference/). How to add new capability without forking.
+- **Part IV · Extending** — [Extensions](../10-extensions/extensibility.md), [Reference](../11-reference/). How to add new capability without forking.
 
 ## Example servers used throughout
 

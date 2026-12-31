@@ -17,7 +17,7 @@ function buildLifeFigure() {
     'Lifecycle: get_workflow_step sets _meta.contextHints registering ' +
     'transient/consumer pairs; search_records returns a result marked ' +
     '_meta.context.lifecycle transient with a summary; the LLM analyzes ' +
-    'the data; store_analysis_memory sets _meta.context.consumed true; ' +
+    'the data; analysis_store sets _meta.context.consumed true; ' +
     'the client then collapses the search_records result and replaces it ' +
     'with the summary.'
 
@@ -44,7 +44,7 @@ function buildLifeFigure() {
       plain: true
     },
     {
-      tool: 'store_analysis_memory',
+      tool: 'analysis_store',
       meta: '_meta.context.consumed: true',
       note: 'the consumer fires',
       color: colors.teal

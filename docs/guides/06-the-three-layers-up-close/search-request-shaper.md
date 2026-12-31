@@ -4,27 +4,13 @@
 
 A **search request shaper** translates the MCP-generic search format (`{ query, filters, page, perPage }`) into the request shape your API expects. The default shaper spreads filters flat into the POST body — fine for hand-rolled REST APIs but wrong for Rails Ransack, Elasticsearch DSL, JSON:API filter syntax, or anything that requires nesting.
 
-> **v0.77.0:** the `SearchAdapter` type was renamed to `SearchRequestShaper`. The shape is unchanged; the new name reflects the verb (shaping a request) rather than the architectural role ("adapter," which was already overloaded with `DataLayer` adapters).
-
 You write a custom shaper when your API expects filters in a specific envelope and you want LLMs and forms to keep using the simple `filters: { author_id: 7, status: 'published' }` shape on the front end.
 
-The shaper is purely about request shaping. Response normalization is the [convention's](./api-convention.md) job; URL composition is the `EndpointResolver`'s job.
-
-## Table of Contents
-
-- [The Class](#the-class)
-- [`buildBody` vs `buildRequest` vs `_buildQueryParams`](#buildbody-vs-buildrequest-vs-_buildqueryparams)
-- [Built-in Shapers](#built-in-shapers)
-- [Worked Example: Rails Ransack Shaper](#worked-example-rails-ransack-shaper)
-- [Worked Example: Elasticsearch DSL Shaper](#worked-example-elasticsearch-dsl-shaper)
-- [Per-Model Registration](#per-model-registration)
-- [Global Default Shaper](#global-default-shaper)
-- [`SearchGroup`: Multi-Model Routing](#searchgroup-multi-model-routing)
-- [Testing](#testing)
+The shaper is purely about request shaping. Response normalization is the [convention's](./api-convention.md) job when the model declares one, and URL composition is the `EndpointResolver`'s job. A `query.method: 'GET'` search skips the shaper.
 
 ## The Class
 
-`SearchRequestShaper` lives at `@mcp-rune/mcp-rune/api-extensions/search`. It exposes one method you'll override (`buildBody`) and two extension hooks (`buildRequest`, `_buildQueryParams`).
+`SearchRequestShaper` lives at `@mcp-rune/mcp-rune/api-extensions/search`. It exposes one method you'll usually override (`buildBody`) and two extension hooks (`buildRequest`, `_buildQueryParams`).
 
 ```ts file=src/search/my-shaper.ts
 import { SearchRequestShaper } from '@mcp-rune/mcp-rune/api-extensions/search'
@@ -84,36 +70,11 @@ The three hooks are concentric scopes — pick the **narrowest** one that does t
    └─────────────────────────────────────────────────────┘
 ```
 
-- Inner `buildBody()` — reshape the POST body. Almost all customizations sit here.
-- Inner `_buildQueryParams()` — when extra metadata rides on the URL rather than the body.
-- Outer `buildRequest()` — only when body and query params have to be derived together (the body depends on a value that also appears as a query param, or vice versa).
+- `buildBody()` reshapes the POST body. Almost all customizations sit here.
+- `_buildQueryParams()` is for extra metadata that rides on the URL rather than the body.
+- `buildRequest()` is only for when body and query params have to be derived together.
 
-`buildRequest` is the top-level entry point `SearchService` calls. It returns `{ body, queryParams }` — a body POSTed to the endpoint and an optional query string appended to the URL.
-
-```ts file=examples/search-shaper-guide-01.ts
-buildRequest(query, filters, pagination, searchConfig) {
-  return {
-    body: this.buildBody(query, filters, pagination, searchConfig),
-    queryParams: this._buildQueryParams(searchConfig)
-  }
-}
-```
-
-```js file=examples/search-shaper-guide-01.js
-buildRequest(query, filters, pagination, searchConfig)
-{
-  return {
-    body: this.buildBody(query, filters, pagination, searchConfig),
-    queryParams: this._buildQueryParams(searchConfig)
-  }
-}
-```
-
-Override:
-
-- **`buildBody`** when you need to reshape the POST body. This is 95% of customizations.
-- **`_buildQueryParams`** when your API takes additional concerns (expansion hints, sparse fieldsets) as URL params rather than body params. The default supports `searchConfig.query.expand`.
-- **`buildRequest`** itself only when body and query params have to be derived together (rare).
+`buildRequest` is the top-level entry point `SearchService` calls. It returns `{ body, queryParams }`, the body POSTed to the endpoint and an optional query string appended to the URL; by default it is `buildBody` plus `_buildQueryParams`. The default `_buildQueryParams` supports `searchConfig.query.expand` (`expand=title,platform`).
 
 ## Built-in Shapers
 
@@ -196,83 +157,9 @@ export class RansackShaper extends SearchRequestShaper {
 export const ransackShaper = new RansackShaper()
 ```
 
-The LLM still calls `search` with `filters: { author_id: 7, status: 'published' }` — the shaper rewrites that into `q: { author_id_eq: 7, status_eq: 'published' }` on the wire. The full-text field comes from `query.shaperConfig` — the typed knob bag for shaper-specific settings — so a model declares `shaperConfig: { fullTextField: 'title' }` in its search config.
+The LLM still calls `search_records` with `filters: { author_id: 7, status: 'published' }` — the shaper rewrites that into `q: { author_id_eq: 7, status_eq: 'published' }` on the wire. The full-text field comes from `query.shaperConfig` — the typed knob bag for shaper-specific settings — so a model declares `shaperConfig: { fullTextField: 'title' }` in its search config.
 
-## Worked Example: Elasticsearch DSL Shaper
-
-Elasticsearch expects a `query` object with `bool.must` arrays. The MCP-generic filter format maps cleanly:
-
-```ts file=src/shapers/elastic-shaper.ts
-import { SearchRequestShaper } from '@mcp-rune/mcp-rune/api-extensions/search'
-import type { Pagination, SearchConfig } from '@mcp-rune/mcp-rune/api-extensions/search'
-
-export class ElasticShaper extends SearchRequestShaper {
-  override buildBody(
-    query: string | null,
-    filters: Record<string, unknown> | undefined,
-    { page, perPage }: Pagination,
-    searchConfig: SearchConfig
-  ): Record<string, unknown> {
-    const must: Record<string, unknown>[] = []
-
-    if (query) {
-      const fields = (searchConfig?.query?.shaperConfig?.searchFields as string[]) ?? ['_all']
-      must.push({ multi_match: { query, fields, type: 'best_fields' } })
-    }
-
-    if (filters) {
-      for (const [field, value] of Object.entries(filters)) {
-        if (value === undefined || value === null) continue
-        if (Array.isArray(value)) {
-          must.push({ terms: { [field]: value } })
-        } else {
-          must.push({ term: { [field]: value } })
-        }
-      }
-    }
-
-    return {
-      from: (page - 1) * perPage,
-      size: perPage,
-      query: must.length > 0 ? { bool: { must } } : { match_all: {} }
-    }
-  }
-}
-
-export const elasticShaper = new ElasticShaper()
-```
-
-```js file=src/shapers/elastic-shaper.js
-import { SearchRequestShaper } from '@mcp-rune/mcp-rune/api-extensions/search'
-export class ElasticShaper extends SearchRequestShaper {
-  buildBody(query, filters, { page, perPage }, searchConfig) {
-    const must = []
-    if (query) {
-      const fields = searchConfig?.query?.shaperConfig?.searchFields ?? ['_all']
-      must.push({ multi_match: { query, fields, type: 'best_fields' } })
-    }
-    if (filters) {
-      for (const [field, value] of Object.entries(filters)) {
-        if (value === undefined || value === null) continue
-        if (Array.isArray(value)) {
-          must.push({ terms: { [field]: value } })
-        } else {
-          must.push({ term: { [field]: value } })
-        }
-      }
-    }
-    return {
-      from: (page - 1) * perPage,
-      size: perPage,
-      query: must.length > 0 ? { bool: { must } } : { match_all: {} }
-    }
-  }
-}
-
-export const elasticShaper = new ElasticShaper()
-```
-
-`SearchService` POSTs this to your Elasticsearch endpoint. The response normalization (`hits.hits[]._source` → records) belongs in your [convention](./api-convention.md), not in the shaper. The `searchFields` list is read from the model's `query.shaperConfig` knob bag, same as the Ransack example above.
+An Elasticsearch DSL shaper is the same shape of class: `buildBody` returns `{ from: (page - 1) * perPage, size: perPage, query: { bool: { must } } }`, pushing a `multi_match` clause for the text query (fields read from `query.shaperConfig`) and a `term` or `terms` clause per filter. The response normalization (`hits.hits[]._source` to records) belongs in your [convention](./api-convention.md), not in the shaper, for a model whose search endpoint declares `api.convention`; a group search normalizes without a convention, so a group endpoint has to answer in a shape the default reader finds (`records`, `data`, `_embedded`, or a model-keyed array).
 
 ## Per-Model Registration
 
@@ -364,16 +251,15 @@ Per-model `query.shaper` overrides the default — use the global as a baseline.
 
 ## `SearchGroup`: Multi-Model Routing
 
-Some APIs have a single search endpoint that takes a `model` (or `type`) parameter:
+Some APIs have a single search endpoint that takes a `model` (or `type`) parameter, which a group search always sends as an array:
 
 ```
-POST /search { type: 'book', q: 'clean code', page: 1 }
+POST /search { type: ['book'], q: 'clean code', page: 1 }
 ```
 
 `SearchGroup` lets you route multiple models to one endpoint:
 
 ```ts file=src/registries/registries.ts
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 
 import { ransackShaper } from '../shapers/ransack-shaper'
@@ -396,18 +282,11 @@ export const toolRegistry = new ToolRegistry({
   toolClasses: DATA_TOOL_CLASSES,
   models: MODEL_CLASSES,
   createApiClient,
-  searchGroups
-})
-
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'library',
   searchGroups
 })
 ```
 
 ```js file=src/registries/registries.js
-import { createDefaultAppRegistry } from '@mcp-rune/mcp-rune/apps'
 import { DATA_TOOL_CLASSES, ToolRegistry } from '@mcp-rune/mcp-rune/tools'
 import { ransackShaper } from '../shapers/ransack-shaper'
 const searchGroups = {
@@ -429,14 +308,9 @@ export const toolRegistry = new ToolRegistry({
   createApiClient,
   searchGroups
 })
-export const appRegistry = createDefaultAppRegistry({
-  modelClasses: MODEL_CLASSES,
-  namespace: 'library',
-  searchGroups
-})
 ```
 
-A `SearchGroup` carries two halves: the routing half (`endpoint`, `modelsParam`, `shaper`) drives `groupSearch` request shaping, and the presentation half (`label`, `description`, `typeField`, `models`) drives pickers that expose the group. The `ToolRegistry` reads the routing half, for tools and apps alike; `createDefaultAppRegistry` hands the presentation half to the pick-model app. Declare the groups once and pass the same object to both.
+A `SearchGroup` carries two halves: the routing half (`endpoint`, `modelsParam`, `shaper`) drives `groupSearch` request shaping, and the presentation half (`label`, `description`, `typeField`, `models`) drives pickers that expose the group. The `ToolRegistry` reads the routing half, for tools and apps alike; `createDefaultAppRegistry` hands the presentation half to the pick-model app. Declare the groups once and pass the same object to both: `createDefaultAppRegistry({ modelClasses, searchGroups })` takes the presentation half.
 
 Each model opts into a group:
 
@@ -475,29 +349,9 @@ describe('RansackShaper', () => {
     expect(body).toEqual({ page: 1, per_page: 10, q: { author_id_eq: 7 } })
   })
 
-  it('preserves an explicit predicate in the field name', () => {
-    const body = shaper.buildBody(
-      null,
-      { title_cont: 'clean' },
-      { page: 1, perPage: 10 },
-      searchConfig
-    )
-    expect(body.q).toEqual({ title_cont: 'clean' })
-  })
-
   it('maps full-text query through fullTextField with _cont', () => {
     const body = shaper.buildBody('haskell', undefined, { page: 1, perPage: 10 }, searchConfig)
     expect(body.q).toEqual({ title_cont: 'haskell' })
-  })
-
-  it('skips null and undefined filter values', () => {
-    const body = shaper.buildBody(
-      null,
-      { author_id: null, status: 'published' },
-      { page: 1, perPage: 10 },
-      searchConfig
-    )
-    expect(body.q).toEqual({ status_eq: 'published' })
   })
 })
 ```
@@ -512,27 +366,9 @@ describe('RansackShaper', () => {
     const body = shaper.buildBody(null, { author_id: 7 }, { page: 1, perPage: 10 }, searchConfig)
     expect(body).toEqual({ page: 1, per_page: 10, q: { author_id_eq: 7 } })
   })
-  it('preserves an explicit predicate in the field name', () => {
-    const body = shaper.buildBody(
-      null,
-      { title_cont: 'clean' },
-      { page: 1, perPage: 10 },
-      searchConfig
-    )
-    expect(body.q).toEqual({ title_cont: 'clean' })
-  })
   it('maps full-text query through fullTextField with _cont', () => {
     const body = shaper.buildBody('haskell', undefined, { page: 1, perPage: 10 }, searchConfig)
     expect(body.q).toEqual({ title_cont: 'haskell' })
-  })
-  it('skips null and undefined filter values', () => {
-    const body = shaper.buildBody(
-      null,
-      { author_id: null, status: 'published' },
-      { page: 1, perPage: 10 },
-      searchConfig
-    )
-    expect(body.q).toEqual({ status_eq: 'published' })
   })
 })
 ```
@@ -543,7 +379,7 @@ Integration-test end-to-end through `SearchService` with a stub `DataLayer` — 
 
 **Related guides:**
 
-- [Search Filter Integration Guide](../06-the-three-layers-up-close/search-filters.md) — the MCP-side and Rails-side story for structured filters.
+- [Search filters](./search-filters.md) — the typed filter contract the shaper consumes.
 - [API Extensions](../10-extensions/api-extensions.md) — `searchExtension()` contributes the `search_records` and `get_filters_guide` tools; the registries construct `SearchService` via `createSearchService` and hide it behind `SearchEnabledDataLayer`.
 - [Custom API Convention](./api-convention.md) — response shaping (where records and pagination come out) is the convention's job.
 - [Model service](./model-service.md) — `SearchService` composition.

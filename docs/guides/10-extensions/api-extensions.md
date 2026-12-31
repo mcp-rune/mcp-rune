@@ -1,16 +1,12 @@
 # API Extensions
 
-mcp-rune supports **opt-in API extensions** that contribute MCP tools and `ModelService` methods on top of the framework's built-in CRUD pipeline. Use API extensions to ship capabilities that aren't part of pure REST/CRUD — custom non-CRUD verbs, search subsystems, GraphQL field selection, bulk operations, RPC-style endpoints — without pulling them into the framework's core surface.
+An **API extension** contributes MCP tools and `ModelService` methods on top of the framework's built-in CRUD pipeline: custom non-CRUD verbs, a search subsystem, GraphQL field selection, bulk operations, RPC-style endpoints. It is the model-layer parallel of [`HttpExtension`](./extensions-http.md) and follows the same authoring contract.
 
-This guide is the **conceptual reference**: what an `ApiExtension` is, what the framework guarantees, what the registration and reading contracts look like, and why the design choices are what they are. For a **step-by-step walkthrough of authoring your own extension**, see [Authoring Extensions Guide](./authoring-extensions.md).
-
-> **Looking for a copy-pasteable starting point?** The [Extension Recipes Cookbook](./extension-recipes.md) has worked examples for the common API-extension patterns — [adding a `publish` verb](./extension-recipes.md#add-a-non-crud-verb-to-a-model-publish-archive), [registering a custom tool](./extension-recipes.md#add-a-custom-mcp-tool-unrelated-to-a-model), and [contributing a summary strategy](./extension-recipes.md#add-a-new-way-to-summarize-a-page-of-records-for-analysis_ingest).
-
-It is the model-layer parallel of [`HttpExtension`](./extensions-http.md) and follows the same authoring contract.
+This guide is the conceptual reference: what an `ApiExtension` is, what the framework guarantees, and the registration and reading contracts. For a step-by-step walkthrough of writing one, see [Authoring extensions](./authoring-extensions.md); for copy-pasteable starting points, see the [Extension recipes](./extension-recipes.md).
 
 ## Architecture overview
 
-Six pieces work together. Author-facing pieces are on the left; framework-facing pieces are on the right.
+Seven pieces work together. Author-facing pieces are on the left; framework-facing pieces are on the right.
 
 <!-- illustration: api-extensions#wire -->
 
@@ -32,7 +28,7 @@ Six pieces work together. Author-facing pieces are on the left; framework-facing
        │        │                                ▼                    │
        │        │                     register(ctx) ─► tools + mixin  │
        │        │                                                     │
-       │        │                     createXxxService(apiClient, …)  │
+       │        │                     createXxxService(dataLayer, …)  │
        │        │                       (optional factory)            │
        │        ▼                                                     │
        │        │                                                     │
@@ -54,16 +50,16 @@ Six pieces work together. Author-facing pieces are on the left; framework-facing
 | **`getXxxConfig(model)`** typed reader | extension | tools/apps/anyone | Single read site; structural (works on `ModelConfig`, `AppModelClass`, `SearchModelClass`) |
 | **Capability getters** (`getXxxableModelNames`, etc.) | extension | tools that need "which models support X?" | Filter `models` registry by extension config |
 | **`xxxExtension()`** factory | extension | server author | Returns `ApiExtension`; registered on `ToolRegistry` |
-| **`createXxxService(apiClient, ctx?)`** factory (optional) | extension | extension itself + other consumers | Central construction site for long-lived service instances (only needed when the extension exposes a service that's used outside its tools, e.g. `SearchService`) |
+| **`createXxxService(dataLayer, options?)`** factory (optional) | extension | extension itself + other consumers | Central construction site for long-lived service instances (only needed when the extension exposes a service that's used outside its tools, e.g. `SearchService`) |
 | **`BaseModel.extensions['xxx']`** slot | framework | typed reader | Per-model config bag, namespaced by extension key |
 | **`ToolRegistry({ apiExtensions: {...} })`** | framework | server author | Single opt-in site; runs `register(ctx)` once at boot with capability validation and dedupe |
 
 The two built-in extensions show what this looks like in practice:
 
 - **[`custom-actions`](../../../src/mcp/data-layer/api-extensions/custom-actions/custom-actions.ts)** — single-file extension; contributes one MCP tool (`model_action`) and one mixin (`action()` on `ModelService`).
-- **[`search`](../../../src/mcp/data-layer/api-extensions/search/extension.ts)** — directory-shaped extension; contributes two MCP tools (`search_records`, `get_filters_guide`), a `createSearchService` factory, and a `SearchService` used by apps and `analysis-ingest-tool` as a module import (independent of registration).
+- **[`search`](../../../src/mcp/data-layer/api-extensions/search/extension.ts)** — directory-shaped extension; contributes two MCP tools (`search_records`, `get_filters_guide`), a `createSearchService` factory, and a `SearchEnabledDataLayer` decorator through which apps and tools reach search as `dataLayer.searchNormalized` and never import `SearchService`.
 
-## The `ModelService` mixin contract (stable surface mixins compose)
+## The `ModelService` mixin contract
 
 When your extension contributes a mixin via `ctx.registerModelServiceMixin(...)`, the mixin function receives a `ModelService` instance and returns a map of methods to `Object.assign` onto it. The mixin should compose these **public** members instead of reaching into private internals:
 
@@ -125,7 +121,7 @@ new ToolRegistry({
 })
 ```
 
-> The `customActionsExtension` and `searchExtension` referenced above are the two built-in API extensions today. Their per-model config slots both sit in the `extensions` bag (`customActionsConfig({...})` since v0.44.0 and `searchConfig({...})` since v0.48.0), giving `BaseModel` exactly one model-level field for opt-in capabilities and a consistent authoring shape.
+The two built-in API extensions are `customActionsExtension` and `searchExtension`; both keep their per-model config in the `extensions` bag, through `customActionsConfig({...})` and `searchConfig({...})`.
 
 The key (`'custom-actions'` above) is the extension's identifier for the lifetime of this registry. It is:
 
@@ -200,7 +196,7 @@ export function myExtension() {
 }
 ```
 
-No capabilities are defined yet (the type is `never`). The field is reserved so the contract stays aligned with `HttpExtension` and is ready when a real consumer needs one. Boot-time failure on an unknown capability is the default — a missing capability is much harder to diagnose at tool-call time than at construction.
+No capability is defined for an API extension (`ApiExtensionCapability` is `never`), so `requires` stays empty. The field keeps the contract identical to `HttpExtension`'s, and an unknown capability fails at boot rather than at tool-call time.
 
 ## Contribution channels
 
@@ -250,14 +246,7 @@ register(ctx)
 }
 ```
 
-A mixin is a function `(service) => Record<string, Function>`. The host applies each returned method to the lazily-constructed `ModelService` instance via `Object.assign`. Mixin authors should compose the **stable extension contract** on `ModelService`:
-
-- `service.dispatch(method, url, payload?, params?, options?)` — HTTP dispatch through the configured `ApiClient`
-- `service.buildPayload(model, modelConfig, attrs)` — convention-aware payload wrapping (handles association resolution)
-- `service.endpointResolver` — URL resolution (`pathForType`, namespace application)
-- `service.apiClient` — read-only access to the underlying client (for `baseUrl`, etc.)
-
-Reaching into private internals (`_apiClient`, `_models`, anything prefixed with `_`) is not part of the contract and may break in any release.
+A mixin is a function `(service) => Record<string, Function>`. The host applies each returned method to the lazily-constructed `ModelService` instance via `Object.assign`. A mixin composes the members listed in [the `ModelService` mixin contract](#the-modelservice-mixin-contract); anything prefixed with `_` is not part of it.
 
 Mixin method names must be **globally unique** across all registered extensions. Collisions throw at `ToolRegistry` boot with both extension keys in the error — never silent overwrites. The collision check invokes each mixin factory once at boot with a sentinel `ModelService` purely to read the contributed method names; the real `service` is bound lazily per tool instance.
 
@@ -344,40 +333,25 @@ Text search is declared, never guessed. `lookup.endpoint` or `query` (an endpoin
 
 Each extension exports a typed helper (`customActionsConfig`, `searchConfig`) that returns the value for its slice. The bag itself is typed as `Record<string, unknown>` — type safety lives at the call site via the helper.
 
-### Why the namespaced bag?
+### Why a namespaced bag
 
-A namespaced bag (`extensions: { 'custom-actions': {...} }`) instead of flat top-level keys on the model is what modern TypeScript/Node frameworks designed for plugin diversity converge on — ESLint (`rules: { 'plugin/rule': ... }`), Webpack/Vite (`plugins: [reactPlugin(opts)]`), Babel, PostCSS, Tailwind, TypeScript's `compilerOptions.plugins`, Storybook, Next.js, Astro. The flat-keys alternative is closer to Rails/Django-era thinking (config keys live on the base class, gems hook in via initializers), which doesn't scale once two plugins want overlapping config names or want to evolve their config shape independently.
-
-Concretely the bag gives us four things:
-
-1. **Namespace safety** — no two extensions ever fight over a key like `actions`.
-2. **Type safety at the call site** — the typed helper (`customActionsConfig({...})`) gives full autocomplete and validation even though the bag is typed as `Record<string, unknown>`. Authors are expected to use the helper, not write raw object literals.
-3. **Independent versioning** — `custom-actions@2` can change its config shape without ever touching the core `ApiConfig` type.
-4. **Discoverability via imports** — `import { customActionsConfig } from '.../custom-actions'` makes ownership obvious. The model file reads as a list of capabilities, each with a clear import line.
-
-The one real cost — no IDE autocomplete inside a raw object literal — is fully recovered by the helper pattern.
+A namespaced bag (`extensions: { 'custom-actions': {...} }`) instead of flat keys on the model keeps two extensions from fighting over a key like `actions`, lets each extension change its config shape without touching the core `ApiConfig` type, and makes ownership visible in the model file's imports. The typed helper (`customActionsConfig({...})`) recovers the autocomplete a raw object literal would lack, even though the bag is typed `Record<string, unknown>`.
 
 ### Naming convention
 
-Every extension exports a _pair_ of functions, named by what the extension **does** — not by what it extends:
+Every extension exports a pair of functions named by what the extension does, not by what it extends:
 
-- **`xxxExtension()`** — returns the `ApiExtension` object. Registered once at server boot in `ToolRegistry.apiExtensions`.
-- **`xxxConfig({...})`** — returns a typed config blob. Placed per-model in `Model.extensions['xxx']`.
+- `xxxExtension()` returns the `ApiExtension`, registered once in `ToolRegistry.apiExtensions`.
+- `xxxConfig({...})` returns a typed config blob, placed per model in `Model.extensions['xxx']`.
 
-Examples: `customActionsExtension()` + `customActionsConfig({...})`, `searchExtension()` + `searchConfig({...})`.
-
-Do **not** prefix helpers with `api` (e.g. `apiSearchConfig`, `customApiActionsConfig`). The location already encodes that these are API extensions three times over — the bag is `static extensions`, the import path is `@mcp-rune/mcp-rune/api-extensions/...`, the type implemented is `ApiExtension`. A fourth encoding in the helper name is redundant and breaks the convention modern plugin systems follow (Vite's `react()` not `viteReact()`, Tailwind's `forms` not `tailwindForms`, PostCSS's `autoprefixer` not `postcssAutoprefixer`).
+Examples: `customActionsExtension()` with `customActionsConfig({...})`, `searchExtension()` with `searchConfig({...})`. Helpers carry no `api` prefix: the bag name, the import path and the `ApiExtension` type already say it.
 
 ### Reading the config
 
-Each extension exports a typed getter that reads its slice from the bag, returning `undefined` when the extension's key is absent. This lets core code (e.g. `list_models` output) tolerate the extension being unregistered:
+Each extension exports a typed getter that reads its slice from the bag and returns `undefined` when the extension's key is absent, so core code such as `list_models` tolerates the extension being unregistered:
 
 ```ts file=src/config/get-actions-config.ts
 import type { ModelConfig } from '@mcp-rune/mcp-rune/tools'
-
-export interface CustomActionsConfig {
-  actions: Record<string, ActionDefinition>
-}
 
 export function getActionsConfig(model: ModelConfig): CustomActionsConfig | undefined {
   return model.extensions?.['custom-actions'] as CustomActionsConfig | undefined
@@ -390,106 +364,130 @@ export function getActionsConfig(model) {
 }
 ```
 
-## A worked example
+## The custom-actions extension
 
-A minimal "echo" extension that contributes one tool and one mixin method:
+`customActionsExtension()` is the built-in extension for non-CRUD verbs (publish, archive, export, bulk actions). It registers the `model_action` tool and an `action()` method on `ModelService`, and it reads each model's `extensions['custom-actions']` slice. Register it once on the registry and declare actions on the models:
 
-```ts file=src/tools/echo-tool.ts
-import type { ApiExtension } from '@mcp-rune/mcp-rune/api-extensions'
-import { BaseTool } from '@mcp-rune/mcp-rune/tools'
-import { z } from 'zod'
+```ts file=src/models/book.ts
+import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
 
-class EchoTool extends BaseTool {
-  static override requiresAuth = false // echo needs no API client
-  get name() {
-    return 'echo'
-  }
-  get baseDescription() {
-    return 'Echo a message back.'
-  }
-  get inputSchema() {
-    return { message: z.string() }
-  }
-  async execute({ message }: { message: string }) {
-    return { content: [{ type: 'text', text: message }] }
+class Book extends BaseModel {
+  static api = { endpoint: 'books' }
+
+  static extensions = {
+    'custom-actions': customActionsConfig({
+      actions: {
+        publish: { path: ':id/publish', description: 'Publish a draft book' },
+        archive: { path: ':id/archive', method: 'PATCH' },
+        approve_chapter: { path: ':id/chapters/:chapter_id/approve' },
+        bulk_publish: { path: 'bulk-publish', recordLevel: false, rawPayload: true }
+      }
+    })
   }
 }
+```
 
-export function echoExtension(): ApiExtension {
-  return {
-    register(ctx) {
-      ctx.registerTool('echo', EchoTool)
-      ctx.registerModelServiceMixin((_service) => ({
-        echoMixin: (msg: string) => `echo: ${msg}`
-      }))
-      ctx.logger.info(`echo extension wired up`, { service: ctx.name })
-    }
+```js file=src/models/book.js
+import { customActionsConfig } from '@mcp-rune/mcp-rune/api-extensions/custom-actions'
+import { BaseModel } from '@mcp-rune/mcp-rune/models'
+
+class Book extends BaseModel {
+  static api = { endpoint: 'books' }
+
+  static extensions = {
+    'custom-actions': customActionsConfig({
+      actions: {
+        publish: { path: ':id/publish', description: 'Publish a draft book' },
+        archive: { path: ':id/archive', method: 'PATCH' },
+        approve_chapter: { path: ':id/chapters/:chapter_id/approve' },
+        bulk_publish: { path: 'bulk-publish', recordLevel: false, rawPayload: true }
+      }
+    })
   }
 }
+```
 
-// Register:
-new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient,
-  apiExtensions: {
-    echo: echoExtension()
-  }
+### ActionDefinition
+
+`ActionDefinition` is exported from `@mcp-rune/mcp-rune/api-extensions/custom-actions`.
+
+```ts file=src/action-definition.ts
+interface ActionDefinition {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  path: string
+  recordLevel?: boolean
+  description?: string
+  rawPayload?: boolean
+}
+```
+
+```js file=src/action-definition.js
+/**
+ * A custom action declared under `extensions['custom-actions']` via
+ * `customActionsConfig()`. The path supports `:id` and arbitrary
+ * `:param` substitution.
+ *
+ * @typedef {Object} ActionDefinition
+ * @property {'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'} [method]
+ * @property {string} path
+ * @property {boolean} [recordLevel]
+ * @property {string} [description]
+ * @property {boolean} [rawPayload]
+ */
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `method` | `'POST'` | The HTTP method. |
+| `path` | required | URL template with Rails-style named parameters, resolved against the model's base endpoint. `:id` is filled from `recordId`, any other `:param_name` from `pathParams`. |
+| `recordLevel` | `true` | Whether the action operates on one record. A hint for tooling: it does not change resolution, since `:id` is substituted only when a `recordId` is given. |
+| `description` | none | Listed per action in the `model_action` tool description, so the LLM knows what each action does. |
+| `rawPayload` | `false` | When `true`, `attributes` are sent as given, without the convention's wrapping. |
+
+`ActionResolver.resolveAction()` substitutes `:id` from `recordId`, then every remaining `:param_name` from `pathParams`, and throws when a placeholder is left unresolved. It prepends the model's base endpoint unless `recordId` is a compound ID (it contains `/` and already encodes the full hierarchy), then applies the effective namespace:
+
+| `recordId` | `pathParams` | `path` | URL |
+| --- | --- | --- | --- |
+| `'42'` | none | `':id/publish'` | `books/42/publish` |
+| `'42'` | `{ chapter_id: '5' }` | `':id/chapters/:chapter_id/approve'` | `books/42/chapters/5/approve` |
+| none | `{ genre: 'fantasy', year: '2026' }` | `'stats/:genre/:year/generate'` | `books/stats/fantasy/2026/generate` |
+| `'books/42/chapters/7'` | none | `':id/publish'` | `books/42/chapters/7/publish` |
+
+### Calling an action
+
+`ModelService.action(model, name, options?)` resolves the URL, wraps `attributes` through the model's convention for POST, PUT and PATCH (unless `rawPayload`), and dispatches:
+
+```ts file=examples/api-extensions-actions.ts
+await modelService.action('book', 'publish', { recordId: '42' })
+// → POST books/42/publish
+
+await modelService.action('book', 'archive', {
+  recordId: '42',
+  attributes: { reason: 'outdated' }
 })
+// → PATCH books/42/archive with { "book": { "reason": "outdated" } }
+
+await modelService.action('book', 'bulk_publish', { attributes: { ids: [1, 2, 3] } })
+// → POST books/bulk-publish with { "ids": [1, 2, 3] }
 ```
 
-```js file=src/tools/echo-tool.js
-import { BaseTool } from '@mcp-rune/mcp-rune/tools'
-import { z } from 'zod'
-class EchoTool extends BaseTool {
-  static requiresAuth = false // echo needs no API client
-  get name() {
-    return 'echo'
-  }
-  get baseDescription() {
-    return 'Echo a message back.'
-  }
-  get inputSchema() {
-    return { message: z.string() }
-  }
-  async execute({ message }) {
-    return { content: [{ type: 'text', text: message }] }
-  }
-}
-export function echoExtension() {
-  return {
-    register(ctx) {
-      ctx.registerTool('echo', EchoTool)
-      ctx.registerModelServiceMixin((_service) => ({
-        echoMixin: (msg) => `echo: ${msg}`
-      }))
-      ctx.logger.info(`echo extension wired up`, { service: ctx.name })
-    }
-  }
-}
-// Register:
-new ToolRegistry({
-  toolClasses: DATA_TOOL_CLASSES,
-  models: MODEL_CLASSES,
-  createApiClient,
-  apiExtensions: {
-    echo: echoExtension()
-  }
+```js file=examples/api-extensions-actions.js
+await modelService.action('book', 'publish', { recordId: '42' })
+// → POST books/42/publish
+await modelService.action('book', 'archive', {
+  recordId: '42',
+  attributes: { reason: 'outdated' }
 })
+// → PATCH books/42/archive with { "book": { "reason": "outdated" } }
+await modelService.action('book', 'bulk_publish', { attributes: { ids: [1, 2, 3] } })
+// → POST books/bulk-publish with { "ids": [1, 2, 3] }
 ```
 
-That's a complete extension — interface, factory, registration. No decorators, no DI container, no plugin manifest.
+`options` also takes `pathParams` and `params` (query parameters, used by GET actions). An action the model does not declare throws `UnknownActionError`, which the extension exports. `readOnly` models still run actions, because the mixin checks only that the model exists.
 
-## Stability
+### The `model_action` tool
 
-`ApiExtension`, `ApiExtensionContext`, `ModelServiceMixin` and the `ModelService` members a mixin composes (`dispatch`, `buildPayload`, `endpointResolver`, `apiClient`, `models`) are **stable** ([stability tiers](../11-reference/subpath-imports.md#stability-tiers)): a change that breaks them is made only in a major release and listed under `### BREAKING` in `CHANGELOG.md`. A new member of the context, or a new capability for `requires`, is added in a minor release. Anything prefixed with `_` is internal.
+The tool takes `model` (an enum of the models that declare actions), `action`, and the optional `record_id` (compound IDs allowed), `attributes`, `path_params` and `params`. Its description lists every declared action with its method and `description`, so the LLM discovers them without a separate call.
 
-If you publish an extension as a separate package, pin a `peerDependencies` range on the major version you built against:
-
-```json
-{
-  "peerDependencies": {
-    "@mcp-rune/mcp-rune": "^1.0.0"
-  }
-}
-```
+What is stable, and the `peerDependencies` range to pin when you publish an extension as a package, is stated once in [Stability and peer dependencies](./extensibility.md#stability-and-peer-dependencies).

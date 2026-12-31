@@ -10,15 +10,15 @@ If Part I is "the contract every projection consumes," Part II is "the contract 
 
 1. [Data layer](./data-layer.md) — the central seam. Built-in implementations (in-memory stub, `ModelService`, `SearchEnabledDataLayer`). When to swap.
 2. [Model service](./model-service.md) — the default `DataLayer` adapter. How `ModelService` composes `EndpointResolver` + `ApiClient` + convention to route every CRUD call.
-3. [API configuration](./api-configuration.md) — the `static api` block on a `BaseModel`: endpoint, convention, namespace, readOnly, per-action overrides, custom actions, compound IDs. The declaration the three sibling guides above and below read from.
-4. [API client](./api-client.md) — the universal CRUD HTTP contract `ModelService` calls into. Write a custom `ApiClient` when fetch/axios/your-internal-client needs different ergonomics.
-5. [API convention](./api-convention.md) — the wire-format shape: payload wrapping, association ID translation, response unwrapping. Per-model `api.convention:`, server-wide `defaultConvention:`. Note: the default-convention seam moved from `BaseModel` to `DataLayer` in v0.85.0.
-6. [Search request shaper](./search-request-shaper.md) — translate `{ query, filters, page, perPage }` into the request shape your search backend expects (Ransack, Elasticsearch DSL, JSON:API filter syntax). Renamed from `SearchAdapter` in v0.77.0.
+3. [API configuration](./api-configuration.md) — the `static api` block on a `BaseModel`: endpoint, convention, namespace, readOnly, per-action overrides, compound IDs. The declaration the three sibling guides above and below read from.
+4. [API client](./api-client.md) — the universal CRUD HTTP contract `ModelService` calls into. Write the `ApiClient` over fetch, axios or your internal client.
+5. [API convention](./api-convention.md) — the wire-format shape: payload wrapping, association ID translation, response unwrapping. Per-model `api.convention:`, server-wide `defaultConvention:`.
+6. [Search request shaper](./search-request-shaper.md) — translate `{ query, filters, page, perPage }` into the request shape your search backend expects (Ransack, Elasticsearch DSL, JSON:API filter syntax).
 7. [Search filters](./search-filters.md) — the typed filter contract (`text` · `enum` · `relation` · `date_range` · `integer_range`) the shaper consumes.
 
 ### ModelLayer — per-model model-config reads
 
-8. [Model layer](./model-layer.md) — the synchronous, per-model-bound interface: `model` + `resolveDerivedFields`. Kinds are shared vocabulary read beside it ([the models record](../../adr/models.md)). No I/O.
+8. [Model layer](./model-layer.md) — the synchronous, per-model-bound interface: `resolveDerivedFields`, `recordSchema`, `kindContradiction`, `formFor`, `writeRefusal`. Kinds are shared vocabulary read beside it ([the models record](../../adr/models.md)). No I/O.
 
 ### AnalysisLayer — per-model analysis projections
 

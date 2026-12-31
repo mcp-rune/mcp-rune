@@ -1,105 +1,68 @@
 # `coverage` strategy
 
-Per-field null/empty rate. Flags fields above the **sparse threshold** (default 50% missing) so the LLM has a quick read on where the data is incomplete before drawing conclusions from aggregates.
+Per-field null and empty rates for a page. It flags fields that are at least 50% missing, so the model knows where the data is incomplete before it draws conclusions from aggregates.
 
-At a glance — what the strategy reads, what it computes, what it writes:
+Source: [`coverage.ts`](../../../../src/mcp/analysis-layer/summary-strategies/coverage.ts).
+
+## Applies when
+
+Always. It declares no `requires` and no `appliesTo`.
+
+## What it computes
+
+The data flow of one page:
 
 <!-- illustration: summary-strategies#coverage -->
 
 ```
-┌────────────────────┐    ┌────────────────────┐    ┌────────────────────┐
-│       INPUT        │    │     ALGORITHM      │    │       OUTPUT       │
-├────────────────────┤    ├────────────────────┤    ├────────────────────┤
-│ All records, all   │    │ Per field:         │    │ coverage[field]    │
-│ fields:            │    │   count null,      │    │   {present,        │
-│                    │    │   undefined, ""    │    │    missing, rate}  │
-│  title    50/50    │ ─▶ │                    │ ─▶ │                    │
-│  rating   38/50    │    │ missing_rate =     │    │ sparse_fields[]    │
-│  notes    29/50    │    │   missing / total  │    │   (fields with     │
-│  genre_id 50/50    │    │ Flag if ≥ 50%      │    │    ≥ 50% missing)  │
-└────────────────────┘    └────────────────────┘    └────────────────────┘
+┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+│        INPUT        │    │      ALGORITHM      │    │       OUTPUT        │
+├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
+│ All records, all    │    │ Per field:          │    │ coverage[field]     │
+│ fields:             │    │   count null,       │    │   {present,         │
+│ (present / records) │    │   undefined, ""     │    │    missing,         │
+│                     │ ─▶ │                     │ ─▶ │    missing_rate}    │
+│ title    50/50      │    │ missing_rate =      │    │                     │
+│ rating   38/50      │    │   missing / records │    │ sparse_fields[]     │
+│ notes    21/50      │    │ Sparse if ≥ 0.5     │    │   rate ≥ 0.5        │
+│ genre_id 50/50      │    │                     │    │   worst first       │
+└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
 ```
 
-The **left** panel shows population per field on a page; the **middle** panel computes a missing rate per field; the **right** panel both keeps the full per-field stats and surfaces a `sparse_fields` shortlist for fields above the threshold — that shortlist is what the LLM reads first.
+1. It takes the union of the keys of every record on the page.
+2. A value counts as missing when it is `null`, `undefined`, or `""`, so an absent key counts as missing. An empty array or object is present.
+3. Each field gets `missing_rate`, `missing / records`, rounded to three decimals.
+4. Fields with a rate of `0.5` or more are flagged as sparse, most missing first. The threshold is fixed in the source; for another one, write a custom strategy.
 
-## When to pick
+## Output
 
-- Data-quality audits: "which fields are reliably populated?".
-- Before trusting an aggregate or filter result — if a field is 60% missing, a `mode:"aggregate" group_by` over it tells a misleading story.
-- Pair with `entity-extraction` or `relationship-coverage` for joined views: coverage handles field-level gaps; the relationship strategies handle FK/edge-level gaps.
-
-## Algorithm
-
-1. Walk every record and every field; count `null`, `undefined`, and `""` as missing.
-2. For each field, compute `missing_count / record_count = missing_rate`.
-3. Flag fields where `missing_rate >= SPARSE_THRESHOLD` (default `0.5`, hard-coded).
-4. Pack per-field stats into `metadata.coverage` and the flagged subset into `metadata.sparse_fields`.
-
-Source: [`src/mcp/analysis-layer/summary-strategies/coverage.ts`](../../../../src/mcp/analysis-layer/summary-strategies/coverage.ts).
-
-## Inputs consumed
-
-- `input.records` — every field of every record.
-- No requirement on `edges`, `embeddings`, or `domainRegistry`.
-- No `appliesTo` gate — always runs.
-
-## Output shape
-
-A representative `analysis_memories` row:
-
-```jsonc
+```json
 {
-  "finding": "Page 1/100 of book records (50 records). Coverage: title 100%, status 100%, genre_id 100%, rating 76% (12 missing), notes 58% (21 missing), author_id 95% (3 missing). Sparse fields (≥50% missing): none.",
+  "finding": "Page 1/100 of book records (50 records). Coverage across 6 field(s). Sparse fields (>=50% missing): notes: 58% missing (29/50).",
   "metadata": {
     "page": 1,
     "model": "book",
     "record_count": 50,
     "coverage": {
-      "title": { "present": 50, "missing": 0, "missing_rate": 0.0 },
+      "title": { "present": 50, "missing": 0, "missing_rate": 0 },
       "rating": { "present": 38, "missing": 12, "missing_rate": 0.24 },
-      "notes": { "present": 29, "missing": 21, "missing_rate": 0.42 }
+      "notes": { "present": 21, "missing": 29, "missing_rate": 0.58 }
     },
     "sparse_threshold": 0.5,
-    "sparse_fields": []
+    "sparse_fields": ["notes"]
   }
 }
 ```
 
-On a page where `notes` is 60% missing, `metadata.sparse_fields` would be `["notes"]` and the finding text would lead with the flag so semantic recall picks up "missing notes" queries.
+With no sparse field the finding ends with `No sparse fields detected.` and `sparse_fields` is empty.
 
 ## Edge cases
 
-- **Empty page**: `record_count` is 0 and `coverage` is empty. The finding text says "0 records" and no fields are flagged.
-- **Field present on some records but absent on others**: counted as missing on the absent records. JSONB stores treat absent and `null` identically, which matches the strategy's definition.
-- **Empty arrays / empty objects**: not treated as missing. Only literal `null` / `undefined` / `""` count. If you want array-emptiness coverage, write a custom strategy.
-- **Threshold tuning**: the 50% threshold is fixed in the source. For per-deployment thresholds, ship a custom strategy that reads `input.options?.sparse_threshold`.
+- An empty page produces `Coverage across 0 field(s)` and an empty `coverage` object.
+- The strategy reports rates only for fields that appear in at least one record on the page.
 
-## Bookshelf example
+## When to pick
 
-After the basic ingest in the [analysis quickstart](../analysis-quickstart.md), re-summarize with coverage:
+Pick it for data-quality audits, and before trusting an aggregate: a `group_by` over a field that is 60% missing tells a misleading story. For gaps in relationships rather than fields, see [`relationship-coverage`](./relationship-coverage.md).
 
-```jsonc
-analysis_summarize({
-  analysis_id: "tour",
-  strategy: "coverage",
-  max_records: 5000
-})
-```
-
-The bookshelf generator leaves ~25% of records missing `rating` and ~40% missing `notes`. On most pages neither crosses 50%, so `sparse_fields` stays empty — but the per-field rates surface clearly in the finding text so the LLM can call out the partial coverage even without a flag.
-
-```jsonc
-analysis_query({
-  analysis_id: "tour",
-  mode: "semantic",
-  category: "page_summary:coverage",
-  query: "missing notes"
-})
-```
-
-## See also
-
-- [`distribution`](./distribution.md) — the "what's present" counterpart.
-- [`relationship-coverage`](./relationship-coverage.md) — coverage but for edges (`belongsTo`/`hasMany`) rather than fields.
-- [`anomaly`](./anomaly.md) — uses coverage indirectly: low-coverage numeric fields skew z-scores, which the anomaly strategy guards against.
-- [Summary Strategies overview](../summary-strategies.md).
+See also [`distribution`](./distribution.md), the "what is present" counterpart, and the [overview](../summary-strategies.md).
