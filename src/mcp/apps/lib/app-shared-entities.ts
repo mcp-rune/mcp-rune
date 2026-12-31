@@ -77,7 +77,9 @@ export type FormSubmitMode = 'direct' | 'collect'
  *
  * @example
  *   async handleToolCall(args, { dataLayer, rendersViews }) {
- *     if (!dataLayer) return appError('No data layer')
+ *     if (!dataLayer) {
+ *       return { content: [{ type: 'text', text: 'No data layer' }], isError: true }
+ *     }
  *     const { records } = await dataLayer.listNormalized('book', {})
  *     …
  *   }
