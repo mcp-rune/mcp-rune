@@ -920,6 +920,50 @@ describe('which form a result is for, and what a save settles', () => {
     expect(doneOf(view).hasAttribute('aria-disabled')).toBe(false)
   })
 
+  it('a result for another record under the same call id is another form, and its save goes to that record', async () => {
+    const { view } = await render('edit-model-app', editOf('5', 'Dune'), undefined, {
+      hostContext: { toolInfo: { id: 41, tool } }
+    })
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Dune'), {
+      container: view.document.body
+    })
+    await view.sendToolResult(jsonResult(editOf('6', 'Emma')))
+    await waitFor(() => expect(textbox(view, /Title/).value).toBe('Emma'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, 'Notes'), { target: { value: 'Final' } })
+    fireEvent.click(doneOf(view))
+    expect((await view.waitForToolCall('update_model')).arguments).toEqual({
+      model: 'task',
+      record_id: '6',
+      attributes: { notes: 'Final' }
+    })
+  })
+
+  it('a create form drawn under another parent sends that parent', async () => {
+    // No call id: the parent the result names is part of which form it is.
+    const under = (id: number) =>
+      taskForm([field('notes', 'text')], {
+        hiddenValues: { project_id: id },
+        parentContext: { parentModel: 'project', parentId: String(id), label: `Project ${id}` }
+      })
+    const { view } = await render('new-model-app', under(1))
+    const banner = () => view.document.querySelector<HTMLElement>('[data-parent-id]')
+    await waitFor(() => expect(banner()?.textContent).toContain('Project 1'), {
+      container: view.document.body
+    })
+    await view.sendToolResult(jsonResult(under(2)))
+    await waitFor(() => expect(banner()?.textContent).toContain('Project 2'), {
+      container: view.document.body
+    })
+    fireEvent.input(textbox(view, 'Notes'), { target: { value: 'Shelving' } })
+    fireEvent.click(doneOf(view))
+    expect((await view.waitForToolCall('create_model')).arguments).toEqual({
+      model: 'task',
+      attributes: { project_id: 2, notes: 'Shelving' }
+    })
+  })
+
   it('a save that answers after another form is drawn is said of its own record', async () => {
     const held = heldTools()
     const { view } = await render('edit-model-app', editOf('5', 'Dune'), held.callTool, {

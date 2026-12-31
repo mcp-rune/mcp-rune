@@ -48,8 +48,8 @@ type HostAnswer = { isError?: boolean | undefined; [key: string]: unknown }
 const NOT_TOLD = 'but the host did not take the message, so the assistant was not told'
 
 /**
- * Which form a result is for (`formOf`): the host's id of its tool call, or,
- * for a host that gives none, the mode, model and record the result names.
+ * Which form a result is for (`formOf`): the host's id of its tool call, and
+ * the mode, model, record and parent the result names.
  */
 type FormKey = string
 
@@ -176,20 +176,25 @@ export async function initModelFormApp(): Promise<void> {
   /**
    * Which form a result that carries a schema is for, the one answer the
    * view gives to "same form or another": the re-delivery decision, the key
-   * of what a form saved and a submit all read it. With the host's id of the
-   * tool call (`toolInfo.id`), the call; without one, what the result names:
-   * its mode, its model and, for an edit, its record, so a result for another
-   * model or record is another form and a second result for the same one is
-   * the same form.
+   * of what a form saved and a submit all read it. It is the host's id of
+   * the tool call (`toolInfo.id`, null when it gives none) and what the
+   * result names: its mode, its model, for an edit its record, and the parent
+   * a create is nested under (the values it fixes, `hiddenValues`, and the
+   * record its banner names, `parentContext`). A result that differs in any
+   * of them is another form, drawn in full; only a second result the same in
+   * all of them is the same form.
    */
   function formOf(data: Partial<FormPayload>): FormKey {
     const id = app.getHostContext()?.toolInfo?.id
-    if (id !== undefined && id !== null) return JSON.stringify(['call', String(id)])
     const mode = data.mode || 'create'
+    const parent = data.parentContext
     return JSON.stringify([
+      id === undefined || id === null ? null : String(id),
       mode,
       data.schema?.model ?? null,
-      mode === 'update' ? (data.recordId ?? null) : null
+      mode === 'update' ? (data.recordId ?? null) : null,
+      Object.entries(data.hiddenValues ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      parent ? [parent.parentModel, parent.parentId] : null
     ])
   }
 
