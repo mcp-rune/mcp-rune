@@ -4,7 +4,7 @@
 
 `createDefaultAppRegistry` returns the seven bundled **MCP App tools**: `new_model_app`, `edit_model_app`, `find_model_app`, `show_model_app`, `pick_model_app`, `multi_pick_model_app` and `view_selection_app`, together with the selection tools their views call (`get_selection`, `add_to_selection`, `remove_from_selection`, `clear_selection`, `materialize_selection`). `createWorkflowPanelApp` returns two definitions you register yourself: `workflow_panel_app` and its app-only data tool `workflow_panel_app_data`. They share the [kind taxonomy](../02-the-model/attributes-and-kinds.md), the renderer registry in `apps/shared/kind-renderers.ts`, the form-schema generator, the selection store and theming.
 
-> **Projection-layer rule.** An app handler reaches the backend through `context.dataLayer`, and its context carries no raw API client; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) holds the rule.
+> **Projection-layer rule.** An app handler is handed `context.dataLayer` and no raw API client, and the framework holds its own projection code to the same rule with [the lint guard](../04-tools/the-three-layers.md#the-lint-guard).
 
 Write a custom app when the bundled ones do not fit: a dashboard that aggregates several models, a bulk-edit grid, a shelf view over `book` records grouped by reading status, a printable artifact. For the protocol side (iframe messages, the `@modelcontextprotocol/ext-apps` SDK) and for the user-facing introduction see the [MCP Apps guide](../05-apps/mcp-apps-arch.md).
 

@@ -69,7 +69,7 @@ The data path: HTTP transport, response normalization, model-aware CRUD, project
 
 The composition is `DataLayer ← ModelService ← (ApiClient, BaseConvention)`. For text search and typeahead, the `search` extension ships a `SearchEnabledDataLayer` decorator that composes a `SearchService` and implements `searchNormalized`, `lookupNormalized` and `groupSearchNormalized` on the `DataLayer` interface; `ToolRegistry` wraps the factory output automatically, and the apps use that data layer. Kinds are orthogonal: they describe attribute values, not transport.
 
-> **Projection-layer rule.** An extension's tools and apps reach the backend through `DataLayer`; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) holds the rule.
+> **Projection-layer rule.** An extension's tools are handed the bound `DataLayer`, and its apps `context.dataLayer`, with no raw API client; the framework holds its own projection code to the same rule with [the lint guard](../04-tools/the-three-layers.md#the-lint-guard).
 
 ### Tool and app extensions
 

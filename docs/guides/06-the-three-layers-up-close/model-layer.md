@@ -204,9 +204,9 @@ If you are contributing to mcp-rune itself (not a deployer extending a server), 
 
 1. Add the method to `src/mcp/model-layer/model-layer.ts`.
 2. Implement it in the factory.
-3. Add any new internal helper to the guard's patterns, so that [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses it in projection code.
+3. Add any new internal helper to the guard's patterns, so that [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses it in the framework's projection code.
 
-Projection-layer code reads these helpers only through `ModelLayer`; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses the direct import, and names the kinds exception.
+The framework's projection-layer code reads these helpers only through `ModelLayer`; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) refuses the direct import there, and names the kinds exception.
 
 ## What's next
 

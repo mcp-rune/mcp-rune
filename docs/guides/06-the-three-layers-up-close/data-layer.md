@@ -140,7 +140,7 @@ Translation happens exactly once, at the adapter boundary: the default `ModelSer
 
 ## How the projection layer reaches the DataLayer
 
-Apps, tools, prompts and domain workflows reach the backend only through this interface; [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) states and enforces the rule, and extending `DataLayer` with a method, implemented in the adapters or in a decorator like [`SearchEnabledDataLayer`](#adding-search-to-the-default-adapter), is the way to give them a new capability. What is specific to the data layer:
+The framework's apps, tools, prompts and domain workflows reach the backend only through this interface, and [the lint guard](../04-tools/the-three-layers.md#the-lint-guard) states and enforces that rule on them; and extending `DataLayer` with a method, implemented in the adapters or in a decorator like [`SearchEnabledDataLayer`](#adding-search-to-the-default-adapter), is the way to give them a new capability. What is specific to the data layer:
 
 - **`ToolRegistry`** wraps the configured DataLayer factory output in `SearchEnabledDataLayer`, and `createServer` hands the apps that same data layer (`AppRegistry` refuses `dataLayer`, `searchGroups` and `defaultShaper`); app handlers see only `context.dataLayer`, tools only the bound seam. There is no `context.searchClient`.
 - **`BaseTool.requireDataLayer()`** is the way for a tool to read the seam. It throws if the tool ran without authentication, and it never hands back an `ApiClient`.
