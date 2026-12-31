@@ -55,22 +55,27 @@
  * What the registry serves from an app, its tool registration, its input
  * schema, its view registration and its view's HTML, is derived the first
  * time a request needs it and kept for the life of the registry, not derived
- * per server build. An app's `getHtml` is therefore called once per registry,
- * and its first answer is served to every caller: a view that varies per
+ * per server build. An app's `getHtml` is therefore called once per registry
+ * for each registration of the app (once more after the app is registered
+ * again), and its first answer is served to every caller: a view that varies per
  * request carries what varies in its tool result, and one per tenant is
  * served by an `AppRegistry` per tenant (see `getHtml`).
  *
  * To change an app, register it again with `registerApp`, under the same tool
- * name, even an app changed in place: that drops everything derived, and
- * every server built afterwards lists the app as it then is, validates a
+ * name, even an app changed in place: that drops the tool and view
+ * registrations derived from every app, and the HTML kept for the view the
+ * app serves now or served before, not the other apps' views; every server
+ * built afterwards lists the app as it then is, validates a
  * call's arguments against its input shape as it then is, and serves its
  * view as `getHtml` then answers. The start-up checks `createServer` runs on
  * a set of registries (apps sharing a view with different `ui` policies,
  * search groups the `ToolRegistry` does not route) ran once, on its first
  * build, and are not run again. A server built before the re-registration
  * keeps serving what it was built with: its tool registrations, and the view
- * of the app it was built with, which it derives on each read and never keeps
- * for a later server, nor reads from what a later server kept. An app changed
+ * of the app it was built with. It re-derives on each read only the view of
+ * an app registered again after it was built, calling that app's `getHtml`
+ * on each read, and never keeps it for a later server nor reads what a later
+ * server kept; every other view it reads from what is kept. An app changed
  * in place and not registered again keeps the input shape it was registered
  * with and every registration already derived from it, while a facet set
  * derived for the first time after the change, such as a caller with other
@@ -246,9 +251,12 @@ export interface AppDefinition {
   handleToolCall?(args: Record<string, unknown>, context: AppToolContext): Promise<ToolResult>
   /**
    * The app's view, served as its `ui://` resource. It is called once per
-   * registry, on the first `resources/read` of the view, and what it returns
-   * is served to every later caller, with the theme and kind renderers
-   * injected, until the app is registered again: a `getHtml` that answers
+   * registry for each registration of the app, on the first `resources/read`
+   * of the view, and what it returns is served to every later caller, with
+   * the theme and kind renderers injected, until the app is registered again,
+   * after which it is called once more; a server built before that
+   * re-registration calls the earlier app's `getHtml` on each of its reads of
+   * the view. A `getHtml` that answers
    * differently per request, per tenant or after a development rebuild has
    * its first answer served to everyone. What varies per request belongs in
    * the tool result the view reads; a view per tenant needs an `AppRegistry`
@@ -479,7 +487,8 @@ export class AppRegistry {
   /**
    * Register an additional app at runtime (e.g. from a `ToolFlowExtension`),
    * or an app again under its tool name, to replace it or to take a change
-   * made to it in place. Everything derived from the apps is dropped, so
+   * made to it in place. The tool and view registrations derived from the
+   * apps, and the HTML kept for the view this app serves, are dropped, so
    * every server built afterwards lists each app, validates a call's
    * arguments and serves its view as the app now is; `createServer`'s
    * start-up checks are not run again, and a server built before keeps what

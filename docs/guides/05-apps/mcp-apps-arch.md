@@ -736,7 +736,7 @@ export function bundledViewLoader(name: string): () => string {
 }
 ```
 
-The `AppRegistry` calls an app's `getHtml` once, on the first `resources/read` of its view, injects the deployment's theme and kind renderers, and serves that page to every later caller until the app is registered again with `registerApp`. A `getHtml` that answers differently per request or per tenant has its first answer served to everyone: what varies per request goes in the tool result the view reads, and a view per tenant takes an `AppRegistry` per tenant.
+The `AppRegistry` calls an app's `getHtml` once for each registration of the app, on the first `resources/read` of its view, injects the deployment's theme and kind renderers, and serves that page to every later caller until the app is registered again with `registerApp`, after which it calls it once more; a server built before that re-registration re-derives that app's view, and no other, on each read. A `getHtml` that answers differently per request or per tenant has its first answer served to everyone: what varies per request goes in the tool result the view reads, and a view per tenant takes an `AppRegistry` per tenant.
 
 ---
 
@@ -846,7 +846,7 @@ Every app (generic or custom) is a plain object satisfying `AppDefinition` (`src
 | `toolInputSchema` | `Object` | No | Zod raw shape for tool parameters |
 | `annotations` | `Object` | No | Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) |
 | `handleToolCall` | `Function` | No | `(args, context) → Promise<{ content: [...] }>` |
-| `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource; called once per registry, on the first read of the view, and served as it answered from then on |
+| `getHtml` | `Function` | No | `() → string` — returns single-file HTML for the resource; called once per registry for each registration of the app, on the first read of the view, and served as it answered from then on; a server built before the app is registered again calls the earlier app's `getHtml` on each read of that view only |
 
 The `context` passed to `handleToolCall` always carries `modelLayer` and `formSubmitMode`, plus `dataLayer` and `analysisLayer` for an app declaring `needsAuth: true` (built by the `ToolRegistry`; an app call fails when it cannot be built), the registry's `selectionStore` and the caller's `principal`, which partitions it, a `formDataStore` through `extraContext` when the center-of-control extension is applied, `rendersViews` (`true`, `false`, or absent when the host did not say), and any `extraContext` contributed by extensions. It never carries a raw API client.
 
