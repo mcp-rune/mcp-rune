@@ -12,6 +12,28 @@ The strategy reads concepts as `input.domainRegistry.knowledge.getConceptsForMod
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#concept-touch -->
+
+```
+┌────────────────────────┐    ┌────────────────────────┐    ┌────────────────────────┐
+│         INPUT          │    │       ALGORITHM        │    │         OUTPUT         │
+├────────────────────────┤    ├────────────────────────┤    ├────────────────────────┤
+│ Records + edges +      │    │ For each concept       │    │ concepts[name]         │
+│ input.domainRegistry   │    │ covering the model:    │    │   touched / total      │
+│   .knowledge           │    │   targets =            │    │   target_models[]      │
+│   .getConceptsForModel │    │    concept.models      │    │   touched_by_          │
+│                        │    │    - { model }         │    │     target{model}      │
+│ Concept "catalogue"    │ ─▶ │   count records        │ ─▶ │   missing_ids[]        │
+│   = [book, author,     │    │   with ≥ 1 edge        │    │    (first 10 with      │
+│       genre]           │    │   into any target      │    │     no touch)          │
+│                        │    │                        │    │                        │
+│ requires: edges,       │    │                        │    │                        │
+│   domainRegistry       │    │                        │    │                        │
+└────────────────────────┘    └────────────────────────┘    └────────────────────────┘
+```
+
 For each concept, the target models are the concept's `models` minus the current model; a concept with no other model is ignored. Then:
 
 - `touched` counts the records with an edge into any target model, out of `total`.
@@ -22,7 +44,7 @@ For each concept, the target models are the concept's `models` minus the current
 
 ```json
 {
-  "finding": "Page 2/10 of book records (50 records). Concept touch: catalogue → [author, genre]: 47/50 (94%); per-target author=47, genre=50.",
+  "finding": "Page 2/10 of book records (50 records). Concept touch: catalogue → [author, genre]: 47/50 (94%); per-target author=47, genre=44.",
   "metadata": {
     "page": 2,
     "model": "book",
@@ -32,7 +54,7 @@ For each concept, the target models are the concept's `models` minus the current
         "touched": 47,
         "total": 50,
         "target_models": ["author", "genre"],
-        "touched_by_target": { "author": 47, "genre": 50 },
+        "touched_by_target": { "author": 47, "genre": 44 },
         "missing_ids": ["b34", "b48", "b61"]
       }
     }

@@ -19,9 +19,29 @@ What the registry does with the fields decides what a definition is worth:
 | `toolName`, `handleToolCall`, and `resourceUri` with `getHtml` | The standard interactive widget: the model calls the tool, the handler answers, the host loads the `ui://` view. |
 | `toolName` and `handleToolCall`, no `resourceUri` | A tool with no view. |
 | No `toolName` | The app is dropped. `new AppRegistry(apps)` skips it without a message, and `registerApp` throws `AppDefinition.toolName is required`. A view with no tool is not supported. |
-| `toolName` and `resourceUri`, no `handleToolCall` | The view is served, the tool is not registered. |
+| `toolName`, and `resourceUri` with `getHtml`, no `handleToolCall` | The view is served, the tool is not registered. |
 
-`resourceUri` must start with `ui://`, or the registry refuses the app, since a host renders a view only from a `ui://` resource. `registerApp` called again with a registered `toolName` replaces that app and logs a warning.
+The same four cases as a decision:
+
+<!-- illustration: custom-app#decide -->
+
+```
+                                        What does the definition set?
+                                                       │
+             ┌───────────────────────────┬─────────────┴─────────────┬───────────────────────────┐
+             ▼                           ▼                           ▼                           ▼
+toolName, handleToolCall,    toolName, handleToolCall          no toolName            toolName, resourceUri,
+   resourceUri, getHtml           no resourceUri                                    getHtml; no handleToolCall
+             ▼                           ▼                           ▼                           ▼
+┌────────────────────────┐  ┌────────────────────────┐  ┌────────────────────────┐  ┌────────────────────────┐
+│   Interactive widget   │  │     Tool, no view      │  │        Dropped         │  │     View, no tool      │
+├────────────────────────┤  ├────────────────────────┤  ├────────────────────────┤  ├────────────────────────┤
+│ tool is registered     │  │ tool is registered     │  │ AppRegistry skips it   │  │ view is served         │
+│ view is served         │  │ no view is served      │  │ registerApp throws     │  │ tool is not registered │
+└────────────────────────┘  └────────────────────────┘  └────────────────────────┘  └────────────────────────┘
+```
+
+Give every app with a `toolName` a `handleToolCall`, a `resourceUri` with `getHtml`, or both. `resourceUri` must start with `ui://`: any other value makes `new AppRegistry(apps)` and `registerApp` throw, naming the app, since a host renders a view only from a `ui://` resource. A view is read through `getHtml`, so a `resourceUri` with no `getHtml` fails when the host reads the view. `registerApp` called again with a registered `toolName` replaces that app and logs a warning.
 
 `handleToolCall(args, context)` receives an `AppToolContext`, exported from `@mcp-rune/mcp-rune/apps`:
 

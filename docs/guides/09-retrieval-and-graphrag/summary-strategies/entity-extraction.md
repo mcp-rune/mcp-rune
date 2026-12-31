@@ -10,6 +10,25 @@ Source: [`entity-extraction.ts`](../../../../src/mcp/analysis-layer/summary-stra
 
 ## What it computes
 
+The data flow of one page:
+
+<!-- illustration: summary-strategies#entity-extraction -->
+
+```
+┌───────────────────────────┐    ┌───────────────────────────┐    ┌───────────────────────────┐
+│           INPUT           │    │         ALGORITHM         │    │          OUTPUT           │
+├───────────────────────────┤    ├───────────────────────────┤    ├───────────────────────────┤
+│ Records with keys         │    │ For each such key         │    │ fields[name]              │
+│ ending in _id             │    │ (union over records):     │    │   total_refs              │
+│ (other than ‘id’):        │    │                           │    │   unique_refs             │
+│                           │ ─▶ │ skip null / missing       │ ─▶ │   top: [                  │
+│ author_id: a-3            │    │ count per String(value)   │    │     {id, count}           │
+│ author_id: a-7            │    │ sort descending           │    │     up to 5               │
+│ genre_id:  g-software     │    │ take top 5                │    │   ]                       │
+│ genre_id:  g-architecture │    │                           │    │                           │
+└───────────────────────────┘    └───────────────────────────┘    └───────────────────────────┘
+```
+
 1. The fields are the union of such keys across all records on the page.
 2. For each field, null and missing values are skipped, and each remaining value is counted as a string.
 3. It records `total_refs`, `unique_refs`, and the top 5 values by count.
