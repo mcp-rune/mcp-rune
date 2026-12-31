@@ -130,6 +130,7 @@
     "format:check": "prettier --check .",
     "docs:dualize": "node docs/scripts/dualize.mjs",
     "docs:check": "node docs/scripts/dualize.mjs --check",
+    "docs:fences": "node docs/scripts/check-fences.mjs",
     "docs:check-placeholders": "node docs/scripts/dualize.mjs --report-placeholders",
     "docs:verify": "vitest run -c vitest.docs.config.js",
     "docs:stamp": "node docs/scripts/verified-stamp.mjs",

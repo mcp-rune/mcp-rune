@@ -64,6 +64,7 @@ All three run [`scripts/dualize.mjs`](./scripts/dualize.mjs), which transpiles T
 - `--check` is read-only and exits 1 when any unpaired block exists.
 - `--report-placeholders` lists every `js` block that still carries the generated `Types are a TypeScript-only artifact` header, the candidates for a hand-authored `@typedef`. It never fails.
 - `--guide=<slug>` limits a run to one guide, the file name without `.md`, for example `--guide=quickstart`.
+- `--guides-root=<dir>` reads the guides from another folder, as the tests of the tool do.
 
 A paired block is skipped whatever its body, so a hand-edited JS half is never overwritten: keep its `file=` unchanged. To regenerate a sibling, delete its fence and run the tool again.
 
@@ -93,6 +94,58 @@ interface RequestOptions {
 | `Record<string, T>`                | `Object<string, T>`                                 |
 
 A CommonJS variant is a deliberate exception: write both halves by hand with a different extension pair such as `book.ts` and `book.cjs`. The renderer recognises only `.ts` and `.js`, so the CommonJS half renders as an ordinary block.
+
+## Every ts fence compiles
+
+Every `ts` fence in a guide compiles as a reader would paste it into a scaffolded project, or says in its meta why it is not compiled.
+
+```bash
+npm run docs:fences                                                  # every guide
+npm run docs:fences -- --guide=defining-a-model                      # one page, by its slug
+npm run docs:fences -- --chapter=06-the-three-layers-up-close        # one chapter, by its folder
+```
+
+[`scripts/check-fences.mjs`](./scripts/check-fences.mjs) reads each page as the dualize tool does and makes the page one project: each `ts` fence is a file at its `file=` path, so a fence imports another fence of the same page by that path, as `./models/book.js`. A path repeated on a page is the same file shown again: the last fence stands at the path, and each earlier one is compiled beside it. Every page is compiled in one TypeScript program with the compiler options of a scaffolded project, and `@mcp-rune/mcp-rune` and its subpaths resolve to `src`, so the check needs no build and sees the working tree.
+
+A fence imports every name it uses. The check adds no import and no prelude, because the import is part of what a reader needs to copy.
+
+Each failure is one line at the markdown line it comes from, with the compiler's code and message:
+
+```text
+docs/guides/02-the-model/defining-a-model.md:12 TS2305 Module '"@mcp-rune/mcp-rune"' has no exported member 'BookModel'.
+
+236 fences: 230 compiled, 6 marked (member 2, elision 1, output 1, shape 1, scaffold 1), 0 failing
+```
+
+The last line counts the fences, those compiled with no diagnostic, those marked by reason, and those failing. The command exits 1 when any fence fails. Each fence is asked for its syntax and its type errors apart, so a syntax error in one fence hides nothing in another.
+
+### Marking a fence that cannot stand alone
+
+A fence is made to compile where that costs an import or a line. Where compiling it would mean restating the scaffold or the code around an excerpt, it carries a marker after its `file=`:
+
+````markdown
+```ts file=src/models/book.ts check=skip reason=member
+static override attributes = {
+  title: { type: 'string', required: true }
+}
+```
+````
+
+The reason is one of five, and a marker with no reason or another one fails the check at the fence's line.
+
+| Reason | The right one when the fence |
+| --- | --- |
+| `member` | is a class member, a method or an object property shown without the class or object around it |
+| `elision` | leaves part of its code out with `// ...`, so what remains is not a whole file |
+| `output` | shows what code prints, returns or renders, not code a reader writes |
+| `shape` | states a type or a call's shape for reading, such as a signature with no body |
+| `scaffold` | uses names the scaffolded project or an earlier step of the page defines, which the fence does not show |
+
+The site's renderer and the dualize tool read only `file=`, so the marker changes nothing a reader sees, and the dualize tool keeps it on both halves of a pair it writes.
+
+### The ceiling
+
+`__tests__/lint/guide-fences.spec.ts` runs the check over every guide in the unit suite, which the gate runs, and holds `SKIP_CEILING`, the number of marked fences. A change that marks more fences than the ceiling fails, and one that marks fewer fails with the number to lower it to, so the count of fences that are not compiled moves only in a diff.
 
 ---
 
