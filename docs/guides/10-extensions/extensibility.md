@@ -11,7 +11,7 @@ An extension is the right answer when the existing seams can host the new capabi
 3. [Authoring extensions](./authoring-extensions.md): an end-to-end walkthrough of writing an extension from scratch.
 4. [API extensions](./api-extensions.md): contribute MCP tools and `DataLayer` methods beyond pure CRUD.
 5. [Tool-flow extensions](./tool-flow-extension.md): modify the MCP tool surface and the runtime context threaded into app tool handlers.
-6. [HTTP extensions](./extensions-http.md): add routes and middleware on top of the framework's OAuth, status and MCP transport endpoints.
+6. [HTTP extensions](./extensions-http.md): add routes and middleware beside the framework's OAuth, status and MCP transport endpoints.
 7. [Writing a custom MCP app](./custom-app.md): build an additional MCP app, with the kind taxonomy, the renderer registry, the selection store and theming.
 
 Reference material, the package's subpath imports and the PostgreSQL schema for the analysis layer, is in [chapter 11](../11-reference/).
@@ -91,7 +91,7 @@ Routes, middleware and auth, below the MCP protocol.
 
 | Surface | What it owns | Guide |
 | --- | --- | --- |
-| **`HttpExtension`** | Express routes and route-scoped middleware on top of `/oauth/*`, `/health`, `/mcp`. Built-in example: CIMD client metadata. | [Extensions](./extensions-http.md) · [Authoring Extensions](./authoring-extensions.md) |
+| **`HttpExtension`** | Express routes and route-scoped middleware beside `/oauth/*`, `/health` and `/mcp`, never in front of them. Built-in example: CIMD client metadata. | [Extensions](./extensions-http.md) · [Authoring Extensions](./authoring-extensions.md) |
 | **`OAuthService`** | Authorization server discovery, token introspection, token exchange, audience validation per RFC 8707. | [OAuth 2.0 Discovery Flow](../07-auth-and-transport/oauth2-discovery.md) |
 
 `HttpExtension` is the only place to add an HTTP route inside the same process as your MCP server, so the boundary stays auditable.
@@ -102,7 +102,7 @@ For "I want to do X, which seam?", start at the [extension recipes](./extension-
 
 Multiple extensions coexist in one server:
 
-- **`HttpExtension`s** are keyed by user-chosen names in the `extensions` map. Every extension's router is mounted under the one `pathPrefix` the `HttpServer` was given. Two extensions that register the same path conflict, and the first registered wins. See [Authoring Extensions](./authoring-extensions.md) for the assembly contract.
+- **`HttpExtension`s** are keyed by user-chosen names in the `extensions` map. Every extension's router is mounted under the one `pathPrefix` the `HttpServer` was given. Two extensions that register the same path conflict, and the first registered answers; where the extensions sit among the built-in routes is in [Mount ordering and isolation guarantees](./extensions-http.md#mount-ordering-and-isolation-guarantees). See [Authoring Extensions](./authoring-extensions.md) for the assembly contract.
 - **`ApiExtension`s** are keyed in `apiExtensions` on `ToolRegistry`. They contribute MCP tools and `ModelService` mixins; tool names must be unique, mixins are merged in registration order.
 - **`ToolFlowExtension`s** are keyed in `toolFlowExtensions` on the server factory. They register app tools and can call `setFormSubmitMode` and `provideContext`. If two extensions set the submit mode, last-write-wins — typically you compose Center-of-Control with auxiliary extensions, not with each other. See [Tool Flow Extension](./tool-flow-extension.md).
 - **`provideContext`** is additive. Two extensions can each contribute a context key as long as the keys differ. The context bag is passed to every app tool's `handleToolCall`.
