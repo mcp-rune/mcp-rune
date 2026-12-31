@@ -155,8 +155,3 @@ function buildFanDiagram() {
 
 // Each export = one figure. The build script writes svgs/quickstart--fan.svg.
 export const fan = buildFanDiagram()
-
-// Single-figure pages also export a default so the short marker
-// `<!-- illustration: quickstart -->` (no `#fig`) resolves to the
-// same svg as `<!-- illustration: quickstart#fan -->`.
-export default fan

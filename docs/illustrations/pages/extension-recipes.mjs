@@ -158,4 +158,3 @@ function buildRecipesFigure() {
 }
 
 export const recipes = buildRecipesFigure()
-export default recipes

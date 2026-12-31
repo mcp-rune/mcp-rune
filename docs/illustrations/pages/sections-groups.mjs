@@ -160,4 +160,3 @@ function buildMapFigure() {
 }
 
 export const map = buildMapFigure()
-export default map

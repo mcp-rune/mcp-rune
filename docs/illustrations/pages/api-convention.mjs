@@ -137,4 +137,3 @@ function buildConvFigure() {
 }
 
 export const conv = buildConvFigure()
-export default conv

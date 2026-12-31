@@ -572,7 +572,7 @@ function buildSelflowFigure() {
 
 // Each pilot figure id (`fig-overview`, `fig-dataflow`, `fig-tree2`,
 // `fig-selection`, `fig-selflow`) becomes a named export with `fig-`
-// stripped. Multi-figure pages do not export default.
+// stripped.
 export const overview = buildOverviewFigure()
 export const dataflow = buildDataflowFigure()
 export const tree2 = buildTreeFigure()

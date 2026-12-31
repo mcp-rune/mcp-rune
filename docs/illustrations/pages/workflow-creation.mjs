@@ -151,4 +151,3 @@ function buildWorkflowFigure() {
 }
 
 export const wf = buildWorkflowFigure()
-export default wf
