@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.109.0] - 2027-01-01
+
 ### BREAKING
 
 - **BREAKING: the app seam types the context it hands a handler, and the visibility it takes** (#509, epic #482). `AppDefinition.handleToolCall(args, context)` takes an `AppToolContext`, exported from `@mcp-rune/mcp-rune/apps`, which names what `AppRegistry` hands it (`dataLayer`, `analysisLayer`, `modelLayer`, `selectionStore`, `formDataStore`, `formSubmitMode`, `principal`, `rendersViews`) and keeps an index signature for what a tool-flow extension provides; `visibility` is an `AppVisibility[]`, `'model' | 'app'`. TypeScript that handed a handler a partial context, such as a test passing a data layer of one method, or that built a visibility as a `string[]`, no longer compiles; JavaScript, and a handler that reads its context, are unaffected, and `context.dataLayer` is now a `DataLayer | undefined` where it was `unknown`. Migration: cast a stub to the interface (`{ listNormalized } as unknown as DataLayer`), and type a visibility array `AppVisibility[]`. An app whose `resourceUri` does not start with `ui://` is now refused at registration, naming the app and the URI; a host never rendered it. An app's `getHtml` is now called once per `AppRegistry` for each registration of the app, on the first `resources/read` of its view, and that answer, with the theme injected, is served to every later caller until the app is registered again, when it is called once more; it was called on every read. A server built before an app is registered again re-derives on each read only that app's view, not the others'. A `getHtml` that answered differently per request, per tenant or after a development rebuild now serves its first answer to everyone. Migration: put what varies per request in the tool result the view reads, not in its HTML; for a view per tenant, build an `AppRegistry` per tenant and hand `createServer` the tenant's; to serve a rebuilt view, restart, or call `registerApp` with the app again.
@@ -3484,6 +3486,7 @@ Initial public release. Extracted from production MCP servers.
 
 - 11 subpath exports: `mcp-kit/server`, `mcp-kit/tools`, `mcp-kit/prompts`, `mcp-kit/apps`, `mcp-kit/search`, `mcp-kit/domain`, `mcp-kit/oauth2`, `mcp-kit/services`, `mcp-kit/db`, `mcp-kit/core`
 
+[0.109.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.107.1...v0.108.0
 [0.107.1]: https://github.com/mcp-rune/mcp-rune/compare/v0.107.0...v0.107.1
 [0.107.0]: https://github.com/mcp-rune/mcp-rune/compare/v0.106.0...v0.107.0
