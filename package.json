@@ -218,7 +218,7 @@
     "@langfuse/otel": "^6.2.0",
     "@langfuse/tracing": "^6.2.0",
     "@modelcontextprotocol/conformance": "0.2.0",
-    "@opentelemetry/sdk-node": "^0.220.0",
+    "@opentelemetry/sdk-node": "^0.223.3",
     "@playwright/test": "^1.66.1",
     "@sentry/node": "^11.24.0",
     "@testing-library/dom": "^10.4.2",
